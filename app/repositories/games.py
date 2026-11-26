@@ -283,6 +283,12 @@ class GameRepository:
             {"$set": {"price": price, "updated_at": datetime.now(timezone.utc)}},
         )
 
+    async def update_hourly_rate(self, game_id: str, hourly_rate: int) -> None:
+        await self.db.games.update_one(
+            {"_id": ObjectId(game_id)},
+            {"$set": {"hourly_rate": hourly_rate, "updated_at": datetime.now(timezone.utc)}},
+        )
+
     async def update_duration(self, game_id: str, duration_minutes: int) -> None:
         await self.db.games.update_one(
             {"_id": ObjectId(game_id)},

@@ -273,6 +273,7 @@ export function CabinetPage({ initialGameId }: CabinetPageProps) {
           gameId={game.id}
           gameStatus={game.status}
           friendsAllowed={game.friends_allowed}
+          hourlyRate={game.hourly_rate}
           initialCardNumber={game.payment_details?.card_number}
           initialRecipient={game.payment_details?.recipient}
           onRefresh={() => loadGameDetail(game.id)}

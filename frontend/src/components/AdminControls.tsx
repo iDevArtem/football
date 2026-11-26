@@ -7,6 +7,7 @@ interface AdminControlsProps {
   gameId: string;
   gameStatus: string;
   friendsAllowed: boolean;
+  hourlyRate?: number;
   initialCardNumber?: string;
   initialRecipient?: string;
   onRefresh: () => void;
@@ -16,6 +17,7 @@ export function AdminControls({
   gameId,
   gameStatus,
   friendsAllowed,
+  hourlyRate = 600,
   initialCardNumber = "",
   initialRecipient = "",
   onRefresh,
@@ -399,7 +401,7 @@ export function AdminControls({
                 }`}
               >
                 <p className="text-xs font-bold">1.5 часа (90 мин)</p>
-                <p className="text-[10px] text-emerald-400 mt-0.5">900 грн</p>
+                <p className="text-[10px] text-emerald-400 mt-0.5">{Math.trunc(1.5 * hourlyRate)} грн</p>
               </button>
 
               <button
@@ -412,7 +414,7 @@ export function AdminControls({
                 }`}
               >
                 <p className="text-xs font-bold">2.0 часа (120 мин)</p>
-                <p className="text-[10px] text-emerald-400 mt-0.5">1200 грн</p>
+                <p className="text-[10px] text-emerald-400 mt-0.5">{Math.trunc(2.0 * hourlyRate)} грн</p>
               </button>
             </div>
 

@@ -107,7 +107,7 @@ async def test_admin_edit_value_in_place_deletes_msg_and_edits_admin_msg():
     message = MagicMock()
     message.from_user.id = 111
     message.chat.id = 111
-    message.text = "250"
+    message.text = "750"
     message.delete = AsyncMock()
     message.bot = MagicMock()
     message.bot.edit_message_text = AsyncMock()
@@ -124,7 +124,7 @@ async def test_admin_edit_value_in_place_deletes_msg_and_edits_admin_msg():
     mock_game = {
         "_id": ObjectId("6724123456789abcdef01234"),
         "status": "registration_open",
-        "price": 200,
+        "hourly_rate": 750,
         "friends_allowed": False,
     }
 
@@ -134,20 +134,20 @@ async def test_admin_edit_value_in_place_deletes_msg_and_edits_admin_msg():
 
         game_repo = MagicMock()
         game_repo.get = AsyncMock(return_value=mock_game)
-        game_repo.update_price = AsyncMock()
+        game_repo.update_hourly_rate = AsyncMock()
 
         with patch("app.bot.handlers.GameRepository", return_value=game_repo):
             await admin_edit_value(message, state)
 
         # Must delete user's input message
         message.delete.assert_called_once()
-        # Must update price in DB
-        game_repo.update_price.assert_called_once_with("6724123456789abcdef01234", 250)
+        # Must update hourly_rate in DB
+        game_repo.update_hourly_rate.assert_called_once_with("6724123456789abcdef01234", 750)
         # Must edit the admin message in place, not spawn a new one via answer!
         message.bot.edit_message_text.assert_called_once()
         call_kwargs = message.bot.edit_message_text.call_args.kwargs
         assert call_kwargs["message_id"] == 4321
-        assert "Цена изменена" in call_kwargs["text"]
+        assert "750 грн/час" in call_kwargs["text"]
         message.answer.assert_not_called()
 
 

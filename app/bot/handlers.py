@@ -674,14 +674,14 @@ async def edit_price(message: Message) -> None:
         return
     parts = message.text.split()
     if len(parts) != 2:
-        await message.reply("Формат: <code>/edit_price 250</code>", parse_mode="HTML")
+        await message.reply("Формат: <code>/edit_price 600</code> (грн/час)", parse_mode="HTML")
         return
     try:
-        price = int(parts[1])
-        if price < 0:
+        hourly_rate = int(parts[1])
+        if hourly_rate < 0:
             raise ValueError
     except Exception:
-        await message.reply("❌ Цена должна быть числом.")
+        await message.reply("❌ Цена за час должна быть числом.")
         return
     db = get_db()
     game_repo = GameRepository(db)
@@ -689,11 +689,11 @@ async def edit_price(message: Message) -> None:
     if not game:
         await message.reply("Активной игры нет.")
         return
-    await game_repo.update_price(str(game["_id"]), price)
+    await game_repo.update_hourly_rate(str(game["_id"]), hourly_rate)
     game = await game_repo.get(str(game["_id"]))
     await update_game_message(message.bot, game)
     await delete_message_safely(message)
-    await temporary_reply(message, "✅ Цена изменена.")
+    await temporary_reply(message, f"✅ Цена за час изменена ({hourly_rate} грн/час).")
 
 
 async def edit_format_value(message: Message, *, field: str) -> None:
@@ -1250,7 +1250,7 @@ async def admin_callback(callback: CallbackQuery, state: FSMContext) -> None:
     if action in {"edit_date", "edit_price", "edit_teams", "edit_players", "edit_duration", "edit_friends_hours"}:
         prompts = {
             "edit_date": "📅 <b>Изменение даты и времени</b>\n\nВведите новую дату и время в формате:\n<code>2026-11-06 19:00</code>",
-            "edit_price": "💰 <b>Изменение цены</b>\n\nВведите новую цену числом:\n<code>250</code>",
+            "edit_price": "💰 <b>Изменение цены за час</b>\n\nВведите новую стоимость аренды поля (грн/час):\n<code>600</code>",
             "edit_teams": "👥 <b>Изменение команд</b>\n\nВведите количество команд:\n<code>3</code>",
             "edit_players": "🏃 <b>Изменение игроков</b>\n\nВведите количество игроков в команде:\n<code>6</code>",
             "edit_duration": "⏱ <b>Изменение длительности</b>\n\nВведите новую длительность игры в минутах (например, 90 или 120):",
@@ -1878,11 +1878,11 @@ async def admin_edit_value(message: Message, state: FSMContext) -> None:
             await game_repo.update_start_at(game_id, start_at)
             ok_text = "✅ Дата и время изменены."
         elif edit_action == "edit_price":
-            price = int(raw)
-            if price < 0:
+            hourly_rate = int(raw)
+            if hourly_rate < 0:
                 raise ValueError
-            await game_repo.update_price(game_id, price)
-            ok_text = "✅ Цена изменена."
+            await game_repo.update_hourly_rate(game_id, hourly_rate)
+            ok_text = f"✅ Цена за час изменена ({hourly_rate} грн/час)."
         elif edit_action == "edit_duration":
             duration = int(raw)
             if duration <= 0:
