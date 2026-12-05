@@ -192,7 +192,12 @@ async def test_friend_payment_authorization(app, player_token, other_player_toke
     friend_id = "6724123456789abcdef09999"
 
     with patch("app.api.routers.games.get_db") as mock_db, \
+         patch("app.api.routers.games.GameRepository") as mock_game_repo_cls, \
          patch("app.api.routers.games.PaymentRepository") as mock_pay_repo_cls:
+
+        game_repo = MagicMock()
+        game_repo.get = AsyncMock(return_value={"_id": ObjectId(game_id), "status": "payment_collection"})
+        mock_game_repo_cls.return_value = game_repo
 
         pay_repo = MagicMock()
         # Returns True when player 111 updates their own friend

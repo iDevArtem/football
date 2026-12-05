@@ -11,7 +11,8 @@ def game_keyboard(
 
     if status == "payment_collection":
         rows.append([
-            InlineKeyboardButton(text="💳 Оплатил", callback_data=f"pay:{game_id}:paid"),
+            InlineKeyboardButton(text="💳 Карта", callback_data=f"pay:{game_id}:card"),
+            InlineKeyboardButton(text="💸 Наличка", callback_data=f"pay:{game_id}:cash"),
         ])
         rows.append([
             InlineKeyboardButton(text="👥 Оплата друзей", callback_data=f"pay:{game_id}:friends"),
@@ -39,7 +40,6 @@ def admin_game_keyboard(game_id: str, *, friends_allowed: bool, status: str) -> 
     if status == "finished":
         return InlineKeyboardMarkup(inline_keyboard=[
             [InlineKeyboardButton(text="💳 Начать сбор оплат", callback_data=f"admin:{game_id}:confirm_payments")],
-            [InlineKeyboardButton(text="💵 Оплата наличными", callback_data=f"admin:{game_id}:confirm_cash_payments")],
             [InlineKeyboardButton(text="📢 Публикация в группах", callback_data=f"admin:{game_id}:broadcast_menu")],
             [InlineKeyboardButton(text="❌ Отменить игру", callback_data=f"admin:{game_id}:confirm_cancel")],
         ])
@@ -88,7 +88,6 @@ def admin_game_keyboard(game_id: str, *, friends_allowed: bool, status: str) -> 
 def admin_post_finish_keyboard(game_id: str) -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(inline_keyboard=[
         [InlineKeyboardButton(text="💳 Начать сбор оплат", callback_data=f"admin:{game_id}:confirm_payments")],
-        [InlineKeyboardButton(text="💵 Оплата наличными", callback_data=f"admin:{game_id}:confirm_cash_payments")],
         [InlineKeyboardButton(text="⚙️ Меню игры", callback_data=f"admin:{game_id}:settings")],
     ])
 
@@ -153,15 +152,9 @@ def admin_confirm_keyboard(game_id: str, action: str) -> InlineKeyboardMarkup:
     ])
 
 
-def payment_duration_keyboard(game_id: str, hourly_rate: int = 600, back_action: str = "confirm_payments") -> InlineKeyboardMarkup:
-    cost_90 = int(1.5 * hourly_rate)
-    cost_120 = int(2.0 * hourly_rate)
+def payment_duration_input_keyboard(game_id: str, back_action: str = "confirm_payments") -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(inline_keyboard=[
-        [
-            InlineKeyboardButton(text=f"⏱ 1.5 часа ({cost_90} грн)", callback_data=f"admin:{game_id}:paydur:90"),
-            InlineKeyboardButton(text=f"⏱ 2.0 часа ({cost_120} грн)", callback_data=f"admin:{game_id}:paydur:120"),
-        ],
-        [InlineKeyboardButton(text="Назад", callback_data=f"admin:{game_id}:{back_action}")],
+        [InlineKeyboardButton(text="⬅️ Назад", callback_data=f"admin:{game_id}:{back_action}")],
     ])
 
 
@@ -216,12 +209,20 @@ def friends_cancel_keyboard(game_id: str, friends: list[dict]) -> InlineKeyboard
 def payment_keyboard(game_id: str) -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(
         inline_keyboard=[
-            [InlineKeyboardButton(text="💳 Оплатил", callback_data=f"pay:{game_id}:paid")],
+            [
+                InlineKeyboardButton(text="💳 Карта", callback_data=f"pay:{game_id}:card"),
+                InlineKeyboardButton(text="💸 Наличка", callback_data=f"pay:{game_id}:cash"),
+            ],
         ]
     )
 
 
-def friends_payment_keyboard(game_id: str, friends: list[dict], payments_by_participant_id: dict[str, dict]) -> InlineKeyboardMarkup:
+def friends_payment_keyboard(
+    game_id: str,
+    friends: list[dict],
+    payments_by_participant_id: dict[str, dict],
+    price_per_player: int = 0,
+) -> InlineKeyboardMarkup:
     """Кнопки оплаты друзей.
 
     Важно: Telegram callback_data ограничен 64 байтами.
@@ -233,17 +234,31 @@ def friends_payment_keyboard(game_id: str, friends: list[dict], payments_by_part
         participant_id = str(friend["_id"])
         payment = payments_by_participant_id.get(participant_id)
         status = payment.get("status") if payment else "pending"
+        method = payment.get("payment_method") if payment else None
+        amount = payment.get("amount") if (payment and payment.get("amount") is not None) else price_per_player
+
+        if status == "not_played":
+            rows.append([InlineKeyboardButton(text=f"🚫 {friend['display_name']} (не играл)", callback_data="noop")])
+            continue
+
         if status == "paid":
-            status_text = "✅"
-            rows.append([InlineKeyboardButton(text=f"{status_text} {friend['display_name']} (оплачено)", callback_data="noop")])
-        elif status == "not_played":
-            status_text = "🚫"
-            rows.append([InlineKeyboardButton(text=f"{status_text} {friend['display_name']} (не играл)", callback_data="noop")])
+            amount_str = f" — {amount} грн" if amount else ""
+            if method == "card":
+                header = f"💳 {friend['display_name']}{amount_str}"
+            elif method == "cash":
+                header = f"💸 {friend['display_name']}{amount_str}"
+            else:
+                header = f"✅ {friend['display_name']}{amount_str}"
         else:
-            status_text = "❌"
-            rows.append([InlineKeyboardButton(text=f"{status_text} {friend['display_name']}", callback_data="noop")])
-            rows.append([
-                InlineKeyboardButton(text="✅ Оплатил", callback_data=f"pf:{participant_id}:p"),
-            ])
+            header = f"❌ {friend['display_name']}"
+
+        card_label = "✅ 💳 Карта" if (status == "paid" and method == "card") else "💳 Карта"
+        cash_label = "✅ 💸 Наличка" if (status == "paid" and method == "cash") else "💸 Наличка"
+
+        rows.append([InlineKeyboardButton(text=header, callback_data="noop")])
+        rows.append([
+            InlineKeyboardButton(text=card_label, callback_data=f"pf:{participant_id}:c"),
+            InlineKeyboardButton(text=cash_label, callback_data=f"pf:{participant_id}:h"),
+        ])
     rows.append([InlineKeyboardButton(text="Закрыть", callback_data=f"pfc:{game_id}")])
     return InlineKeyboardMarkup(inline_keyboard=rows)

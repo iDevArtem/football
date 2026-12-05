@@ -180,6 +180,12 @@ class GameRepository:
         )
         return bool(res.modified_count > 0)
 
+    async def reset_all_paid_notified(self, game_id: str) -> None:
+        await self.db.games.update_one(
+            {"_id": ObjectId(game_id)},
+            {"$set": {"all_paid_notified": False}},
+        )
+
     async def close_game(self, game_id: str) -> None:
         now = datetime.now(timezone.utc)
         await self.db.games.update_one(

@@ -8,6 +8,7 @@ interface AdminControlsProps {
   gameStatus: string;
   friendsAllowed: boolean;
   hourlyRate?: number;
+  initialDurationMinutes?: number;
   initialCardNumber?: string;
   initialRecipient?: string;
   onRefresh: () => void;
@@ -18,6 +19,7 @@ export function AdminControls({
   gameStatus,
   friendsAllowed,
   hourlyRate = 600,
+  initialDurationMinutes = 90,
   initialCardNumber = "",
   initialRecipient = "",
   onRefresh,
@@ -36,14 +38,28 @@ export function AdminControls({
   const [selectedChats, setSelectedChats] = useState<number[]>([]);
 
   // Payment modal state
-  const [durationMinutes, setDurationMinutes] = useState(90);
+  const [durationInput, setDurationInput] = useState(String(initialDurationMinutes));
   const [cardNumber, setCardNumber] = useState(initialCardNumber);
   const [cardRecipient, setCardRecipient] = useState(initialRecipient);
+
+  const parsedDuration = Number(durationInput);
+  const isValidDuration =
+    durationInput.trim() !== "" &&
+    Number.isInteger(parsedDuration) &&
+    parsedDuration >= 1 &&
+    parsedDuration <= 600;
+  const previewTotalCost = isValidDuration ? Math.round((parsedDuration / 60) * hourlyRate) : 0;
 
   useEffect(() => {
     if (initialCardNumber) setCardNumber(initialCardNumber);
     if (initialRecipient) setCardRecipient(initialRecipient);
   }, [initialCardNumber, initialRecipient]);
+
+  useEffect(() => {
+    if (showPaymentModal) {
+      setDurationInput(String(initialDurationMinutes || 90));
+    }
+  }, [showPaymentModal, initialDurationMinutes]);
 
   useEffect(() => {
     if (showPublishModal) {
@@ -128,12 +144,13 @@ export function AdminControls({
   };
 
   const handleStartPayment = async () => {
+    if (!isValidDuration) return;
     setLoading(true);
     try {
       await apiRequest(`/api/admin/games/${gameId}/payment/start`, {
         method: "POST",
         body: JSON.stringify({
-          duration_minutes: durationMinutes,
+          duration_minutes: parsedDuration,
           card_number: cardNumber.trim(),
           card_recipient: cardRecipient.trim(),
         }),
@@ -386,36 +403,33 @@ export function AdminControls({
           <div className="bg-slate-900 border border-slate-800 rounded-3xl max-w-sm w-full p-6 shadow-2xl">
             <h4 className="text-base font-bold text-white mb-2">Запуск сбора оплат</h4>
             <p className="text-xs text-slate-400 mb-4">
-              Выберите фактическую длительность и проверьте реквизиты карты:
+              Укажите фактическую длительность в минутах и проверьте реквизиты карты:
             </p>
 
-            {/* Duration Selector */}
-            <div className="grid grid-cols-2 gap-2 mb-4">
-              <button
-                type="button"
-                onClick={() => setDurationMinutes(90)}
-                className={`p-3 rounded-2xl border text-left transition ${
-                  durationMinutes === 90
-                    ? "bg-emerald-500/10 border-emerald-500/50 text-white"
-                    : "bg-slate-800 border-slate-700 text-slate-400"
-                }`}
-              >
-                <p className="text-xs font-bold">1.5 часа (90 мин)</p>
-                <p className="text-[10px] text-emerald-400 mt-0.5">{Math.trunc(1.5 * hourlyRate)} грн</p>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setDurationMinutes(120)}
-                className={`p-3 rounded-2xl border text-left transition ${
-                  durationMinutes === 120
-                    ? "bg-emerald-500/10 border-emerald-500/50 text-white"
-                    : "bg-slate-800 border-slate-700 text-slate-400"
-                }`}
-              >
-                <p className="text-xs font-bold">2.0 часа (120 мин)</p>
-                <p className="text-[10px] text-emerald-400 mt-0.5">{Math.trunc(2.0 * hourlyRate)} грн</p>
-              </button>
+            {/* Duration Input */}
+            <div className="mb-4">
+              <label className="text-[11px] font-semibold text-slate-300 block mb-1">
+                Длительность игры (в минутах):
+              </label>
+              <input
+                type="number"
+                min={1}
+                max={600}
+                step={1}
+                placeholder="90"
+                value={durationInput}
+                onChange={(e) => setDurationInput(e.target.value)}
+                className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-white text-xs font-mono placeholder:text-slate-500 focus:outline-none focus:border-emerald-500"
+              />
+              {isValidDuration ? (
+                <p className="text-[11px] text-emerald-400 mt-1">
+                  Аренда поля: <strong>{previewTotalCost} грн</strong> ({hourlyRate} грн/час)
+                </p>
+              ) : (
+                <p className="text-[11px] text-red-400 mt-1">
+                  Введите целое число от 1 до 600 минут
+                </p>
+              )}
             </div>
 
             {/* Card Inputs */}
@@ -456,8 +470,8 @@ export function AdminControls({
               </button>
               <button
                 onClick={handleStartPayment}
-                disabled={loading}
-                className="py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-white text-xs font-bold shadow-lg shadow-emerald-500/20 active:scale-95 transition"
+                disabled={loading || !isValidDuration}
+                className="py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-white text-xs font-bold shadow-lg shadow-emerald-500/20 active:scale-95 transition"
               >
                 {loading ? "Запуск..." : "Запустить сбор"}
               </button>

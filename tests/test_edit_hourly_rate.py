@@ -4,7 +4,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 from bson import ObjectId
 
-from app.bot.keyboards import payment_duration_keyboard
+from app.bot.keyboards import payment_duration_input_keyboard
 from app.repositories.games import GameRepository
 from app.services.render import format_game_header
 
@@ -95,11 +95,9 @@ async def test_admin_edit_price_updates_hourly_rate_card_and_payment_options():
     assert "750 грн/час" in header
     assert "600 грн/час" not in header
 
-    # Payment duration keyboard (1.5h / 2.0h) reflects the updated hourly rate
-    kb = payment_duration_keyboard(str(game_id), updated_game["hourly_rate"])
-    row0 = kb.inline_keyboard[0]
-    assert "1.5 часа (1125 грн)" in row0[0].text
-    assert "2.0 часа (1500 грн)" in row0[1].text
+    # Payment duration input keyboard has back button within 64-byte limit
+    kb = payment_duration_input_keyboard(str(game_id))
+    assert kb.inline_keyboard[0][0].callback_data == f"admin:{game_id}:confirm_payments"
 
     mock_update.assert_awaited_once()
 

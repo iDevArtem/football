@@ -2,8 +2,8 @@ import math
 from datetime import datetime, timezone
 from zoneinfo import ZoneInfo
 from fastapi import APIRouter, HTTPException, Depends, status
-from pydantic import BaseModel, field_validator
-from typing import Optional, List
+from pydantic import BaseModel, Field, field_validator
+from typing import Literal, Optional, List
 from bson import ObjectId
 
 from app.config.settings import get_settings
@@ -76,7 +76,7 @@ class ToggleFriendsRequest(BaseModel):
 
 
 class StartPaymentRequest(BaseModel):
-    duration_minutes: int = 90
+    duration_minutes: int = Field(default=90, ge=1, le=600)
     card_number: Optional[str] = None
     card_recipient: Optional[str] = None
     excluded_participant_ids: Optional[list[str]] = None
@@ -90,6 +90,7 @@ class AddGuestRequest(BaseModel):
 class ParticipantStatusRequest(BaseModel):
     status: Optional[str] = None  # "confirmed", "reserve", "removed"
     payment_status: Optional[str] = None  # "paid", "not_played", "pending"
+    payment_method: Optional[Literal["card", "cash"]] = None
 
 
 class PublishGameRequest(BaseModel):
@@ -323,7 +324,7 @@ async def start_payment(
 
     minutes = req.duration_minutes
     hourly_rate = game.get("hourly_rate", 600)
-    total_cost = int((minutes / 60) * hourly_rate)
+    total_cost = round((minutes / 60) * hourly_rate)
 
     part_repo = ParticipantRepository(db)
     res_parts = part_repo.list_by_game(game_id)
@@ -366,6 +367,7 @@ async def start_payment(
             "duration_minutes": minutes,
             "total_cost": total_cost,
             "price": per_player,
+            "all_paid_notified": False,
             "payment_details": {
                 "card_number": card_number,
                 "recipient": card_recipient,
@@ -474,13 +476,16 @@ async def update_participant_status(
                 await part_repo.normalize_roster(game_id, game.get("max_players", 15))
 
     if req.payment_status:
-        await pay_repo.mark_by_participant_id(
-            game_id=game_id,
-            participant_id=participant_id,
-            status=req.payment_status,
-            actor_telegram_id=admin_user["telegram_id"],
-            is_admin=True,
-        )
+        mark_kwargs = {
+            "game_id": game_id,
+            "participant_id": participant_id,
+            "status": req.payment_status,
+            "actor_telegram_id": admin_user["telegram_id"],
+            "is_admin": True,
+        }
+        if req.payment_method is not None:
+            mark_kwargs["payment_method"] = req.payment_method
+        await pay_repo.mark_by_participant_id(**mark_kwargs)
 
     trigger_sync(game_id)
     return {"status": "updated"}
@@ -525,7 +530,7 @@ async def publish_game(
     from app.repositories.payments import PaymentRepository
 
     participants = await ParticipantRepository(db).list_by_game(game_id)
-    payments = await PaymentRepository(db).list_by_game(game_id) if game.get("status") == "payment_collection" else []
+    payments = await PaymentRepository(db).list_by_game(game_id) if game.get("status") in ("payment_collection", "closed") else []
 
     keyboard = game_keyboard(
         game_id,

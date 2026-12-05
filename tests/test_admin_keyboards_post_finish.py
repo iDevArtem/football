@@ -22,6 +22,8 @@ def test_admin_keyboard_in_finished_status():
     callbacks = [b.callback_data for row in kb.inline_keyboard for b in row]
     assert "💳 Начать сбор оплат" in texts
     assert "admin:gid:confirm_payments" in callbacks
+    assert "💵 Оплата наличными" not in texts
+    assert "admin:gid:confirm_cash_payments" not in callbacks
     assert "🏁 Завершить игру" not in texts
 
 
@@ -47,6 +49,8 @@ def test_admin_post_finish_keyboard():
     callbacks = [b.callback_data for row in kb.inline_keyboard for b in row]
     assert "💳 Начать сбор оплат" in texts
     assert "admin:gid:confirm_payments" in callbacks
+    assert "💵 Оплата наличными" not in texts
+    assert "admin:gid:confirm_cash_payments" not in callbacks
     assert "⚙️ Меню игры" in texts
     assert "admin:gid:settings" in callbacks
 

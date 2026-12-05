@@ -205,23 +205,22 @@ export function CabinetPage({ initialGameId }: CabinetPageProps) {
     await loadGameDetail(game.id);
   };
 
-  const handlePaymentStatus = async (status: "paid" | "not_played") => {
+  const handleTogglePayment = async (paymentMethod: "card" | "cash") => {
     if (!game) return;
     await apiRequest(`/api/games/${game.id}/payment/status`, {
       method: "POST",
-      body: JSON.stringify({ status }),
+      body: JSON.stringify({ payment_method: paymentMethod }),
     });
     await loadGameDetail(game.id);
   };
 
-  const handleFriendPaymentStatus = async (participantId: string, status: "paid" | "not_played") => {
+  const handleFriendTogglePayment = async (participantId: string, paymentMethod: "card" | "cash") => {
     if (!game) return;
     hapticImpact("light");
     await apiRequest(`/api/games/${game.id}/payment/status`, {
       method: "POST",
-      body: JSON.stringify({ participant_id: participantId, status }),
+      body: JSON.stringify({ participant_id: participantId, payment_method: paymentMethod }),
     });
-    hapticNotification("success");
     await loadGameDetail(game.id);
   };
 
@@ -274,6 +273,7 @@ export function CabinetPage({ initialGameId }: CabinetPageProps) {
           gameStatus={game.status}
           friendsAllowed={game.friends_allowed}
           hourlyRate={game.hourly_rate}
+          initialDurationMinutes={game.duration_minutes}
           initialCardNumber={game.payment_details?.card_number}
           initialRecipient={game.payment_details?.recipient}
           onRefresh={() => loadGameDetail(game.id)}
@@ -415,9 +415,11 @@ export function CabinetPage({ initialGameId }: CabinetPageProps) {
               cardNumber={game.payment_details?.card_number}
               recipient={game.payment_details?.recipient}
               myStatus={myParticipant?.payment_status || "pending"}
-              onStatusChange={handlePaymentStatus}
-              myFriends={myFriends.filter((f) => f.status === "confirmed")}
-              onFriendStatusChange={handleFriendPaymentStatus}
+              myPaymentMethod={myParticipant?.payment_method}
+              participants={game.participants || []}
+              onTogglePayment={handleTogglePayment}
+              myFriends={myFriends.filter((f) => f.status === "confirmed" || f.status === "reserve")}
+              onFriendTogglePayment={handleFriendTogglePayment}
             />
           )}
 
@@ -427,7 +429,7 @@ export function CabinetPage({ initialGameId }: CabinetPageProps) {
             <RosterList
               participants={game.participants || []}
               maxPlayers={game.max_players}
-              showPayments={game.status === "payment_collection"}
+              showPayments={game.status === "payment_collection" || game.status === "closed"}
               isAdmin={isAdmin}
               onParticipantAction={handleAdminParticipantAction}
             />

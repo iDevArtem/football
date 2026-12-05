@@ -1,6 +1,6 @@
 // frontend/src/components/PaymentBox.tsx
 import React, { useState } from "react";
-import { CreditCard, Copy, Check, CheckCircle2, XCircle } from "lucide-react";
+import { CreditCard, Copy, Check, XCircle } from "lucide-react";
 import { useTelegram } from "../hooks/useTelegram";
 import { Participant } from "./RosterList";
 
@@ -10,9 +10,48 @@ interface PaymentBoxProps {
   cardNumber?: string;
   recipient?: string;
   myStatus: "paid" | "not_played" | "unpaid" | "pending";
-  onStatusChange: (status: "paid" | "not_played") => Promise<void>;
+  myPaymentMethod?: "card" | "cash" | null;
+  participants?: Participant[];
+  onTogglePayment: (method: "card" | "cash") => Promise<void>;
   myFriends?: Participant[];
-  onFriendStatusChange?: (participantId: string, status: "paid" | "not_played") => Promise<void>;
+  onFriendTogglePayment?: (participantId: string, method: "card" | "cash") => Promise<void>;
+}
+
+function formatCollectedSummary(participants: Participant[], fallbackPrice: number): string {
+  let cardTotal = 0;
+  let cashTotal = 0;
+  let otherTotal = 0;
+
+  for (const p of participants) {
+    if ((p.status === "confirmed" || p.status === "reserve") && p.payment_status === "paid") {
+      const amount = p.payment_amount ?? fallbackPrice;
+      if (p.payment_method === "card") {
+        cardTotal += amount;
+      } else if (p.payment_method === "cash") {
+        cashTotal += amount;
+      } else {
+        otherTotal += amount;
+      }
+    }
+  }
+
+  const total = cardTotal + cashTotal + otherTotal;
+  if (total === 0) return "0 грн";
+  if (otherTotal === 0) {
+    if (cardTotal > 0 && cashTotal > 0) {
+      return `💳 ${cardTotal} + 💸 ${cashTotal} = ${total} грн`;
+    }
+    if (cardTotal > 0) return `💳 ${cardTotal} грн`;
+    return `💸 ${cashTotal} грн`;
+  }
+  const parts: string[] = [];
+  if (cardTotal > 0) parts.push(`💳 ${cardTotal}`);
+  if (cashTotal > 0) parts.push(`💸 ${cashTotal}`);
+  if (parts.length > 0) {
+    parts.push(`✅ ${otherTotal}`);
+    return `${parts.join(" + ")} = ${total} грн`;
+  }
+  return `${total} грн`;
 }
 
 export function PaymentBox({
@@ -21,13 +60,20 @@ export function PaymentBox({
   cardNumber,
   recipient,
   myStatus,
-  onStatusChange,
+  myPaymentMethod,
+  participants = [],
+  onTogglePayment,
   myFriends = [],
-  onFriendStatusChange,
+  onFriendTogglePayment,
 }: PaymentBoxProps) {
   const [copied, setCopied] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [loadingFriendId, setLoadingFriendId] = useState<string | null>(null);
   const { hapticNotification } = useTelegram();
+
+  const collectedSummary = formatCollectedSummary(participants, pricePerPlayer);
+  const isCardActive = myStatus === "paid" && myPaymentMethod === "card";
+  const isCashActive = myStatus === "paid" && myPaymentMethod === "cash";
 
   const handleCopy = () => {
     if (!cardNumber) return;
@@ -37,15 +83,28 @@ export function PaymentBox({
     setTimeout(() => setCopied(false), 2000);
   };
 
-  const handleAction = async (status: "paid" | "not_played") => {
+  const handleToggle = async (method: "card" | "cash") => {
     setLoading(true);
     try {
-      await onStatusChange(status);
+      await onTogglePayment(method);
       hapticNotification("success");
-    } catch (e) {
+    } catch {
       hapticNotification("error");
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleFriendToggle = async (participantId: string, method: "card" | "cash") => {
+    if (!onFriendTogglePayment) return;
+    setLoadingFriendId(participantId);
+    try {
+      await onFriendTogglePayment(participantId, method);
+      hapticNotification("success");
+    } catch {
+      hapticNotification("error");
+    } finally {
+      setLoadingFriendId(null);
     }
   };
 
@@ -63,6 +122,9 @@ export function PaymentBox({
             <p className="text-[11px] text-slate-400">
               {totalCost ? `Общая аренда поля: ${totalCost} грн` : "Сбор открыт"}
             </p>
+            <p className="text-[11px] text-emerald-400 font-semibold mt-0.5">
+              💰 Собрано: {collectedSummary}
+            </p>
           </div>
         </div>
         <div className="text-right">
@@ -76,7 +138,7 @@ export function PaymentBox({
         <div className="bg-slate-950/60 rounded-2xl p-3 border border-slate-800 mb-4 flex items-center justify-between">
           <div>
             <p className="text-[10px] text-slate-400 uppercase tracking-wider font-semibold">
-              Банковская карта
+              Банковская карта · {pricePerPlayer} грн с игрока
             </p>
             <p className="text-sm font-mono font-bold text-slate-200 tracking-wider">{cardNumber}</p>
             {recipient && <p className="text-[11px] text-slate-400 mt-0.5">{recipient}</p>}
@@ -107,19 +169,34 @@ export function PaymentBox({
           <span>Вы отмечены организатором как «Не играл» (оплата не требуется)</span>
         </div>
       ) : (
-        <div>
-          <button
-            onClick={() => handleAction("paid")}
-            disabled={loading || myStatus === "paid"}
-            className={`w-full py-2.5 px-4 rounded-xl text-xs font-bold transition flex items-center justify-center gap-1.5 ${
-              myStatus === "paid"
-                ? "bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 cursor-default"
-                : "bg-emerald-500 hover:bg-emerald-400 text-white shadow-lg shadow-emerald-500/20 active:scale-95"
-            }`}
-          >
-            <CheckCircle2 className="w-4 h-4" />
-            {myStatus === "paid" ? "Вы оплатили ✅" : "Я оплатил"}
-          </button>
+        <div className="space-y-2">
+          <div className="grid grid-cols-2 gap-2.5">
+            <button
+              onClick={() => handleToggle("card")}
+              disabled={loading}
+              className={`py-2.5 px-3 rounded-xl text-xs font-bold transition flex items-center justify-center gap-1.5 active:scale-95 ${
+                isCardActive
+                  ? "bg-emerald-500/20 text-emerald-300 border-2 border-emerald-400 shadow-lg shadow-emerald-500/10"
+                  : "bg-emerald-500 hover:bg-emerald-400 text-white shadow-lg shadow-emerald-500/20"
+              }`}
+            >
+              {isCardActive ? "✅ 💳 Карта" : "💳 Карта"}
+            </button>
+            <button
+              onClick={() => handleToggle("cash")}
+              disabled={loading}
+              className={`py-2.5 px-3 rounded-xl text-xs font-bold transition flex items-center justify-center gap-1.5 active:scale-95 ${
+                isCashActive
+                  ? "bg-emerald-500/20 text-emerald-300 border-2 border-emerald-400 shadow-lg shadow-emerald-500/10"
+                  : "bg-slate-800 hover:bg-slate-700 text-slate-100 border border-slate-700"
+              }`}
+            >
+              {isCashActive ? "✅ 💸 Наличка" : "💸 Наличка"}
+            </button>
+          </div>
+          <p className="text-[11px] text-slate-400 text-center">
+            Повторное нажатие отменяет отметку
+          </p>
         </div>
       )}
 
@@ -136,57 +213,74 @@ export function PaymentBox({
           </div>
 
           <div className="space-y-2">
-            {myFriends.map((friend) => (
-              <div
-                key={friend.id}
-                className="bg-slate-950/50 rounded-2xl p-3 border border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5"
-              >
-                <div className="flex items-center gap-2 overflow-hidden">
-                  <span className="w-2 h-2 rounded-full bg-indigo-400 shrink-0" />
-                  <span className="text-xs font-semibold text-slate-200 truncate">
-                    {friend.display_name}
-                  </span>
-                  <span
-                    className={`text-[9px] px-1.5 py-0.5 rounded font-medium ${
-                      friend.payment_status === "paid"
-                        ? "bg-emerald-500/10 text-emerald-400 border border-emerald-500/20"
-                        : friend.payment_status === "not_played"
-                        ? "bg-slate-800 text-slate-400"
-                        : "bg-amber-500/10 text-amber-400 border border-amber-500/20"
-                    }`}
-                  >
-                    {friend.payment_status === "paid"
-                      ? "Оплачено"
-                      : friend.payment_status === "not_played"
-                      ? "Не играл"
-                      : "Ожидает"}
-                  </span>
-                </div>
+            {myFriends.map((friend) => {
+              const friendCardActive = friend.payment_status === "paid" && friend.payment_method === "card";
+              const friendCashActive = friend.payment_status === "paid" && friend.payment_method === "cash";
+              const friendBusy = loadingFriendId === friend.id;
+              const friendAmount = friend.payment_amount ?? pricePerPlayer;
+              const friendBadgeLabel =
+                friend.payment_status === "paid"
+                  ? `${friend.payment_method === "cash" ? "💸" : friend.payment_method === "card" ? "💳" : "✅"} ${friendAmount} грн`
+                  : friend.payment_status === "not_played"
+                  ? "Не играл"
+                  : "Ожидает";
 
-                <div className="flex items-center gap-1.5 shrink-0 self-end sm:self-auto">
-                  {friend.payment_status === "not_played" ? (
-                    <span className="text-[11px] text-slate-500 italic px-2">Не играл</span>
-                  ) : (
-                    <button
-                      onClick={async () => {
-                        if (onFriendStatusChange) {
-                          await onFriendStatusChange(friend.id, "paid");
-                        }
-                      }}
-                      disabled={friend.payment_status === "paid"}
-                      className={`px-2.5 py-1.5 rounded-xl text-[11px] font-bold transition flex items-center gap-1 ${
+              return (
+                <div
+                  key={friend.id}
+                  className="bg-slate-950/50 rounded-2xl p-3 border border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5"
+                >
+                  <div className="flex items-center gap-2 overflow-hidden">
+                    <span className="w-2 h-2 rounded-full bg-indigo-400 shrink-0" />
+                    <span className="text-xs font-semibold text-slate-200 truncate">
+                      {friend.display_name}
+                    </span>
+                    <span
+                      className={`text-[9px] px-1.5 py-0.5 rounded font-medium ${
                         friend.payment_status === "paid"
-                          ? "bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 cursor-default"
-                          : "bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border border-emerald-500/40 active:scale-95"
+                          ? "bg-emerald-500/10 text-emerald-400 border border-emerald-500/20"
+                          : friend.payment_status === "not_played"
+                          ? "bg-slate-800 text-slate-400"
+                          : "bg-amber-500/10 text-amber-400 border border-amber-500/20"
                       }`}
                     >
-                      <CheckCircle2 className="w-3 h-3" />
-                      {friend.payment_status === "paid" ? "Оплачено ✅" : "Оплатил"}
-                    </button>
-                  )}
+                      {friendBadgeLabel}
+                    </span>
+                  </div>
+
+                  <div className="flex items-center gap-1.5 shrink-0 self-end sm:self-auto">
+                    {friend.payment_status === "not_played" ? (
+                      <span className="text-[11px] text-slate-500 italic px-2">Не играл</span>
+                    ) : (
+                      <>
+                        <button
+                          onClick={() => handleFriendToggle(friend.id, "card")}
+                          disabled={friendBusy}
+                          className={`px-2.5 py-1.5 rounded-xl text-[11px] font-bold transition active:scale-95 ${
+                            friendCardActive
+                              ? "bg-emerald-500/20 text-emerald-300 border border-emerald-400"
+                              : "bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700"
+                          }`}
+                        >
+                          {friendCardActive ? "✅ 💳 Карта" : "💳 Карта"}
+                        </button>
+                        <button
+                          onClick={() => handleFriendToggle(friend.id, "cash")}
+                          disabled={friendBusy}
+                          className={`px-2.5 py-1.5 rounded-xl text-[11px] font-bold transition active:scale-95 ${
+                            friendCashActive
+                              ? "bg-emerald-500/20 text-emerald-300 border border-emerald-400"
+                              : "bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700"
+                          }`}
+                        >
+                          {friendCashActive ? "✅ 💸 Наличка" : "💸 Наличка"}
+                        </button>
+                      </>
+                    )}
+                  </div>
                 </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         </div>
       )}

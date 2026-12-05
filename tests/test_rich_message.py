@@ -139,9 +139,9 @@ class TestRichMessage(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(sent.message_id, 999)
         call_kwargs = bot.send_message.call_args[1]
         text = call_kwargs["text"]
-        self.assertIn("✅ оплатил", text)
+        self.assertIn("✅ 60 грн", text)
         self.assertIn("🚫 не играл", text)
-        self.assertIn("💳 Оплатили: <b>1</b>", text)
+        self.assertIn("✅ Оплатили: <b>1</b>", text)
         self.assertIn("🚫 Не играли: <b>1</b>", text)
 
     async def test_send_game_message_calls_send_message_directly(self):

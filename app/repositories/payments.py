@@ -24,6 +24,7 @@ class PaymentRepository:
                         "$set": {
                             "amount": 0,
                             "status": "not_played",
+                            "payment_method": None,
                             "confirmed_by_admin": True,
                             "updated_at": now,
                         },
@@ -43,6 +44,7 @@ class PaymentRepository:
                 }
                 if not existing or existing.get("status") != "paid":
                     set_fields["status"] = "pending"
+                    set_fields["payment_method"] = None
                     set_fields["confirmed_by_admin"] = False
                 await self.db.payments.update_one(
                     {"game_id": ObjectId(game_id), "participant_id": pid},
@@ -58,47 +60,114 @@ class PaymentRepository:
                     upsert=True,
                 )
 
-    async def record_cash_payments(self, game_id: str, amount: int, excluded_participant_ids: set[str] | None = None) -> None:
-        now = datetime.now(timezone.utc)
-        participants = await self.db.participants.find({
+    async def toggle_payment_method(
+        self,
+        game_id: str,
+        participant_id: str,
+        payment_method: str,
+        actor_telegram_id: int,
+        is_admin: bool = False,
+    ) -> dict:
+        if payment_method not in {"card", "cash"}:
+            return {"ok": False, "reason": "invalid_method"}
+
+        participant = await self.db.participants.find_one({
+            "_id": ObjectId(participant_id),
             "game_id": ObjectId(game_id),
             "status": {"$in": ["confirmed", "reserve"]},
-        }).to_list(None)
-        excluded = excluded_participant_ids or set()
-        for participant in participants:
-            pid = participant["_id"]
-            if str(pid) in excluded:
-                set_fields = {
-                    "amount": 0,
-                    "status": "not_played",
-                    "payment_method": "cash",
-                    "confirmed_by_admin": True,
-                    "confirmed_by_user": False,
-                    "updated_at": now,
-                }
-            else:
-                set_fields = {
-                    "amount": amount,
-                    "status": "paid",
-                    "payment_method": "cash",
-                    "confirmed_by_admin": True,
-                    "confirmed_by_user": True,
-                    "updated_at": now,
-                }
-            await self.db.payments.update_one(
-                {"game_id": ObjectId(game_id), "participant_id": pid},
-                {
-                    "$set": set_fields,
-                    "$setOnInsert": {
-                        "game_id": ObjectId(game_id),
-                        "participant_id": pid,
-                        "created_at": now,
-                    },
-                },
-                upsert=True,
-            )
+        })
+        if not participant:
+            return {"ok": False, "reason": "not_found"}
 
-    async def mark_paid_by_user(self, game_id: str, telegram_id: int) -> bool:
+        if not is_admin:
+            p_type = participant.get("type")
+            if p_type == "friend":
+                if participant.get("added_by_telegram_id") != actor_telegram_id:
+                    return {"ok": False, "reason": "forbidden"}
+            elif p_type == "player":
+                if participant.get("telegram_id") != actor_telegram_id:
+                    return {"ok": False, "reason": "forbidden"}
+            else:
+                return {"ok": False, "reason": "forbidden"}
+
+        existing = await self.db.payments.find_one({
+            "game_id": ObjectId(game_id),
+            "participant_id": participant["_id"],
+        })
+        if not existing:
+            return {"ok": False, "reason": "not_found"}
+
+        if not is_admin and existing.get("status") == "not_played":
+            return {"ok": False, "reason": "not_played"}
+
+        now = datetime.now(timezone.utc)
+        if existing.get("status") == "paid" and existing.get("payment_method") == payment_method:
+            new_status = "pending"
+            new_method = None
+            action = "cancelled"
+            set_fields = {
+                "status": new_status,
+                "payment_method": new_method,
+                "confirmed_by_user": False,
+                "confirmed_by_admin": False,
+                "updated_at": now,
+            }
+        else:
+            action = "switched" if existing.get("status") == "paid" else "paid"
+            new_status = "paid"
+            new_method = payment_method
+            set_fields = {
+                "status": new_status,
+                "payment_method": new_method,
+                "confirmed_by_user": not is_admin,
+                "confirmed_by_admin": is_admin,
+                "updated_at": now,
+            }
+
+        result = await self.db.payments.update_one(
+            {"game_id": ObjectId(game_id), "participant_id": participant["_id"]},
+            {"$set": set_fields},
+            upsert=False,
+        )
+        if result.matched_count == 0:
+            return {"ok": False, "reason": "not_found"}
+
+        return {
+            "ok": True,
+            "action": action,
+            "status": new_status,
+            "payment_method": new_method,
+        }
+
+    async def toggle_payment_by_user(
+        self,
+        game_id: str,
+        telegram_id: int,
+        payment_method: str,
+    ) -> dict:
+        if payment_method not in {"card", "cash"}:
+            return {"ok": False, "reason": "invalid_method"}
+
+        participant = await self.db.participants.find_one({
+            "game_id": ObjectId(game_id),
+            "telegram_id": telegram_id,
+            "type": "player",
+            "status": {"$in": ["confirmed", "reserve"]},
+        })
+        if not participant:
+            return {"ok": False, "reason": "not_found"}
+
+        return await self.toggle_payment_method(
+            game_id=game_id,
+            participant_id=str(participant["_id"]),
+            payment_method=payment_method,
+            actor_telegram_id=telegram_id,
+            is_admin=False,
+        )
+
+    async def mark_paid_by_user(self, game_id: str, telegram_id: int, payment_method: str = "card") -> bool:
+        if payment_method not in {"card", "cash"}:
+            return False
         participant = await self.db.participants.find_one({
             "game_id": ObjectId(game_id),
             "telegram_id": telegram_id,
@@ -119,6 +188,7 @@ class PaymentRepository:
             {"game_id": ObjectId(game_id), "participant_id": participant["_id"]},
             {"$set": {
                 "status": "paid",
+                "payment_method": payment_method,
                 "confirmed_by_user": True,
                 "updated_at": datetime.now(timezone.utc),
             }},
@@ -130,7 +200,15 @@ class PaymentRepository:
         # Игрокам больше недоступна смена статуса на "не играл"
         return False
 
-    async def mark_by_participant_id(self, game_id: str, participant_id: str, status: str, actor_telegram_id: int, is_admin: bool = False) -> bool:
+    async def mark_by_participant_id(
+        self,
+        game_id: str,
+        participant_id: str,
+        status: str,
+        actor_telegram_id: int,
+        is_admin: bool = False,
+        payment_method: str | None = None,
+    ) -> bool:
         if status not in {"paid", "not_played", "pending"}:
             return False
         if status == "not_played" and not is_admin:
@@ -149,6 +227,8 @@ class PaymentRepository:
         elif participant.get("type") == "player" and not is_admin:
             if participant.get("telegram_id") != actor_telegram_id:
                 return False
+        elif participant.get("type") == "guest" and not is_admin:
+            return False
 
         existing = await self.db.payments.find_one({
             "game_id": ObjectId(game_id),
@@ -157,14 +237,22 @@ class PaymentRepository:
         if not is_admin and existing and existing.get("status") == "not_played":
             return False
 
+        set_fields = {
+            "status": status,
+            "confirmed_by_user": not is_admin,
+            "confirmed_by_admin": is_admin,
+            "updated_at": datetime.now(timezone.utc),
+        }
+        if status in {"pending", "not_played"}:
+            set_fields["payment_method"] = None
+        elif payment_method in {"card", "cash"}:
+            set_fields["payment_method"] = payment_method
+        elif status == "paid":
+            set_fields["payment_method"] = (existing.get("payment_method") if existing else None) or "card"
+
         result = await self.db.payments.update_one(
             {"game_id": ObjectId(game_id), "participant_id": participant["_id"]},
-            {"$set": {
-                "status": status,
-                "confirmed_by_user": not is_admin,
-                "confirmed_by_admin": is_admin,
-                "updated_at": datetime.now(timezone.utc),
-            }},
+            {"$set": set_fields},
             upsert=False,
         )
         return result.matched_count > 0

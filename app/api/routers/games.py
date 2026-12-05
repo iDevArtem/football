@@ -1,7 +1,7 @@
 import inspect
 from fastapi import APIRouter, HTTPException, Depends, status
 from pydantic import BaseModel
-from typing import Optional
+from typing import Literal, Optional
 from bson import ObjectId
 
 from app.config.settings import get_settings, Settings
@@ -51,7 +51,8 @@ class FriendRequest(BaseModel):
 
 class PaymentStatusRequest(BaseModel):
     participant_id: Optional[str] = None
-    status: str  # "paid" or "not_played"
+    payment_method: Optional[Literal["card", "cash"]] = None
+    status: Optional[str] = None  # backward-compatible: "paid" or "not_played"
 
 
 async def _safe_list_participants(part_repo, game_id: str) -> list[dict] | None:
@@ -116,6 +117,7 @@ def serialize_participant(p: dict, payment: dict | None = None) -> dict:
         "position": p.get("position", 0),
         "added_by_telegram_id": p.get("added_by_telegram_id"),
         "payment_status": payment.get("status", "unpaid") if payment else "unpaid",
+        "payment_method": payment.get("payment_method") if payment else None,
         "payment_amount": payment.get("amount") if payment else None,
         "confirmed_by_user": payment.get("confirmed_by_user", False) if payment else False,
         "confirmed_by_admin": payment.get("confirmed_by_admin", False) if payment else False,
@@ -159,7 +161,7 @@ async def get_game_detail(
         raise HTTPException(status_code=404, detail="Game not found")
 
     participants = await part_repo.list_by_game(game_id)
-    payments = await pay_repo.list_by_game(game_id) if game.get("status") == "payment_collection" else []
+    payments = await pay_repo.list_by_game(game_id) if game.get("status") in ("payment_collection", "closed") else []
     pay_map = {str(p["participant_id"]): p for p in payments}
 
     confirmed_count = sum(1 for p in participants if p.get("status") == "confirmed")
@@ -432,16 +434,71 @@ async def update_payment_status(
         raise HTTPException(status_code=400, detail="Invalid game_id")
 
     db = get_db()
+    game_repo = GameRepository(db)
     pay_repo = PaymentRepository(db)
+    is_admin_user = user.get("role") == "admin"
 
+    game = await game_repo.get(game_id)
+    if not game:
+        raise HTTPException(status_code=404, detail="Game not found")
+    if game.get("status") != "payment_collection":
+        raise HTTPException(status_code=400, detail="Сбор оплат не активен")
+
+    if req.payment_method is not None:
+        if req.participant_id:
+            try:
+                ObjectId(req.participant_id)
+            except Exception:
+                raise HTTPException(status_code=400, detail="Invalid participant_id")
+            res = await pay_repo.toggle_payment_method(
+                game_id=game_id,
+                participant_id=req.participant_id,
+                payment_method=req.payment_method,
+                actor_telegram_id=user["telegram_id"],
+                is_admin=is_admin_user,
+            )
+        else:
+            res = await pay_repo.toggle_payment_by_user(
+                game_id=game_id,
+                telegram_id=user["telegram_id"],
+                payment_method=req.payment_method,
+            )
+
+        if not res.get("ok"):
+            reason = res.get("reason")
+            if reason == "not_found":
+                raise HTTPException(status_code=404, detail="Participant not found")
+            if reason == "not_played":
+                raise HTTPException(status_code=403, detail="Оплата не требуется: участник отмечен как «Не играл»")
+            if reason == "forbidden":
+                raise HTTPException(status_code=403, detail="Not authorized")
+            raise HTTPException(status_code=400, detail="Invalid payment method")
+
+        if res.get("action") == "cancelled":
+            await game_repo.reset_all_paid_notified(game_id)
+
+        trigger_sync(game_id)
+        bot = get_bot()
+        if bot and res.get("status") == "paid":
+            try:
+                from app.bot.handlers import check_and_notify_all_paid
+                import asyncio
+                asyncio.create_task(check_and_notify_all_paid(bot, game_id))
+            except Exception:
+                pass
+        return {
+            "status": res["status"],
+            "payment_method": res["payment_method"],
+            "action": res["action"],
+        }
+
+    # Backward-compatible flow when only `status` is supplied
     if req.status not in {"paid", "not_played"}:
         raise HTTPException(status_code=400, detail="Invalid status: must be 'paid' or 'not_played'")
 
-    is_admin_user = user.get("role") == "admin"
     if req.status == "not_played" and not is_admin_user:
         raise HTTPException(status_code=403, detail="Статус «Не играл» выставляет только организатор")
 
-    # If participant_id specified (for friend or specific participant)
     if req.participant_id:
         success = await pay_repo.mark_by_participant_id(
             game_id=game_id,
@@ -453,7 +510,6 @@ async def update_payment_status(
         if not success:
             raise HTTPException(status_code=403, detail="Not authorized or participant not found")
     else:
-        # Mark for user himself
         if req.status == "paid":
             success = await pay_repo.mark_paid_by_user(game_id, user["telegram_id"])
             if not success:
@@ -470,4 +526,8 @@ async def update_payment_status(
             asyncio.create_task(check_and_notify_all_paid(bot, game_id))
         except Exception:
             pass
-    return {"status": req.status}
+    return {
+        "status": req.status,
+        "payment_method": "card" if req.status == "paid" else None,
+        "action": "paid" if req.status == "paid" else req.status,
+    }

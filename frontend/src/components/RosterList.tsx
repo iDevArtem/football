@@ -11,9 +11,31 @@ export interface Participant {
   position: number;
   added_by_telegram_id?: number | null;
   payment_status: "paid" | "not_played" | "unpaid" | "pending";
+  payment_method?: "card" | "cash" | null;
   payment_amount?: number | null;
   confirmed_by_user?: boolean;
   confirmed_by_admin?: boolean;
+}
+
+function getPaymentBadge(p: Participant): { label: string; className: string } {
+  if (p.payment_status === "paid") {
+    const amountPart = p.payment_amount != null ? ` ${p.payment_amount} грн` : "";
+    const icon = p.payment_method === "cash" ? "💸" : p.payment_method === "card" ? "💳" : "✅";
+    return {
+      label: `${icon}${amountPart || " Оплачено"}`,
+      className: "bg-emerald-500/10 text-emerald-400 border border-emerald-500/20",
+    };
+  }
+  if (p.payment_status === "not_played") {
+    return {
+      label: "Не играл",
+      className: "bg-slate-700 text-slate-400",
+    };
+  }
+  return {
+    label: "Ожидает",
+    className: "bg-amber-500/10 text-amber-400 border border-amber-500/20",
+  };
 }
 
 interface RosterListProps {
@@ -73,24 +95,14 @@ export function RosterList({
 
                 {/* Payment badge or Admin actions */}
                 <div className="flex items-center gap-1.5 shrink-0">
-                  {showPayments && (
-                    <span
-                      className={`text-[10px] px-2 py-0.5 rounded-full font-medium flex items-center gap-1 ${
-                        p.payment_status === "paid"
-                          ? "bg-emerald-500/10 text-emerald-400 border border-emerald-500/20"
-                          : p.payment_status === "not_played"
-                          ? "bg-slate-700 text-slate-400"
-                          : "bg-amber-500/10 text-amber-400 border border-amber-500/20"
-                      }`}
-                    >
-                      {p.payment_status === "paid" && <CheckCircle2 className="w-2.5 h-2.5" />}
-                      {p.payment_status === "paid"
-                        ? "Оплачено"
-                        : p.payment_status === "not_played"
-                        ? "Не играл"
-                        : "Ожидает"}
-                    </span>
-                  )}
+                  {showPayments && (() => {
+                    const badge = getPaymentBadge(p);
+                    return (
+                      <span className={`text-[10px] px-2 py-0.5 rounded-full font-medium flex items-center gap-1 ${badge.className}`}>
+                        {badge.label}
+                      </span>
+                    );
+                  })()}
 
                   {isAdmin && onParticipantAction && (
                     <button
@@ -142,24 +154,14 @@ export function RosterList({
                 </div>
 
                 <div className="flex items-center gap-1.5 shrink-0">
-                  {showPayments && (
-                    <span
-                      className={`text-[10px] px-2 py-0.5 rounded-full font-medium flex items-center gap-1 ${
-                        p.payment_status === "paid"
-                          ? "bg-emerald-500/10 text-emerald-400 border border-emerald-500/20"
-                          : p.payment_status === "not_played"
-                          ? "bg-slate-700 text-slate-400"
-                          : "bg-amber-500/10 text-amber-400 border border-amber-500/20"
-                      }`}
-                    >
-                      {p.payment_status === "paid" && <CheckCircle2 className="w-2.5 h-2.5" />}
-                      {p.payment_status === "paid"
-                        ? "Оплачено"
-                        : p.payment_status === "not_played"
-                        ? "Не играл"
-                        : "Ожидает"}
-                    </span>
-                  )}
+                  {showPayments && (() => {
+                    const badge = getPaymentBadge(p);
+                    return (
+                      <span className={`text-[10px] px-2 py-0.5 rounded-full font-medium flex items-center gap-1 ${badge.className}`}>
+                        {badge.label}
+                      </span>
+                    );
+                  })()}
 
                   {isAdmin && onParticipantAction && (
                     <button

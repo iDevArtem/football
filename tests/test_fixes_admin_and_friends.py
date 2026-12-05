@@ -67,7 +67,7 @@ def test_render_friend_and_guest_in_payment_collection():
     ]
 
     text = format_game_message(game, participants, payments)
-    assert "1. • Artem — <b>✅ оплатил</b>" in text
+    assert "1. • Artem — <b>✅ 100 грн</b>" in text
     assert "2. 👥 Igor — <b>❌ не оплатил</b>" in text
     assert "3. 👥 Sanya — <b>🚫 не играл</b>" in text
 

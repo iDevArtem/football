@@ -32,7 +32,7 @@ from app.bot.keyboards import (
     admin_confirm_keyboard,
     friends_payment_keyboard,
     broadcast_groups_keyboard,
-    payment_duration_keyboard,
+    payment_duration_input_keyboard,
     card_confirmation_keyboard,
     admin_cancel_edit_keyboard,
     admin_finish_game_keyboard,
@@ -44,7 +44,11 @@ from app.services.activity_notifications import (
     find_promoted_participants,
     notify_roster_activity,
 )
-from app.services.render import format_game_message, format_payments_message
+from app.services.render import (
+    format_collected_summary,
+    format_game_message,
+    format_payments_message,
+)
 from app.services.rich_message import (
     send_game_message,
     edit_game_message,
@@ -61,6 +65,7 @@ logger = logging.getLogger(__name__)
 # Поэтому для приватного ввода друга держим короткое pending-состояние по user_id.
 PENDING_FRIEND_INPUTS: dict[int, dict] = {}
 PENDING_CARD_INPUTS: dict[int, dict] = {}
+PENDING_DURATION_INPUTS: dict[int, dict] = {}
 PENDING_ROSTER_VERIFICATIONS: dict[int, dict] = {}
 # Когда пользователь нажал кнопку в группе, но бот еще не может писать ему в личку,
 # сохраняем намерение и продолжаем после /start в личке.
@@ -73,6 +78,10 @@ class AddFriendState(StatesGroup):
 
 class AdminCardState(StatesGroup):
     waiting_card = State()
+
+
+class AdminPaymentDurationState(StatesGroup):
+    waiting_duration = State()
 
 
 class AdminEditState(StatesGroup):
@@ -289,6 +298,7 @@ async def send_private_admin_menu(bot, user_id: int, game: dict):
 
 async def send_private_friends_payment_menu(bot, user_id: int, game_id: str):
     db = get_db()
+    game_repo = GameRepository(db)
     participants_repo = ParticipantRepository(db)
     pay_repo = PaymentRepository(db)
 
@@ -297,13 +307,20 @@ async def send_private_friends_payment_menu(bot, user_id: int, game_id: str):
     if not friends:
         return "no_friends"
 
+    game = await game_repo.get(game_id)
+    price = game.get("price", 0) if game else 0
     payments = await pay_repo.list_by_game(game_id)
     payments_by_participant_id = {str(payment["participant_id"]): payment for payment in payments}
     sent = await send_private_message(
         bot,
         user_id,
-        "👥 Оплата друзей\n\nОтметь оплату или 'не играл' напротив нужного друга.",
-        reply_markup=friends_payment_keyboard(game_id, friends, payments_by_participant_id),
+        (
+            "👥 <b>Оплата друзей</b>\n\n"
+            f"💰 К оплате: <b>{price} грн</b> с игрока\n"
+            "Выберите «💳 Карта» или «💸 Наличка» под нужным другом. Повторное нажатие отменяет отметку."
+        ),
+        reply_markup=friends_payment_keyboard(game_id, friends, payments_by_participant_id, price_per_player=price),
+        parse_mode="HTML",
     )
     return sent
 
@@ -391,7 +408,12 @@ async def on_my_chat_member(event: ChatMemberUpdated) -> None:
 
 
 @router.message(Command("start"))
-async def start(message: Message) -> None:
+async def start(message: Message, state: FSMContext | None = None) -> None:
+    if message.from_user:
+        PENDING_DURATION_INPUTS.pop(message.from_user.id, None)
+        PENDING_CARD_INPUTS.pop(message.from_user.id, None)
+    if state:
+        await state.clear()
     if await process_pending_private_action(message):
         return
 
@@ -739,7 +761,7 @@ async def edit_players(message: Message) -> None:
 
 
 @router.message(Command("payments"))
-async def payments(message: Message) -> None:
+async def payments(message: Message, state: FSMContext | None = None) -> None:
     if not is_admin(message.from_user.id):
         await message.reply("❌ Только админ.")
         return
@@ -749,13 +771,34 @@ async def payments(message: Message) -> None:
     if game.get("status") not in {"finished", "payment_collection"}:
         await message.reply("❌ Сначала завершите игру и отправьте фотоотчёт (/finish_game), после чего можно запускать сбор оплат.")
         return
+    from app.bot.keyboards import verify_roster_keyboard
+    db = get_db()
     game_id = str(game["_id"])
-    hourly_rate = game.get("hourly_rate", 600)
+    cursor = db.participants.find({
+        "game_id": ObjectId(game_id),
+        "status": {"$in": ["confirmed", "reserve"]},
+    }).sort("position", 1)
+    all_participants = [p async for p in cursor]
+    if not all_participants:
+        await message.reply("❌ Нет участников для сбора оплат.")
+        return
+    default_excluded = {str(p["_id"]) for p in all_participants if p.get("status") == "reserve"}
+    PENDING_DURATION_INPUTS.pop(message.from_user.id, None)
+    PENDING_CARD_INPUTS.pop(message.from_user.id, None)
+    if state:
+        await state.clear()
+    PENDING_ROSTER_VERIFICATIONS[message.from_user.id] = {
+        "game_id": game_id,
+        "excluded_ids": set(default_excluded),
+    }
     sent = await send_private_message(
         message.bot,
         message.from_user.id,
-        "⏱ <b>Сколько времени играли?</b>\n\nСтоимость аренды поля будет поделена поровну между игроками основы.",
-        reply_markup=payment_duration_keyboard(game_id, hourly_rate),
+        "👥 <b>Проверка состава перед расчетом</b>\n\n"
+        "Отметьте тех, кто <b>не играл</b> (нажмите на игрока, чтобы исключить).\n"
+        "Резервисты по умолчанию исключены. Нажмите, если кто-то из резерва играл.\n"
+        "Сумма аренды поля будет поделена поровну только между отмеченными ✅.",
+        reply_markup=verify_roster_keyboard(game_id, all_participants, default_excluded),
         parse_mode="HTML",
     )
     if not sent:
@@ -811,7 +854,7 @@ async def execute_start_payments(
     if not game:
         return
     hourly_rate = game.get("hourly_rate", 600)
-    total_cost = int((minutes / 60) * hourly_rate)
+    total_cost = round((minutes / 60) * hourly_rate)
     participants_repo = ParticipantRepository(db)
     res_list = participants_repo.list_by_game(game_id)
     raw_participants = (await res_list) if hasattr(res_list, "__await__") else res_list
@@ -840,6 +883,7 @@ async def execute_start_payments(
             "duration_minutes": minutes,
             "total_cost": total_cost,
             "price": per_player,
+            "all_paid_notified": False,
             "payment_details": {
                 "card_number": card_number.strip(),
                 "recipient": recipient.strip(),
@@ -887,87 +931,6 @@ async def execute_start_payments(
         await edit_message_fn(msg_text, markup)
     if callback:
         await callback.answer("Сбор оплат запущен!")
-
-
-async def execute_cash_close_game(
-    bot,
-    game_id: str,
-    minutes: int,
-    edit_message_fn=None,
-    callback=None,
-    excluded_participant_ids: set[str] | None = None,
-) -> None:
-    db = get_db()
-    game_repo = GameRepository(db)
-    game = await game_repo.get(game_id)
-    if not game:
-        return
-    hourly_rate = game.get("hourly_rate", 600)
-    total_cost = int((minutes / 60) * hourly_rate)
-    participants_repo = ParticipantRepository(db)
-    res_list = participants_repo.list_by_game(game_id)
-    raw_participants = (await res_list) if hasattr(res_list, "__await__") else res_list
-    participants = [p for p in (raw_participants or []) if p.get("status") in ("confirmed", "reserve")]
-    if not participants:
-        res_cnt = participants_repo.count_confirmed(game_id)
-        cnt = (await res_cnt) if hasattr(res_cnt, "__await__") else res_cnt
-        playing_count = cnt or 1
-        excluded_set = set()
-    elif excluded_participant_ids:
-        excluded_set = set(str(pid) for pid in excluded_participant_ids)
-        playing_count = len([p for p in participants if str(p["_id"]) not in excluded_set])
-        if playing_count <= 0:
-            playing_count = len(participants)
-    else:
-        excluded_set = set()
-        playing_count = len(participants)
-
-    import math
-    per_player = math.ceil(total_cost / playing_count) if playing_count > 0 else 0
-
-    now = datetime.now(timezone.utc)
-    await db.games.update_one(
-        {"_id": ObjectId(game_id)},
-        {"$set": {
-            "status": "closed",
-            "closed_at": now,
-            "duration_minutes": minutes,
-            "total_cost": total_cost,
-            "price": per_player,
-            "payment_method": "cash",
-            "updated_at": now,
-        }}
-    )
-
-    pay_repo = PaymentRepository(db)
-    await pay_repo.record_cash_payments(game_id, per_player, excluded_participant_ids=excluded_set)
-    fresh = await game_repo.get(game_id)
-    await update_game_message(bot, fresh)
-    try:
-        from app.api.sync import trigger_sync
-        trigger_sync(game_id)
-    except Exception:
-        pass
-
-    duration_hours = round(minutes / 60, 1)
-    if duration_hours.is_integer():
-        duration_hours = int(duration_hours)
-
-    excluded_str = f" (не играли: {len(excluded_set)})" if excluded_set else ""
-    msg_text = (
-        f"✅ <b>Игра закрыта (оплата наличными)!</b>\n\n"
-        f"⏱️ Длительность: <b>{duration_hours} ч</b> ({minutes} мин)\n"
-        f"💰 Аренда поля: <b>{total_cost} грн</b>\n"
-        f"🏃 Играло: <b>{playing_count} чел</b>{excluded_str}\n"
-        f"💵 С каждого: <b>{per_player} грн</b>\n\n"
-        f"Карточки игры во всех группах обновлены."
-    )
-    if edit_message_fn:
-        from app.bot.keyboards import admin_game_keyboard
-        markup = admin_game_keyboard(game_id, friends_allowed=fresh.get("friends_allowed", False), status=fresh.get("status"))
-        await edit_message_fn(msg_text, markup)
-    if callback:
-        await callback.answer("Игра закрыта (оплачено наличными) ✅")
 
 
 @router.callback_query(F.data.startswith("admin:"))
@@ -1043,6 +1006,8 @@ async def admin_callback(callback: CallbackQuery, state: FSMContext) -> None:
         await callback.message.edit_text(text, reply_markup=markup, parse_mode="HTML")
 
     if action == "settings":
+        PENDING_DURATION_INPUTS.pop(callback.from_user.id, None)
+        PENDING_CARD_INPUTS.pop(callback.from_user.id, None)
         await state.clear()
         await show_or_refresh_admin_message(force_new=False)
         await callback.answer()
@@ -1060,7 +1025,7 @@ async def admin_callback(callback: CallbackQuery, state: FSMContext) -> None:
         linked_messages = list(fresh.get("messages", []))
         linked_ids = {m["chat_id"] for m in linked_messages}
         participants = await ParticipantRepository(db).list_by_game(game_id)
-        payments = await PaymentRepository(db).list_by_game(game_id) if fresh.get("status") == "payment_collection" else []
+        payments = await PaymentRepository(db).list_by_game(game_id) if fresh.get("status") in ("payment_collection", "closed") else []
         markup = game_keyboard(
             game_id,
             fresh.get("friends_allowed", False),
@@ -1137,7 +1102,7 @@ async def admin_callback(callback: CallbackQuery, state: FSMContext) -> None:
         chat_title = next((c.get("title", str(target_chat_id)) for c in chats if c["chat_id"] == target_chat_id), "Группа")
         fresh = await game_repo.get(game_id)
         participants = await ParticipantRepository(db).list_by_game(game_id)
-        payments = await PaymentRepository(db).list_by_game(game_id) if fresh.get("status") == "payment_collection" else []
+        payments = await PaymentRepository(db).list_by_game(game_id) if fresh.get("status") in ("payment_collection", "closed") else []
         try:
             sent = await send_game_message(
                 callback.bot,
@@ -1168,7 +1133,7 @@ async def admin_callback(callback: CallbackQuery, state: FSMContext) -> None:
         chat_title = next((c.get("title", str(target_chat_id)) for c in chats if c["chat_id"] == target_chat_id), "Группа")
         fresh = await game_repo.get(game_id)
         participants = await ParticipantRepository(db).list_by_game(game_id)
-        payments = await PaymentRepository(db).list_by_game(game_id) if fresh.get("status") == "payment_collection" else []
+        payments = await PaymentRepository(db).list_by_game(game_id) if fresh.get("status") in ("payment_collection", "closed") else []
 
         old_entries = [m for m in fresh.get("messages", []) if m["chat_id"] == target_chat_id]
         try:
@@ -1301,6 +1266,10 @@ async def admin_callback(callback: CallbackQuery, state: FSMContext) -> None:
 
     if action == "confirm_payments":
         from app.bot.keyboards import verify_roster_keyboard
+        PENDING_DURATION_INPUTS.pop(callback.from_user.id, None)
+        PENDING_CARD_INPUTS.pop(callback.from_user.id, None)
+        if state:
+            await state.clear()
         cursor = db.participants.find({
             "game_id": ObjectId(game_id),
             "status": {"$in": ["confirmed", "reserve"]},
@@ -1312,45 +1281,15 @@ async def admin_callback(callback: CallbackQuery, state: FSMContext) -> None:
 
         default_excluded = {str(p["_id"]) for p in all_participants if p.get("status") == "reserve"}
         existing_data = PENDING_ROSTER_VERIFICATIONS.get(callback.from_user.id)
-        if not existing_data or existing_data.get("game_id") != game_id or existing_data.get("is_cash"):
+        if not existing_data or existing_data.get("game_id") != game_id:
             PENDING_ROSTER_VERIFICATIONS[callback.from_user.id] = {
                 "game_id": game_id,
                 "excluded_ids": set(default_excluded),
-                "is_cash": False,
             }
 
         excluded_ids = PENDING_ROSTER_VERIFICATIONS[callback.from_user.id]["excluded_ids"]
         await edit_admin_message(
             "👥 <b>Проверка состава перед расчетом</b>\n\n"
-            "Отметьте тех, кто <b>не играл</b> (нажмите на игрока, чтобы исключить).\n"
-            "Резервисты по умолчанию исключены. Нажмите, если кто-то из резерва играл.\n"
-            "Сумма аренды поля будет поделена поровну только между отмеченными ✅.",
-            verify_roster_keyboard(game_id, all_participants, excluded_ids),
-        )
-        await callback.answer()
-        return
-
-    if action == "confirm_cash_payments":
-        from app.bot.keyboards import verify_roster_keyboard
-        cursor = db.participants.find({
-            "game_id": ObjectId(game_id),
-            "status": {"$in": ["confirmed", "reserve"]},
-        }).sort("position", 1)
-        all_participants = [p async for p in cursor]
-        if not all_participants:
-            await callback.answer("Нет участников для расчета", show_alert=True)
-            return
-
-        default_excluded = {str(p["_id"]) for p in all_participants if p.get("status") == "reserve"}
-        PENDING_ROSTER_VERIFICATIONS[callback.from_user.id] = {
-            "game_id": game_id,
-            "excluded_ids": set(default_excluded),
-            "is_cash": True,
-        }
-
-        excluded_ids = PENDING_ROSTER_VERIFICATIONS[callback.from_user.id]["excluded_ids"]
-        await edit_admin_message(
-            "👥 <b>Проверка состава (оплата наличными)</b>\n\n"
             "Отметьте тех, кто <b>не играл</b> (нажмите на игрока, чтобы исключить).\n"
             "Резервисты по умолчанию исключены. Нажмите, если кто-то из резерва играл.\n"
             "Сумма аренды поля будет поделена поровну только между отмеченными ✅.",
@@ -1370,57 +1309,39 @@ async def admin_callback(callback: CallbackQuery, state: FSMContext) -> None:
         total_count = len(all_participants)
         roster_data = PENDING_ROSTER_VERIFICATIONS.get(callback.from_user.id, {})
         excluded_ids = roster_data.get("excluded_ids", set())
-        is_cash = roster_data.get("is_cash", False)
         playing_count = total_count - len(excluded_ids)
         if playing_count <= 0:
             await callback.answer("Все игроки исключены! Отметьте хотя бы одного игравшего.", show_alert=True)
             return
 
         hourly_rate = game.get("hourly_rate", 600)
+        default_duration = game.get("duration_minutes", 90)
         excluded_note = f" (не играли: {len(excluded_ids)})" if excluded_ids else ""
-        back_action = "confirm_cash_payments" if is_cash else "confirm_payments"
-        title_prefix = "💵 <b>Оплата наличными</b>\n\n" if is_cash else ""
+        PENDING_CARD_INPUTS.pop(callback.from_user.id, None)
+        PENDING_DURATION_INPUTS[callback.from_user.id] = {
+            "game_id": game_id,
+            "admin_message_id": callback.message.message_id if callback.message else None,
+        }
+        if state:
+            await state.set_state(AdminPaymentDurationState.waiting_duration)
+            await state.update_data(game_id=game_id)
         await edit_admin_message(
-            f"{title_prefix}⏱ <b>Сколько времени играли?</b>\n\n"
+            f"⏱ <b>Сколько минут играли?</b>\n\n"
             f"Состав: <b>{playing_count} чел</b>{excluded_note}\n"
-            f"Стоимость аренды поля будет поделена поровну между игравшими.",
-            payment_duration_keyboard(game_id, hourly_rate, back_action=back_action),
-        )
-        await callback.answer()
-        return
-
-    if action.startswith("paydur:"):
-        minutes = int(action.split(":", 1)[1])
-        roster_data = PENDING_ROSTER_VERIFICATIONS.get(callback.from_user.id, {})
-        if roster_data.get("is_cash"):
-            excluded_ids = roster_data.get("excluded_ids", set())
-            await execute_cash_close_game(
-                callback.bot,
-                game_id,
-                minutes,
-                edit_message_fn=edit_admin_message,
-                callback=callback,
-                excluded_participant_ids=excluded_ids,
-            )
-            return
-
-        settings_repo = SettingsRepository(db)
-        card_details = await settings_repo.get_default_payment_details()
-        card_num = card_details.get("card_number") or "не указана"
-        rec = card_details.get("recipient") or ""
-        rec_str = f" ({html.escape(rec)})" if rec else ""
-        await edit_admin_message(
-            f"⏱️ Длительность: <b>{minutes} мин</b>\n\n"
-            f"💳 <b>Реквизиты для оплаты:</b>\n"
-            f"Номер: <code>{html.escape(card_num)}</code>{rec_str}\n\n"
-            f"Использовать эту карту или ввести другую?",
-            card_confirmation_keyboard(game_id, minutes),
+            f"Ставка: <b>{hourly_rate} грн/час</b>\n"
+            f"Плановая длительность: <b>{default_duration} мин</b>\n\n"
+            f"Введите фактическую длительность в минутах (например: <code>90</code>, <code>105</code>, <code>120</code>):",
+            payment_duration_input_keyboard(game_id),
         )
         await callback.answer()
         return
 
     if action.startswith("card_keep:"):
         minutes = int(action.split(":", 1)[1])
+        PENDING_DURATION_INPUTS.pop(callback.from_user.id, None)
+        PENDING_CARD_INPUTS.pop(callback.from_user.id, None)
+        if state:
+            await state.clear()
         settings_repo = SettingsRepository(db)
         card_details = await settings_repo.get_default_payment_details()
         excluded_ids = PENDING_ROSTER_VERIFICATIONS.get(callback.from_user.id, {}).get("excluded_ids", set())
@@ -1439,6 +1360,7 @@ async def admin_callback(callback: CallbackQuery, state: FSMContext) -> None:
 
     if action.startswith("card_edit:"):
         minutes = int(action.split(":", 1)[1])
+        PENDING_DURATION_INPUTS.pop(callback.from_user.id, None)
         excluded_ids = PENDING_ROSTER_VERIFICATIONS.get(callback.from_user.id, {}).get("excluded_ids", set())
         PENDING_CARD_INPUTS[callback.from_user.id] = {
             "game_id": game_id,
@@ -2167,6 +2089,65 @@ async def admin_edit_location_text(message: Message, state: FSMContext) -> None:
     await _apply_location_update(message, state, loc)
 
 
+@router.message(AdminPaymentDurationState.waiting_duration)
+@router.message(F.chat.type == "private", lambda message: message.from_user and message.from_user.id in PENDING_DURATION_INPUTS)
+async def admin_payment_duration_input(message: Message, state: FSMContext) -> None:
+    if not is_admin(message.from_user.id):
+        if state:
+            await state.clear()
+        PENDING_DURATION_INPUTS.pop(message.from_user.id, None)
+        return
+    data = PENDING_DURATION_INPUTS.get(message.from_user.id) or {}
+    if not data and state:
+        data = await state.get_data() or {}
+    game_id = data.get("game_id")
+    if not game_id:
+        if state:
+            await state.clear()
+        PENDING_DURATION_INPUTS.pop(message.from_user.id, None)
+        return
+
+    raw = (message.text or "").strip()
+    try:
+        minutes = int(raw)
+        if minutes < 1 or minutes > 600:
+            raise ValueError
+    except ValueError:
+        await message.answer(
+            "❌ Введите целое число минут от 1 до 600 (например, 90 или 105).",
+            reply_markup=payment_duration_input_keyboard(game_id),
+        )
+        return
+
+    PENDING_DURATION_INPUTS.pop(message.from_user.id, None)
+    if state:
+        await state.clear()
+
+    db = get_db()
+    game_repo = GameRepository(db)
+    game = await game_repo.get(game_id)
+    if not game:
+        await message.answer("Игра не найдена.")
+        return
+
+    hourly_rate = game.get("hourly_rate", 600)
+    total_cost = round((minutes / 60) * hourly_rate)
+
+    settings_repo = SettingsRepository(db)
+    card_details = await settings_repo.get_default_payment_details()
+    card_num = card_details.get("card_number") or "не указана"
+    rec = card_details.get("recipient") or ""
+    rec_str = f" ({html.escape(rec)})" if rec else ""
+    await message.answer(
+        f"⏱️ Длительность: <b>{minutes} мин</b> (аренда: <b>{total_cost} грн</b>)\n\n"
+        f"💳 <b>Реквизиты для оплаты:</b>\n"
+        f"Номер: <code>{html.escape(card_num)}</code>{rec_str}\n\n"
+        f"Использовать эту карту или ввести другую?",
+        reply_markup=card_confirmation_keyboard(game_id, minutes),
+        parse_mode="HTML",
+    )
+
+
 @router.message(AdminCardState.waiting_card)
 @router.message(F.chat.type == "private", lambda message: message.from_user.id in PENDING_CARD_INPUTS)
 async def admin_card_input(message: Message, state: FSMContext) -> None:
@@ -2270,15 +2251,28 @@ async def check_and_notify_all_paid(bot, game_id: str) -> None:
         return
     pay_repo = PaymentRepository(db)
     payments = await pay_repo.list_by_game(game_id)
-    pay_map = {str(p["participant_id"]): p.get("status", "pending") for p in payments}
+    pay_by_pid = {str(p["participant_id"]): p for p in payments}
 
+    fallback_price = game.get("price", 0)
     paid_count = 0
+    card_total = 0
+    cash_total = 0
+    other_total = 0
     for p in all_parts:
-        st = pay_map.get(str(p["_id"]), "pending")
+        pay = pay_by_pid.get(str(p["_id"]))
+        st = pay.get("status", "pending") if pay else "pending"
         if st == "pending":
             return
         if st == "paid":
             paid_count += 1
+            amount = pay.get("amount") if (pay and pay.get("amount") is not None) else fallback_price
+            method = pay.get("payment_method") if pay else None
+            if method == "card":
+                card_total += amount
+            elif method == "cash":
+                cash_total += amount
+            else:
+                other_total += amount
     if paid_count == 0:
         return
 
@@ -2286,14 +2280,26 @@ async def check_and_notify_all_paid(bot, game_id: str) -> None:
         admin_id = game.get("created_by")
         if admin_id:
             title = game.get("title", "Футбол")
+            collected_str = format_collected_summary(card_total, cash_total, other_total)
             text = (
                 f"🎉 <b>Все игроки отметили оплату матча «{html.escape(title)}»!</b>\n\n"
-                "Проверьте выписку по карте и завершите сбор оплат."
+                f"💰 Собрано: <b>{collected_str}</b>\n"
+                "Проверьте поступления на карту и наличные, затем завершите сбор оплат."
             )
             kb = InlineKeyboardMarkup(inline_keyboard=[
                 [InlineKeyboardButton(text="✅ Завершить сбор оплат", callback_data=f"admin:{game_id}:do_close_payments")]
             ])
             await send_private_message(bot, admin_id, text, reply_markup=kb, parse_mode="HTML")
+
+
+def _payment_toggle_toast(result: dict) -> str:
+    action = result.get("action")
+    method = result.get("payment_method")
+    if action == "cancelled":
+        return "↩️ Отметка оплаты снята"
+    if action == "switched":
+        return "💳 Способ оплаты изменён на карту" if method == "card" else "💸 Способ оплаты изменён на наличные"
+    return "💳 Оплата картой отмечена" if method == "card" else "💸 Оплата наличными отмечена"
 
 
 @router.callback_query(F.data.startswith("pay:"))
@@ -2324,41 +2330,40 @@ async def payment_callback(callback: CallbackQuery) -> None:
         await callback.answer("Открыл оплату друзей в личке")
         return
 
-    if action == "paid":
-        participant = await db.participants.find_one({
-            "game_id": ObjectId(game_id),
-            "telegram_id": callback.from_user.id,
-            "type": "player",
-            "status": {"$in": ["confirmed", "reserve"]},
-        })
-        if not participant:
-            await callback.answer("Ты не найден в составе этой игры", show_alert=True)
-            return
-
-        existing_pay = await db.payments.find_one({
-            "game_id": ObjectId(game_id),
-            "participant_id": participant["_id"],
-        })
-        if existing_pay and existing_pay.get("status") == "not_played":
-            await callback.answer("Ты отмечен организатором как не игравший, оплата не требуется.", show_alert=True)
-            return
-
-        ok = await pay_repo.mark_paid_by_user(game_id, callback.from_user.id)
-        if not ok:
-            await callback.answer("Не удалось отметить оплату", show_alert=True)
-            return
-        answer_text = "✅ Оплата отмечена"
-    elif action == "not_played":
+    if action == "not_played":
         await callback.answer("Статус «Не играл» выставляет только организатор.", show_alert=True)
         return
-    else:
+
+    method_map = {"card": "card", "cash": "cash", "paid": "card"}
+    payment_method = method_map.get(action)
+    if not payment_method:
         await callback.answer("Неизвестное действие", show_alert=True)
         return
 
+    res = await pay_repo.toggle_payment_by_user(game_id, callback.from_user.id, payment_method)
+    if not res.get("ok"):
+        reason = res.get("reason")
+        if reason == "not_played":
+            await callback.answer("Оплата не требуется: организатор отметил как «не играл».", show_alert=True)
+        elif reason == "not_found":
+            await callback.answer("Ты не найден в составе этой игры", show_alert=True)
+        else:
+            await callback.answer("Не удалось обновить оплату", show_alert=True)
+        return
+
+    if res.get("action") == "cancelled":
+        await game_repo.reset_all_paid_notified(game_id)
+
     game = await game_repo.get(game_id)
     await update_game_message(callback.bot, game)
-    await callback.answer(answer_text)
-    await check_and_notify_all_paid(callback.bot, game_id)
+    try:
+        from app.api.sync import trigger_sync
+        trigger_sync(game_id)
+    except Exception:
+        pass
+    await callback.answer(_payment_toggle_toast(res))
+    if res.get("status") == "paid":
+        await check_and_notify_all_paid(callback.bot, game_id)
 
 
 @router.callback_query(F.data.startswith("pfc:"))
@@ -2383,9 +2388,13 @@ async def friend_payment_callback(callback: CallbackQuery) -> None:
         return
 
     _, participant_id, short_action = parts
-    action_map = {"p": "paid", "n": "not_played"}
-    action = action_map.get(short_action)
-    if not action:
+    if short_action == "n":
+        await callback.answer("Статус «Не играл» выставляет только организатор.", show_alert=True)
+        return
+
+    method_map = {"c": "card", "h": "cash", "p": "card"}
+    payment_method = method_map.get(short_action)
+    if not payment_method:
         await callback.answer("Некорректное действие", show_alert=True)
         return
 
@@ -2403,40 +2412,47 @@ async def friend_payment_callback(callback: CallbackQuery) -> None:
         await callback.answer("Сбор оплат еще не начат", show_alert=True)
         return
 
-    existing_friend_pay = await db.payments.find_one({
-        "game_id": ObjectId(game_id),
-        "participant_id": ObjectId(participant_id),
-    })
-    if not is_admin(callback.from_user.id) and existing_friend_pay and existing_friend_pay.get("status") == "not_played":
-        await callback.answer("Друг отмечен организатором как не игравший, оплата не требуется.", show_alert=True)
-        return
-
-    ok = await pay_repo.mark_by_participant_id(
+    res = await pay_repo.toggle_payment_method(
         game_id,
         participant_id,
-        action,
+        payment_method,
         callback.from_user.id,
         is_admin=is_admin(callback.from_user.id),
     )
-    if not ok:
-        await callback.answer("Не могу изменить оплату этого друга", show_alert=True)
+    if not res.get("ok"):
+        reason = res.get("reason")
+        if reason == "not_played":
+            await callback.answer("Оплата не требуется: организатор отметил как «не играл».", show_alert=True)
+        else:
+            await callback.answer("Не могу изменить оплату этого друга", show_alert=True)
         return
+
+    if res.get("action") == "cancelled":
+        await game_repo.reset_all_paid_notified(game_id)
 
     game = await game_repo.get(game_id)
     await update_game_message(callback.bot, game)
+    try:
+        from app.api.sync import trigger_sync
+        trigger_sync(game_id)
+    except Exception:
+        pass
 
     friends = await participants_repo.list_friends_by_user(game_id, callback.from_user.id)
     friends = [friend for friend in friends if friend.get("status") in ("confirmed", "reserve")]
     payments = await pay_repo.list_by_game(game_id)
     payments_by_participant_id = {str(payment["participant_id"]): payment for payment in payments}
+    price = game.get("price", 0) if game else 0
     try:
         await callback.message.edit_reply_markup(
-            reply_markup=friends_payment_keyboard(game_id, friends, payments_by_participant_id)
+            reply_markup=friends_payment_keyboard(
+                game_id, friends, payments_by_participant_id, price_per_player=price
+            )
         )
     except TelegramBadRequest:
         pass
-    await callback.answer("Оплата друга обновлена")
-    if action == "paid":
+    await callback.answer(_payment_toggle_toast(res))
+    if res.get("status") == "paid":
         await check_and_notify_all_paid(callback.bot, game_id)
 
 
