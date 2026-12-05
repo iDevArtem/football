@@ -47,7 +47,6 @@ from app.services.activity_notifications import (
 from app.services.render import (
     format_collected_summary,
     format_game_message,
-    format_payments_message,
 )
 from app.services.rich_message import (
     send_game_message,
@@ -1408,16 +1407,6 @@ async def admin_callback(callback: CallbackQuery, state: FSMContext) -> None:
         await callback.answer("Запись открыта")
         return
 
-    if action == "do_payments":
-        pay_repo = PaymentRepository(db)
-        await pay_repo.ensure_for_game(game_id, game["price"])
-        await game_repo.set_status(game_id, "payment_collection")
-        game = await game_repo.get(game_id)
-        await update_game_message(callback.bot, game)
-        await show_or_refresh_admin_message()
-        await callback.answer("Сбор оплат начат")
-        return
-
     if action == "do_cancel":
         await game_repo.cancel_game(game_id, "отменено админом")
         game = await game_repo.get(game_id)
@@ -2221,9 +2210,8 @@ async def toggle_roster_verification(callback: CallbackQuery) -> None:
     all_participants = [p async for p in cursor]
 
     from app.bot.keyboards import verify_roster_keyboard
-    title_text = "👥 <b>Проверка состава (оплата наличными)</b>\n\n" if data.get("is_cash") else "👥 <b>Проверка состава перед расчетом</b>\n\n"
     text = (
-        title_text +
+        "👥 <b>Проверка состава перед расчетом</b>\n\n"
         "Отметьте тех, кто <b>не играл</b> (нажмите на игрока, чтобы исключить).\n"
         "Резервисты по умолчанию исключены. Нажмите, если кто-то из резерва играл.\n"
         "Сумма аренды поля будет поделена поровну только между отмеченными ✅."

@@ -1,6 +1,5 @@
 // frontend/src/components/RosterList.tsx
 import React from "react";
-import { User, Users, CheckCircle2, Clock, XCircle } from "lucide-react";
 
 export interface Participant {
   id: string;

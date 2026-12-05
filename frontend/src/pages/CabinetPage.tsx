@@ -416,6 +416,7 @@ export function CabinetPage({ initialGameId }: CabinetPageProps) {
               recipient={game.payment_details?.recipient}
               myStatus={myParticipant?.payment_status || "pending"}
               myPaymentMethod={myParticipant?.payment_method}
+              canPaySelf={myParticipant?.status === "confirmed" || myParticipant?.status === "reserve"}
               participants={game.participants || []}
               onTogglePayment={handleTogglePayment}
               myFriends={myFriends.filter((f) => f.status === "confirmed" || f.status === "reserve")}

@@ -11,6 +11,7 @@ interface PaymentBoxProps {
   recipient?: string;
   myStatus: "paid" | "not_played" | "unpaid" | "pending";
   myPaymentMethod?: "card" | "cash" | null;
+  canPaySelf?: boolean;
   participants?: Participant[];
   onTogglePayment: (method: "card" | "cash") => Promise<void>;
   myFriends?: Participant[];
@@ -61,6 +62,7 @@ export function PaymentBox({
   recipient,
   myStatus,
   myPaymentMethod,
+  canPaySelf = true,
   participants = [],
   onTogglePayment,
   myFriends = [],
@@ -163,7 +165,12 @@ export function PaymentBox({
       )}
 
       {/* Action Buttons for User */}
-      {myStatus === "not_played" ? (
+      {!canPaySelf ? (
+        <div className="py-2.5 px-4 rounded-xl bg-slate-800/80 border border-slate-700 text-slate-400 text-xs text-center flex items-center justify-center gap-1.5">
+          <XCircle className="w-4 h-4 text-slate-500" />
+          <span>Вы не участвуете в этом матче (оплата не требуется)</span>
+        </div>
+      ) : myStatus === "not_played" ? (
         <div className="py-2.5 px-4 rounded-xl bg-slate-800/80 border border-slate-700 text-slate-400 text-xs text-center flex items-center justify-center gap-1.5">
           <XCircle className="w-4 h-4 text-slate-500" />
           <span>Вы отмечены организатором как «Не играл» (оплата не требуется)</span>

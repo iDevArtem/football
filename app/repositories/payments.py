@@ -60,6 +60,24 @@ class PaymentRepository:
                     upsert=True,
                 )
 
+    async def _get_game_price(self, game_id: str) -> int | None:
+        games_col = getattr(self.db, "games", None)
+        find_one = getattr(games_col, "find_one", None)
+        if not callable(find_one):
+            return None
+        res = find_one({"_id": ObjectId(game_id)})
+        if hasattr(res, "__await__"):
+            game = await res
+        elif isinstance(res, dict):
+            game = res
+        else:
+            return None
+        if isinstance(game, dict):
+            price = game.get("price")
+            if isinstance(price, (int, float)) and price > 0:
+                return int(price)
+        return None
+
     async def toggle_payment_method(
         self,
         game_id: str,
@@ -123,6 +141,10 @@ class PaymentRepository:
                 "confirmed_by_admin": is_admin,
                 "updated_at": now,
             }
+            if existing.get("status") == "not_played" or not existing.get("amount"):
+                restored_price = await self._get_game_price(game_id)
+                if restored_price is not None:
+                    set_fields["amount"] = restored_price
 
         result = await self.db.payments.update_one(
             {"game_id": ObjectId(game_id), "participant_id": participant["_id"]},
@@ -243,12 +265,24 @@ class PaymentRepository:
             "confirmed_by_admin": is_admin,
             "updated_at": datetime.now(timezone.utc),
         }
-        if status in {"pending", "not_played"}:
+        if status == "not_played":
             set_fields["payment_method"] = None
-        elif payment_method in {"card", "cash"}:
-            set_fields["payment_method"] = payment_method
-        elif status == "paid":
-            set_fields["payment_method"] = (existing.get("payment_method") if existing else None) or "card"
+            set_fields["amount"] = 0
+        elif status == "pending":
+            set_fields["payment_method"] = None
+            if not existing or existing.get("status") == "not_played" or not existing.get("amount"):
+                restored_price = await self._get_game_price(game_id)
+                if restored_price is not None:
+                    set_fields["amount"] = restored_price
+        else:
+            if payment_method in {"card", "cash"}:
+                set_fields["payment_method"] = payment_method
+            else:
+                set_fields["payment_method"] = (existing.get("payment_method") if existing else None) or "card"
+            if not existing or existing.get("status") == "not_played" or not existing.get("amount"):
+                restored_price = await self._get_game_price(game_id)
+                if restored_price is not None:
+                    set_fields["amount"] = restored_price
 
         result = await self.db.payments.update_one(
             {"game_id": ObjectId(game_id), "participant_id": participant["_id"]},

@@ -128,3 +128,89 @@ async def test_record_cash_payments_removed_and_reset_all_paid_notified():
         {"_id": ObjectId(gid)},
         {"$set": {"all_paid_notified": False}},
     )
+
+
+@pytest.mark.asyncio
+async def test_admin_override_from_not_played_restores_amount_from_game_price():
+    gid = str(ObjectId())
+    pid = ObjectId()
+    part = {"_id": pid, "game_id": ObjectId(gid), "telegram_id": 100, "type": "player", "status": "confirmed"}
+
+    # toggle_payment_method (admin): not_played (amount=0) -> paid restores amount=60
+    db = _make_repo_db(part, {"status": "not_played", "payment_method": None, "amount": 0})
+    db.games.find_one = AsyncMock(return_value={"_id": ObjectId(gid), "price": 60})
+    res = await PaymentRepository(db).toggle_payment_method(gid, str(pid), "cash", 999, is_admin=True)
+    assert res == {"ok": True, "action": "paid", "status": "paid", "payment_method": "cash"}
+    set_doc = db.payments.update_one.call_args[0][1]["$set"]
+    assert set_doc["amount"] == 60
+
+    # mark_by_participant_id (admin): not_played (amount=0) -> paid restores amount=60
+    db2 = _make_repo_db(part, {"status": "not_played", "payment_method": None, "amount": 0})
+    db2.games.find_one = AsyncMock(return_value={"_id": ObjectId(gid), "price": 60})
+    ok = await PaymentRepository(db2).mark_by_participant_id(
+        gid, str(pid), "paid", 999, is_admin=True, payment_method="card"
+    )
+    assert ok is True
+    assert db2.payments.update_one.call_args[0][1]["$set"]["amount"] == 60
+
+    # mark_by_participant_id (admin): paid (amount=60) -> not_played resets amount=0
+    db3 = _make_repo_db(part, {"status": "paid", "payment_method": "card", "amount": 60})
+    ok2 = await PaymentRepository(db3).mark_by_participant_id(gid, str(pid), "not_played", 999, is_admin=True)
+    assert ok2 is True
+    assert db3.payments.update_one.call_args[0][1]["$set"]["amount"] == 0
+    assert db3.payments.update_one.call_args[0][1]["$set"]["payment_method"] is None
+
+
+@pytest.mark.asyncio
+async def test_ensure_for_game_preserves_paid_method_and_resets_others():
+    gid = str(ObjectId())
+    p_paid, p_pending, p_excl = ObjectId(), ObjectId(), ObjectId()
+    participants = [
+        {"_id": p_paid, "status": "confirmed"},
+        {"_id": p_pending, "status": "confirmed"},
+        {"_id": p_excl, "status": "reserve"},
+    ]
+
+    class _AsyncIter:
+        def __init__(self, items):
+            self._it = iter(items)
+
+        def __aiter__(self):
+            return self
+
+        async def __anext__(self):
+            try:
+                return next(self._it)
+            except StopIteration:
+                raise StopAsyncIteration
+
+    existing_by_pid = {
+        p_paid: {"status": "paid", "payment_method": "cash", "amount": 50},
+        p_pending: {"status": "pending", "payment_method": "card", "amount": 50},
+        p_excl: None,
+    }
+
+    db = MagicMock()
+    db.participants.find = MagicMock(return_value=_AsyncIter(participants))
+    db.payments.find_one = AsyncMock(side_effect=lambda q: existing_by_pid[q["participant_id"]])
+    db.payments.update_one = AsyncMock()
+
+    await PaymentRepository(db).ensure_for_game(gid, amount=70, excluded_participant_ids={str(p_excl)})
+
+    assert db.payments.update_one.await_count == 3
+    calls = {call[0][0]["participant_id"]: call[0][1]["$set"] for call in db.payments.update_one.call_args_list}
+
+    # Already paid: amount updated, status and payment_method untouched (preserved)
+    assert calls[p_paid]["amount"] == 70
+    assert "status" not in calls[p_paid]
+    assert "payment_method" not in calls[p_paid]
+
+    # Pending: amount updated, status=pending, payment_method=None
+    assert calls[p_pending]["amount"] == 70
+    assert calls[p_pending]["status"] == "pending"
+    assert calls[p_pending]["payment_method"] is None
+
+    # Excluded: amount=0, status=not_played, payment_method=None
+    assert calls[p_excl]["amount"] == 0
+    assert calls[p_excl]["status"] == "not_played"
+    assert calls[p_excl]["payment_method"] is None
