@@ -217,8 +217,11 @@ class TestGameLocation(unittest.IsolatedAsyncioTestCase):
         })
         db.settings = MagicMock()
         db.settings.update_one = AsyncMock()
+        db.users = MagicMock()
+        db.users.update_one = AsyncMock()
 
         message = MagicMock()
+        message.from_user.id = 111
         message.bot = MagicMock()
         message.answer = AsyncMock()
 
@@ -227,7 +230,8 @@ class TestGameLocation(unittest.IsolatedAsyncioTestCase):
         state.clear = AsyncMock()
 
         from unittest.mock import patch
-        with patch("app.bot.handlers.get_db", return_value=db), \
+        with patch("app.bot.handlers.is_admin", return_value=True), \
+             patch("app.bot.handlers.get_db", return_value=db), \
              patch("app.bot.handlers.update_game_message", new_callable=AsyncMock) as mock_update:
             await _apply_location_update(message, state, {
                 "title": "Арена",
@@ -255,7 +259,7 @@ class TestGameLocation(unittest.IsolatedAsyncioTestCase):
         map_btns = [b for b in buttons if b.text == "📍 На карте"]
         self.assertEqual(len(map_btns), 0)
         settings_btns = [b for b in buttons if b.callback_data == "admin:64a8b79f2e3d4c5b6a7b8c9d:settings"]
-        self.assertEqual(len(settings_btns), 0)
+        self.assertEqual(len(settings_btns), 1)
 
     async def test_new_game_single_message_with_link_preview(self):
         from app.bot.handlers import new_game

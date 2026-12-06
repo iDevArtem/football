@@ -64,6 +64,10 @@ async def test_scheduler_auto_starts_due_games():
         bot = MagicMock()
         await check_and_start_due_games_job(bot)
 
-        repo_instance.set_status.assert_called_once_with(str(mock_game["_id"]), "game_started")
+        repo_instance.set_status.assert_called_once_with(
+            str(mock_game["_id"]),
+            "game_started",
+            allowed_from=["registration_open", "friends_allowed", "full", "registration_closed"],
+        )
         mock_update_msg.assert_called_once()
 

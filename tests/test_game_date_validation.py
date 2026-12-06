@@ -111,6 +111,7 @@ async def test_edit_date_accepts_future_date():
     message = MagicMock()
     message.from_user.id = 123
     message.chat.id = -100123
+    message.chat.type = "supergroup"
     message.text = "/edit_date 2099-01-01 19:00"
     message.answer = AsyncMock()
     message.bot = MagicMock()
@@ -123,7 +124,7 @@ async def test_edit_date_accepts_future_date():
          patch("app.bot.handlers.update_game_message", new_callable=AsyncMock), \
          patch("app.bot.handlers.delete_message_safely", new_callable=AsyncMock):
         game_repo = MagicMock()
-        game_repo.get_active_for_chat = AsyncMock(return_value=mock_game)
+        game_repo.get_manageable_for_chat_by_user = AsyncMock(return_value=mock_game)
         game_repo.get = AsyncMock(return_value=mock_game)
         game_repo.update_start_at = AsyncMock()
         mock_game_cls.return_value = game_repo

@@ -41,7 +41,7 @@ async def test_payment_callback_toggle_card_cancel_switch_and_legacy():
         pay_repo.toggle_payment_by_user.assert_awaited_with(game_id, user_id, "card")
         cb.answer.assert_awaited_with("💳 Оплата картой отмечена")
         mock_notify.assert_awaited_once()
-        mock_sync.assert_called_with(game_id)
+        mock_update.assert_awaited()
 
         # 2. Switch to cash
         mock_notify.reset_mock()

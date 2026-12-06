@@ -1,4 +1,5 @@
 import asyncio
+from collections import OrderedDict
 import html
 import inspect
 import logging
@@ -20,7 +21,8 @@ TERMINAL_ACTIVITY_STATUSES = {
     "cancelled",
 }
 
-_game_locks: dict[str, asyncio.Lock] = {}
+_game_locks: OrderedDict[str, asyncio.Lock] = OrderedDict()
+_MAX_GAME_LOCKS = 512
 
 
 def _get_game_lock(game_id: str) -> asyncio.Lock:
@@ -38,6 +40,13 @@ def _get_game_lock(game_id: str) -> asyncio.Lock:
     if lock is None:
         lock = asyncio.Lock()
         _game_locks[game_id] = lock
+        if len(_game_locks) > _MAX_GAME_LOCKS:
+            for key, existing in list(_game_locks.items()):
+                if not existing.locked():
+                    _game_locks.pop(key, None)
+                    break
+    else:
+        _game_locks.move_to_end(game_id)
     return lock
 
 
@@ -153,7 +162,10 @@ async def notify_roster_activity(
         return
 
     async with _get_game_lock(game_id):
-        database = db or get_db()
+        try:
+            database = db or get_db()
+        except RuntimeError:
+            return
         game_repo = GameRepository(database)
         game = await _maybe_await(game_repo.get(game_id))
         if not game or game.get("status") in TERMINAL_ACTIVITY_STATUSES:
@@ -238,13 +250,21 @@ async def clear_activity_notifications(
         return
 
     game_id = str(game["_id"]) if isinstance(game, dict) else str(game)
-    if isinstance(game, dict) and not game.get("activity_messages"):
-        return
 
     async with _get_game_lock(game_id):
-        database = db or get_db()
+        try:
+            database = db or get_db()
+        except RuntimeError:
+            return
         game_repo = GameRepository(database)
-        game_doc = game if isinstance(game, dict) else await _maybe_await(game_repo.get(game_id))
+        fresh_doc = None
+        try:
+            res = await _maybe_await(game_repo.get(game_id))
+            if isinstance(res, dict):
+                fresh_doc = res
+        except Exception:
+            fresh_doc = None
+        game_doc = fresh_doc if fresh_doc is not None else (game if isinstance(game, dict) else None)
         if not game_doc:
             return
 

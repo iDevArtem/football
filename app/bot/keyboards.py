@@ -1,4 +1,31 @@
-from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
+from datetime import datetime, timezone
+from zoneinfo import ZoneInfo
+
+from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup, SwitchInlineQueryChosenChat
+
+
+def _share_inline_button(game_id: str) -> InlineKeyboardButton:
+    """Build inline share button prompting user to choose a target chat."""
+    return InlineKeyboardButton(
+        text="📤 Поделиться в чат",
+        switch_inline_query_chosen_chat=SwitchInlineQueryChosenChat(
+            query=f"game_{game_id}",
+            allow_user_chats=True,
+            allow_group_chats=True,
+        ),
+    )
+
+
+def _person_label(person: dict) -> str:
+    """Format a user or participant dict into a concise display label."""
+    if person.get("display_name"):
+        return str(person["display_name"])
+    full = " ".join(p for p in [person.get("first_name"), person.get("last_name")] if p).strip()
+    if full:
+        return full
+    if person.get("username"):
+        return f"@{person['username']}"
+    return str(person.get("telegram_id", ""))
 
 
 def game_keyboard(
@@ -7,6 +34,9 @@ def game_keyboard(
     status: str = "registration_open",
     location: dict | None = None,
 ) -> InlineKeyboardMarkup | None:
+    if status in {"cancelled", "closed"}:
+        return None
+
     rows = []
 
     if status == "payment_collection":
@@ -28,33 +58,52 @@ def game_keyboard(
                 InlineKeyboardButton(text="➖ Отменить друга", callback_data=f"game:{game_id}:cancel_friend"),
             ])
 
-    if not rows:
-        return None
+    rows.append([InlineKeyboardButton(text="⚙️ Управление", callback_data=f"admin:{game_id}:settings")])
     return InlineKeyboardMarkup(inline_keyboard=rows)
 
 
-def admin_game_keyboard(game_id: str, *, friends_allowed: bool, status: str) -> InlineKeyboardMarkup | None:
+def admin_game_keyboard(
+    game_id: str,
+    *,
+    friends_allowed: bool,
+    status: str,
+    is_public: bool = False,
+    can_manage_orgs: bool = False,
+) -> InlineKeyboardMarkup | None:
     if status in {"cancelled", "closed"}:
         return None
 
+    share_btn = _share_inline_button(game_id)
+    visibility_text = "🌐 Открытый сбор" if is_public else "🔒 Приватная"
+    visibility_btn = InlineKeyboardButton(text=visibility_text, callback_data=f"admin:{game_id}:toggle_public")
+    orgs_btn = InlineKeyboardButton(text="👥 Организаторы", callback_data=f"admin:{game_id}:orgs")
+
     if status == "finished":
-        return InlineKeyboardMarkup(inline_keyboard=[
+        rows = [
             [InlineKeyboardButton(text="💳 Начать сбор оплат", callback_data=f"admin:{game_id}:confirm_payments")],
+            [share_btn],
             [InlineKeyboardButton(text="📢 Публикация в группах", callback_data=f"admin:{game_id}:broadcast_menu")],
-            [InlineKeyboardButton(text="❌ Отменить игру", callback_data=f"admin:{game_id}:confirm_cancel")],
-        ])
+        ]
+        if can_manage_orgs:
+            rows.append([orgs_btn])
+        rows.append([InlineKeyboardButton(text="❌ Отменить игру", callback_data=f"admin:{game_id}:confirm_cancel")])
+        return InlineKeyboardMarkup(inline_keyboard=rows)
 
     if status == "payment_collection":
-        return InlineKeyboardMarkup(inline_keyboard=[
+        rows = [
             [InlineKeyboardButton(text="✅ Завершить сбор оплат", callback_data=f"admin:{game_id}:confirm_close_payments")],
+            [share_btn],
             [InlineKeyboardButton(text="📢 Публикация в группах", callback_data=f"admin:{game_id}:broadcast_menu")],
-        ])
+        ]
+        if can_manage_orgs:
+            rows.append([orgs_btn])
+        return InlineKeyboardMarkup(inline_keyboard=rows)
 
     close_text = "🔓 Открыть запись" if status == "registration_closed" else "🔒 Закрыть запись"
     close_action = "confirm_open_registration" if status == "registration_closed" else "confirm_close_registration"
     friends_text = "👥 Закрыть друзей" if friends_allowed else "👥 Открыть друзей"
     friends_action = "close_friends" if friends_allowed else "open_friends"
-    
+
     rows = [
         [
             InlineKeyboardButton(text="📅 Дата", callback_data=f"admin:{game_id}:edit_date"),
@@ -72,6 +121,8 @@ def admin_game_keyboard(game_id: str, *, friends_allowed: bool, status: str) -> 
             InlineKeyboardButton(text="📍 Локация", callback_data=f"admin:{game_id}:edit_location"),
             InlineKeyboardButton(text="📢 Публикация в группах", callback_data=f"admin:{game_id}:broadcast_menu"),
         ],
+        [share_btn],
+        [visibility_btn, orgs_btn] if can_manage_orgs else [visibility_btn],
     ]
 
     if status != "game_started":
@@ -114,27 +165,98 @@ def card_confirmation_keyboard(game_id: str, duration_minutes: int) -> InlineKey
 
 
 def broadcast_groups_keyboard(game_id: str, chats: list[dict], linked_chat_ids: set[int]) -> InlineKeyboardMarkup:
-    has_linked = any(c["chat_id"] in linked_chat_ids for c in chats)
-    top_row = [
-        InlineKeyboardButton(text="📢 Опубликовать во всех", callback_data=f"admin:{game_id}:pub_all")
-    ]
-    if has_linked:
-        top_row.append(
-            InlineKeyboardButton(text="🔄 Переотправить во всех", callback_data=f"admin:{game_id}:repub_all")
-        )
-    rows = [top_row]
+    rows = [[_share_inline_button(game_id)]]
 
-    for chat in chats:
-        cid = chat["chat_id"]
-        title = chat.get("title", str(cid))
-        if cid in linked_chat_ids:
-            rows.append([
-                InlineKeyboardButton(text=f"✅ {title}", callback_data=f"admin:{game_id}:unpub:{cid}"),
-                InlineKeyboardButton(text="🔄 Вниз", callback_data=f"admin:{game_id}:repub:{cid}"),
-            ])
-        else:
-            rows.append([InlineKeyboardButton(text=f"➕ {title}", callback_data=f"admin:{game_id}:pub:{cid}")])
+    if chats:
+        has_linked = any(c["chat_id"] in linked_chat_ids for c in chats)
+        pub_row = [
+            InlineKeyboardButton(text="📢 Опубликовать во всех", callback_data=f"admin:{game_id}:pub_all")
+        ]
+        if has_linked:
+            pub_row.append(
+                InlineKeyboardButton(text="🔄 Переотправить во всех", callback_data=f"admin:{game_id}:repub_all")
+            )
+        rows.append(pub_row)
+
+        for chat in chats:
+            cid = chat["chat_id"]
+            title = chat.get("title", str(cid))
+            if cid in linked_chat_ids:
+                rows.append([
+                    InlineKeyboardButton(text=f"✅ {title}", callback_data=f"admin:{game_id}:unpub:{cid}"),
+                    InlineKeyboardButton(text="🔄 Вниз", callback_data=f"admin:{game_id}:repub:{cid}"),
+                ])
+            else:
+                rows.append([InlineKeyboardButton(text=f"➕ {title}", callback_data=f"admin:{game_id}:pub:{cid}")])
+
     rows.append([InlineKeyboardButton(text="⚙️ Меню игры", callback_data=f"admin:{game_id}:settings")])
+    return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+def organizers_menu_keyboard(
+    game_id: str,
+    co_organizers: list[dict],
+    candidates: list[dict],
+) -> InlineKeyboardMarkup:
+    """Build keyboard to remove/add co-organizers or start ownership transfer."""
+    rows = []
+    for co in co_organizers:
+        rows.append([
+            InlineKeyboardButton(
+                text=f"❌ {_person_label(co)}",
+                callback_data=f"or:{game_id}:{co['telegram_id']}",
+            )
+        ])
+    for cand in candidates:
+        rows.append([
+            InlineKeyboardButton(
+                text=f"➕ {_person_label(cand)}",
+                callback_data=f"oa:{game_id}:{cand['telegram_id']}",
+            )
+        ])
+    rows.append([InlineKeyboardButton(text="👑 Передать владение", callback_data=f"admin:{game_id}:transfer_menu")])
+    rows.append([InlineKeyboardButton(text="⬅️ Назад", callback_data=f"admin:{game_id}:settings")])
+    return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+def transfer_ownership_keyboard(game_id: str, candidates: list[dict]) -> InlineKeyboardMarkup:
+    """Build keyboard to select a new game owner from candidates."""
+    rows = [
+        [
+            InlineKeyboardButton(
+                text=f"👑 {_person_label(cand)}",
+                callback_data=f"ot:{game_id}:{cand['telegram_id']}",
+            )
+        ]
+        for cand in candidates
+    ]
+    rows.append([InlineKeyboardButton(text="⬅️ Назад", callback_data=f"admin:{game_id}:orgs")])
+    return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+def transfer_confirm_keyboard(game_id: str, target_telegram_id: int) -> InlineKeyboardMarkup:
+    """Build confirmation keyboard for transferring game ownership."""
+    return InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="👑 Да, передать владение", callback_data=f"oc:{game_id}:{target_telegram_id}")],
+        [InlineKeyboardButton(text="⬅️ Отмена", callback_data=f"admin:{game_id}:orgs")],
+    ])
+
+
+def my_games_keyboard(games: list[dict], timezone_name: str) -> InlineKeyboardMarkup:
+    """Build keyboard listing organizer's active games with local date/time."""
+    tz = ZoneInfo(timezone_name)
+    rows = []
+    for game in games:
+        gid = str(game.get("_id") or game.get("id"))
+        title = game.get("title", "Матч")
+        start_at = game.get("start_at")
+        if isinstance(start_at, datetime):
+            aware = start_at.replace(tzinfo=timezone.utc) if start_at.tzinfo is None else start_at
+            dt_str = aware.astimezone(tz).strftime("%d.%m %H:%M")
+            label = f"⚽ {dt_str} — {title}"
+        else:
+            label = f"⚽ {title}"
+        rows.append([InlineKeyboardButton(text=label, callback_data=f"admin:{gid}:settings")])
     return InlineKeyboardMarkup(inline_keyboard=rows)
 
 

@@ -23,7 +23,10 @@ async def test_close_game_sets_closed_status_and_closed_at():
     db.games.update_one.assert_called_once()
     call_args = db.games.update_one.call_args[0]
     filter_arg, update_arg = call_args[0], call_args[1]["$set"]
-    assert filter_arg == {"_id": ObjectId(game_id)}
+    assert filter_arg == {
+        "_id": ObjectId(game_id),
+        "status": {"$in": ["payment_collection", "finished", "closed"]},
+    }
     assert update_arg["status"] == "closed"
     assert "closed_at" in update_arg
     assert "updated_at" in update_arg

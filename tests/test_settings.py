@@ -19,6 +19,8 @@ def test_new_settings_fields():
 def test_settings_defaults(monkeypatch):
     monkeypatch.delenv("BOT_TOKEN", raising=False)
     monkeypatch.delenv("bot_token", raising=False)
+    monkeypatch.delenv("ADMIN_TELEGRAM_IDS", raising=False)
+    monkeypatch.delenv("admin_telegram_ids", raising=False)
     from app.config.settings import Settings
     s = Settings(_env_file="nonexistent")
     assert s.bot_token == ""

@@ -1,3 +1,5 @@
+import asyncio
+from html import escape
 import logging
 from typing import Any, Optional, Union
 
@@ -155,23 +157,26 @@ async def broadcast_media_report(
 
     caption = "📸 <b>Фотоотчет с матча</b>"
     if finish_note:
-        caption += f"\n\n{finish_note}"
+        clean_note = str(finish_note).strip()
+        if len(clean_note) > 900:
+            clean_note = clean_note[:899].rstrip() + "…"
+        caption += f"\n\n{escape(clean_note)}"
 
     is_single = len(media_items) == 1
     for cid in chat_ids:
-        try:
+        async def _send_once(target_cid: int) -> None:
             if is_single:
                 item = media_items[0]
                 if item.get("type") == "video":
                     await bot.send_video(
-                        chat_id=cid,
+                        chat_id=target_cid,
                         video=item["file_id"],
                         caption=caption,
                         parse_mode="HTML",
                     )
                 else:
                     await bot.send_photo(
-                        chat_id=cid,
+                        chat_id=target_cid,
                         photo=item["file_id"],
                         caption=caption,
                         parse_mode="HTML",
@@ -184,6 +189,17 @@ async def broadcast_media_report(
                         group.append(MediaClass(media=item["file_id"], caption=caption, parse_mode="HTML"))
                     else:
                         group.append(MediaClass(media=item["file_id"]))
-                await bot.send_media_group(chat_id=cid, media=group)
-        except (TelegramBadRequest, TelegramForbiddenError) as e:
+                await bot.send_media_group(chat_id=target_cid, media=group)
+
+        try:
+            await _send_once(cid)
+        except TelegramRetryAfter as e:
+            retry_after = min(float(getattr(e, "retry_after", 1) or 1), 10.0)
+            logger.warning("Rate limited sending media report to chat %s; retrying after %.1fs", cid, retry_after)
+            await asyncio.sleep(retry_after)
+            try:
+                await _send_once(cid)
+            except Exception as retry_exc:
+                logger.warning("Retry failed for media report to chat %s: %s", cid, retry_exc)
+        except (TelegramBadRequest, TelegramForbiddenError, Exception) as e:
             logger.warning("Failed to send media report to chat %s: %s", cid, e)

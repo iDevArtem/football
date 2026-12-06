@@ -142,6 +142,7 @@ async def test_api_add_and_remove_friend_updates_message():
         "status": "registration_open",
         "friends_allowed": True,
         "max_players": 15,
+        "is_public": True,
     }
 
     mock_db = MagicMock()
@@ -170,7 +171,7 @@ async def test_api_add_and_remove_friend_updates_message():
          patch("app.api.routers.games.GameRepository", return_value=mock_game_repo), \
          patch("app.api.routers.games.ParticipantRepository", return_value=mock_part_repo), \
          patch("app.api.routers.games.get_bot", return_value=mock_bot), \
-         patch("app.api.routers.games.update_game_message", mock_update_message):
+         patch("app.api.routers.games.trigger_sync") as mock_trigger_sync:
 
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
             # Add friend
@@ -179,14 +180,14 @@ async def test_api_add_and_remove_friend_updates_message():
             data = res.json()
             assert data["type"] == "friend"
             assert data["display_name"] == "Friend Bob"
-            mock_update_message.assert_called_once_with(mock_bot, mock_game)
+            mock_trigger_sync.assert_called_once_with(game_id)
 
             # Remove friend
-            mock_update_message.reset_mock()
+            mock_trigger_sync.reset_mock()
             res_del = await client.delete(f"/api/games/{game_id}/friends/{friend_part_id}", headers=headers)
             assert res_del.status_code == 200
             assert res_del.json()["status"] == "removed"
-            mock_update_message.assert_called_once_with(mock_bot, mock_game)
+            mock_trigger_sync.assert_called_once_with(game_id)
 
 
 @pytest.mark.asyncio
@@ -212,6 +213,7 @@ async def test_api_add_friend_fails_when_friends_not_allowed():
         "status": "registration_open",
         "friends_allowed": False,
         "max_players": 15,
+        "is_public": True,
     }
 
     mock_db = MagicMock()

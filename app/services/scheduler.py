@@ -1,9 +1,10 @@
+import logging
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from app.db.mongo import get_db
 from app.repositories.games import GameRepository
 from app.repositories.participants import ParticipantRepository
-from app.bot.keyboards import game_keyboard
-from app.services.render import format_game_message
+
+logger = logging.getLogger(__name__)
 
 
 async def open_friends_job(bot) -> None:
@@ -12,14 +13,21 @@ async def open_friends_job(bot) -> None:
     participant_repo = ParticipantRepository(db)
     games = await game_repo.games_to_open_friends()
     for game in games:
-        participants = await participant_repo.list_by_game(str(game["_id"]))
-        confirmed_count = len([p for p in participants if p["status"] == "confirmed"])
-        if confirmed_count >= game["max_players"]:
-            continue
-        await game_repo.open_friends(str(game["_id"]))
-        game = await game_repo.get(str(game["_id"]))
-        from app.bot.handlers import update_game_message
-        await update_game_message(bot, game)
+        g_id = str(game["_id"])
+        try:
+            participants = await participant_repo.list_by_game(g_id)
+            confirmed_count = len([p for p in participants if p["status"] == "confirmed"])
+            if confirmed_count >= game["max_players"]:
+                continue
+            opened = await game_repo.open_friends(g_id)
+            if opened is False:
+                continue
+            fresh_game = await game_repo.get(g_id)
+            if fresh_game:
+                from app.bot.handlers import update_game_message
+                await update_game_message(bot, fresh_game)
+        except Exception as exc:
+            logger.exception("open_friends_job failed for game %s: %s", g_id, exc)
 
 
 async def check_and_start_due_games_job(bot) -> None:
@@ -28,20 +36,41 @@ async def check_and_start_due_games_job(bot) -> None:
     games = await game_repo.games_to_auto_start()
     for game in games:
         g_id = str(game["_id"])
-        await game_repo.set_status(g_id, "game_started")
-        updated_game = await game_repo.get(g_id)
-        from app.bot.handlers import update_game_message
-        await update_game_message(bot, updated_game)
         try:
-            from app.api.sync import trigger_sync
-            trigger_sync(g_id)
-        except Exception:
-            pass
+            changed = await game_repo.set_status(
+                g_id,
+                "game_started",
+                allowed_from=["registration_open", "friends_allowed", "full", "registration_closed"],
+            )
+            if changed is False:
+                continue
+            updated_game = await game_repo.get(g_id)
+            if updated_game:
+                from app.bot.handlers import update_game_message
+                await update_game_message(bot, updated_game)
+        except Exception as exc:
+            logger.exception("check_and_start_due_games_job failed for game %s: %s", g_id, exc)
 
 
 def setup_scheduler(bot) -> AsyncIOScheduler:
     scheduler = AsyncIOScheduler()
-    scheduler.add_job(open_friends_job, "interval", minutes=5, args=[bot], max_instances=1)
-    scheduler.add_job(check_and_start_due_games_job, "interval", minutes=1, args=[bot], max_instances=1)
+    scheduler.add_job(
+        open_friends_job,
+        "interval",
+        minutes=5,
+        args=[bot],
+        max_instances=1,
+        coalesce=True,
+        misfire_grace_time=60,
+    )
+    scheduler.add_job(
+        check_and_start_due_games_job,
+        "interval",
+        minutes=1,
+        args=[bot],
+        max_instances=1,
+        coalesce=True,
+        misfire_grace_time=30,
+    )
     scheduler.start()
     return scheduler

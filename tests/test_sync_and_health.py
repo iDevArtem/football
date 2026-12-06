@@ -12,11 +12,23 @@ from app.bot.handlers import _update_single_message
 @pytest.mark.asyncio
 async def test_health_endpoint():
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        # Without initialized MongoDB -> 503 degraded
         res = await client.get("/api/health")
-        assert res.status_code == 200
+        assert res.status_code == 503
         data = res.json()
-        assert data["status"] == "ok"
-        assert data["app"] == "football_bot"
+        assert data["status"] == "degraded"
+        assert data["database"] == "disconnected"
+
+        # With healthy MongoDB ping -> 200 ok
+        mock_db = MagicMock()
+        mock_db.command = AsyncMock(return_value={"ok": 1})
+        with patch("app.db.mongo.get_db", return_value=mock_db):
+            res_ok = await client.get("/api/health")
+            assert res_ok.status_code == 200
+            data_ok = res_ok.json()
+            assert data_ok["status"] == "ok"
+            assert data_ok["app"] == "football_bot"
+            assert data_ok["database"] == "connected"
 
 
 @pytest.mark.asyncio

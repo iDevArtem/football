@@ -94,7 +94,10 @@ async def test_game_repo_finish_game():
     call_args = db.games.update_one.call_args[0]
     filter_arg, update_arg = call_args[0], call_args[1]["$set"]
 
-    assert filter_arg == {"_id": ObjectId(game_id)}
+    assert filter_arg == {
+        "_id": ObjectId(game_id),
+        "status": {"$nin": ["cancelled", "closed", "payment_collection"]},
+    }
     assert update_arg["status"] == "finished"
     assert update_arg["finish_note"] == "Счёт 4:2"
     assert update_arg["media_items"] == [{"type": "photo", "file_id": "photo_file_123"}]

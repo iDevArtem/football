@@ -125,6 +125,7 @@ async def test_player_cannot_join_or_leave_when_finished(app, player_token):
     mock_game = {
         "_id": ObjectId(game_id),
         "status": "finished",
+        "is_public": True,
     }
 
     with patch("app.api.routers.games.get_db"), \

@@ -1,5 +1,5 @@
 from fastapi import APIRouter, HTTPException, Depends, status
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 from typing import Optional
 
 from app.config.settings import get_settings, Settings
@@ -7,6 +7,7 @@ from app.db.mongo import get_db
 from app.repositories.users import UserRepository
 from app.api.auth import validate_init_data, validate_widget_data, create_access_token
 from app.api.dependencies import get_current_user
+from app.services.permissions import is_super_admin
 
 router = APIRouter(tags=["auth"])
 
@@ -15,10 +16,22 @@ class TMALoginRequest(BaseModel):
     init_data: str
 
 
+class TelegramWidgetAuthRequest(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    id: int | str
+    auth_date: int | str
+    hash: str
+    first_name: Optional[str] = ""
+    last_name: Optional[str] = None
+    username: Optional[str] = None
+    photo_url: Optional[str] = None
+
+
 class TelegramUserObj:
     def __init__(self, d: dict):
         self.id = int(d.get("id"))
-        self.first_name = d.get("first_name", "")
+        self.first_name = str(d.get("first_name") or "")
         self.last_name = d.get("last_name")
         self.username = d.get("username")
 
@@ -39,15 +52,18 @@ async def login_tma(
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=str(e))
 
     user_raw = validated.get("user")
-    if not user_raw or "id" not in user_raw:
+    if not isinstance(user_raw, dict) or "id" not in user_raw:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="No user data in initData")
 
-    tg_user = TelegramUserObj(user_raw)
+    try:
+        tg_user = TelegramUserObj(user_raw)
+    except (ValueError, TypeError):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid user data in initData")
     is_admin = tg_user.id in settings.admin_ids
 
     db = get_db()
     user_repo = UserRepository(db)
-    user_doc = await user_repo.upsert_from_telegram(tg_user, is_admin=is_admin)
+    await user_repo.upsert_from_telegram(tg_user, is_admin=is_admin)
 
     role = "admin" if is_admin else "player"
     payload = {
@@ -75,20 +91,27 @@ async def login_tma(
 
 @router.post("/widget")
 async def login_widget(
-    data: dict,
+    data: TelegramWidgetAuthRequest,
     settings: Settings = Depends(get_settings),
 ):
+    raw_data = data.model_dump(exclude_none=True)
     try:
-        validated = validate_widget_data(data, settings.bot_token)
+        validated = validate_widget_data(raw_data, settings.bot_token)
     except ValueError as e:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=str(e))
 
-    tg_user = TelegramUserObj(validated)
+    if "id" not in validated:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Missing user id")
+
+    try:
+        tg_user = TelegramUserObj(validated)
+    except (ValueError, TypeError):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid user data")
     is_admin = tg_user.id in settings.admin_ids
 
     db = get_db()
     user_repo = UserRepository(db)
-    user_doc = await user_repo.upsert_from_telegram(tg_user, is_admin=is_admin)
+    await user_repo.upsert_from_telegram(tg_user, is_admin=is_admin)
 
     role = "admin" if is_admin else "player"
     payload = {
@@ -116,16 +139,18 @@ async def login_widget(
 
 @router.get("/me")
 async def get_me(user: dict = Depends(get_current_user)):
-    if "last_name" not in user:
+    result = dict(user)
+    result["role"] = "admin" if is_super_admin(result["telegram_id"]) else "player"
+    if "last_name" not in result:
         try:
             db = get_db()
             user_repo = UserRepository(db)
-            user_doc = await user_repo.get_by_telegram_id(user["telegram_id"])
+            user_doc = await user_repo.get_by_telegram_id(result["telegram_id"])
             if user_doc:
-                user["last_name"] = user_doc.get("last_name")
+                result["last_name"] = user_doc.get("last_name")
         except Exception:
             pass
-    return user
+    return result
 
 
 @router.get("/config")

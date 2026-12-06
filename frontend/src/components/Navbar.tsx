@@ -1,7 +1,7 @@
 // frontend/src/components/Navbar.tsx
-import React, { useState } from "react";
 import { useAuth } from "../hooks/useAuth";
-import { LogIn, LogOut, Shield, User as UserIcon, Calendar, AppWindow } from "lucide-react";
+import { useTelegram } from "../hooks/useTelegram";
+import { LogIn, LogOut, Shield, Calendar, AppWindow } from "lucide-react";
 
 interface NavbarProps {
   currentTab: "schedule" | "cabinet";
@@ -9,22 +9,8 @@ interface NavbarProps {
 }
 
 export function Navbar({ currentTab, onTabChange }: NavbarProps) {
-  const { user, loading, logout, loginWithWidget } = useAuth();
-  const [showLoginModal, setShowLoginModal] = useState(false);
-
-  const handleDemoLogin = (role: "player" | "admin") => {
-    // For direct web testing if Telegram widget is blocked by browser/localhost
-    const mockId = role === "admin" ? 99999999 : 12345678;
-    loginWithWidget({
-      id: mockId,
-      first_name: role === "admin" ? "Организатор" : "Игрок Тест",
-      username: role === "admin" ? "admin_demo" : "player_demo",
-      auth_date: Math.floor(Date.now() / 1000),
-      hash: "demo",
-    }).catch(() => {
-      // Demo fallback if backend strictly requires hash
-    });
-  };
+  const { user, loading, logout } = useAuth();
+  const { isTma } = useTelegram();
 
   return (
     <header className="sticky top-0 z-50 bg-slate-900/90 backdrop-blur-md border-b border-slate-800">
@@ -37,7 +23,7 @@ export function Navbar({ currentTab, onTabChange }: NavbarProps) {
             <h1 className="font-bold text-base leading-tight tracking-tight text-white flex items-center gap-1.5">
               Футбол 5х5
             </h1>
-            <p className="text-xs text-slate-400">football.idev.wtf</p>
+            <p className="text-xs text-slate-400">Mini App</p>
           </div>
         </div>
 
@@ -80,13 +66,15 @@ export function Navbar({ currentTab, onTabChange }: NavbarProps) {
                 </p>
                 <p className="text-[10px] text-slate-400 uppercase tracking-wider">{user.role}</p>
               </div>
-              <button
-                onClick={logout}
-                title="Выйти"
-                className="p-2 rounded-xl bg-slate-800 text-slate-400 hover:text-red-400 hover:bg-slate-700/60 transition"
-              >
-                <LogOut className="w-4 h-4" />
-              </button>
+              {!isTma && (
+                <button
+                  onClick={logout}
+                  title="Выйти"
+                  className="p-2 rounded-xl bg-slate-800 text-slate-400 hover:text-red-400 hover:bg-slate-700/60 transition"
+                >
+                  <LogOut className="w-4 h-4" />
+                </button>
+              )}
             </div>
           ) : (
             <button

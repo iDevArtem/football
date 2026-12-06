@@ -150,6 +150,9 @@ async def test_toggle_roster_verification_callback():
     game_id = "6724123456789abcdef01234"
     p1_id = "6724123456789abcdef01235"
     db = MagicMock()
+    db.games.find_one = AsyncMock(
+        return_value={"_id": ObjectId(game_id), "status": "finished", "created_by": admin_id}
+    )
 
     async def async_cursor():
         yield {"_id": ObjectId(p1_id), "display_name": "Игрок 1", "status": "confirmed"}
@@ -161,6 +164,7 @@ async def test_toggle_roster_verification_callback():
     callback = MagicMock()
     callback.from_user.id = admin_id
     callback.data = f"vr:{game_id}:{p1_id}"
+    callback.inline_message_id = None
     callback.message = MagicMock()
     callback.message.edit_text = AsyncMock()
     callback.answer = AsyncMock()

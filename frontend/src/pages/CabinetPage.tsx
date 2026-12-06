@@ -1,93 +1,201 @@
 // frontend/src/pages/CabinetPage.tsx
-import React, { useEffect, useState, useCallback } from "react";
-import { useAuth } from "../hooks/useAuth";
-import { useTelegram } from "../hooks/useTelegram";
-import { useAppConfig } from "../hooks/useAppConfig";
+import React, { useCallback, useEffect, useState } from "react";
+import {
+  AlertCircle,
+  Calendar,
+  CheckCircle2,
+  Clock,
+  ExternalLink,
+  LogIn,
+  MapPin,
+  RefreshCw,
+  UserPlus,
+  XCircle,
+} from "lucide-react";
 import { apiRequest } from "../api/client";
-import { RosterList, Participant } from "../components/RosterList";
+import { AdminControls } from "../components/AdminControls";
+import { CreateGameModal } from "../components/CreateGameModal";
 import { FriendsModal } from "../components/FriendsModal";
 import { PaymentBox } from "../components/PaymentBox";
-import { AdminControls } from "../components/AdminControls";
-import { CheckCircle2, Clock, UserPlus, XCircle, Shield, AlertCircle, LogIn, RefreshCw, MapPin, ExternalLink } from "lucide-react";
+import { Participant, RosterList } from "../components/RosterList";
+import { useAppConfig } from "../hooks/useAppConfig";
+import { useAuth } from "../hooks/useAuth";
+import { useTelegram } from "../hooks/useTelegram";
+import { parseUtcDate } from "../utils/dates";
 
 interface CabinetPageProps {
   initialGameId?: string | null;
+  inviteToken?: string | null;
+  onSelectGame?: (gameId: string) => void;
 }
 
-export function CabinetPage({ initialGameId }: CabinetPageProps) {
+const REGISTRATION_OPEN_STATUSES = new Set(["registration_open", "friends_allowed", "full"]);
+
+function formatChipLabel(g: any): string {
+  const title = g.title || "Матч";
+  const d = parseUtcDate(g.start_at);
+  if (!d) return title;
+  const dateStr = d.toLocaleDateString("ru-RU", { day: "numeric", month: "short" });
+  const timeStr = d.toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" });
+  return `${dateStr}, ${timeStr} · ${title}`;
+}
+
+function formatGameDateTime(isoString?: string): string {
+  const d = parseUtcDate(isoString);
+  if (!d) return "";
+  const datePart = d.toLocaleDateString("ru-RU", {
+    weekday: "short",
+    day: "numeric",
+    month: "long",
+  });
+  const timePart = d.toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" });
+  return `${datePart}, ${timePart}`;
+}
+
+export function CabinetPage({ initialGameId, inviteToken, onSelectGame }: CabinetPageProps) {
   const { user, loading: authLoading, isAdmin, loginWithWidget } = useAuth();
   const { hapticImpact, hapticNotification } = useTelegram();
-  const { bot_username } = useAppConfig();
+  const { bot_username, loaded: configLoaded } = useAppConfig();
 
   const [games, setGames] = useState<any[]>([]);
+  const [gamesLoading, setGamesLoading] = useState(true);
   const [selectedGameId, setSelectedGameId] = useState<string | null>(initialGameId || null);
   const [game, setGame] = useState<any | null>(null);
   const [loading, setLoading] = useState(true);
   const [actionLoading, setActionLoading] = useState(false);
+  const [rosterActionBusy, setRosterActionBusy] = useState(false);
   const [showFriendsModal, setShowFriendsModal] = useState(false);
+  const [showCreateModal, setShowCreateModal] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [widgetError, setWidgetError] = useState<string | null>(null);
 
-  // Load games list
-  const loadGames = useCallback(async () => {
-    try {
-      const data = await apiRequest<any[]>("/api/games");
-      setGames(data);
-      if (data.length > 0 && !selectedGameId) {
-        setSelectedGameId(data[0].id);
+  const detailReqSeqRef = React.useRef(0);
+
+  const activeInviteFor = useCallback(
+    (id: string) => (inviteToken && id === initialGameId ? inviteToken : null),
+    [inviteToken, initialGameId]
+  );
+
+  // Sync selectedGameId whenever initialGameId prop changes (deep-link or schedule click)
+  useEffect(() => {
+    if (initialGameId) {
+      setSelectedGameId(initialGameId);
+    }
+  }, [initialGameId]);
+
+  // Reset state when logged out
+  useEffect(() => {
+    if (!user) {
+      setGames([]);
+      setGamesLoading(true);
+      setGame(null);
+      setLoading(true);
+      setErrorMsg(null);
+      setSelectedGameId(initialGameId || null);
+    }
+  }, [user, initialGameId]);
+
+  // Load authenticated user's games list
+  const loadGames = useCallback(
+    async (overrideGameId?: string | null) => {
+      if (!user) return [];
+      setGamesLoading(true);
+      try {
+        const data = await apiRequest<any[]>("/api/games?scope=my");
+        setGames(data);
+        if (overrideGameId) {
+          setSelectedGameId(overrideGameId);
+        } else {
+          setSelectedGameId((prev) => {
+            if (prev) return prev;
+            if (data.length > 0) return data[0].id;
+            setGame(null);
+            setLoading(false);
+            return null;
+          });
+        }
+        return data;
+      } catch (e: any) {
+        console.error(e);
+        setErrorMsg((prev) => prev || e?.message || "Ошибка загрузки списка игр");
+        setLoading(false);
+        return [];
+      } finally {
+        setGamesLoading(false);
       }
-    } catch (e) {
-      console.error(e);
-    }
-  }, [selectedGameId]);
+    },
+    [user]
+  );
 
-  // Load game detail
-  const loadGameDetail = useCallback(async (id: string) => {
-    setLoading(true);
-    setErrorMsg(null);
-    try {
-      const detail = await apiRequest<any>(`/api/games/${id}`);
-      setGame(detail);
-    } catch (e: any) {
-      setErrorMsg(e.message || "Ошибка загрузки матча");
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+  // Load game detail with out-of-order response protection
+  const loadGameDetail = useCallback(
+    async (id: string) => {
+      const seq = ++detailReqSeqRef.current;
+      setLoading(true);
+      setErrorMsg(null);
+      try {
+        const token = activeInviteFor(id);
+        const query = token ? `?invite=${encodeURIComponent(token)}` : "";
+        const detail = await apiRequest<any>(`/api/games/${id}${query}`);
+        if (seq !== detailReqSeqRef.current) return;
+        setGame(detail);
+      } catch (e: any) {
+        if (seq !== detailReqSeqRef.current) return;
+        setGame(null);
+        setErrorMsg(e.message || "Ошибка загрузки матча");
+      } finally {
+        if (seq === detailReqSeqRef.current) {
+          setLoading(false);
+        }
+      }
+    },
+    [activeInviteFor]
+  );
 
   useEffect(() => {
-    loadGames();
-  }, [loadGames]);
+    if (user) {
+      loadGames();
+    }
+  }, [user, loadGames]);
 
   useEffect(() => {
+    if (!user) return;
     if (selectedGameId) {
       loadGameDetail(selectedGameId);
     }
-  }, [selectedGameId, loadGameDetail]);
+  }, [user, selectedGameId, loadGameDetail]);
 
   // Telegram Login Widget setup for desktop browser
   const widgetRef = React.useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    if (!user && widgetRef.current) {
-      (window as any).onTelegramAuth = (telegramUser: any) => {
-        loginWithWidget(telegramUser);
-      };
+    if (authLoading || user || !configLoaded || !widgetRef.current) return;
 
-      // Check if script already appended
-      if (!document.getElementById("telegram-login-script")) {
-        const script = document.createElement("script");
-        script.id = "telegram-login-script";
-        script.src = "https://telegram.org/js/telegram-widget.js?22";
-        script.async = true;
-        script.setAttribute("data-telegram-login", bot_username);
-        script.setAttribute("data-size", "large");
-        script.setAttribute("data-radius", "12");
-        script.setAttribute("data-onauth", "onTelegramAuth(user)");
-        script.setAttribute("data-request-access", "write");
-        widgetRef.current.appendChild(script);
-      }
-    }
-  }, [user, loginWithWidget, bot_username]);
+    (window as any).onTelegramAuth = (telegramUser: any) => {
+      setWidgetError(null);
+      loginWithWidget(telegramUser).catch((err: any) => {
+        setWidgetError(err?.message || "Не удалось войти через Telegram");
+      });
+    };
+
+    const container = widgetRef.current;
+    container.innerHTML = "";
+    const script = document.createElement("script");
+    script.id = "telegram-login-script";
+    script.src = "https://telegram.org/js/telegram-widget.js?22";
+    script.async = true;
+    script.setAttribute("data-telegram-login", bot_username);
+    script.setAttribute("data-size", "large");
+    script.setAttribute("data-radius", "12");
+    script.setAttribute("data-onauth", "onTelegramAuth(user)");
+    script.setAttribute("data-request-access", "write");
+    container.appendChild(script);
+
+    return () => {
+      delete (window as any).onTelegramAuth;
+      container.innerHTML = "";
+    };
+  }, [authLoading, user, configLoaded, loginWithWidget, bot_username]);
 
   if (authLoading) {
     return (
@@ -112,6 +220,11 @@ export function CabinetPage({ initialGameId }: CabinetPageProps) {
           </p>
 
           <div className="space-y-4">
+            {widgetError && (
+              <div className="p-2.5 rounded-xl bg-red-500/10 border border-red-500/20 text-red-400 text-xs">
+                {widgetError}
+              </div>
+            )}
             <div className="flex justify-center py-2" ref={widgetRef} />
 
             <div className="relative flex py-2 items-center">
@@ -139,6 +252,9 @@ export function CabinetPage({ initialGameId }: CabinetPageProps) {
     );
   }
 
+  const canManage = Boolean(game?.can_manage);
+  const isOwner = Boolean(game?.is_owner);
+
   // Find current user's participant entry
   const myParticipant: Participant | undefined = game?.participants?.find(
     (p: Participant) => p.telegram_id === user.telegram_id && p.type === "player"
@@ -156,9 +272,11 @@ export function CabinetPage({ initialGameId }: CabinetPageProps) {
     setErrorMsg(null);
     hapticImpact("medium");
     try {
-      await apiRequest(`/api/games/${game.id}/join`, { method: "POST" });
+      const token = activeInviteFor(game.id);
+      const query = token ? `?invite=${encodeURIComponent(token)}` : "";
+      await apiRequest(`/api/games/${game.id}/join${query}`, { method: "POST" });
       hapticNotification("success");
-      await loadGameDetail(game.id);
+      await Promise.all([loadGameDetail(game.id), loadGames()]);
     } catch (err: any) {
       setErrorMsg(err.message || "Ошибка записи");
       hapticNotification("error");
@@ -175,7 +293,7 @@ export function CabinetPage({ initialGameId }: CabinetPageProps) {
     try {
       await apiRequest(`/api/games/${game.id}/leave`, { method: "POST" });
       hapticNotification("success");
-      await loadGameDetail(game.id);
+      await Promise.all([loadGameDetail(game.id), loadGames()]);
     } catch (err: any) {
       setErrorMsg(err.message || "Ошибка отмены записи");
       hapticNotification("error");
@@ -187,7 +305,9 @@ export function CabinetPage({ initialGameId }: CabinetPageProps) {
   const handleAddFriend = async (friendName: string) => {
     if (!game) return;
     hapticImpact("light");
-    await apiRequest(`/api/games/${game.id}/friends`, {
+    const token = activeInviteFor(game.id);
+    const query = token ? `?invite=${encodeURIComponent(token)}` : "";
+    await apiRequest(`/api/games/${game.id}/friends${query}`, {
       method: "POST",
       body: JSON.stringify({ friend_name: friendName }),
     });
@@ -225,39 +345,91 @@ export function CabinetPage({ initialGameId }: CabinetPageProps) {
   };
 
   const handleAdminParticipantAction = async (p: Participant, action: string) => {
-    if (!game || !isAdmin) return;
+    if (!game || !canManage || rosterActionBusy) return;
     const newStatus = action === "toggle_reserve" ? "reserve" : "confirmed";
-    await apiRequest(`/api/admin/games/${game.id}/participants/${p.id}`, {
-      method: "PATCH",
-      body: JSON.stringify({ status: newStatus }),
-    });
-    await loadGameDetail(game.id);
+    setRosterActionBusy(true);
+    try {
+      await apiRequest(`/api/admin/games/${game.id}/participants/${p.id}`, {
+        method: "PATCH",
+        body: JSON.stringify({ status: newStatus }),
+      });
+      await loadGameDetail(game.id);
+    } catch (err: any) {
+      setErrorMsg(err.message || "Не удалось обновить статус участника");
+    } finally {
+      setRosterActionBusy(false);
+    }
   };
+
+  const showGameSwitcher =
+    games.length > 1 || (games.length === 1 && Boolean(selectedGameId) && games[0].id !== selectedGameId);
+
+  const formattedStartAt = formatGameDateTime(game?.start_at);
 
   return (
     <div className="max-w-4xl mx-auto px-4 py-6 space-y-6">
       {/* Header bar */}
-      <div className="flex items-center justify-between">
-        <div>
-          <h2 className="text-lg font-bold text-white flex items-center gap-2">
+      <div className="flex items-center justify-between gap-3">
+        <div className="min-w-0">
+          <h2 className="text-lg font-bold text-white flex items-center gap-2 truncate">
             Привет, {user.first_name}!
           </h2>
           <p className="text-xs text-slate-400">
-            {isAdmin ? "Режим администратора" : "Личный кабинет игрока"}
+            {isAdmin
+              ? "Супер-администратор"
+              : canManage
+              ? "Организатор матча"
+              : "Личный кабинет игрока"}
           </p>
         </div>
 
-        {game && (
+        <div className="flex items-center gap-2 shrink-0">
           <button
-            onClick={() => loadGameDetail(game.id)}
-            disabled={loading}
-            className="p-2 rounded-xl bg-slate-800 text-slate-400 hover:text-white transition active:rotate-180"
-            title="Обновить данные"
+            onClick={() => setShowCreateModal(true)}
+            className="px-3.5 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-white text-xs font-bold shadow-lg shadow-emerald-500/20 active:scale-95 transition flex items-center gap-1.5"
           >
-            <RefreshCw className={`w-4 h-4 ${loading ? "animate-spin" : ""}`} />
+            ➕ Создать игру
           </button>
-        )}
+
+          {game && (
+            <button
+              onClick={() => {
+                void Promise.all([loadGameDetail(game.id), loadGames()]);
+              }}
+              disabled={loading || gamesLoading}
+              className="p-2 rounded-xl bg-slate-800 text-slate-400 hover:text-white transition active:rotate-180"
+              title="Обновить данные"
+            >
+              <RefreshCw className={`w-4 h-4 ${loading || gamesLoading ? "animate-spin" : ""}`} />
+            </button>
+          )}
+        </div>
       </div>
+
+      {/* Compact Horizontal Game Switcher Chips */}
+      {showGameSwitcher && (
+        <div className="flex items-center gap-2 overflow-x-auto pb-1">
+          {games.map((g) => {
+            const isSelected = g.id === selectedGameId;
+            return (
+              <button
+                key={g.id}
+                onClick={() => {
+                  setSelectedGameId(g.id);
+                  onSelectGame?.(g.id);
+                }}
+                className={`shrink-0 px-3 py-1.5 rounded-xl border text-xs transition whitespace-nowrap flex items-center gap-1.5 ${
+                  isSelected
+                    ? "bg-emerald-500/20 border-emerald-500/40 text-emerald-300 font-bold"
+                    : "bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200 hover:border-slate-700"
+                }`}
+              >
+                <span>{formatChipLabel(g)}</span>
+              </button>
+            );
+          })}
+        </div>
+      )}
 
       {errorMsg && (
         <div className="p-3 rounded-2xl bg-red-500/10 border border-red-500/20 text-red-400 text-xs flex items-center gap-2">
@@ -266,8 +438,8 @@ export function CabinetPage({ initialGameId }: CabinetPageProps) {
         </div>
       )}
 
-      {/* Admin Panel (if admin) */}
-      {isAdmin && game && (
+      {/* Organizer Controls Panel */}
+      {canManage && game && (
         <AdminControls
           gameId={game.id}
           gameStatus={game.status}
@@ -276,19 +448,38 @@ export function CabinetPage({ initialGameId }: CabinetPageProps) {
           initialDurationMinutes={game.duration_minutes}
           initialCardNumber={game.payment_details?.card_number}
           initialRecipient={game.payment_details?.recipient}
-          onRefresh={() => loadGameDetail(game.id)}
+          isPublic={Boolean(game.is_public)}
+          isOwner={isOwner}
+          inviteToken={game.invite_token}
+          createdBy={game.created_by}
+          coOrganizers={game.co_organizers || []}
+          participants={game.participants || []}
+          onRefresh={async () => {
+            await Promise.all([loadGameDetail(game.id), loadGames()]);
+          }}
         />
       )}
 
       {/* Main Game Detail Card */}
-      {loading && !game ? (
+      {(loading || (!selectedGameId && gamesLoading)) && !game ? (
         <div className="flex items-center justify-center p-12 text-slate-400 text-xs gap-2">
           <div className="w-5 h-5 border-2 border-emerald-500 border-t-transparent rounded-full animate-spin" />
           Загрузка матча...
         </div>
       ) : !game ? (
-        <div className="p-8 rounded-3xl bg-slate-900 border border-slate-800 text-center">
-          <p className="text-xs text-slate-400">Нет доступных игр.</p>
+        <div className="p-8 rounded-3xl bg-slate-900 border border-slate-800 text-center space-y-4">
+          <div className="space-y-1">
+            <p className="text-sm font-semibold text-slate-200">У вас пока нет активных игр</p>
+            <p className="text-xs text-slate-400">
+              Создайте свой первый матч или перейдите по приглашению организатора.
+            </p>
+          </div>
+          <button
+            onClick={() => setShowCreateModal(true)}
+            className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-white font-bold text-xs shadow-lg shadow-emerald-500/20 active:scale-95 transition"
+          >
+            ➕ Создать игру
+          </button>
         </div>
       ) : (
         <div className="space-y-6">
@@ -301,6 +492,12 @@ export function CabinetPage({ initialGameId }: CabinetPageProps) {
                 </span>
                 <h3 className="text-xl font-extrabold text-white">{game.title}</h3>
                 <p className="text-xs text-emerald-400 font-medium mt-0.5">{game.format_description}</p>
+                {formattedStartAt && (
+                  <p className="text-xs text-slate-400 mt-1 flex items-center gap-1.5">
+                    <Calendar className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+                    <span>{formattedStartAt}</span>
+                  </p>
+                )}
                 {game.location && (game.location.title || game.location.address) && (
                   <div className="flex items-center gap-1.5 text-xs text-slate-300 mt-2">
                     <MapPin className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
@@ -328,12 +525,20 @@ export function CabinetPage({ initialGameId }: CabinetPageProps) {
                 {myParticipant?.status === "confirmed" ? (
                   <div className="px-3.5 py-2 rounded-2xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 text-xs font-bold flex items-center gap-1.5">
                     <CheckCircle2 className="w-4 h-4" />
-                    Вы в основе (№ {myParticipant.position})
+                    Вы в основе (№{" "}
+                    {(game.participants || [])
+                      .filter((p: Participant) => p.status === "confirmed")
+                      .findIndex((p: Participant) => p.id === myParticipant.id) + 1}
+                    )
                   </div>
                 ) : myParticipant?.status === "reserve" ? (
                   <div className="px-3.5 py-2 rounded-2xl bg-amber-500/10 border border-amber-500/30 text-amber-400 text-xs font-bold flex items-center gap-1.5">
                     <Clock className="w-4 h-4" />
-                    Вы в резерве (№ {myParticipant.position})
+                    Вы в резерве (№{" "}
+                    {(game.participants || [])
+                      .filter((p: Participant) => p.status === "reserve")
+                      .findIndex((p: Participant) => p.id === myParticipant.id) + 1}
+                    )
                   </div>
                 ) : (
                   <div className="px-3.5 py-2 rounded-2xl bg-slate-800 text-slate-400 text-xs font-medium">
@@ -361,6 +566,24 @@ export function CabinetPage({ initialGameId }: CabinetPageProps) {
                   </p>
                 )}
               </div>
+            ) : game.status === "payment_collection" ? (
+              <div className="pt-4 border-t border-slate-800 text-center py-2.5 bg-sky-500/10 rounded-2xl border border-sky-500/20">
+                <p className="text-xs font-bold text-sky-300 flex items-center justify-center gap-2">
+                  <span>💳</span> Идёт сбор оплат. Отметьте оплату ниже.
+                </p>
+              </div>
+            ) : game.status === "registration_closed" ? (
+              <div className="pt-4 border-t border-slate-800 text-center py-2.5 bg-slate-800/60 rounded-2xl border border-slate-700/60">
+                <p className="text-xs font-bold text-slate-300 flex items-center justify-center gap-2">
+                  <span>🔒</span> Запись закрыта организатором.
+                </p>
+              </div>
+            ) : game.status === "cancelled" ? (
+              <div className="pt-4 border-t border-slate-800 text-center py-2.5 bg-red-500/10 rounded-2xl border border-red-500/20">
+                <p className="text-xs font-bold text-red-300 flex items-center justify-center gap-2">
+                  <span>❌</span> Игра отменена{game.cancel_reason ? `: ${game.cancel_reason}` : "."}
+                </p>
+              </div>
             ) : game.status === "closed" ? (
               <div className="pt-4 border-t border-slate-800 text-center py-2.5 bg-slate-800/40 rounded-2xl border border-slate-700/40">
                 <p className="text-xs font-bold text-slate-300 flex items-center justify-center gap-2">
@@ -372,7 +595,7 @@ export function CabinetPage({ initialGameId }: CabinetPageProps) {
                   </p>
                 )}
               </div>
-            ) : (
+            ) : REGISTRATION_OPEN_STATUSES.has(game.status) ? (
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-4 border-t border-slate-800">
                 {myParticipant?.status === "confirmed" || myParticipant?.status === "reserve" ? (
                   <button
@@ -386,7 +609,7 @@ export function CabinetPage({ initialGameId }: CabinetPageProps) {
                 ) : (
                   <button
                     onClick={handleJoin}
-                    disabled={actionLoading || game.status === "cancelled"}
+                    disabled={actionLoading}
                     className="w-full py-3 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-white font-extrabold text-xs shadow-lg shadow-emerald-500/20 active:scale-95 transition flex items-center justify-center gap-2"
                   >
                     ⚽ {actionLoading ? "Записываем..." : "Буду играть (Записаться)"}
@@ -404,7 +627,7 @@ export function CabinetPage({ initialGameId }: CabinetPageProps) {
                   </button>
                 )}
               </div>
-            )}
+            ) : null}
           </div>
 
           {/* Payment Box (if open) */}
@@ -431,7 +654,7 @@ export function CabinetPage({ initialGameId }: CabinetPageProps) {
               participants={game.participants || []}
               maxPlayers={game.max_players}
               showPayments={game.status === "payment_collection" || game.status === "closed"}
-              isAdmin={isAdmin}
+              isAdmin={canManage && REGISTRATION_OPEN_STATUSES.has(game.status)}
               onParticipantAction={handleAdminParticipantAction}
             />
           </div>
@@ -445,6 +668,16 @@ export function CabinetPage({ initialGameId }: CabinetPageProps) {
         myFriends={myFriends}
         onAddFriend={handleAddFriend}
         onRemoveFriend={handleRemoveFriend}
+      />
+
+      {/* Create Game Modal */}
+      <CreateGameModal
+        isOpen={showCreateModal}
+        onClose={() => setShowCreateModal(false)}
+        onCreated={async (newGameId) => {
+          setShowCreateModal(false);
+          await loadGames(newGameId);
+        }}
       />
     </div>
   );

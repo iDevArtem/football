@@ -53,13 +53,14 @@ async def test_get_public_games(test_app):
         "duration_minutes": 90,
         "hourly_rate": 600,
         "price": 0,
+        "is_public": True,
     }
     with patch("app.api.routers.games.get_db") as mock_get_db, \
          patch("app.api.routers.games.GameRepository") as mock_repo_cls, \
          patch("app.api.routers.games.ParticipantRepository") as mock_part_cls:
         mock_get_db.return_value = MagicMock()
         repo_instance = MagicMock()
-        repo_instance.list_active_games = AsyncMock(return_value=[mock_game])
+        repo_instance.list_active_public = AsyncMock(return_value=[mock_game])
         mock_repo_cls.return_value = repo_instance
 
         part_instance = MagicMock()
@@ -74,6 +75,7 @@ async def test_get_public_games(test_app):
             assert len(data) == 1
             assert data[0]["id"] == "6724123456789abcdef01234"
             assert data[0]["title"] == "⚽ Футбол 5х5"
+            assert data[0]["is_public"] is True
 
 
 @pytest.mark.asyncio
@@ -83,6 +85,7 @@ async def test_join_game(test_app, player_token):
         "_id": ObjectId(game_id),
         "max_players": 15,
         "status": "registration_open",
+        "is_public": True,
     }
     mock_participant = {
         "_id": ObjectId("6724123456789abcdef01235"),
@@ -116,10 +119,23 @@ async def test_join_game(test_app, player_token):
 @pytest.mark.asyncio
 async def test_admin_only_forbidden_for_player(test_app, player_token):
     game_id = "6724123456789abcdef01234"
+    mock_game = {
+        "_id": ObjectId(game_id),
+        "created_by": 999,
+        "co_organizers": [],
+        "status": "registration_open",
+    }
     headers = {"Authorization": f"Bearer {player_token}"}
-    async with AsyncClient(transport=ASGITransport(app=test_app), base_url="http://test") as client:
-        res = await client.post(f"/api/admin/games/{game_id}/cancel", json={"reason": "Rain"}, headers=headers)
-        assert res.status_code == 403
+    with patch("app.api.routers.admin.get_db") as mock_get_db, \
+         patch("app.api.routers.admin.GameRepository") as mock_repo_cls:
+        mock_get_db.return_value = MagicMock()
+        repo_instance = MagicMock()
+        repo_instance.get = AsyncMock(return_value=mock_game)
+        mock_repo_cls.return_value = repo_instance
+
+        async with AsyncClient(transport=ASGITransport(app=test_app), base_url="http://test") as client:
+            res = await client.post(f"/api/admin/games/{game_id}/cancel", json={"reason": "Rain"}, headers=headers)
+            assert res.status_code == 403
 
 
 @pytest.mark.asyncio
@@ -186,7 +202,7 @@ async def test_leave_game_and_status_guard(test_app, player_token):
 @pytest.mark.asyncio
 async def test_friends_limits_enforced(test_app, player_token):
     game_id = "6724123456789abcdef01234"
-    mock_game = {"_id": ObjectId(game_id), "status": "registration_open", "friends_allowed": True}
+    mock_game = {"_id": ObjectId(game_id), "status": "registration_open", "friends_allowed": True, "is_public": True}
     with patch("app.api.routers.games.get_db") as mock_get_db, \
          patch("app.api.routers.games.GameRepository") as mock_repo_cls, \
          patch("app.api.routers.games.ParticipantRepository") as mock_part_cls:
@@ -211,12 +227,18 @@ async def test_friends_limits_enforced(test_app, player_token):
 async def test_admin_participant_status_reorder(test_app, admin_token):
     game_id = "6724123456789abcdef01234"
     part_id = "6724123456789abcdef01235"
+    mock_game = {"_id": ObjectId(game_id), "max_players": 15, "status": "registration_open"}
     mock_part = {"_id": ObjectId(part_id), "game_id": ObjectId(game_id), "status": "reserve"}
 
     with patch("app.api.routers.admin.get_db") as mock_get_db, \
+         patch("app.api.routers.admin.GameRepository") as mock_game_cls, \
          patch("app.api.routers.admin.ParticipantRepository") as mock_part_cls, \
          patch("app.api.routers.admin.update_game_message", new_callable=AsyncMock):
         mock_get_db.return_value = MagicMock()
+        game_repo = MagicMock()
+        game_repo.get = AsyncMock(return_value=mock_game)
+        mock_game_cls.return_value = game_repo
+
         part_repo = MagicMock()
         part_repo.get = AsyncMock(return_value=mock_part)
         part_repo.move_to_confirmed = AsyncMock()

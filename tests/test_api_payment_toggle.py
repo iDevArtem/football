@@ -88,7 +88,7 @@ async def test_payment_status_toggle_card_cancel_switch_and_reset_notified(app, 
 async def test_get_game_detail_exposes_payment_method_for_closed_game(app):
     gid = "6724123456789abcdef01234"
     p1 = ObjectId()
-    game_doc = {"_id": ObjectId(gid), "title": "Футбол", "status": "closed", "price": 60}
+    game_doc = {"_id": ObjectId(gid), "title": "Футбол", "status": "closed", "price": 60, "is_public": True}
     parts = [{"_id": p1, "display_name": "Иван", "status": "confirmed", "type": "player", "position": 1}]
     pays = [{"participant_id": p1, "status": "paid", "payment_method": "cash", "amount": 60}]
 

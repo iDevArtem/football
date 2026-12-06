@@ -33,6 +33,15 @@ async def test_pub_and_repub_sends_actual_payments():
     ]
 
     db = MagicMock()
+
+    async def _find_chat(query):
+        cid = query.get("chat_id")
+        for c in chats:
+            if c["chat_id"] == cid:
+                return {**c, "is_active": True}
+        return None
+
+    db.chats.find_one = AsyncMock(side_effect=_find_chat)
     with patch("app.bot.handlers.get_db", return_value=db), \
          patch("app.bot.handlers.is_admin", return_value=True), \
          patch("app.bot.handlers.GameRepository") as mock_game_cls, \

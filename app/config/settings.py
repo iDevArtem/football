@@ -13,6 +13,10 @@ class Settings(BaseSettings):
     jwt_secret: str = "change-me-secret-key-32-chars-minimum-length!"
     card_number: str = ""
     card_recipient: str = ""
+    max_active_games_per_user: int = 5
+    max_co_organizers_per_game: int = 5
+    allow_insecure_defaults: bool = False
+    cors_allow_localhost: bool = False
 
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8")
 
@@ -28,6 +32,11 @@ class Settings(BaseSettings):
     @property
     def is_default_jwt_secret(self) -> bool:
         return self.jwt_secret == "change-me-secret-key-32-chars-minimum-length!"
+
+    @property
+    def has_valid_jwt_secret(self) -> bool:
+        secret = (self.jwt_secret or "").strip()
+        return bool(secret) and not self.is_default_jwt_secret and len(secret) >= 32
 
 
 @lru_cache

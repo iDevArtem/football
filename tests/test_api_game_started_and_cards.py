@@ -55,7 +55,8 @@ async def test_admin_start_game_and_block_join(app, admin_token, player_token):
     mock_game = {
         "_id": ObjectId(game_id),
         "title": "Матч 5х5",
-        "status": "game_started",
+        "status": "registration_open",
+        "is_public": True,
         "messages": [],
     }
     with patch("app.api.routers.admin.get_db") as mock_admin_db, \
@@ -64,9 +65,13 @@ async def test_admin_start_game_and_block_join(app, admin_token, player_token):
          patch("app.api.routers.games.GameRepository") as mock_games_repo_cls, \
          patch("app.api.routers.admin.update_game_message", new_callable=AsyncMock):
 
+        async def _set_status(gid, st, **kwargs):
+            mock_game["status"] = st
+            return True
+
         repo = MagicMock()
         repo.get = AsyncMock(return_value=mock_game)
-        repo.set_status = AsyncMock(return_value=True)
+        repo.set_status = AsyncMock(side_effect=_set_status)
         mock_admin_game_repo_cls.return_value = repo
 
         games_repo = MagicMock()

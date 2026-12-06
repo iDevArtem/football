@@ -1,5 +1,5 @@
 // frontend/src/components/FriendsModal.tsx
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { X, UserPlus, Trash2 } from "lucide-react";
 import { Participant } from "./RosterList";
 
@@ -22,6 +22,13 @@ export function FriendsModal({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  useEffect(() => {
+    if (isOpen) {
+      setError(null);
+      setFriendName("");
+    }
+  }, [isOpen]);
+
   if (!isOpen) return null;
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -40,7 +47,9 @@ export function FriendsModal({
   };
 
   const handleRemove = async (id: string) => {
+    if (loading) return;
     setLoading(true);
+    setError(null);
     try {
       await onRemoveFriend(id);
     } catch (err: any) {
@@ -91,7 +100,8 @@ export function FriendsModal({
                 </div>
                 <button
                   onClick={() => handleRemove(f.id)}
-                  className="p-1 text-slate-400 hover:text-red-400 transition"
+                  disabled={loading}
+                  className="p-1 text-slate-400 hover:text-red-400 disabled:opacity-40 transition"
                   title="Убрать друга"
                 >
                   <Trash2 className="w-3.5 h-3.5" />

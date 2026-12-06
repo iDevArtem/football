@@ -1,5 +1,10 @@
 from html import escape
 
+from app.config.settings import get_settings
+from app.utils.dates import to_local
+
+TELEGRAM_MAX_MESSAGE_LENGTH = 4096
+
 
 def game_id(game: dict) -> str:
     return str(game["_id"])
@@ -22,7 +27,8 @@ def status_text(status: str) -> str:
 def _format_dt(value) -> str:
     if not value:
         return "не задано"
-    return value.strftime("%d.%m.%Y %H:%M")
+    local_dt = to_local(value, get_settings().default_timezone)
+    return local_dt.strftime("%d.%m.%Y %H:%M")
 
 
 def dynamic_format_text(confirmed_count: int, max_players: int = 15, clean: bool = False) -> str:
@@ -64,7 +70,7 @@ def dynamic_format_text(confirmed_count: int, max_players: int = 15, clean: bool
 
 def format_game_header(game: dict, confirmed_count: int) -> str:
     status = game.get("status", "registration_open")
-    start_at = game["start_at"]
+    start_at = to_local(game["start_at"], get_settings().default_timezone)
     date_text = start_at.strftime("%d.%m.%Y")
     time_text = start_at.strftime("%H:%M")
 
@@ -284,6 +290,33 @@ def format_game_roster(game: dict, participants: list[dict], payments: list[dict
     return "\n".join(lines).strip()
 
 
+def _truncate_finish_note(note: str, max_chars: int = 800) -> str:
+    text = str(note).strip()
+    if len(text) <= max_chars:
+        return text
+    return text[: max_chars - 1].rstrip() + "…"
+
+
+def _fit_telegram_html(text: str, max_length: int = TELEGRAM_MAX_MESSAGE_LENGTH) -> str:
+    """Safely trim HTML text line-by-line so tags are never split mid-element."""
+    if len(text) <= max_length:
+        return text
+    lines = text.splitlines()
+    kept: list[str] = []
+    suffix = "\n…"
+    budget = max_length - len(suffix)
+    used = 0
+    for line in lines:
+        extra = len(line) + (1 if kept else 0)
+        if used + extra > budget:
+            break
+        kept.append(line)
+        used += extra
+    if kept:
+        return "\n".join(kept) + suffix
+    return escape(text[: max_length - 1]) + "…"
+
+
 def format_game_caption(game: dict, participants: list[dict], payments: list[dict] | None = None, max_length: int = 1024) -> str:
     full = format_game_message(game, participants, payments)
     if len(full) <= max_length:
@@ -295,8 +328,7 @@ def format_game_caption(game: dict, participants: list[dict], payments: list[dic
     if len(compact_text) <= max_length:
         return compact_text
 
-    # If still exceeds max_length, slice cleanly
-    return compact_text[:max_length - 3] + "..."
+    return _fit_telegram_html(compact_text, max_length=max_length)
 
 
 def format_game_message(game: dict, participants: list[dict], payments: list[dict] | None = None) -> str:
@@ -309,7 +341,14 @@ def format_game_message(game: dict, participants: list[dict], payments: list[dic
     if loc_part:
         parts.append(loc_part)
     parts.append(roster)
-    return "\n\n".join(parts).strip()
+    result = "\n\n".join(parts).strip()
+    if len(result) > TELEGRAM_MAX_MESSAGE_LENGTH and game.get("finish_note"):
+        trimmed_game = dict(game)
+        trimmed_game["finish_note"] = _truncate_finish_note(game["finish_note"], max_chars=300)
+        roster = format_game_roster(trimmed_game, participants, payments)
+        parts[-1] = roster
+        result = "\n\n".join(parts).strip()
+    return _fit_telegram_html(result, max_length=TELEGRAM_MAX_MESSAGE_LENGTH)
 
 
 def format_game_rich_blocks(game: dict, participants: list[dict], payments: list[dict] | None = None) -> list[dict] | None:
@@ -362,7 +401,7 @@ def format_game_rich_html(game: dict, participants: list[dict], payments: list[d
 
     header_text = "\n\n".join(header_parts)
     roster_text = format_game_roster(game, participants, payments)
-    return f"{header_text}\n\n{roster_text}"
+    return _fit_telegram_html(f"{header_text}\n\n{roster_text}", max_length=TELEGRAM_MAX_MESSAGE_LENGTH)
 
 
 def format_game_payment_message(game: dict, participants: list[dict], payments: list[dict]) -> str:

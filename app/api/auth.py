@@ -13,11 +13,14 @@ def validate_init_data(init_data_raw: str, bot_token: str, max_age_seconds: int 
     secret_key = HMAC_SHA256(b"WebAppData", bot_token)
     hash = HMAC_SHA256(secret_key, data_check_string).hex()
     """
+    if not bot_token or not bot_token.strip():
+        raise ValueError("Bot token is not configured")
+
     parsed = urllib.parse.parse_qsl(init_data_raw, keep_blank_values=True)
     data_dict = dict(parsed)
 
     hash_val = data_dict.pop("hash", None)
-    if not hash_val:
+    if not hash_val or not isinstance(hash_val, str):
         raise ValueError("Missing hash parameter")
 
     auth_date = data_dict.get("auth_date")
@@ -26,7 +29,7 @@ def validate_init_data(init_data_raw: str, bot_token: str, max_age_seconds: int 
 
     try:
         auth_timestamp = int(auth_date)
-    except ValueError:
+    except (ValueError, TypeError):
         raise ValueError("Invalid auth_date format")
 
     if time.time() - auth_timestamp > max_age_seconds:
@@ -42,9 +45,12 @@ def validate_init_data(init_data_raw: str, bot_token: str, max_age_seconds: int 
     result = dict(data_dict)
     if "user" in result:
         try:
-            result["user"] = json.loads(result["user"])
+            parsed_user = json.loads(result["user"])
         except Exception:
-            pass
+            raise ValueError("Invalid user JSON payload")
+        if not isinstance(parsed_user, dict):
+            raise ValueError("Invalid user payload")
+        result["user"] = parsed_user
 
     return result
 
@@ -55,18 +61,24 @@ def validate_widget_data(data: dict, bot_token: str, max_age_seconds: int = 8640
     secret_key = SHA256(bot_token)
     hash = HMAC_SHA256(secret_key, data_check_string).hex()
     """
+    if not bot_token or not bot_token.strip():
+        raise ValueError("Bot token is not configured")
+
+    if not isinstance(data, dict):
+        raise ValueError("Invalid payload")
+
     data_copy = dict(data)
     hash_val = data_copy.pop("hash", None)
-    if not hash_val:
+    if not hash_val or not isinstance(hash_val, str):
         raise ValueError("Missing hash parameter")
 
     auth_date = data_copy.get("auth_date")
-    if not auth_date:
+    if auth_date is None or auth_date == "":
         raise ValueError("Missing auth_date parameter")
 
     try:
         auth_timestamp = int(auth_date)
-    except ValueError:
+    except (ValueError, TypeError):
         raise ValueError("Invalid auth_date format")
 
     if time.time() - auth_timestamp > max_age_seconds:
@@ -82,7 +94,10 @@ def validate_widget_data(data: dict, bot_token: str, max_age_seconds: int = 8640
 
     # Ensure id is integer
     if "id" in data_copy:
-        data_copy["id"] = int(data_copy["id"])
+        try:
+            data_copy["id"] = int(data_copy["id"])
+        except (ValueError, TypeError):
+            raise ValueError("Invalid user id")
 
     return data_copy
 

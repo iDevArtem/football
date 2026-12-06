@@ -71,27 +71,36 @@ export function PaymentBox({
   const [copied, setCopied] = useState(false);
   const [loading, setLoading] = useState(false);
   const [loadingFriendId, setLoadingFriendId] = useState<string | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const { hapticNotification } = useTelegram();
 
   const collectedSummary = formatCollectedSummary(participants, pricePerPlayer);
   const isCardActive = myStatus === "paid" && myPaymentMethod === "card";
   const isCashActive = myStatus === "paid" && myPaymentMethod === "cash";
 
-  const handleCopy = () => {
+  const handleCopy = async () => {
     if (!cardNumber) return;
-    navigator.clipboard.writeText(cardNumber.replace(/\s+/g, ""));
-    setCopied(true);
-    hapticNotification("success");
-    setTimeout(() => setCopied(false), 2000);
+    setErrorMsg(null);
+    try {
+      await navigator.clipboard.writeText(cardNumber.replace(/\s+/g, ""));
+      setCopied(true);
+      hapticNotification("success");
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      hapticNotification("error");
+      setErrorMsg("Не удалось скопировать номер карты. Скопируйте вручную.");
+    }
   };
 
   const handleToggle = async (method: "card" | "cash") => {
     setLoading(true);
+    setErrorMsg(null);
     try {
       await onTogglePayment(method);
       hapticNotification("success");
-    } catch {
+    } catch (err: any) {
       hapticNotification("error");
+      setErrorMsg(err?.message || "Не удалось обновить статус оплаты");
     } finally {
       setLoading(false);
     }
@@ -100,11 +109,13 @@ export function PaymentBox({
   const handleFriendToggle = async (participantId: string, method: "card" | "cash") => {
     if (!onFriendTogglePayment) return;
     setLoadingFriendId(participantId);
+    setErrorMsg(null);
     try {
       await onFriendTogglePayment(participantId, method);
       hapticNotification("success");
-    } catch {
+    } catch (err: any) {
       hapticNotification("error");
+      setErrorMsg(err?.message || "Не удалось обновить оплату друга");
     } finally {
       setLoadingFriendId(null);
     }
@@ -134,6 +145,12 @@ export function PaymentBox({
           <span className="text-[10px] text-slate-400 block">с человека</span>
         </div>
       </div>
+
+      {errorMsg && (
+        <div className="mb-4 p-2.5 rounded-xl bg-red-500/10 border border-red-500/20 text-red-400 text-xs">
+          {errorMsg}
+        </div>
+      )}
 
       {/* Card Info */}
       {cardNumber && (

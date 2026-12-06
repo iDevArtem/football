@@ -8,14 +8,18 @@ from app.bot.keyboards import (
 
 def test_game_keyboard_game_started():
     kb = game_keyboard("6724123456789abcdef01234", friends_allowed=True, status="game_started")
-    assert kb is None
+    assert kb is not None
+    buttons = [btn for row in kb.inline_keyboard for btn in row]
+    assert len(buttons) == 1
+    assert buttons[0].text == "⚙️ Управление"
+    assert buttons[0].callback_data == "admin:6724123456789abcdef01234:settings"
 
 
-def test_game_keyboard_no_admin_button():
+def test_game_keyboard_registration_open_includes_manage_button():
     kb = game_keyboard("6724123456789abcdef01234", friends_allowed=True, status="registration_open")
     assert kb is not None
     buttons = [btn.text for row in kb.inline_keyboard for btn in row]
-    assert "⚙️ Управление" not in buttons
+    assert "⚙️ Управление" in buttons
     assert "✅ Буду" in buttons
     assert "❌ Не буду" in buttons
     assert "➕ Добавить друга" in buttons
@@ -106,7 +110,7 @@ async def test_execute_start_payments():
         assert update_call["payment_details"]["card_number"] == "4441 2222 3333 4444"
         assert update_call["payment_details"]["recipient"] == "Олег О."
 
-        pay_repo.ensure_for_game.assert_called_once_with(game_id, 90)
+        pay_repo.ensure_for_game.assert_called_once_with(game_id, 90, excluded_participant_ids=set())
         settings_repo.set_default_payment_details.assert_called_once_with("4441 2222 3333 4444", "Олег О.")
         mock_update.assert_called_once()
 

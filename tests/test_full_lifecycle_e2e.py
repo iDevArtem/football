@@ -63,6 +63,7 @@ async def test_full_lifecycle_e2e(app, admin_token, player_a_token, player_b_tok
         "title": "Пятничный матч",
         "start_at": datetime.now(timezone.utc),
         "status": "registration_open",
+        "is_public": True,
         "hourly_rate": 600,
         "duration_minutes": 90,
         "max_players": 15,
@@ -88,7 +89,7 @@ async def test_full_lifecycle_e2e(app, admin_token, player_a_token, player_b_tok
             return game_state
         return None
 
-    async def mock_game_set_status(gid, st):
+    async def mock_game_set_status(gid, st, **kwargs):
         game_state["status"] = st
         return True
 
@@ -161,7 +162,7 @@ async def test_full_lifecycle_e2e(app, admin_token, player_a_token, player_b_tok
 
         # Setup PaymentRepository mock
         pay_repo = MagicMock()
-        async def mock_ensure(gid, amount):
+        async def mock_ensure(gid, amount, excluded_participant_ids=None):
             for p in participants_state:
                 if p["status"] == "confirmed":
                     payments_state[str(p["_id"])] = {"participant_id": p["_id"], "amount": amount, "status": "pending"}

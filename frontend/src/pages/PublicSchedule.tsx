@@ -1,9 +1,10 @@
 // frontend/src/pages/PublicSchedule.tsx
-import React, { useEffect, useState } from "react";
-import { Calendar, Clock, MapPin, Users, MessageCircle, ExternalLink, ChevronRight } from "lucide-react";
+import React, { useEffect, useRef, useState } from "react";
+import { AlertCircle, Calendar, Clock, MapPin, MessageCircle, ExternalLink, ChevronRight } from "lucide-react";
 import { apiRequest } from "../api/client";
 import { useAppConfig } from "../hooks/useAppConfig";
 import { RosterList } from "../components/RosterList";
+import { parseUtcDate } from "../utils/dates";
 
 interface GameSummary {
   id: string;
@@ -31,35 +32,49 @@ export function PublicSchedule({ onGoToCabinet }: { onGoToCabinet: (gameId?: str
   const { bot_username } = useAppConfig();
   const [games, setGames] = useState<GameSummary[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [activeGameDetail, setActiveGameDetail] = useState<any | null>(null);
+  const detailReqSeqRef = useRef(0);
+
+  const loadGameDetail = async (id: string) => {
+    const seq = ++detailReqSeqRef.current;
+    try {
+      const detail = await apiRequest(`/api/games/${id}`);
+      if (seq === detailReqSeqRef.current) {
+        setActiveGameDetail(detail);
+      }
+    } catch (e: any) {
+      if (seq === detailReqSeqRef.current) {
+        setLoadError(e?.message || "Не удалось загрузить состав матча");
+      }
+    }
+  };
 
   useEffect(() => {
-    apiRequest<GameSummary[]>("/api/games")
+    setLoadError(null);
+    apiRequest<GameSummary[]>("/api/games?scope=public")
       .then((data) => {
         setGames(data);
         if (data.length > 0) {
           loadGameDetail(data[0].id);
         }
       })
+      .catch((e: any) => {
+        console.error(e);
+        setLoadError(e?.message || "Не удалось загрузить расписание матчей");
+      })
       .finally(() => setLoading(false));
   }, []);
 
-  const loadGameDetail = async (id: string) => {
-    try {
-      const detail = await apiRequest(`/api/games/${id}`);
-      setActiveGameDetail(detail);
-    } catch (e) {}
-  };
-
   const formatDate = (isoString: string) => {
-    if (!isoString) return "";
-    const d = new Date(isoString);
+    const d = parseUtcDate(isoString);
+    if (!d) return "";
     return d.toLocaleDateString("ru-RU", { weekday: "short", day: "numeric", month: "long" });
   };
 
   const formatTime = (isoString: string) => {
-    if (!isoString) return "";
-    const d = new Date(isoString);
+    const d = parseUtcDate(isoString);
+    if (!d) return "";
     return d.toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" });
   };
 
@@ -105,6 +120,13 @@ export function PublicSchedule({ onGoToCabinet }: { onGoToCabinet: (gameId?: str
           <Calendar className="w-5 h-5 text-emerald-400" />
           Ближайшие матчи
         </h3>
+
+        {loadError && (
+          <div className="mb-4 p-3 rounded-2xl bg-red-500/10 border border-red-500/20 text-red-400 text-xs flex items-center gap-2">
+            <AlertCircle className="w-4 h-4 shrink-0" />
+            <span>{loadError}</span>
+          </div>
+        )}
 
         {loading ? (
           <div className="flex items-center justify-center p-12 text-slate-400 text-xs gap-2">

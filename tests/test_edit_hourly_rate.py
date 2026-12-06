@@ -205,4 +205,4 @@ async def test_execute_start_payments_uses_updated_hourly_rate():
     # 1.5h * 750 = 1125 total; ceil(1125 / 10) = 113 per player
     assert store[game_id]["total_cost"] == 1125
     assert store[game_id]["price"] == 113
-    pay_repo.ensure_for_game.assert_awaited_once_with(str(game_id), 113)
+    pay_repo.ensure_for_game.assert_awaited_once_with(str(game_id), 113, excluded_participant_ids=set())

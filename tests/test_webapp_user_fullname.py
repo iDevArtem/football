@@ -46,6 +46,7 @@ async def test_join_game_passes_full_name_from_token(test_app):
         "_id": ObjectId(game_id),
         "max_players": 15,
         "status": "registration_open",
+        "is_public": True,
     }
     mock_participant = {
         "_id": ObjectId("6724123456789abcdef01235"),
@@ -99,6 +100,7 @@ async def test_join_game_fallback_to_user_repo_for_last_name(test_app):
         "_id": ObjectId(game_id),
         "max_players": 15,
         "status": "registration_open",
+        "is_public": True,
     }
     mock_participant = {
         "_id": ObjectId("6724123456789abcdef01235"),

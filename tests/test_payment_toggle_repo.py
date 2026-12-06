@@ -197,13 +197,10 @@ async def test_ensure_for_game_preserves_paid_method_and_resets_others():
 
     await PaymentRepository(db).ensure_for_game(gid, amount=70, excluded_participant_ids={str(p_excl)})
 
-    assert db.payments.update_one.await_count == 3
+    # Already paid record is preserved untouched (including recorded amount), so only pending & excluded update
+    assert db.payments.update_one.await_count == 2
     calls = {call[0][0]["participant_id"]: call[0][1]["$set"] for call in db.payments.update_one.call_args_list}
-
-    # Already paid: amount updated, status and payment_method untouched (preserved)
-    assert calls[p_paid]["amount"] == 70
-    assert "status" not in calls[p_paid]
-    assert "payment_method" not in calls[p_paid]
+    assert p_paid not in calls
 
     # Pending: amount updated, status=pending, payment_method=None
     assert calls[p_pending]["amount"] == 70

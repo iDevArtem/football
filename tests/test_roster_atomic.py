@@ -35,7 +35,7 @@ class TestRosterAtomic(unittest.IsolatedAsyncioTestCase):
         pos = await repo.next_position(game_id)
         self.assertEqual(pos, 6)
         db.games.find_one_and_update.assert_called_once_with(
-            {"_id": ObjectId(game_id)},
+            {"_id": ObjectId(game_id), "last_position": {"$exists": True}},
             {"$inc": {"last_position": 1}},
             return_document=ReturnDocument.AFTER,
         )

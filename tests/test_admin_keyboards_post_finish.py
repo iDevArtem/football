@@ -64,6 +64,12 @@ def test_admin_confirm_keyboard_close_payments():
 
 
 def test_game_keyboard_in_finished_and_closed():
-    # Regular users in groups should have no buttons when finished or closed
-    assert game_keyboard("gid", friends_allowed=False, status="finished") is None
+    # Finished cards retain only the manage button for inline/group organizer actions; closed/cancelled have none
+    kb = game_keyboard("gid", friends_allowed=False, status="finished")
+    assert kb is not None
+    buttons = [b for row in kb.inline_keyboard for b in row]
+    assert len(buttons) == 1
+    assert buttons[0].text == "⚙️ Управление"
+    assert buttons[0].callback_data == "admin:gid:settings"
     assert game_keyboard("gid", friends_allowed=False, status="closed") is None
+    assert game_keyboard("gid", friends_allowed=False, status="cancelled") is None

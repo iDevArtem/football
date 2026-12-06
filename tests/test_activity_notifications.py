@@ -36,6 +36,7 @@ def _sample_game(
     max_players: int = 15,
     messages: list[dict] | None = None,
     activity_messages: dict | None = None,
+    is_public: bool = False,
 ) -> dict:
     gid = ObjectId(game_id) if game_id else ObjectId()
     doc = {
@@ -43,6 +44,7 @@ def _sample_game(
         "title": "⚽ Футбол 5х5",
         "start_at": datetime.now(timezone.utc) + timedelta(days=1),
         "status": status,
+        "is_public": is_public,
         "max_players": max_players,
         "hourly_rate": 600,
         "duration_minutes": 90,
@@ -535,6 +537,9 @@ async def test_admin_repub_and_unpub_clear_activity_notifications():
         activity_messages={"-1001": 901},
     )
     db = MagicMock()
+    db.chats.find_one = AsyncMock(
+        return_value={"chat_id": -1001, "title": "Чат 1", "is_active": True}
+    )
 
     with patch("app.bot.handlers.get_db", return_value=db), \
          patch("app.bot.handlers.is_admin", return_value=True), \
@@ -581,7 +586,7 @@ async def test_admin_repub_and_unpub_clear_activity_notifications():
 @pytest.mark.asyncio
 async def test_game_callback_join_notifies_only_when_not_previously_active():
     game_id = str(ObjectId())
-    game = _sample_game(game_id=game_id)
+    game = _sample_game(game_id=game_id, is_public=True)
     db = MagicMock()
 
     user = MagicMock(id=111, full_name="Иван Петров", username="ivan")
@@ -637,7 +642,7 @@ async def test_game_callback_join_notifies_only_when_not_previously_active():
 @pytest.mark.asyncio
 async def test_game_callback_decline_notifies_with_promotion_and_skips_inactive():
     game_id = str(ObjectId())
-    game = _sample_game(game_id=game_id)
+    game = _sample_game(game_id=game_id, is_public=True)
     db = MagicMock()
 
     p_ivan_id = ObjectId()
@@ -696,7 +701,7 @@ async def test_friend_add_and_cancel_handlers_notify():
     game_id = str(ObjectId())
     friend_id = ObjectId()
     petya_id = ObjectId()
-    game = _sample_game(game_id=game_id)
+    game = _sample_game(game_id=game_id, is_public=True)
     db = MagicMock()
 
     # 1. process_friend_name
@@ -799,7 +804,7 @@ async def test_api_join_leave_and_friends_trigger_activity_notifications():
     friend_id = str(ObjectId())
     p_ivan_id = ObjectId()
     p_petya_id = ObjectId()
-    game = _sample_game(game_id=game_id)
+    game = _sample_game(game_id=game_id, is_public=True)
 
     mock_bot = MagicMock()
     db = MagicMock()

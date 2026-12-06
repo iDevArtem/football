@@ -4,6 +4,7 @@ from app.config.settings import get_settings
 
 # Ensure testing environment variables are configured
 os.environ.setdefault("BOT_TOKEN", "test_bot_token")
+os.environ.setdefault("ADMIN_TELEGRAM_IDS", "999")
 
 
 @pytest.fixture(autouse=True)

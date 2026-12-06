@@ -1,3 +1,20 @@
+import math
+
+
+def validate_coordinates(latitude: float, longitude: float) -> tuple[float, float] | None:
+    """Validate that lat/lng are finite numbers within geographic bounds."""
+    try:
+        lat = float(latitude)
+        lng = float(longitude)
+    except (ValueError, TypeError):
+        return None
+    if not (math.isfinite(lat) and math.isfinite(lng)):
+        return None
+    if not (-90.0 <= lat <= 90.0 and -180.0 <= lng <= 180.0):
+        return None
+    return lat, lng
+
+
 def parse_location_input(text: str) -> dict | None:
     if not text:
         return None
@@ -6,36 +23,24 @@ def parse_location_input(text: str) -> dict | None:
     if len(parts) < 2:
         return None
 
-    try:
-        if len(parts) == 2:
-            lat = float(parts[0])
-            lng = float(parts[1])
-            return {
-                "title": "Футбольное поле",
-                "address": "",
-                "latitude": lat,
-                "longitude": lng,
-            }
-        elif len(parts) == 3:
-            title = parts[0]
-            lat = float(parts[1])
-            lng = float(parts[2])
-            return {
-                "title": title,
-                "address": "",
-                "latitude": lat,
-                "longitude": lng,
-            }
-        else:
-            title = parts[0]
-            address = parts[1]
-            lat = float(parts[2])
-            lng = float(parts[3])
-            return {
-                "title": title,
-                "address": address,
-                "latitude": lat,
-                "longitude": lng,
-            }
-    except (ValueError, TypeError):
+    coords = validate_coordinates(parts[-2], parts[-1])
+    if coords is None:
         return None
+    lat, lng = coords
+
+    if len(parts) == 2:
+        title = "Футбольное поле"
+        address = ""
+    elif len(parts) == 3:
+        title = parts[0]
+        address = ""
+    else:
+        title = parts[0]
+        address = ", ".join(parts[1:-2])
+
+    return {
+        "title": title[:120],
+        "address": address[:240],
+        "latitude": lat,
+        "longitude": lng,
+    }
