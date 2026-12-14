@@ -69,13 +69,25 @@ export function RegisterPage() {
   return (
     <div className="max-w-md mx-auto px-4 py-10 sm:py-14">
       <div className="bg-slate-900 border border-slate-800 rounded-3xl p-6 sm:p-8 shadow-2xl space-y-6">
+        <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-slate-950 border border-slate-800 text-xs font-semibold">
+          <Link
+            to={loginHref}
+            className="py-2 text-center rounded-lg text-slate-400 hover:text-slate-100 transition"
+          >
+            Вход
+          </Link>
+          <span className="py-2 text-center rounded-lg bg-emerald-500 text-white shadow-sm">
+            Регистрация
+          </span>
+        </div>
+
         <div className="text-center space-y-2">
           <div className="w-12 h-12 rounded-2xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 flex items-center justify-center mx-auto">
             <UserPlus className="w-6 h-6" />
           </div>
           <h2 className="text-xl font-extrabold text-white">Регистрация</h2>
-          <p className="text-xs text-slate-400">
-            Создайте профиль игрока, чтобы вступать в клубы и записываться на матчи
+          <p className="text-xs text-slate-400 leading-relaxed">
+            Telegram не обязателен — создайте профиль по email и записывайтесь на матчи прямо в браузере
           </p>
         </div>
 

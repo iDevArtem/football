@@ -56,6 +56,8 @@ function formatErrorDetail(detail: any, fallback: string): string {
 const AUTH_LOGIN_ENDPOINTS = new Set([
   "/auth/tma",
   "/auth/widget",
+  "/auth/telegram-bot/start",
+  "/auth/telegram-bot/poll",
   "/auth/login",
   "/auth/register",
   "/auth/google",

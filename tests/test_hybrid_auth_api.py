@@ -1,3 +1,4 @@
+from datetime import datetime, timezone
 import hashlib
 import hmac
 import json
@@ -53,7 +54,17 @@ class InMemoryCollection:
                 if "$in" in val and doc_val not in val["$in"]:
                     return False
                 if "$gt" in val:
-                    if doc_val is None or not (doc_val > val["$gt"]):
+                    if doc_val is None:
+                        return False
+                    cmp_left = doc_val
+                    cmp_right = val["$gt"]
+                    if isinstance(cmp_left, datetime) and isinstance(cmp_right, datetime):
+                        if (cmp_left.tzinfo is None) != (cmp_right.tzinfo is None):
+                            if cmp_left.tzinfo is None:
+                                cmp_left = cmp_left.replace(tzinfo=timezone.utc)
+                            if cmp_right.tzinfo is None:
+                                cmp_right = cmp_right.replace(tzinfo=timezone.utc)
+                    if not (cmp_left > cmp_right):
                         return False
                 if "$ne" in val and doc_val == val["$ne"]:
                     return False

@@ -30,6 +30,7 @@ get_db = _orig_get_db
 EMAIL_VERIFY_TTL_SECONDS = 86400
 PASSWORD_RESET_TTL_SECONDS = 3600
 TELEGRAM_LINK_TTL_SECONDS = 900
+TELEGRAM_LOGIN_TTL_SECONDS = 300
 RESEND_VERIFICATION_COOLDOWN_SECONDS = 60
 
 _RESEND_VERIFICATION_COOLDOWNS: dict[str, float] = {}
@@ -167,6 +168,10 @@ class TelegramWidgetAuthRequest(BaseModel):
     last_name: Optional[str] = None
     username: Optional[str] = None
     photo_url: Optional[str] = None
+
+
+class TelegramBotPollRequest(BaseModel):
+    token: str
 
 
 class TelegramUserObj:
@@ -531,6 +536,49 @@ async def login_widget(
         )
 
     return _issue_auth_response(user_doc, settings)
+
+
+@router.post("/telegram-bot/start")
+async def start_telegram_bot_login(
+    settings: Settings = Depends(get_settings),
+):
+    bot_username = (settings.bot_username or "").strip().lstrip("@").strip()
+    if not bot_username:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Telegram bot username is not configured",
+        )
+
+    token_repo = AuthTokenRepository(_get_db())
+    raw_token = await token_repo.create_telegram_login_token(TELEGRAM_LOGIN_TTL_SECONDS)
+    deep_link = f"https://t.me/{bot_username}?start=auth_{raw_token}"
+    return {
+        "token": raw_token,
+        "deep_link": deep_link,
+        "expires_in": TELEGRAM_LOGIN_TTL_SECONDS,
+    }
+
+
+@router.post("/telegram-bot/poll")
+async def poll_telegram_bot_login(
+    req: TelegramBotPollRequest,
+    settings: Settings = Depends(get_settings),
+):
+    db = _get_db()
+    token_repo = AuthTokenRepository(db)
+    status_name, claimed_doc = await token_repo.poll_and_claim_telegram_login(req.token)
+    if status_name in ("pending", "cancelled", "expired") or not claimed_doc:
+        return {"status": status_name}
+
+    user_repo = UserRepository(db)
+    user_doc = await user_repo.get_by_id(claimed_doc["user_id"])
+    if not user_doc or not bool(user_doc.get("is_active", True)):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="User account is inactive",
+        )
+
+    return {"status": "confirmed", **_issue_auth_response(user_doc, settings)}
 
 
 @router.post("/link/telegram-token")

@@ -20,7 +20,6 @@ import { CreateGameModal } from "../components/CreateGameModal";
 import { FriendsModal } from "../components/FriendsModal";
 import { PaymentBox } from "../components/PaymentBox";
 import { Participant, RosterList } from "../components/RosterList";
-import { useAppConfig } from "../hooks/useAppConfig";
 import { useAuth } from "../hooks/useAuth";
 import { useTelegram } from "../hooks/useTelegram";
 import { parseUtcDate } from "../utils/dates";
@@ -55,9 +54,8 @@ function formatGameDateTime(isoString?: string): string {
 }
 
 export function CabinetPage({ initialGameId, inviteToken, onSelectGame }: CabinetPageProps) {
-  const { user, loading: authLoading, isAdmin, loginWithWidget } = useAuth();
+  const { user, loading: authLoading, isAdmin } = useAuth();
   const { hapticImpact, hapticNotification } = useTelegram();
-  const { bot_username, loaded: configLoaded } = useAppConfig();
 
   const [games, setGames] = useState<any[]>([]);
   const [gamesLoading, setGamesLoading] = useState(true);
@@ -69,7 +67,6 @@ export function CabinetPage({ initialGameId, inviteToken, onSelectGame }: Cabine
   const [showFriendsModal, setShowFriendsModal] = useState(false);
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  const [widgetError, setWidgetError] = useState<string | null>(null);
 
   const detailReqSeqRef = React.useRef(0);
 
@@ -167,43 +164,11 @@ export function CabinetPage({ initialGameId, inviteToken, onSelectGame }: Cabine
     }
   }, [user, selectedGameId, loadGameDetail]);
 
-  // Telegram Login Widget setup for desktop browser
-  const widgetRef = React.useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    if (authLoading || user || !configLoaded || !widgetRef.current) return;
-
-    (window as any).onTelegramAuth = (telegramUser: any) => {
-      setWidgetError(null);
-      loginWithWidget(telegramUser).catch((err: any) => {
-        setWidgetError(err?.message || "Не удалось войти через Telegram");
-      });
-    };
-
-    const container = widgetRef.current;
-    container.innerHTML = "";
-    const script = document.createElement("script");
-    script.id = "telegram-login-script";
-    script.src = "https://telegram.org/js/telegram-widget.js?22";
-    script.async = true;
-    script.setAttribute("data-telegram-login", bot_username);
-    script.setAttribute("data-size", "large");
-    script.setAttribute("data-radius", "12");
-    script.setAttribute("data-onauth", "onTelegramAuth(user)");
-    script.setAttribute("data-request-access", "write");
-    container.appendChild(script);
-
-    return () => {
-      delete (window as any).onTelegramAuth;
-      container.innerHTML = "";
-    };
-  }, [authLoading, user, configLoaded, loginWithWidget, bot_username]);
-
   if (authLoading) {
     return (
       <div className="flex flex-col items-center justify-center min-h-[60vh] gap-3">
         <div className="w-8 h-8 rounded-full border-2 border-emerald-500 border-t-transparent animate-spin" />
-        <p className="text-xs text-slate-400">Авторизация через Telegram...</p>
+        <p className="text-xs text-slate-400">Загрузка профиля...</p>
       </div>
     );
   }
@@ -212,43 +177,23 @@ export function CabinetPage({ initialGameId, inviteToken, onSelectGame }: Cabine
   if (!user) {
     return (
       <div className="max-w-md mx-auto px-4 py-12">
-        <div className="bg-slate-900 border border-slate-800 rounded-3xl p-6 sm:p-8 text-center shadow-2xl">
-          <div className="w-14 h-14 rounded-2xl bg-emerald-500/10 text-emerald-400 flex items-center justify-center text-2xl mx-auto mb-4 border border-emerald-500/20">
+        <div className="bg-slate-900 border border-slate-800 rounded-3xl p-6 sm:p-8 text-center shadow-2xl space-y-5">
+          <div className="w-14 h-14 rounded-2xl bg-emerald-500/10 text-emerald-400 flex items-center justify-center text-2xl mx-auto border border-emerald-500/20">
             🔐
           </div>
-          <h2 className="text-lg font-bold text-white mb-2">Вход в Личный Кабинет</h2>
-          <p className="text-xs text-slate-400 mb-6 leading-relaxed">
-            Для записи на матчи, добавления друзей и отметки оплат авторизуйтесь через ваш Telegram-аккаунт.
-          </p>
-
-          <div className="space-y-4">
-            {widgetError && (
-              <div className="p-2.5 rounded-xl bg-red-500/10 border border-red-500/20 text-red-400 text-xs">
-                {widgetError}
-              </div>
-            )}
-            <div className="flex justify-center py-2" ref={widgetRef} />
-
-            <div className="relative flex py-2 items-center">
-              <div className="flex-grow border-t border-slate-800"></div>
-              <span className="flex-shrink mx-4 text-slate-500 text-[11px] uppercase">или</span>
-              <div className="flex-grow border-t border-slate-800"></div>
-            </div>
-
-            <a
-              href={`https://t.me/${bot_username}`}
-              target="_blank"
-              rel="noreferrer"
-              className="w-full py-3 px-4 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-500 text-white font-bold text-xs flex items-center justify-center gap-2 shadow-lg shadow-emerald-500/20 hover:brightness-110 active:scale-95 transition"
-            >
-              <LogIn className="w-4 h-4" />
-              Открыть в Telegram (@{bot_username})
-            </a>
-
-            <p className="text-[11px] text-slate-500 pt-2">
-              Внутри Telegram Mini App вход происходит мгновенно без подтверждений.
+          <div className="space-y-2">
+            <h2 className="text-lg font-bold text-white">Вход в Личный Кабинет</h2>
+            <p className="text-xs text-slate-400 leading-relaxed">
+              Войдите или создайте аккаунт, чтобы записываться на матчи, управлять клубами и отмечать оплаты.
             </p>
           </div>
+          <Link
+            to="/login"
+            className="w-full py-3 px-4 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-500 text-white font-bold text-xs flex items-center justify-center gap-2 shadow-lg shadow-emerald-500/20 hover:brightness-110 active:scale-95 transition"
+          >
+            <LogIn className="w-4 h-4" />
+            Войти или зарегистрироваться
+          </Link>
         </div>
       </div>
     );

@@ -1,5 +1,6 @@
 import html
 import logging
+from urllib.parse import urlparse
 from aiogram import Router, F
 from aiogram.filters import Command
 from aiogram.fsm.context import FSMContext
@@ -896,6 +897,48 @@ async def start(message: Message, state: FSMContext | None = None) -> None:
         )
         return
 
+    if message.from_user and payload.startswith("auth_"):
+        if not is_private:
+            await message.reply(
+                "❌ Для входа на сайт откройте ссылку в личных сообщениях с ботом."
+            )
+            return
+        raw_token = payload[len("auth_"):].strip()
+        token_repo = AuthTokenRepository(db)
+        token_doc = await token_repo.begin_telegram_login_confirm(
+            raw_token,
+            message.from_user.id,
+        )
+        if not token_doc:
+            await message.answer(
+                "❌ Ссылка для входа недействительна или устарела. Начните вход на сайте заново."
+            )
+            return
+
+        host = urlparse((get_settings().webapp_url or "").strip()).netloc
+        host_suffix = f" (<b>{html.escape(host)}</b>)" if host else ""
+        kb = InlineKeyboardMarkup(
+            inline_keyboard=[
+                [
+                    InlineKeyboardButton(
+                        text="✅ Подтвердить вход",
+                        callback_data=f"tgauth:ok:{token_doc['_id']}",
+                    ),
+                    InlineKeyboardButton(
+                        text="❌ Отмена",
+                        callback_data=f"tgauth:no:{token_doc['_id']}",
+                    ),
+                ]
+            ]
+        )
+        await message.answer(
+            f"🔐 Запрос на вход на сайт{host_suffix}.\n\n"
+            "Если это вы нажали «Продолжить через Telegram» в браузере — подтвердите вход:",
+            reply_markup=kb,
+            parse_mode="HTML",
+        )
+        return
+
     db_user = None
     if message.from_user:
         db_user = await _resolve_user(db, message.from_user, mark_bot_started=is_private)
@@ -912,6 +955,67 @@ async def start(message: Message, state: FSMContext | None = None) -> None:
         "(по умолчанию: макс 15 чел, аренда 600 грн/час, 90 мин)",
         parse_mode="HTML",
     )
+
+
+async def _safe_edit_tgauth_message(callback: CallbackQuery, text: str) -> None:
+    if not callback.message or not hasattr(callback.message, "edit_text"):
+        return
+    try:
+        await callback.message.edit_text(text, reply_markup=None)
+    except TelegramBadRequest:
+        pass
+
+
+@router.callback_query(F.data.startswith("tgauth:"))
+async def handle_telegram_login_callback(callback: CallbackQuery) -> None:
+    """Handle confirm/cancel inline buttons for deep-link web login."""
+    parts = (callback.data or "").split(":")
+    if (
+        len(parts) != 3
+        or parts[1] not in ("ok", "no")
+        or not ObjectId.is_valid(parts[2])
+        or not callback.from_user
+    ):
+        await callback.answer("Некорректный запрос", show_alert=True)
+        return
+
+    action = parts[1]
+    token_oid = ObjectId(parts[2])
+    db = get_db()
+    token_repo = AuthTokenRepository(db)
+
+    if action == "no":
+        cancelled = await token_repo.cancel_telegram_login(token_oid, callback.from_user.id)
+        if cancelled:
+            await _safe_edit_tgauth_message(callback, "❌ Вход на сайт отменён.")
+        else:
+            await _safe_edit_tgauth_message(callback, "⌛ Запрос на вход уже недействителен.")
+        await callback.answer()
+        return
+
+    db_user = await _resolve_user(db, callback.from_user, mark_bot_started=True)
+    if not bool(db_user.get("is_active", True)):
+        await token_repo.cancel_telegram_login(token_oid, callback.from_user.id)
+        await _safe_edit_tgauth_message(callback, "❌ Ваш аккаунт деактивирован.")
+        await callback.answer()
+        return
+
+    confirmed = await token_repo.confirm_telegram_login(
+        token_oid,
+        callback.from_user.id,
+        db_user["_id"],
+    )
+    if confirmed:
+        await _safe_edit_tgauth_message(
+            callback,
+            "✅ Вход подтверждён!\n\nМожете вернуться в браузер — страница авторизуется автоматически.",
+        )
+    else:
+        await _safe_edit_tgauth_message(
+            callback,
+            "⌛ Ссылка для входа устарела или уже использована. Начните вход на сайте заново.",
+        )
+    await callback.answer()
 
 
 @router.message(Command("my_games"))

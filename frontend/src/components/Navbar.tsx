@@ -110,13 +110,21 @@ export function Navbar() {
               )}
             </div>
           ) : !isTma ? (
-            <Link
-              to="/login"
-              className="px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-500 text-white text-xs font-semibold hover:brightness-110 active:scale-95 transition shadow-sm flex items-center gap-1.5"
-            >
-              <LogIn className="w-3.5 h-3.5" />
-              <span>Войти</span>
-            </Link>
+            <div className="flex items-center gap-2">
+              <Link
+                to="/register"
+                className="hidden sm:inline-flex px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs font-semibold transition"
+              >
+                Регистрация
+              </Link>
+              <Link
+                to="/login"
+                className="px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-500 text-white text-xs font-semibold hover:brightness-110 active:scale-95 transition shadow-sm flex items-center gap-1.5"
+              >
+                <LogIn className="w-3.5 h-3.5" />
+                <span>Войти</span>
+              </Link>
+            </div>
           ) : null}
         </div>
       </div>

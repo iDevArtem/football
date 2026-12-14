@@ -20,6 +20,7 @@ interface AuthContextType {
   registerWithEmail: (email: string, password: string, displayName: string) => Promise<User>;
   loginWithGoogle: (idToken: string) => Promise<User>;
   loginWithWidget: (data: any) => Promise<User>;
+  completeAuthSession: (res: AuthResponse) => User;
   logout: () => void;
   refreshUser: () => Promise<void>;
 }
@@ -188,6 +189,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         registerWithEmail,
         loginWithGoogle,
         loginWithWidget,
+        completeAuthSession: applyAuthSuccess,
         logout,
         refreshUser,
       }}
