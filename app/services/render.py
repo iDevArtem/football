@@ -159,6 +159,25 @@ def _format_payment_entry(payment: dict | None, default_status: str, fallback_pr
     return "❌ не оплатил", "pending", 0, None
 
 
+def _format_participant_name(participant: dict) -> str:
+    """Format participant display name safely for both Telegram and web-only players."""
+    raw_name = (participant.get("display_name") or "").strip()
+    if not raw_name:
+        full = " ".join(
+            part for part in (participant.get("first_name"), participant.get("last_name")) if part
+        ).strip()
+        raw_name = full or (
+            f"@{participant['telegram_username'].lstrip('@')}"
+            if participant.get("telegram_username")
+            else "Игрок"
+        )
+    escaped_name = escape(raw_name)
+    handle = (participant.get("telegram_username") or "").strip().lstrip("@")
+    if handle and all(c.isalnum() or c == "_" for c in handle):
+        return f'<a href="https://t.me/{handle}">{escaped_name}</a>'
+    return escaped_name
+
+
 def format_game_roster(game: dict, participants: list[dict], payments: list[dict] | None = None) -> str:
     status = game.get("status", "registration_open")
     max_players = game.get("max_players", 15)
@@ -206,7 +225,7 @@ def format_game_roster(game: dict, participants: list[dict], payments: list[dict
                     not_played_count += 1
                 else:
                     pending_count += 1
-                lines.append(f"{index}. {mark} {escape(participant['display_name'])} — <b>{pay_mark}</b>")
+                lines.append(f"{index}. {mark} {_format_participant_name(participant)} — <b>{pay_mark}</b>")
         else:
             lines.append("—")
 
@@ -229,7 +248,7 @@ def format_game_roster(game: dict, participants: list[dict], payments: list[dict
                     not_played_count += 1
                 else:
                     pending_count += 1
-                lines.append(f"{index}. {mark} {escape(participant['display_name'])} — <b>{pay_mark}</b>")
+                lines.append(f"{index}. {mark} {_format_participant_name(participant)} — <b>{pay_mark}</b>")
 
         collected_str = format_collected_summary(card_total, cash_total, other_total)
         lines += [
@@ -257,14 +276,14 @@ def format_game_roster(game: dict, participants: list[dict], payments: list[dict
         lines.append("<b>Основной состав:</b>")
         for index, p in enumerate(confirmed, 1):
             mark = "👥" if p.get("type") in ("friend", "guest") else "•"
-            lines.append(f"{index}. {mark} {escape(p['display_name'])}")
+            lines.append(f"{index}. {mark} {_format_participant_name(p)}")
         lines.append("")
 
     if status not in ("payment_collection", "closed") and reserve:
         lines.append("<b>Резерв:</b>")
         for index, p in enumerate(reserve, 1):
             mark = "👥" if p.get("type") in ("friend", "guest") else "•"
-            lines.append(f"{index}. {mark} {escape(p['display_name'])}")
+            lines.append(f"{index}. {mark} {_format_participant_name(p)}")
         lines.append("")
 
     if status == "game_started":
@@ -414,7 +433,7 @@ def format_game_payment_message(game: dict, participants: list[dict], payments: 
     for participant in confirmed:
         payment = payment_by_participant_id.get(str(participant["_id"]))
         payment_status = payment.get("status") if payment else "pending"
-        name = participant["display_name"]
+        name = participant.get("display_name") or "Игрок"
         if payment_status == "paid":
             paid.append(name)
         elif payment_status == "not_played":
@@ -444,7 +463,7 @@ def format_payments_message(game: dict, payments: list[dict]) -> str:
     not_played = []
     pending = []
     for payment in payments:
-        name = payment["participant"]["display_name"]
+        name = (payment.get("participant") or {}).get("display_name") or "Игрок"
         if payment["status"] == "paid":
             paid.append(name)
         elif payment["status"] == "not_played":

@@ -22,6 +22,16 @@ export function clearToken() {
   localStorage.removeItem("football_jwt");
 }
 
+export class ApiError extends Error {
+  status: number;
+
+  constructor(message: string, status: number) {
+    super(message);
+    this.name = "ApiError";
+    this.status = status;
+  }
+}
+
 function formatErrorDetail(detail: any, fallback: string): string {
   if (!detail) return fallback;
   if (typeof detail === "string") return detail;
@@ -43,14 +53,23 @@ function formatErrorDetail(detail: any, fallback: string): string {
   return fallback;
 }
 
-const AUTH_LOGIN_ENDPOINTS = new Set(["/api/auth/tma", "/api/auth/widget"]);
+const AUTH_LOGIN_ENDPOINTS = new Set([
+  "/auth/tma",
+  "/auth/widget",
+  "/auth/login",
+  "/auth/register",
+  "/auth/google",
+]);
 
 export async function apiRequest<T = any>(
   endpoint: string,
   options: RequestInit = {}
 ): Promise<T> {
   const token = getToken();
-  const isLoginEndpoint = AUTH_LOGIN_ENDPOINTS.has(endpoint.split("?")[0]);
+  const normalizedEndpoint = endpoint.startsWith("/") ? endpoint : `/${endpoint}`;
+  const pathOnly = normalizedEndpoint.split("?")[0];
+  const isLoginEndpoint = AUTH_LOGIN_ENDPOINTS.has(pathOnly);
+
   const headers: Record<string, string> = {
     "Content-Type": "application/json",
     ...(options.headers as Record<string, string>),
@@ -60,7 +79,6 @@ export async function apiRequest<T = any>(
     headers["Authorization"] = `Bearer ${token}`;
   }
 
-  const normalizedEndpoint = endpoint.startsWith("/") ? endpoint : `/${endpoint}`;
   const url = `${API_BASE}${normalizedEndpoint}`;
   const res = await fetch(url, { ...options, headers });
 
@@ -77,7 +95,11 @@ export async function apiRequest<T = any>(
       errorData?.detail,
       `Request failed with status ${res.status}`
     );
-    throw new Error(message);
+    throw new ApiError(message, res.status);
+  }
+
+  if (res.status === 204) {
+    return undefined as T;
   }
 
   return res.json();

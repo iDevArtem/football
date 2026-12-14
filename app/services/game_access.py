@@ -1,12 +1,30 @@
-"""Object-level access control for games (public vs private, invite tokens, chat membership)."""
+"""Object-level access control for games (public vs private, clubs, invite tokens, chat membership)."""
 
 import hmac
 import inspect
 import secrets
 
+from bson import ObjectId
+
 from app.repositories.chats import ChatRepository
+from app.repositories.club_memberships import ClubMembershipRepository
+from app.repositories.clubs import ClubRepository
 from app.services.chat_access import _verify_membership_and_prune
 from app.services.permissions import can_manage_game
+
+
+def _to_object_id(value: ObjectId | str | None) -> ObjectId | None:
+    if isinstance(value, ObjectId):
+        return value
+    if isinstance(value, str) and ObjectId.is_valid(value):
+        return ObjectId(value)
+    return None
+
+
+def _extract_active_user_id(user: dict | None) -> ObjectId | None:
+    if not isinstance(user, dict) or not bool(user.get("is_active", True)):
+        return None
+    return _to_object_id(user.get("_id") or user.get("id"))
 
 
 def _extract_linked_chat_ids(game: dict) -> list[int]:
@@ -21,17 +39,49 @@ def _extract_linked_chat_ids(game: dict) -> list[int]:
     return chat_ids
 
 
-def is_user_in_participants(user_id: int, participants: list[dict]) -> bool:
-    """Return True if user is an active participant or added an active friend in the roster."""
+def is_user_in_participants(user_id: ObjectId | str, participants: list[dict]) -> bool:
+    """Return True if canonical user is an active participant or added an active friend in the roster."""
+    user_oid = _to_object_id(user_id)
+    if user_oid is None:
+        return False
     for p in participants:
         if p.get("status") not in ("confirmed", "reserve"):
             continue
-        if p.get("telegram_id") == user_id or p.get("added_by_telegram_id") == user_id:
+        if (
+            _to_object_id(p.get("user_id")) == user_oid
+            or _to_object_id(p.get("added_by_user_id")) == user_oid
+        ):
             return True
     return False
 
 
-async def _is_user_member_of_linked_chats(db, game: dict, user_id: int, bot=None) -> bool:
+async def _get_active_club_membership(
+    db,
+    club_id: ObjectId,
+    user_id: ObjectId,
+) -> dict | None:
+    """Return active membership for ``user_id`` in ``club_id`` only when the club itself is active."""
+    try:
+        club = await ClubRepository(db).get_by_id(club_id)
+        if club is None or not bool(club.get("is_active", True)):
+            return None
+        membership = await ClubMembershipRepository(db).get(club_id, user_id)
+        if membership and membership.get("status") == "active":
+            return membership
+    except Exception:
+        return None
+    return None
+
+
+async def _is_user_member_of_linked_chats(
+    db,
+    game: dict,
+    user: dict,
+    bot=None,
+) -> bool:
+    user_oid = _extract_active_user_id(user)
+    if user_oid is None:
+        return False
     chat_ids = _extract_linked_chat_ids(game)
     if not chat_ids:
         return False
@@ -42,7 +92,7 @@ async def _is_user_member_of_linked_chats(db, game: dict, user_id: int, bot=None
             {
                 "chat_id": {"$in": chat_ids},
                 "is_active": True,
-                "$or": [{"member_ids": user_id}, {"added_by": user_id}],
+                "$or": [{"member_user_ids": user_oid}, {"added_by": user_oid}],
             }
         )
         if inspect.isawaitable(res):
@@ -52,17 +102,22 @@ async def _is_user_member_of_linked_chats(db, game: dict, user_id: int, bot=None
     except Exception:
         pass
 
-    if bot is None:
+    tg_id = user.get("telegram_id")
+    if bot is None or not isinstance(tg_id, int) or isinstance(tg_id, bool):
         return False
 
     chat_repo = ChatRepository(db)
     for chat_id in chat_ids:
         is_member = await _verify_membership_and_prune(
-            bot, chat_repo, chat_id, user_id, require_can_send=False
+            bot,
+            chat_repo,
+            chat_id,
+            user,
+            require_can_send=False,
         )
         if is_member:
             try:
-                await chat_repo.add_member(chat_id, user_id)
+                await chat_repo.add_member(chat_id, user_oid)
             except Exception:
                 pass
             return True
@@ -81,10 +136,11 @@ async def can_access_game(
     """Return (allowed, is_participant) for viewing or joining a game.
 
     Public games are readable by anyone. Private games require an authenticated
-    user who is either a manager, an existing active participant, holds a valid
-    invite_token, or is a member of one of the game's linked Telegram chats.
+    active user who is a game/club manager, an active member of the game's active
+    club, an existing active participant, holds a valid invite_token, or is a
+    member of one of the game's linked Telegram chats.
     """
-    uid = user.get("telegram_id") if user else None
+    uid = _extract_active_user_id(user)
     is_participant = False
 
     if uid is not None:
@@ -96,7 +152,7 @@ async def can_access_game(
                     {
                         "game_id": game["_id"],
                         "status": {"$in": ["confirmed", "reserve"]},
-                        "$or": [{"telegram_id": uid}, {"added_by_telegram_id": uid}],
+                        "$or": [{"user_id": uid}, {"added_by_user_id": uid}],
                     }
                 )
                 if inspect.isawaitable(res):
@@ -107,10 +163,20 @@ async def can_access_game(
     if bool(game.get("is_public", False)):
         return True, is_participant
 
-    if uid is None:
+    if uid is None or user is None:
         return False, False
 
-    if can_manage_game(uid, game, user_role=user.get("role")):
+    club_oid = _to_object_id(game.get("club_id"))
+    club_membership = (
+        await _get_active_club_membership(db, club_oid, uid)
+        if club_oid is not None
+        else None
+    )
+
+    if can_manage_game(user, game, club_membership=club_membership):
+        return True, is_participant
+
+    if club_membership is not None:
         return True, is_participant
 
     if is_participant:
@@ -125,7 +191,7 @@ async def can_access_game(
     ):
         return True, False
 
-    if await _is_user_member_of_linked_chats(db, game, uid, bot=bot):
+    if await _is_user_member_of_linked_chats(db, game, user, bot=bot):
         return True, False
 
     return False, False

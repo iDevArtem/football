@@ -290,11 +290,12 @@ async def test_repository_activity_message_and_get_player():
     )
 
     part_repo = ParticipantRepository(db)
-    res = await part_repo.get_player(game_id, 42)
+    player_oid = ObjectId()
+    res = await part_repo.get_player(game_id, player_oid)
     assert res["status"] == "confirmed"
     db.participants.find_one.assert_awaited_once_with({
         "game_id": ObjectId(game_id),
-        "telegram_id": 42,
+        "user_id": player_oid,
         "type": "player",
     })
 
@@ -647,13 +648,15 @@ async def test_game_callback_decline_notifies_with_promotion_and_skips_inactive(
 
     p_ivan_id = ObjectId()
     p_petya_id = ObjectId()
+    u_ivan_id = ObjectId()
+    u_petya_id = ObjectId()
     before = [
-        {"_id": p_ivan_id, "telegram_id": 111, "type": "player", "status": "confirmed", "display_name": "Иван"},
-        {"_id": p_petya_id, "telegram_id": 222, "type": "player", "status": "reserve", "display_name": "Петя"},
+        {"_id": p_ivan_id, "user_id": u_ivan_id, "type": "player", "status": "confirmed", "display_name": "Иван"},
+        {"_id": p_petya_id, "user_id": u_petya_id, "type": "player", "status": "reserve", "display_name": "Петя"},
     ]
     after = [
-        {"_id": p_ivan_id, "telegram_id": 111, "type": "player", "status": "declined", "display_name": "Иван"},
-        {"_id": p_petya_id, "telegram_id": 222, "type": "player", "status": "confirmed", "display_name": "Петя"},
+        {"_id": p_ivan_id, "user_id": u_ivan_id, "type": "player", "status": "declined", "display_name": "Иван"},
+        {"_id": p_petya_id, "user_id": u_petya_id, "type": "player", "status": "confirmed", "display_name": "Петя"},
     ]
 
     user = MagicMock(id=111, full_name="Иван", username="ivan")
@@ -672,7 +675,9 @@ async def test_game_callback_decline_notifies_with_promotion_and_skips_inactive(
          patch("app.bot.handlers.update_game_message", new_callable=AsyncMock), \
          patch("app.bot.handlers.notify_roster_activity", new_callable=AsyncMock) as mock_notify:
         mock_game_cls.return_value.get = AsyncMock(return_value=game)
-        mock_user_cls.return_value.upsert_from_telegram = AsyncMock()
+        mock_user_cls.return_value.upsert_from_telegram = AsyncMock(
+            return_value={"_id": u_ivan_id, "telegram_id": 111, "display_name": "Иван", "is_active": True}
+        )
 
         part_repo = MagicMock()
         part_repo.decline_player = AsyncMock()
@@ -784,18 +789,21 @@ async def test_api_join_leave_and_friends_trigger_activity_notifications():
     from app.api.routers.games import router as games_router
 
     app = FastAPI()
-    app.include_router(games_router, prefix="/api/games")
+    app.include_router(games_router, prefix="/games")
 
+    u_ivan_id = ObjectId()
+    u_petya_id = ObjectId()
+    ivan_user_doc = {
+        "_id": u_ivan_id,
+        "telegram_id": 111,
+        "display_name": "Иван Петров",
+        "is_super_admin": False,
+        "is_active": True,
+    }
     secret = get_settings().jwt_secret
     token = create_access_token(
-        {
-            "sub": "111",
-            "telegram_id": 111,
-            "first_name": "Иван",
-            "last_name": "Петров",
-            "username": "ivan",
-            "role": "player",
-        },
+        user_id=str(u_ivan_id),
+        is_super_admin=False,
         secret=secret,
     )
     headers = {"Authorization": f"Bearer {token}"}
@@ -814,35 +822,41 @@ async def test_api_join_leave_and_friends_trigger_activity_notifications():
 
     part_repo = MagicMock()
     part_repo.join_player = AsyncMock(
-        return_value={"_id": p_ivan_id, "status": "confirmed", "position": 1, "display_name": "Иван Петров"}
+        return_value={"_id": p_ivan_id, "user_id": u_ivan_id, "status": "confirmed", "position": 1, "display_name": "Иван Петров"}
     )
-    part_repo.decline_player = AsyncMock()
+    part_repo.decline_player = AsyncMock(return_value={"_id": p_ivan_id, "status": "declined"})
     part_repo.count_friends_by_user = AsyncMock(return_value=0)
     part_repo.add_friend = AsyncMock(
         return_value={
             "_id": ObjectId(friend_id),
             "game_id": ObjectId(game_id),
-            "telegram_id": None,
+            "user_id": None,
             "type": "friend",
             "status": "confirmed",
-            "added_by_telegram_id": 111,
+            "added_by_user_id": u_ivan_id,
             "display_name": "Саша",
             "position": 2,
         }
     )
-    part_repo.cancel_friend = AsyncMock(return_value=True)
+    part_repo.remove_friend = AsyncMock(return_value=True)
 
-    with patch("app.api.routers.games.get_db", return_value=db), \
+    with patch("app.api.dependencies.get_db", return_value=db), \
+         patch("app.api.dependencies.UserRepository") as mock_dep_user_cls, \
+         patch("app.api.routers.games.get_db", return_value=db), \
          patch("app.api.routers.games.GameRepository", return_value=game_repo), \
          patch("app.api.routers.games.ParticipantRepository", return_value=part_repo), \
          patch("app.api.routers.games.get_bot", return_value=mock_bot), \
+         patch("app.api.routers.games.serialize_roster_for_viewer", new_callable=AsyncMock) as mock_ser, \
          patch("app.api.routers.games.update_game_message", new_callable=AsyncMock), \
          patch("app.api.routers.games.trigger_sync"), \
          patch("app.api.routers.games.trigger_activity_notification") as mock_trigger:
+        mock_dep_user_cls.return_value.get_by_id = AsyncMock(return_value=ivan_user_doc)
+        mock_ser.return_value = [{"id": friend_id, "type": "friend", "display_name": "Саша"}]
+
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
             # 1. Join when not previously active -> triggers notification
             part_repo.list_by_game = AsyncMock(return_value=[])
-            res = await client.post(f"/api/games/{game_id}/join", headers=headers)
+            res = await client.post(f"/games/{game_id}/join", headers=headers)
             assert res.status_code == 200
             mock_trigger.assert_called_once_with(
                 game_id,
@@ -854,23 +868,23 @@ async def test_api_join_leave_and_friends_trigger_activity_notifications():
             # 2. Repeat join when already confirmed -> does NOT trigger
             mock_trigger.reset_mock()
             part_repo.list_by_game = AsyncMock(
-                return_value=[{"_id": p_ivan_id, "telegram_id": 111, "type": "player", "status": "confirmed"}]
+                return_value=[{"_id": p_ivan_id, "user_id": u_ivan_id, "type": "player", "status": "confirmed"}]
             )
-            res = await client.post(f"/api/games/{game_id}/join", headers=headers)
+            res = await client.post(f"/games/{game_id}/join", headers=headers)
             assert res.status_code == 200
             mock_trigger.assert_not_called()
 
             # 3. Leave when previously confirmed -> triggers decline with promotion
             before_leave = [
-                {"_id": p_ivan_id, "telegram_id": 111, "type": "player", "status": "confirmed", "display_name": "Иван Петров"},
-                {"_id": p_petya_id, "telegram_id": 222, "type": "player", "status": "reserve", "display_name": "Петя"},
+                {"_id": p_ivan_id, "user_id": u_ivan_id, "type": "player", "status": "confirmed", "display_name": "Иван Петров"},
+                {"_id": p_petya_id, "user_id": u_petya_id, "type": "player", "status": "reserve", "display_name": "Петя"},
             ]
             after_leave = [
-                {"_id": p_ivan_id, "telegram_id": 111, "type": "player", "status": "declined", "display_name": "Иван Петров"},
-                {"_id": p_petya_id, "telegram_id": 222, "type": "player", "status": "confirmed", "display_name": "Петя"},
+                {"_id": p_ivan_id, "user_id": u_ivan_id, "type": "player", "status": "declined", "display_name": "Иван Петров"},
+                {"_id": p_petya_id, "user_id": u_petya_id, "type": "player", "status": "confirmed", "display_name": "Петя"},
             ]
             part_repo.list_by_game = AsyncMock(side_effect=[before_leave, after_leave])
-            res = await client.post(f"/api/games/{game_id}/leave", headers=headers)
+            res = await client.post(f"/games/{game_id}/leave", headers=headers)
             assert res.status_code == 200
             mock_trigger.assert_called_once_with(
                 game_id,
@@ -882,13 +896,13 @@ async def test_api_join_leave_and_friends_trigger_activity_notifications():
             # 4. Leave when not active -> does NOT trigger
             mock_trigger.reset_mock()
             part_repo.list_by_game = AsyncMock(return_value=after_leave)
-            res = await client.post(f"/api/games/{game_id}/leave", headers=headers)
+            res = await client.post(f"/games/{game_id}/leave", headers=headers)
             assert res.status_code == 200
             mock_trigger.assert_not_called()
 
             # 5. Add friend -> triggers add_friend
             res = await client.post(
-                f"/api/games/{game_id}/friends",
+                f"/games/{game_id}/friends",
                 json={"friend_name": "Саша"},
                 headers=headers,
             )
@@ -911,7 +925,7 @@ async def test_api_join_leave_and_friends_trigger_activity_notifications():
                 {"_id": p_petya_id, "type": "player", "status": "confirmed", "display_name": "Петя"},
             ]
             part_repo.list_by_game = AsyncMock(side_effect=[before_del, after_del])
-            res = await client.delete(f"/api/games/{game_id}/friends/{friend_id}", headers=headers)
+            res = await client.delete(f"/games/{game_id}/friends/{friend_id}", headers=headers)
             assert res.status_code == 200
             mock_trigger.assert_called_once_with(
                 game_id,

@@ -1,9 +1,13 @@
-import hmac
 import hashlib
+import hmac
+import json
 import time
 import urllib.parse
-import json
-from datetime import datetime, timezone, timedelta
+from datetime import datetime, timedelta, timezone
+
+from bson import ObjectId
+from google.auth.transport import requests as google_requests
+from google.oauth2 import id_token as google_id_token
 import jwt
 
 
@@ -85,7 +89,9 @@ def validate_widget_data(data: dict, bot_token: str, max_age_seconds: int = 8640
         raise ValueError("Data expired")
 
     # Data check string is key=value joined by \n sorted alphabetically, non-empty values
-    data_check_string = "\n".join(f"{k}={v}" for k, v in sorted(data_copy.items()) if v is not None and v != "")
+    data_check_string = "\n".join(
+        f"{k}={v}" for k, v in sorted(data_copy.items()) if v is not None and v != ""
+    )
     secret_key = hashlib.sha256(bot_token.encode("utf-8")).digest()
     expected_hash = hmac.new(secret_key, data_check_string.encode("utf-8"), hashlib.sha256).hexdigest()
 
@@ -102,12 +108,59 @@ def validate_widget_data(data: dict, bot_token: str, max_age_seconds: int = 8640
     return data_copy
 
 
-def create_access_token(data: dict, secret: str, expires_days: int = 30) -> str:
-    to_encode = data.copy()
+def create_access_token(
+    user_id: ObjectId | str,
+    is_super_admin: bool,
+    secret: str,
+    expires_days: int = 30,
+) -> str:
+    """Create a canonical HS256 JWT keyed by user_id."""
     expire = datetime.now(timezone.utc) + timedelta(days=expires_days)
-    to_encode.update({"exp": expire})
+    to_encode = {
+        "sub": str(user_id),
+        "is_super_admin": bool(is_super_admin),
+        "exp": expire,
+    }
     return jwt.encode(to_encode, secret, algorithm="HS256")
 
 
 def decode_access_token(token: str, secret: str) -> dict:
     return jwt.decode(token, secret, algorithms=["HS256"])
+
+
+def verify_google_id_token(id_token_str: str, client_id: str) -> dict:
+    """Verify a Google ID token via google-auth and require email_verified is True."""
+    clean_client_id = (client_id or "").strip()
+    if not clean_client_id:
+        raise ValueError("Google OAuth is not configured")
+    clean_token = (id_token_str or "").strip()
+    if not clean_token:
+        raise ValueError("Missing Google ID token")
+
+    try:
+        idinfo = google_id_token.verify_oauth2_token(
+            clean_token,
+            google_requests.Request(),
+            clean_client_id,
+        )
+    except Exception as exc:
+        raise ValueError("Invalid Google ID token") from exc
+
+    if not isinstance(idinfo, dict):
+        raise ValueError("Invalid Google token payload")
+
+    if idinfo.get("email_verified") is not True:
+        raise ValueError("Google account email is not verified")
+
+    sub = str(idinfo.get("sub") or "").strip()
+    email = str(idinfo.get("email") or "").strip().lower()
+    if not sub or not email:
+        raise ValueError("Incomplete Google token payload")
+
+    return {
+        "sub": sub,
+        "email": email,
+        "email_verified": True,
+        "name": str(idinfo.get("name") or "").strip(),
+        "picture": idinfo.get("picture"),
+    }

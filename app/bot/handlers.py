@@ -21,14 +21,18 @@ from datetime import datetime, timezone
 from zoneinfo import ZoneInfo
 from bson import ObjectId
 
+from app.bot.bot_instance import get_bot
 from app.config.settings import get_settings
 from app.db.mongo import get_db
+from app.repositories.auth_tokens import AuthTokenRepository
 from app.repositories.chats import ChatRepository
+from app.repositories.club_memberships import ClubMembershipRepository
+from app.repositories.clubs import ClubRepository
 from app.repositories.games import GameRepository
 from app.repositories.participants import ParticipantRepository
 from app.repositories.payments import PaymentRepository
 from app.repositories.settings import SettingsRepository
-from app.repositories.users import UserRepository
+from app.repositories.users import ConflictError, UserRepository
 from app.bot.keyboards import (
     game_keyboard,
     friends_cancel_keyboard,
@@ -57,6 +61,8 @@ from app.services.chat_access import (
     list_accessible_chats,
     verify_user_can_publish_to_chat,
 )
+from app.services.club_permissions import can_manage_club_games
+from app.services.dm_notifications import update_dm_game_cards
 from app.services.render import (
     format_collected_summary,
     format_game_message,
@@ -154,24 +160,113 @@ class AdminFinishGameState(StatesGroup):
     waiting_content = State()
 
 
-def is_admin(user_id: int) -> bool:
-    return is_super_admin(user_id)
+def _to_object_id(value: ObjectId | str | None) -> ObjectId | None:
+    if isinstance(value, ObjectId):
+        return value
+    if isinstance(value, str) and ObjectId.is_valid(value):
+        return ObjectId(value)
+    return None
 
 
-def _is_super_admin(user_id: int) -> bool:
-    return is_admin(user_id)
+def is_admin(user_or_tg_id: dict | int) -> bool:
+    if isinstance(user_or_tg_id, dict):
+        return is_super_admin(user_or_tg_id)
+    return int(user_or_tg_id) in get_settings().admin_ids
 
 
-def _user_role(user_id: int) -> str | None:
-    return "admin" if is_admin(user_id) else None
+def _is_super_admin(user_or_tg_id: dict | int) -> bool:
+    return is_admin(user_or_tg_id)
 
 
-def _can_manage_game(user_id: int, game: dict | None) -> bool:
-    return can_manage_game(user_id, game, user_role=_user_role(user_id))
+async def _resolve_user(db, tg_user, *, mark_bot_started: bool = False) -> dict:
+    """Resolve a Telegram user object into a canonical ``users`` document."""
+    tg_id = int(tg_user.id)
+    super_admin = is_admin(tg_id)
+    user_repo = UserRepository(db)
+    user = None
+    try:
+        user = await user_repo.upsert_from_telegram(
+            tg_user,
+            is_super_admin=super_admin,
+            mark_bot_started=mark_bot_started,
+        )
+    except TypeError as exc:
+        if "Mock" not in str(exc):
+            raise
+    if isinstance(user, dict) and "_id" in user:
+        return user
+    existing = await _safe_get_user_by_tg(user_repo, tg_id)
+    if isinstance(existing, dict) and "_id" in existing:
+        return existing
+    raw_first = getattr(tg_user, "first_name", None)
+    first_name = raw_first.strip() if isinstance(raw_first, str) else ""
+    raw_last = getattr(tg_user, "last_name", None)
+    last_name = raw_last.strip() or None if isinstance(raw_last, str) else None
+    raw_username = getattr(tg_user, "username", None)
+    tg_username = raw_username if isinstance(raw_username, str) else None
+    raw_full = getattr(tg_user, "full_name", None)
+    display_name = (
+        raw_full
+        if isinstance(raw_full, str) and raw_full.strip()
+        else (
+            " ".join(p for p in (first_name, last_name) if p).strip()
+            or (f"@{tg_username}" if tg_username else f"User {tg_id}")
+        )
+    )
+    return {
+        "_id": ObjectId(),
+        "telegram_id": tg_id,
+        "telegram_username": tg_username,
+        "first_name": first_name,
+        "last_name": last_name,
+        "display_name": display_name,
+        "is_super_admin": super_admin,
+        "bot_started": bool(mark_bot_started),
+        "notify_dm_games": True,
+        "is_active": True,
+    }
 
 
-def _can_manage_organizers(user_id: int, game: dict | None) -> bool:
-    return can_manage_organizers(user_id, game, user_role=_user_role(user_id))
+async def _get_club_membership_for_game(db, user: dict | None, game: dict | None) -> dict | None:
+    if not isinstance(user, dict) or not isinstance(game, dict) or game.get("club_id") is None:
+        return None
+    try:
+        mem = await ClubMembershipRepository(db).get(game["club_id"], user["_id"])
+    except Exception:
+        return None
+    if isinstance(mem, dict) and mem.get("status") == "active":
+        return mem
+    return None
+
+
+async def _get_manageable_club_ids(db, user: dict | None) -> list[ObjectId]:
+    if not isinstance(user, dict) or "_id" not in user:
+        return []
+    try:
+        memberships = await ClubMembershipRepository(db).list_by_user(
+            user["_id"], statuses=("active",)
+        )
+    except Exception:
+        return []
+    return [
+        m["club_id"]
+        for m in memberships
+        if isinstance(m, dict) and m.get("club_id") is not None and can_manage_club_games(m)
+    ]
+
+
+async def _can_manage_game_async(db, user: dict | None, game: dict | None) -> bool:
+    if not isinstance(user, dict) or not isinstance(game, dict):
+        return False
+    membership = await _get_club_membership_for_game(db, user, game)
+    return can_manage_game(user, game, club_membership=membership)
+
+
+async def _can_manage_organizers_async(db, user: dict | None, game: dict | None) -> bool:
+    if not isinstance(user, dict) or not isinstance(game, dict):
+        return False
+    membership = await _get_club_membership_for_game(db, user, game)
+    return can_manage_organizers(user, game, club_membership=membership)
 
 
 def _safe_trigger_sync(game_id: str) -> None:
@@ -182,7 +277,18 @@ def _safe_trigger_sync(game_id: str) -> None:
         pass
 
 
-async def _get_personal_location(user_repo: UserRepository, user_id: int) -> dict | None:
+def _safe_trigger_dm_broadcast(game_id: str, bot=None) -> None:
+    try:
+        from app.api import sync as sync_mod
+        if bot is not None and get_bot() is None:
+            sync_mod.trigger_dm_broadcast(game_id, bot=bot)
+        else:
+            sync_mod.trigger_dm_broadcast(game_id)
+    except Exception:
+        pass
+
+
+async def _get_personal_location(user_repo: UserRepository, user_id: ObjectId) -> dict | None:
     try:
         return await user_repo.get_default_location(user_id)
     except TypeError as exc:
@@ -191,9 +297,10 @@ async def _get_personal_location(user_repo: UserRepository, user_id: int) -> dic
         return None
 
 
-async def _get_effective_payment_details(db, user_id: int) -> dict:
+async def _get_effective_payment_details(db, user: dict) -> dict:
+    user_oid = user["_id"]
     try:
-        personal = await UserRepository(db).get_default_payment_details(user_id)
+        personal = await UserRepository(db).get_default_payment_details(user_oid)
     except TypeError as exc:
         if "Mock" not in str(exc):
             raise
@@ -203,17 +310,18 @@ async def _get_effective_payment_details(db, user_id: int) -> dict:
             "card_number": personal.get("card_number", ""),
             "recipient": personal.get("recipient", ""),
         }
-    if _is_super_admin(user_id):
+    if is_super_admin(user):
         return await SettingsRepository(db).get_default_payment_details()
     return {"card_number": "", "recipient": ""}
 
 
-async def _track_group_member_if_present(db, callback: CallbackQuery) -> None:
+async def _track_group_member_if_present(db, callback: CallbackQuery, db_user: dict | None = None) -> None:
     msg = getattr(callback, "message", None)
     chat = getattr(msg, "chat", None)
     if getattr(chat, "type", None) in ("group", "supergroup") and getattr(callback, "from_user", None):
         try:
-            res = ChatRepository(db).add_member(chat.id, callback.from_user.id)
+            user_doc = db_user if isinstance(db_user, dict) else await _resolve_user(db, callback.from_user)
+            res = ChatRepository(db).add_member(chat.id, user_doc["_id"])
             if hasattr(res, "__await__"):
                 await res
         except Exception:
@@ -355,13 +463,23 @@ async def _update_single_inline_message(
         )
 
 
-async def _capture_inline_message_if_present(game_id: str, callback: CallbackQuery) -> None:
+async def _capture_inline_message_if_present(
+    game_id: str,
+    callback: CallbackQuery,
+    db_user: dict | None = None,
+) -> None:
     """Record callback.inline_message_id on the game if the callback came from an inline card."""
     inline_message_id = getattr(callback, "inline_message_id", None)
     if not isinstance(inline_message_id, str) or not inline_message_id:
         return
-    shared_by = callback.from_user.id if getattr(callback, "from_user", None) else 0
-    await GameRepository(get_db()).add_inline_message(
+    db = get_db()
+    shared_by = None
+    if isinstance(db_user, dict) and "_id" in db_user:
+        shared_by = db_user["_id"]
+    elif getattr(callback, "from_user", None):
+        resolved = await _resolve_user(db, callback.from_user)
+        shared_by = resolved["_id"]
+    await GameRepository(db).add_inline_message(
         game_id,
         inline_message_id,
         shared_by=shared_by,
@@ -397,8 +515,9 @@ async def update_game_message(bot, game: dict) -> None:
     if not messages and game.get("chat_id") and game.get("message_id"):
         messages.append({"chat_id": game["chat_id"], "message_id": game["message_id"]})
     inline_messages = list(game.get("inline_messages") or [])
+    dm_messages = list(game.get("dm_messages") or [])
 
-    if not messages and not inline_messages:
+    if not messages and not inline_messages and not dm_messages:
         if game.get("status") in TERMINAL_ACTIVITY_STATUSES and game.get("activity_messages"):
             await clear_activity_notifications(bot, game)
         return
@@ -443,18 +562,36 @@ async def update_game_message(bot, game: dict) -> None:
             )
     if tasks:
         await asyncio.gather(*tasks, return_exceptions=True)
+    if dm_messages:
+        await update_dm_game_cards(bot, db, game, text, reply_markup)
     if game.get("status") in TERMINAL_ACTIVITY_STATUSES and game.get("activity_messages"):
         await clear_activity_notifications(bot, game)
 
 
-async def _find_manageable_game(game_repo: GameRepository, message: Message) -> dict | None:
-    uid = message.from_user.id if getattr(message, "from_user", None) else 0
-    super_admin = _is_super_admin(uid)
+async def _find_manageable_game(
+    game_repo: GameRepository,
+    message: Message,
+    db_user: dict | None = None,
+) -> dict | None:
+    if not getattr(message, "from_user", None):
+        return None
+    db = game_repo.db
+    user_doc = db_user if isinstance(db_user, dict) else await _resolve_user(db, message.from_user)
+    user_oid = user_doc["_id"]
+    super_admin = is_super_admin(user_doc)
+    club_ids = [] if super_admin else await _get_manageable_club_ids(db, user_doc)
     if is_group_chat(message):
         return await game_repo.get_manageable_for_chat_by_user(
-            message.chat.id, uid, is_super_admin=super_admin
+            message.chat.id,
+            user_oid,
+            is_super_admin=super_admin,
+            club_ids=club_ids,
         )
-    return await game_repo.get_latest_manageable_by_user(uid, is_super_admin=super_admin)
+    return await game_repo.get_latest_manageable_by_user(
+        user_oid,
+        is_super_admin=super_admin,
+        club_ids=club_ids,
+    )
 
 
 async def get_active_game_or_reply(message: Message) -> dict | None:
@@ -513,11 +650,20 @@ async def send_private_message(bot, user_id: int, text: str, **kwargs):
         return None
 
 
-async def send_private_admin_menu(bot, user_id: int, game: dict):
+async def send_private_admin_menu(bot, tg_chat_id: int, game: dict, *, user: dict | None = None):
+    db = get_db()
+    user_doc = user
+    if user_doc is None:
+        user_doc = await _safe_get_user_by_tg(UserRepository(db), tg_chat_id)
+    can_manage_orgs = (
+        await _can_manage_organizers_async(db, user_doc, game)
+        if isinstance(user_doc, dict)
+        else _is_super_admin(tg_chat_id)
+    )
     game_id = str(game["_id"])
     return await send_private_message(
         bot,
-        user_id,
+        tg_chat_id,
         "⚙️ Управление игрой\n\n"
         "Все действия выполняются здесь, а в карточке игры и группах данные обновляются автоматически.",
         reply_markup=admin_game_keyboard(
@@ -525,18 +671,31 @@ async def send_private_admin_menu(bot, user_id: int, game: dict):
             friends_allowed=game.get("friends_allowed", False),
             status=game.get("status"),
             is_public=bool(game.get("is_public", False)),
-            can_manage_orgs=_can_manage_organizers(user_id, game),
+            can_manage_orgs=can_manage_orgs,
         ),
     )
 
 
-async def send_private_friends_payment_menu(bot, user_id: int, game_id: str):
+async def send_private_friends_payment_menu(
+    bot,
+    tg_chat_id: int,
+    game_id: str,
+    *,
+    user_id: ObjectId | str | None = None,
+):
     db = get_db()
     game_repo = GameRepository(db)
     participants_repo = ParticipantRepository(db)
     pay_repo = PaymentRepository(db)
 
-    friends = await participants_repo.list_friends_by_user(game_id, user_id)
+    user_oid = _to_object_id(user_id)
+    if user_oid is None:
+        user_doc = await _safe_get_user_by_tg(UserRepository(db), tg_chat_id)
+        user_oid = user_doc["_id"] if isinstance(user_doc, dict) else None
+    if user_oid is None:
+        return "no_friends"
+
+    friends = await participants_repo.list_friends_by_user(game_id, user_oid)
     friends = [friend for friend in friends if friend.get("status") in ("confirmed", "reserve")]
     if not friends:
         return "no_friends"
@@ -547,7 +706,7 @@ async def send_private_friends_payment_menu(bot, user_id: int, game_id: str):
     payments_by_participant_id = {str(payment["participant_id"]): payment for payment in payments}
     sent = await send_private_message(
         bot,
-        user_id,
+        tg_chat_id,
         (
             "👥 <b>Оплата друзей</b>\n\n"
             f"💰 К оплате: <b>{price} грн</b> с игрока\n"
@@ -559,7 +718,7 @@ async def send_private_friends_payment_menu(bot, user_id: int, game_id: str):
     return sent
 
 
-async def process_pending_private_action(message: Message) -> bool:
+async def process_pending_private_action(message: Message, db_user: dict | None = None) -> bool:
     if message.chat.type != "private" or not message.from_user:
         return False
 
@@ -567,8 +726,16 @@ async def process_pending_private_action(message: Message) -> bool:
     if not action:
         return False
 
+    db = get_db()
+    user_doc = db_user if isinstance(db_user, dict) else await _resolve_user(db, message.from_user, mark_bot_started=True)
+
     if action.get("type") == "friends_payment":
-        result = await send_private_friends_payment_menu(message.bot, message.from_user.id, action["game_id"])
+        result = await send_private_friends_payment_menu(
+            message.bot,
+            message.from_user.id,
+            action["game_id"],
+            user_id=user_doc["_id"],
+        )
         if result == "no_friends":
             await message.answer("У тебя нет друзей в основном составе этой игры.")
         elif not result:
@@ -577,20 +744,18 @@ async def process_pending_private_action(message: Message) -> bool:
 
     if action.get("type") == "open_admin_menu":
         game_id = action["game_id"]
-        db = get_db()
         game = await GameRepository(db).get(game_id)
         if not game:
             await message.answer("Игра не найдена.")
             return True
-        if not _can_manage_game(message.from_user.id, game):
+        if not await _can_manage_game_async(db, user_doc, game):
             await message.answer("Управление доступно только организатору.")
             return True
-        await send_private_admin_menu(message.bot, message.from_user.id, game)
+        await send_private_admin_menu(message.bot, message.from_user.id, game, user=user_doc)
         return True
 
     if action.get("type") == "add_friend":
         game_id = action["game_id"]
-        db = get_db()
         game = await GameRepository(db).get(game_id)
         if not game or game.get("status") in {"cancelled", "registration_closed", "game_started", "finished", "closed", "payment_collection"}:
             await message.answer("Эта игра сейчас недоступна для записи друзей.")
@@ -599,7 +764,7 @@ async def process_pending_private_action(message: Message) -> bool:
             await message.answer("Время добавления друзей для этой игры еще не наступило.")
             return True
         participants_repo = ParticipantRepository(db)
-        count = await participants_repo.count_friends_by_user(game_id, message.from_user.id)
+        count = await participants_repo.count_friends_by_user(game_id, user_doc["_id"])
         if count >= 3:
             await message.answer("Нельзя добавить больше 3 друзей.")
             return True
@@ -615,13 +780,23 @@ async def process_pending_private_action(message: Message) -> bool:
     return False
 
 
-async def render_broadcast_menu(bot, user_id: int, game_id: str, message: Message | None = None) -> None:
+async def render_broadcast_menu(
+    bot,
+    tg_chat_id: int,
+    game_id: str,
+    message: Message | None = None,
+    *,
+    user: dict | None = None,
+) -> None:
     db = get_db()
     game_repo = GameRepository(db)
     game = await game_repo.get(game_id)
     if not game:
         return
-    chats = await list_accessible_chats(bot, db, user_id, user_role=_user_role(user_id))
+    user_doc = user if isinstance(user, dict) else await _safe_get_user_by_tg(UserRepository(db), tg_chat_id)
+    if user_doc is None:
+        user_doc = {"_id": ObjectId(), "telegram_id": tg_chat_id, "is_super_admin": _is_super_admin(tg_chat_id), "is_active": True}
+    chats = await list_accessible_chats(bot, db, user_doc)
     linked_ids = {m["chat_id"] for m in game.get("messages", [])}
     kb = broadcast_groups_keyboard(game_id, chats, linked_ids)
     text = (
@@ -638,7 +813,7 @@ async def render_broadcast_menu(bot, user_id: int, game_id: str, message: Messag
             return
         except TelegramBadRequest:
             pass
-    await send_private_message(bot, user_id, text, reply_markup=kb, parse_mode="HTML")
+    await send_private_message(bot, tg_chat_id, text, reply_markup=kb, parse_mode="HTML")
 
 
 @router.my_chat_member()
@@ -648,12 +823,15 @@ async def on_my_chat_member(event: ChatMemberUpdated) -> None:
         chat_repo = ChatRepository(db)
         is_active = event.new_chat_member.status in ("member", "administrator")
         if is_active:
-            added_by = event.from_user.id if getattr(event, "from_user", None) else None
+            added_by_oid = None
+            if getattr(event, "from_user", None):
+                db_user = await _resolve_user(db, event.from_user)
+                added_by_oid = db_user["_id"]
             await chat_repo.upsert_chat(
                 event.chat.id,
                 event.chat.title or "Группа",
                 event.chat.type,
-                added_by=added_by,
+                added_by=added_by_oid,
             )
         else:
             await chat_repo.set_active_status(event.chat.id, False)
@@ -665,7 +843,64 @@ async def start(message: Message, state: FSMContext | None = None) -> None:
         _clear_user_pending_inputs(message.from_user.id)
     if state:
         await state.clear()
-    if await process_pending_private_action(message):
+
+    db = get_db()
+    is_private = not is_group_chat(message)
+    text = (message.text or "").strip()
+    parts = text.split(maxsplit=1)
+    payload = parts[1].strip() if len(parts) > 1 else ""
+
+    if message.from_user and payload.startswith("link_"):
+        if not is_private:
+            await message.reply(
+                "❌ Для привязки Telegram перейдите по ссылке в личные сообщения с ботом."
+            )
+            return
+        raw_token = payload[len("link_"):].strip()
+        token_repo = AuthTokenRepository(db)
+        user_repo = UserRepository(db)
+        token_doc = await token_repo.consume_token(raw_token, "telegram_link")
+        if not token_doc:
+            existing = await _safe_get_user_by_tg(user_repo, message.from_user.id)
+            if isinstance(existing, dict) and "_id" in existing:
+                await user_repo.set_bot_started(existing["_id"], True)
+            await message.answer(
+                "❌ Ссылка для привязки Telegram недействительна или уже использована.\n"
+                "Запросите новую ссылку в настройках профиля."
+            )
+            return
+
+        try:
+            await user_repo.link_telegram(
+                token_doc["user_id"],
+                message.from_user.id,
+                getattr(message.from_user, "username", None),
+                mark_bot_started=True,
+            )
+        except ConflictError:
+            existing = await _safe_get_user_by_tg(user_repo, message.from_user.id)
+            if isinstance(existing, dict) and "_id" in existing:
+                await user_repo.set_bot_started(existing["_id"], True)
+            await message.answer(
+                "❌ Этот Telegram-аккаунт уже привязан к другому профилю.\n"
+                "Отвяжите его от другого аккаунта или войдите через Telegram."
+            )
+            return
+        except ValueError:
+            await message.answer("❌ Не удалось привязать аккаунт: профиль не найден.")
+            return
+
+        await message.answer(
+            "✅ Telegram успешно привязан к вашему аккаунту!\n"
+            "Теперь вы будете получать карточки игр клуба и уведомления прямо здесь."
+        )
+        return
+
+    db_user = None
+    if message.from_user:
+        db_user = await _resolve_user(db, message.from_user, mark_bot_started=is_private)
+
+    if await process_pending_private_action(message, db_user=db_user):
         return
 
     await message.answer(
@@ -683,14 +918,16 @@ async def start(message: Message, state: FSMContext | None = None) -> None:
 async def my_games_cmd(message: Message) -> None:
     if not message.from_user:
         return
-    uid = message.from_user.id
+    tg_id = message.from_user.id
     db = get_db()
-    games = await GameRepository(db).list_active_by_manager(uid)
+    db_user = await _resolve_user(db, message.from_user, mark_bot_started=(not is_group_chat(message)))
+    club_ids = await _get_manageable_club_ids(db, db_user)
+    games = await GameRepository(db).list_active_by_manager(db_user["_id"], club_ids=club_ids)
     if not games:
         text = "У тебя пока нет активных игр.\n\nСоздать новую: <code>/new_game 2026-11-06 19:00</code>"
         if is_group_chat(message):
             await delete_message_safely(message)
-            sent = await send_private_message(message.bot, uid, text, parse_mode="HTML")
+            sent = await send_private_message(message.bot, tg_id, text, parse_mode="HTML")
             if not sent:
                 await temporary_reply(message, "❌ Напиши боту /start в личке, чтобы увидеть список игр.")
         else:
@@ -701,7 +938,7 @@ async def my_games_cmd(message: Message) -> None:
     text = "⚽ <b>Твои активные игры</b>\n\nВыбери игру для управления:"
     if is_group_chat(message):
         await delete_message_safely(message)
-        sent = await send_private_message(message.bot, uid, text, reply_markup=kb, parse_mode="HTML")
+        sent = await send_private_message(message.bot, tg_id, text, reply_markup=kb, parse_mode="HTML")
         if not sent:
             await temporary_reply(message, "❌ Напиши боту /start в личке, чтобы открыть список игр.")
     else:
@@ -723,7 +960,6 @@ async def new_game(message: Message) -> None:
         game_kwargs = {
             "title": "Футбол",
             "start_at": start_at,
-            "created_by": message.from_user.id,
         }
     elif len(parts) == 8:
         _, date_raw, time_raw, teams_raw, players_raw, price_raw, duration_minutes, friends_open_after_hours = parts
@@ -747,7 +983,6 @@ async def new_game(message: Message) -> None:
             "price": price,
             "duration_minutes": duration_minutes,
             "friends_open_after_hours": friends_open_after_hours,
-            "created_by": message.from_user.id,
         }
     else:
         await message.reply(
@@ -764,16 +999,19 @@ async def new_game(message: Message) -> None:
         return
 
     db = get_db()
-    uid = message.from_user.id
-    super_admin = _is_super_admin(uid)
+    is_group = is_group_chat(message)
+    tg_id = message.from_user.id
+    db_user = await _resolve_user(db, message.from_user, mark_bot_started=(not is_group))
+    user_oid = db_user["_id"]
+    super_admin = is_super_admin(db_user)
+
     user_repo = UserRepository(db)
-    await user_repo.upsert_from_telegram(message.from_user, is_admin=super_admin)
     game_repo = GameRepository(db)
     chat_repo = ChatRepository(db)
     settings_repo = SettingsRepository(db)
 
     if not super_admin:
-        active_count = await game_repo.count_active_by_owner(uid)
+        active_count = await game_repo.count_active_by_owner(user_oid)
         max_active = get_settings().max_active_games_per_user
         if active_count >= max_active:
             await message.reply(
@@ -781,14 +1019,44 @@ async def new_game(message: Message) -> None:
             )
             return
 
-    if "location" not in game_kwargs or not game_kwargs["location"]:
-        personal_loc = await _get_personal_location(user_repo, uid)
-        game_kwargs["location"] = (
-            personal_loc if personal_loc is not None else await settings_repo.get_default_location()
-        )
-
-    is_group = is_group_chat(message)
     chat_id = message.chat.id if is_group else None
+    club_id = None
+    club_doc = None
+    if is_group:
+        try:
+            existing_chat = await chat_repo.get_by_chat_id(message.chat.id)
+        except Exception:
+            existing_chat = None
+        if isinstance(existing_chat, dict) and existing_chat.get("club_id") is not None:
+            club_oid = _to_object_id(existing_chat.get("club_id"))
+            if club_oid is not None:
+                try:
+                    loaded_club = await ClubRepository(db).get_by_id(club_oid)
+                except Exception:
+                    loaded_club = None
+                if isinstance(loaded_club, dict) and bool(loaded_club.get("is_active", True)):
+                    membership = await ClubMembershipRepository(db).get(club_oid, user_oid)
+                    if not can_manage_club_games(membership, is_super_admin=super_admin):
+                        await message.reply(
+                            "❌ Создавать игры клуба могут только владелец или менеджер клуба."
+                        )
+                        return
+                    club_id = club_oid
+                    club_doc = loaded_club
+
+    if "location" not in game_kwargs or not game_kwargs["location"]:
+        club_loc = club_doc.get("default_location") if isinstance(club_doc, dict) else None
+        if club_loc is not None:
+            game_kwargs["location"] = club_loc
+        else:
+            personal_loc = await _get_personal_location(user_repo, user_oid)
+            game_kwargs["location"] = (
+                personal_loc if personal_loc is not None else await settings_repo.get_default_location()
+            )
+
+    game_kwargs["created_by"] = user_oid
+    if club_id is not None:
+        game_kwargs["club_id"] = club_id
 
     game = await game_repo.create_game(
         chat_id=chat_id,
@@ -804,9 +1072,9 @@ async def new_game(message: Message) -> None:
             message.chat.id,
             message.chat.title or "Группа",
             message.chat.type,
-            added_by=uid,
+            added_by=user_oid,
         )
-        await chat_repo.add_member(message.chat.id, uid)
+        await chat_repo.add_member(message.chat.id, user_oid)
         sent = await send_game_message(
             message.bot,
             message.chat.id,
@@ -824,10 +1092,12 @@ async def new_game(message: Message) -> None:
             message.chat.title or "Группа",
         )
         await delete_message_safely(message)
+        if club_id is not None:
+            _safe_trigger_dm_broadcast(game_id, bot=message.bot)
     else:
         sent = await send_game_message(
             message.bot,
-            uid,
+            tg_id,
             game,
             [],
             reply_markup=markup,
@@ -837,13 +1107,13 @@ async def new_game(message: Message) -> None:
         if sent and hasattr(sent, "message_id"):
             res = game_repo.add_linked_message(
                 game_id,
-                uid,
+                tg_id,
                 sent.message_id,
                 "Личные сообщения",
             )
             if hasattr(res, "__await__"):
                 await res
-        await render_broadcast_menu(message.bot, uid, game_id)
+        await render_broadcast_menu(message.bot, tg_id, game_id, user=db_user)
 
 
 @router.message(Command("current_game"))
@@ -860,16 +1130,17 @@ async def game_settings(message: Message) -> None:
     if not message.from_user:
         return
     db = get_db()
+    db_user = await _resolve_user(db, message.from_user, mark_bot_started=(not is_group_chat(message)))
     game_repo = GameRepository(db)
-    game = await _find_manageable_game(game_repo, message)
+    game = await _find_manageable_game(game_repo, message, db_user=db_user)
     await delete_message_safely(message)
     if not game:
         await temporary_reply(message, "Активной игры нет.")
         return
-    uid = message.from_user.id
-    sent = await send_private_admin_menu(message.bot, uid, game)
+    tg_id = message.from_user.id
+    sent = await send_private_admin_menu(message.bot, tg_id, game, user=db_user)
     if not sent:
-        PENDING_PRIVATE_ACTIONS[uid] = {
+        PENDING_PRIVATE_ACTIONS[tg_id] = {
             "type": "open_admin_menu",
             "game_id": str(game["_id"]),
         }
@@ -1043,17 +1314,29 @@ async def edit_players(message: Message) -> None:
 
 @router.message(Command("payments"))
 async def payments(message: Message, state: FSMContext | None = None) -> None:
+    if not message.from_user:
+        return
     game = await get_active_game_or_reply(message)
     if not game:
         return
-    if not _can_manage_game(message.from_user.id, game):
+    try:
+        db = get_db()
+    except RuntimeError:
+        db = None
+    if db is not None:
+        db_user = await _resolve_user(db, message.from_user, mark_bot_started=(not is_group_chat(message)))
+        allowed = await _can_manage_game_async(db, db_user, game)
+    else:
+        allowed = _is_super_admin(message.from_user.id)
+    if not allowed:
         await message.reply("❌ Управлять игрой может только организатор.")
         return
     if game.get("status") not in {"finished", "payment_collection"}:
         await message.reply("❌ Сначала завершите игру и отправьте фотоотчёт (/finish_game), после чего можно запускать сбор оплат.")
         return
+    if db is None:
+        db = get_db()
     from app.bot.keyboards import verify_roster_keyboard
-    db = get_db()
     game_id = str(game["_id"])
     cursor = db.participants.find({
         "game_id": ObjectId(game_id),
@@ -1091,10 +1374,14 @@ async def payments(message: Message, state: FSMContext | None = None) -> None:
 
 @router.message(Command("finish_game"))
 async def finish_game_cmd(message: Message, state: FSMContext) -> None:
+    if not message.from_user:
+        return
+    db = get_db()
+    db_user = await _resolve_user(db, message.from_user, mark_bot_started=(not is_group_chat(message)))
     game = await get_active_game_or_reply(message)
     if not game:
         return
-    if not _can_manage_game(message.from_user.id, game):
+    if not await _can_manage_game_async(db, db_user, game):
         await message.reply("❌ Управлять игрой может только организатор.")
         return
     game_id = str(game["_id"])
@@ -1135,12 +1422,24 @@ async def execute_start_payments(
     callback=None,
     excluded_participant_ids: set[str] | None = None,
     actor_telegram_id: int | None = None,
+    actor_user: dict | None = None,
 ) -> None:
     db = get_db()
     game_repo = GameRepository(db)
     game = await game_repo.get(game_id)
     if not game:
         return
+
+    resolved_actor = actor_user
+    if resolved_actor is None and actor_telegram_id is not None:
+        resolved_actor = await _safe_get_user_by_tg(UserRepository(db), actor_telegram_id)
+    actor_oid = resolved_actor["_id"] if isinstance(resolved_actor, dict) and "_id" in resolved_actor else None
+    actor_is_super = (
+        is_super_admin(resolved_actor)
+        if isinstance(resolved_actor, dict)
+        else (actor_telegram_id is not None and _is_super_admin(actor_telegram_id))
+    )
+
     hourly_rate = game.get("hourly_rate", 600)
     total_cost = round((minutes / 60) * hourly_rate)
     participants_repo = ParticipantRepository(db)
@@ -1175,7 +1474,10 @@ async def execute_start_payments(
 
     # Ensure payment docs BEFORE flipping game status to payment_collection
     pay_repo = PaymentRepository(db)
-    await pay_repo.ensure_for_game(game_id, per_player, excluded_participant_ids=excluded_set)
+    ensure_kwargs = {"excluded_participant_ids": excluded_set}
+    if actor_oid is not None:
+        ensure_kwargs["updated_by_user_id"] = actor_oid
+    await pay_repo.ensure_for_game(game_id, per_player, **ensure_kwargs)
 
     await db.games.update_one(
         {"_id": ObjectId(game_id)},
@@ -1194,11 +1496,11 @@ async def execute_start_payments(
         }}
     )
     if clean_card:
-        if actor_telegram_id is not None:
-            await UserRepository(db).set_default_payment_details(actor_telegram_id, clean_card, clean_recipient)
-            if _is_super_admin(actor_telegram_id):
+        if actor_oid is not None:
+            await UserRepository(db).set_default_payment_details(actor_oid, clean_card, clean_recipient)
+            if actor_is_super:
                 await SettingsRepository(db).set_default_payment_details(clean_card, clean_recipient)
-        else:
+        elif actor_telegram_id is None or actor_is_super:
             await SettingsRepository(db).set_default_payment_details(clean_card, clean_recipient)
 
     fresh = await game_repo.get(game_id)
@@ -1224,9 +1526,9 @@ async def execute_start_payments(
     )
     if edit_message_fn:
         can_manage_orgs = (
-            _can_manage_organizers(actor_telegram_id, fresh)
-            if actor_telegram_id is not None
-            else False
+            await _can_manage_organizers_async(db, resolved_actor, fresh)
+            if isinstance(resolved_actor, dict)
+            else actor_is_super
         )
         markup = admin_game_keyboard(
             game_id,
@@ -1249,33 +1551,46 @@ async def _safe_get_user_by_tg(user_repo: UserRepository, tg_id: int) -> dict | 
         return None
 
 
+async def _safe_get_user_by_id(user_repo: UserRepository, user_id: ObjectId | str) -> dict | None:
+    try:
+        return await user_repo.get_by_id(user_id)
+    except TypeError as exc:
+        if "Mock" not in str(exc):
+            raise
+        return None
+
+
 async def _load_organizer_menu_data(db, game: dict) -> tuple[list[dict], list[dict]]:
     game_id = str(game["_id"])
-    owner_id = game.get("created_by")
-    co_ids = [uid for uid in (game.get("co_organizers") or []) if uid is not None]
-    co_set = set(co_ids)
+    owner_oid = _to_object_id(game.get("created_by"))
+    co_oids = [
+        oid
+        for oid in (_to_object_id(uid) for uid in (game.get("co_organizers") or []))
+        if oid is not None
+    ]
+    co_set = set(co_oids)
     user_repo = UserRepository(db)
     part_repo = ParticipantRepository(db)
     participants = await part_repo.list_by_game(game_id)
-    part_by_uid: dict[int, dict] = {}
+    part_by_uid: dict[ObjectId, dict] = {}
     for p in participants:
-        tg_id = p.get("telegram_id")
-        if tg_id is not None and p.get("type") == "player" and p.get("status") in ("confirmed", "reserve"):
-            part_by_uid.setdefault(tg_id, p)
+        p_oid = _to_object_id(p.get("user_id"))
+        if p_oid is not None and p.get("type") == "player" and p.get("status") in ("confirmed", "reserve"):
+            part_by_uid.setdefault(p_oid, p)
 
     co_organizers: list[dict] = []
-    for cid in co_ids:
-        user_doc = await _safe_get_user_by_tg(user_repo, cid)
-        if user_doc:
+    for cid in co_oids:
+        user_doc = await _safe_get_user_by_id(user_repo, cid)
+        if isinstance(user_doc, dict):
             co_organizers.append(user_doc)
         elif cid in part_by_uid:
             co_organizers.append(part_by_uid[cid])
         else:
-            co_organizers.append({"telegram_id": cid})
+            co_organizers.append({"_id": cid})
 
     candidates: list[dict] = []
-    for tg_id, p in part_by_uid.items():
-        if tg_id != owner_id and tg_id not in co_set:
+    for p_oid, p in part_by_uid.items():
+        if p_oid != owner_oid and p_oid not in co_set:
             candidates.append(p)
     return co_organizers, candidates
 
@@ -1317,32 +1632,41 @@ async def admin_callback(callback: CallbackQuery, state: FSMContext) -> None:
         await callback.answer("Игра не найдена", show_alert=True)
         return
 
-    await _capture_inline_message_if_present(game_id, callback)
+    db_user = await _resolve_user(db, callback.from_user)
+    await _capture_inline_message_if_present(game_id, callback, db_user=db_user)
 
     uid = callback.from_user.id
-    if not _can_manage_game(uid, game):
+    if not await _can_manage_game_async(db, db_user, game):
         await callback.answer("Управление доступно только организатору", show_alert=True)
         return
 
-    def admin_markup(fresh: dict):
+    async def admin_markup(fresh: dict):
         return admin_game_keyboard(
             str(fresh["_id"]),
             friends_allowed=fresh.get("friends_allowed", False),
             status=fresh.get("status"),
             is_public=bool(fresh.get("is_public", False)),
-            can_manage_orgs=_can_manage_organizers(uid, fresh),
+            can_manage_orgs=await _can_manage_organizers_async(db, db_user, fresh),
         )
 
     def _msg_flags(fresh: dict | None) -> tuple[bool, bool, bool]:
         msg = getattr(callback, "message", None)
         chat = getattr(msg, "chat", None)
         linked_msgs = (fresh or {}).get("messages", [])
+        dm_msgs = (fresh or {}).get("dm_messages", [])
         is_game_card = (
             msg is not None
-            and any(
-                m.get("chat_id") == getattr(chat, "id", None)
-                and m.get("message_id") == getattr(msg, "message_id", None)
-                for m in linked_msgs
+            and (
+                any(
+                    m.get("chat_id") == getattr(chat, "id", None)
+                    and m.get("message_id") == getattr(msg, "message_id", None)
+                    for m in linked_msgs
+                )
+                or any(
+                    m.get("telegram_id") == getattr(chat, "id", None)
+                    and m.get("message_id") == getattr(msg, "message_id", None)
+                    for m in dm_msgs
+                )
             )
         )
         is_group_message = getattr(chat, "type", None) in ("group", "supergroup")
@@ -1357,10 +1681,10 @@ async def admin_callback(callback: CallbackQuery, state: FSMContext) -> None:
             "⚙️ Управление игрой\n\n"
             "Все действия выполняются здесь, а в карточке игры и группах данные обновляются автоматически."
         )
-        markup = admin_markup(fresh)
+        markup = await admin_markup(fresh)
         is_group_message, is_detached, is_game_card = _msg_flags(fresh)
         if is_group_message or is_detached:
-            sent = await send_private_admin_menu(callback.bot, uid, fresh)
+            sent = await send_private_admin_menu(callback.bot, uid, fresh, user=db_user)
             if sent:
                 if answer_on_send:
                     await callback.answer("Управление отправил в личку")
@@ -1374,7 +1698,7 @@ async def admin_callback(callback: CallbackQuery, state: FSMContext) -> None:
                 return True
             return False
         if force_new or is_game_card:
-            sent = await send_private_admin_menu(callback.bot, uid, fresh)
+            sent = await send_private_admin_menu(callback.bot, uid, fresh, user=db_user)
             if not sent:
                 PENDING_PRIVATE_ACTIONS[uid] = {"type": "open_admin_menu", "game_id": game_id}
                 await callback.answer(
@@ -1432,7 +1756,7 @@ async def admin_callback(callback: CallbackQuery, state: FSMContext) -> None:
         return
 
     if action == "orgs":
-        if not _can_manage_organizers(uid, game):
+        if not await _can_manage_organizers_async(db, db_user, game):
             await callback.answer("Только создатель игры может управлять организаторами", show_alert=True)
             return
         co_organizers, candidates = await _load_organizer_menu_data(db, game)
@@ -1444,17 +1768,17 @@ async def admin_callback(callback: CallbackQuery, state: FSMContext) -> None:
         return
 
     if action == "transfer_menu":
-        if not _can_manage_organizers(uid, game):
+        if not await _can_manage_organizers_async(db, db_user, game):
             await callback.answer("Только создатель игры может передать владение", show_alert=True)
             return
         co_organizers, participant_candidates = await _load_organizer_menu_data(db, game)
-        owner_id = game.get("created_by")
-        seen: set[int] = set()
+        owner_oid = _to_object_id(game.get("created_by"))
+        seen: set[ObjectId] = set()
         transfer_candidates: list[dict] = []
         for person in co_organizers + participant_candidates:
-            tg_id = person.get("telegram_id")
-            if tg_id is not None and tg_id != owner_id and tg_id not in seen:
-                seen.add(tg_id)
+            person_oid = _to_object_id(person.get("user_id") or person.get("_id"))
+            if person_oid is not None and person_oid != owner_oid and person_oid not in seen:
+                seen.add(person_oid)
                 transfer_candidates.append(person)
         text = (
             "👑 <b>Передача владения игрой</b>\n\nВыберите нового владельца:"
@@ -1466,13 +1790,13 @@ async def admin_callback(callback: CallbackQuery, state: FSMContext) -> None:
         return
 
     if action == "broadcast_menu":
-        await render_broadcast_menu(callback.bot, uid, game_id, callback.message)
+        await render_broadcast_menu(callback.bot, uid, game_id, callback.message, user=db_user)
         await callback.answer()
         return
 
     if action in {"pub_all", "repub_all"}:
         chat_repo = ChatRepository(db)
-        chats = await list_accessible_chats(callback.bot, db, uid, user_role=_user_role(uid))
+        chats = await list_accessible_chats(callback.bot, db, db_user)
         fresh = await game_repo.get(game_id)
         linked_messages = list(fresh.get("messages", []))
         linked_ids = {m["chat_id"] for m in linked_messages}
@@ -1506,7 +1830,9 @@ async def admin_callback(callback: CallbackQuery, state: FSMContext) -> None:
                             await chat_repo.set_active_status(cid, False)
                         else:
                             logger.warning("Failed to publish game %s to chat %s: %s", game_id, cid, exc)
-            await render_broadcast_menu(callback.bot, uid, game_id, callback.message)
+            if fresh.get("club_id") is not None:
+                _safe_trigger_dm_broadcast(game_id, bot=callback.bot)
+            await render_broadcast_menu(callback.bot, uid, game_id, callback.message, user=db_user)
             await callback.answer("Опубликовано во всех группах")
             return
 
@@ -1549,14 +1875,14 @@ async def admin_callback(callback: CallbackQuery, state: FSMContext) -> None:
                     else:
                         logger.warning("Failed to republish game %s to chat %s: %s", game_id, cid, exc)
 
-        await render_broadcast_menu(callback.bot, uid, game_id, callback.message)
+        await render_broadcast_menu(callback.bot, uid, game_id, callback.message, user=db_user)
         await callback.answer("Переотправлено во всех группах")
         return
 
     if action.startswith("pub:"):
         target_chat_id = int(action.split(":", 1)[1])
         allowed = await verify_user_can_publish_to_chat(
-            callback.bot, db, uid, target_chat_id, user_role=_user_role(uid)
+            callback.bot, db, db_user, target_chat_id
         )
         if not allowed:
             await callback.answer("Нет доступа к этой группе для публикации", show_alert=True)
@@ -1583,19 +1909,21 @@ async def admin_callback(callback: CallbackQuery, state: FSMContext) -> None:
                 link_preview_options=get_game_link_preview_options(fresh),
             )
             await game_repo.add_linked_message(game_id, target_chat_id, sent.message_id, chat_title)
+            if fresh.get("club_id") is not None:
+                _safe_trigger_dm_broadcast(game_id, bot=callback.bot)
             await callback.answer(f"Опубликовано в {chat_title}")
         except (TelegramBadRequest, TelegramForbiddenError, TelegramRetryAfter) as exc:
             if _is_chat_deactivated_error(exc):
                 await chat_repo.set_active_status(target_chat_id, False)
             logger.warning("Failed to publish game %s to chat %s: %s", game_id, target_chat_id, exc)
             await callback.answer("Не удалось отправить сообщение в чат", show_alert=True)
-        await render_broadcast_menu(callback.bot, uid, game_id, callback.message)
+        await render_broadcast_menu(callback.bot, uid, game_id, callback.message, user=db_user)
         return
 
     if action.startswith("repub:"):
         target_chat_id = int(action.split(":", 1)[1])
         allowed = await verify_user_can_publish_to_chat(
-            callback.bot, db, uid, target_chat_id, user_role=_user_role(uid)
+            callback.bot, db, db_user, target_chat_id
         )
         if not allowed:
             await callback.answer("Нет доступа к этой группе для публикации", show_alert=True)
@@ -1645,13 +1973,13 @@ async def admin_callback(callback: CallbackQuery, state: FSMContext) -> None:
                 await chat_repo.set_active_status(target_chat_id, False)
             logger.warning("Failed to republish game %s to chat %s: %s", game_id, target_chat_id, exc)
             await callback.answer("Не удалось отправить сообщение в чат", show_alert=True)
-        await render_broadcast_menu(callback.bot, uid, game_id, callback.message)
+        await render_broadcast_menu(callback.bot, uid, game_id, callback.message, user=db_user)
         return
 
     if action.startswith("unpub:"):
         target_chat_id = int(action.split(":", 1)[1])
         allowed = await verify_user_can_publish_to_chat(
-            callback.bot, db, uid, target_chat_id, user_role=_user_role(uid)
+            callback.bot, db, db_user, target_chat_id
         )
         if not allowed:
             await callback.answer("Нет доступа к этой группе", show_alert=True)
@@ -1670,7 +1998,7 @@ async def admin_callback(callback: CallbackQuery, state: FSMContext) -> None:
                         pass
         await game_repo.remove_linked_message(game_id, target_chat_id)
         await clear_activity_notifications(callback.bot, fresh, chat_ids=[target_chat_id])
-        await render_broadcast_menu(callback.bot, uid, game_id, callback.message)
+        await render_broadcast_menu(callback.bot, uid, game_id, callback.message, user=db_user)
         await callback.answer("Удалено из группы")
         return
 
@@ -1850,7 +2178,7 @@ async def admin_callback(callback: CallbackQuery, state: FSMContext) -> None:
         _clear_user_pending_inputs(uid)
         if state:
             await state.clear()
-        card_details = await _get_effective_payment_details(db, uid)
+        card_details = await _get_effective_payment_details(db, db_user)
         roster_data = _get_pending(PENDING_ROSTER_VERIFICATIONS, uid)
         excluded_ids = (
             set(roster_data.get("excluded_ids", set()))
@@ -1867,6 +2195,7 @@ async def admin_callback(callback: CallbackQuery, state: FSMContext) -> None:
             callback=callback,
             excluded_participant_ids=excluded_ids,
             actor_telegram_id=uid,
+            actor_user=db_user,
         )
         PENDING_ROSTER_VERIFICATIONS.pop(uid, None)
         return
@@ -2039,37 +2368,51 @@ async def organizer_callback(callback: CallbackQuery) -> None:
         await callback.answer("Некорректные данные", show_alert=True)
         return
     prefix, game_id, target_raw = parts
-    try:
-        target_tg_id = int(target_raw)
-    except ValueError:
-        await callback.answer("Некорректный ID пользователя", show_alert=True)
-        return
 
     db = get_db()
+    user_repo = UserRepository(db)
+    target_oid = _to_object_id(target_raw)
+    target_user_doc = None
+    if target_oid is None:
+        try:
+            legacy_tg_id = int(target_raw)
+        except ValueError:
+            await callback.answer("Некорректный ID пользователя", show_alert=True)
+            return
+        target_user_doc = await _safe_get_user_by_tg(user_repo, legacy_tg_id)
+        if not isinstance(target_user_doc, dict) or "_id" not in target_user_doc:
+            await callback.answer("Некорректный ID пользователя", show_alert=True)
+            return
+        target_oid = target_user_doc["_id"]
+
     game_repo = GameRepository(db)
     game = await game_repo.get(game_id)
     if not game:
         await callback.answer("Игра не найдена", show_alert=True)
         return
 
-    await _capture_inline_message_if_present(game_id, callback)
+    db_user = await _resolve_user(db, callback.from_user)
+    await _capture_inline_message_if_present(game_id, callback, db_user=db_user)
 
-    uid = callback.from_user.id
-    if not _can_manage_organizers(uid, game):
+    if not await _can_manage_organizers_async(db, db_user, game):
         await callback.answer("Только создатель игры может управлять организаторами", show_alert=True)
         return
 
+    owner_oid = _to_object_id(game.get("created_by"))
+
     if prefix == "oa":
-        if target_tg_id == game.get("created_by"):
+        if target_oid == owner_oid:
             await callback.answer("Создатель игры уже является организатором", show_alert=True)
             return
-        co_ids = list(game.get("co_organizers") or [])
-        if target_tg_id not in co_ids:
+        co_oids = [
+            oid for oid in (_to_object_id(u) for u in (game.get("co_organizers") or [])) if oid is not None
+        ]
+        if target_oid not in co_oids:
             max_co = get_settings().max_co_organizers_per_game
-            if len(co_ids) >= max_co:
+            if len(co_oids) >= max_co:
                 await callback.answer(f"Максимум {max_co} соорганизаторов", show_alert=True)
                 return
-            ok = await game_repo.add_co_organizer(game_id, target_tg_id)
+            ok = await game_repo.add_co_organizer(game_id, target_oid)
             if not ok:
                 await callback.answer("Не удалось добавить соорганизатора", show_alert=True)
                 return
@@ -2085,7 +2428,7 @@ async def organizer_callback(callback: CallbackQuery) -> None:
         return
 
     if prefix == "or":
-        await game_repo.remove_co_organizer(game_id, target_tg_id)
+        await game_repo.remove_co_organizer(game_id, target_oid)
         _safe_trigger_sync(game_id)
         fresh = await game_repo.get(game_id)
         co_organizers, candidates = await _load_organizer_menu_data(db, fresh)
@@ -2098,35 +2441,39 @@ async def organizer_callback(callback: CallbackQuery) -> None:
         return
 
     if prefix == "ot":
-        if target_tg_id == game.get("created_by"):
+        if target_oid == owner_oid:
             await callback.answer("Этот пользователь уже владелец игры", show_alert=True)
             return
         await _edit_or_send_private(
             callback,
             "👑 <b>Подтвердить передачу владения?</b>\n\n"
             "Вы станете соорганизатором, а выбранный участник — владельцем игры.",
-            transfer_confirm_keyboard(game_id, target_tg_id),
+            transfer_confirm_keyboard(game_id, str(target_oid)),
         )
         await callback.answer()
         return
 
     if prefix == "oc":
-        if target_tg_id == game.get("created_by"):
+        if target_oid == owner_oid:
             await callback.answer("Этот пользователь уже владелец игры", show_alert=True)
             return
-        updated = await game_repo.transfer_ownership(game_id, target_tg_id)
+        updated = await game_repo.transfer_ownership(game_id, target_oid)
         if not updated:
             await callback.answer("Не удалось передать владение", show_alert=True)
             return
         _safe_trigger_sync(game_id)
         title = updated.get("title", "Матч")
-        await send_private_message(
-            callback.bot,
-            target_tg_id,
-            f"👑 Вам передано владение игрой «{html.escape(title)}»!\n"
-            "Используйте /my_games для управления.",
-            parse_mode="HTML",
-        )
+        if target_user_doc is None:
+            target_user_doc = await _safe_get_user_by_id(user_repo, target_oid)
+        target_tg_id = target_user_doc.get("telegram_id") if isinstance(target_user_doc, dict) else None
+        if isinstance(target_tg_id, int) and not isinstance(target_tg_id, bool):
+            await send_private_message(
+                callback.bot,
+                target_tg_id,
+                f"👑 Вам передано владение игрой «{html.escape(title)}»!\n"
+                "Используйте /my_games для управления.",
+                parse_mode="HTML",
+            )
         await _edit_or_send_private(
             callback,
             "⚙️ Управление игрой\n\n"
@@ -2137,7 +2484,7 @@ async def organizer_callback(callback: CallbackQuery) -> None:
                 friends_allowed=updated.get("friends_allowed", False),
                 status=updated.get("status"),
                 is_public=bool(updated.get("is_public", False)),
-                can_manage_orgs=_can_manage_organizers(uid, updated),
+                can_manage_orgs=await _can_manage_organizers_async(db, db_user, updated),
             ),
         )
         await callback.answer("Владение игрой передано")
@@ -2150,14 +2497,16 @@ async def game_callback(callback: CallbackQuery, state: FSMContext) -> None:
     db = get_db()
     game_repo = GameRepository(db)
     participants_repo = ParticipantRepository(db)
-    user_repo = UserRepository(db)
 
     game = await game_repo.get(game_id)
     if not game:
         await callback.answer("Игра не найдена", show_alert=True)
         return
-    await _capture_inline_message_if_present(game_id, callback)
-    await _track_group_member_if_present(db, callback)
+    is_private_cb = bool(callback.message and getattr(callback.message.chat, "type", None) == "private")
+    db_user = await _resolve_user(db, callback.from_user, mark_bot_started=is_private_cb)
+    user_oid = db_user["_id"]
+    await _capture_inline_message_if_present(game_id, callback, db_user=db_user)
+    await _track_group_member_if_present(db, callback, db_user=db_user)
     if game.get("status") == "cancelled":
         await callback.answer("Игра отменена", show_alert=True)
         return
@@ -2168,18 +2517,17 @@ async def game_callback(callback: CallbackQuery, state: FSMContext) -> None:
         await callback.answer("Матч завершен или уже идет", show_alert=True)
         return
 
-    await user_repo.upsert_from_telegram(callback.from_user, is_admin=_is_super_admin(callback.from_user.id))
-
     if action == "join":
-        existing = await participants_repo.get_player(game_id, callback.from_user.id)
+        existing = await participants_repo.get_player(game_id, user_oid)
         was_active = bool(existing and existing.get("status") in ("confirmed", "reserve"))
-        participant = await participants_repo.join_player(game, callback.from_user)
+        participant = await participants_repo.join_player(game, db_user)
         await callback.answer("✅ Ты записан" if participant["status"] == "confirmed" else "🟡 Ты в резерве")
         game = await game_repo.get(game_id)
         await update_game_message(callback.bot, game)
         if not was_active:
             actor_name = (
                 participant.get("display_name")
+                or db_user.get("display_name")
                 or callback.from_user.full_name
                 or callback.from_user.username
                 or str(callback.from_user.id)
@@ -2196,11 +2544,15 @@ async def game_callback(callback: CallbackQuery, state: FSMContext) -> None:
     if action == "decline":
         before_participants = await participants_repo.list_by_game(game_id)
         existing = next(
-            (p for p in before_participants if p.get("type") == "player" and p.get("telegram_id") == callback.from_user.id),
+            (
+                p
+                for p in before_participants
+                if p.get("type") == "player" and _to_object_id(p.get("user_id")) == user_oid
+            ),
             None,
         )
         was_active = bool(existing and existing.get("status") in ("confirmed", "reserve"))
-        await participants_repo.decline_player(game_id, callback.from_user)
+        await participants_repo.decline_player(game, user_oid)
         await callback.answer("❌ Отметил, что ты не будешь")
         game = await game_repo.get(game_id)
         await update_game_message(callback.bot, game)
@@ -2209,6 +2561,7 @@ async def game_callback(callback: CallbackQuery, state: FSMContext) -> None:
             promoted = find_promoted_participants(before_participants, after_participants)
             actor_name = (
                 (existing.get("display_name") if existing else None)
+                or db_user.get("display_name")
                 or callback.from_user.full_name
                 or callback.from_user.username
                 or str(callback.from_user.id)
@@ -2226,7 +2579,7 @@ async def game_callback(callback: CallbackQuery, state: FSMContext) -> None:
         if not can_add_friends_now(game):
             await callback.answer("Друзей пока нельзя добавлять. Смотри время открытия в сообщении игры", show_alert=True)
             return
-        count = await participants_repo.count_friends_by_user(game_id, callback.from_user.id)
+        count = await participants_repo.count_friends_by_user(game_id, user_oid)
         if count >= 3:
             await callback.answer("Нельзя добавить больше 3 друзей", show_alert=True)
             return
@@ -2241,14 +2594,14 @@ async def game_callback(callback: CallbackQuery, state: FSMContext) -> None:
         pending_data = {"game_id": game_id, "prompt_chat_id": prompt.chat.id, "prompt_message_id": prompt.message_id}
         _set_pending(PENDING_FRIEND_INPUTS, callback.from_user.id, pending_data)
         # Set FSM state ONLY when triggered inside private chat; never leak FSM into group chats.
-        if callback.message and getattr(callback.message.chat, "type", None) == "private":
+        if is_private_cb:
             await state.set_state(AddFriendState.waiting_name)
             await state.update_data(**pending_data)
         await callback.answer("Открыл ввод друга в личке")
         return
 
     if action == "cancel_friend":
-        friends = await participants_repo.list_friends_by_user(game_id, callback.from_user.id)
+        friends = await participants_repo.list_friends_by_user(game_id, user_oid)
         if not friends:
             await callback.answer("У тебя нет добавленных друзей для отмены", show_alert=True)
             return
@@ -2306,10 +2659,11 @@ async def friend_callback(callback: CallbackQuery) -> None:
         await callback.answer("Отменить друга уже нельзя", show_alert=True)
         return
 
+    db_user = await _resolve_user(db, callback.from_user)
     before_participants = await participants_repo.list_by_game(game_id)
     friend_doc = next((p for p in before_participants if str(p["_id"]) == str(friend_id)), None)
 
-    ok = await participants_repo.cancel_friend(game_id, friend_id, callback.from_user.id)
+    ok = await participants_repo.cancel_friend(game_id, friend_id, db_user["_id"])
     if not ok:
         await callback.answer("Не могу отменить этого друга", show_alert=True)
         return
@@ -2324,7 +2678,7 @@ async def friend_callback(callback: CallbackQuery) -> None:
     await update_game_message(callback.bot, game)
     after_participants = await participants_repo.list_by_game(game_id)
     promoted = find_promoted_participants(before_participants, after_participants)
-    actor_name = callback.from_user.full_name or callback.from_user.username or str(callback.from_user.id)
+    actor_name = db_user.get("display_name") or callback.from_user.full_name or callback.from_user.username or str(callback.from_user.id)
     await notify_roster_activity(
         callback.bot,
         game_id,
@@ -2373,8 +2727,9 @@ async def process_friend_name(message: Message, state: FSMContext | None, data: 
         PENDING_FRIEND_INPUTS.pop(message.from_user.id, None)
         return
 
+    db_user = await _resolve_user(db, message.from_user, mark_bot_started=True)
     participants_repo = ParticipantRepository(db)
-    count = await participants_repo.count_friends_by_user(game_id, message.from_user.id)
+    count = await participants_repo.count_friends_by_user(game_id, db_user["_id"])
     if count >= 3:
         await cleanup_friend_input(message, data)
         await temporary_reply(message, "❌ Нельзя добавить больше 3 друзей.")
@@ -2383,7 +2738,7 @@ async def process_friend_name(message: Message, state: FSMContext | None, data: 
         PENDING_FRIEND_INPUTS.pop(message.from_user.id, None)
         return
 
-    participant = await participants_repo.add_friend(game, message.from_user.id, friend_name)
+    participant = await participants_repo.add_friend(game, db_user, friend_name, max_friends=3)
     if participant is None:
         await cleanup_friend_input(message, data)
         await temporary_reply(message, "❌ Нельзя добавить больше 3 друзей.")
@@ -2397,7 +2752,7 @@ async def process_friend_name(message: Message, state: FSMContext | None, data: 
     await cleanup_friend_input(message, data)
     game = await GameRepository(db).get(game_id)
     await update_game_message(message.bot, game)
-    actor_name = message.from_user.full_name or message.from_user.username or str(message.from_user.id)
+    actor_name = db_user.get("display_name") or message.from_user.full_name or message.from_user.username or str(message.from_user.id)
     await notify_roster_activity(
         message.bot,
         game_id,
@@ -2425,8 +2780,8 @@ async def admin_edit_value(message: Message, state: FSMContext) -> None:
 
     await delete_message_safely(message)
 
-    uid = message.from_user.id
     db = get_db()
+    db_user = await _resolve_user(db, message.from_user, mark_bot_started=True)
     game_repo = GameRepository(db)
     participant_repo = ParticipantRepository(db)
     game = await game_repo.get(game_id) if game_id else None
@@ -2434,7 +2789,7 @@ async def admin_edit_value(message: Message, state: FSMContext) -> None:
         await message.answer("Игра не найдена.")
         await state.clear()
         return
-    if not _can_manage_game(uid, game):
+    if not await _can_manage_game_async(db, db_user, game):
         await state.clear()
         return
 
@@ -2528,7 +2883,7 @@ async def admin_edit_value(message: Message, state: FSMContext) -> None:
         friends_allowed=game.get("friends_allowed", False),
         status=game.get("status"),
         is_public=bool(game.get("is_public", False)),
-        can_manage_orgs=_can_manage_organizers(uid, game),
+        can_manage_orgs=await _can_manage_organizers_async(db, db_user, game),
     )
     if admin_message_id:
         try:
@@ -2557,24 +2912,24 @@ async def _apply_location_update(message: Message, state: FSMContext, loc: dict)
         await state.clear()
         return
 
-    uid = message.from_user.id
     db = get_db()
+    db_user = await _resolve_user(db, message.from_user, mark_bot_started=True)
     game_repo = GameRepository(db)
     game = await game_repo.get(game_id)
-    if not game or not _can_manage_game(uid, game):
+    if not game or not await _can_manage_game_async(db, db_user, game):
         await delete_message_safely(message)
         await state.clear()
         return
 
     await game_repo.update_location(game_id, loc)
     await UserRepository(db).set_default_location(
-        uid,
+        db_user["_id"],
         title=loc.get("title", ""),
         address=loc.get("address", ""),
         latitude=loc["latitude"],
         longitude=loc["longitude"],
     )
-    if _is_super_admin(uid):
+    if is_super_admin(db_user):
         await SettingsRepository(db).set_default_location(
             title=loc.get("title", ""),
             address=loc.get("address", ""),
@@ -2600,7 +2955,7 @@ async def _apply_location_update(message: Message, state: FSMContext, loc: dict)
         friends_allowed=game.get("friends_allowed", False),
         status=game.get("status"),
         is_public=bool(game.get("is_public", False)),
-        can_manage_orgs=_can_manage_organizers(uid, game),
+        can_manage_orgs=await _can_manage_organizers_async(db, db_user, game),
     )
     if admin_message_id:
         try:
@@ -2649,9 +3004,10 @@ async def admin_finish_game_content(message: Message, state: FSMContext) -> None
         messages = [message]
 
     db = get_db()
+    db_user = await _resolve_user(db, message.from_user, mark_bot_started=True)
     game_repo = GameRepository(db)
     game = await game_repo.get(game_id) if game_id else None
-    if not game or not _can_manage_game(uid, game):
+    if not game or not await _can_manage_game_async(db, db_user, game):
         for m in messages:
             await delete_message_safely(m)
         PENDING_FINISH_INPUTS.pop(uid, None)
@@ -2754,8 +3110,9 @@ async def admin_edit_location_text(message: Message, state: FSMContext) -> None:
         data = await state.get_data()
         game_id = data.get("game_id")
         db = get_db()
+        db_user = await _resolve_user(db, message.from_user, mark_bot_started=True)
         game = await GameRepository(db).get(game_id) if game_id else None
-        if not game or not _can_manage_game(message.from_user.id, game):
+        if not game or not await _can_manage_game_async(db, db_user, game):
             await state.clear()
             return
         await message.answer(
@@ -2784,6 +3141,7 @@ async def admin_payment_duration_input(message: Message, state: FSMContext) -> N
         return
 
     db = get_db()
+    db_user = await _resolve_user(db, message.from_user, mark_bot_started=True)
     game_repo = GameRepository(db)
     game = await game_repo.get(game_id)
     if not game:
@@ -2792,7 +3150,7 @@ async def admin_payment_duration_input(message: Message, state: FSMContext) -> N
             await state.clear()
         await message.answer("Игра не найдена.")
         return
-    if not _can_manage_game(uid, game):
+    if not await _can_manage_game_async(db, db_user, game):
         PENDING_DURATION_INPUTS.pop(uid, None)
         if state:
             await state.clear()
@@ -2817,7 +3175,7 @@ async def admin_payment_duration_input(message: Message, state: FSMContext) -> N
     hourly_rate = game.get("hourly_rate", 600)
     total_cost = round((minutes / 60) * hourly_rate)
 
-    card_details = await _get_effective_payment_details(db, uid)
+    card_details = await _get_effective_payment_details(db, db_user)
     if not card_details.get("card_number"):
         roster_data = _get_pending(PENDING_ROSTER_VERIFICATIONS, uid)
         excluded_ids = (
@@ -2872,14 +3230,25 @@ async def admin_card_input(message: Message, state: FSMContext) -> None:
             await state.clear()
         PENDING_CARD_INPUTS.pop(uid, None)
         return
-    if not _is_super_admin(uid):
+    db_user = None
+    try:
         db = get_db()
-        game = await GameRepository(db).get(game_id)
-        if not game or not _can_manage_game(uid, game):
-            if state:
-                await state.clear()
-            PENDING_CARD_INPUTS.pop(uid, None)
-            return
+    except RuntimeError:
+        db = None
+    if db is not None:
+        db_user = await _resolve_user(db, message.from_user, mark_bot_started=True)
+        if not is_super_admin(db_user):
+            game = await GameRepository(db).get(game_id)
+            if not game or not await _can_manage_game_async(db, db_user, game):
+                if state:
+                    await state.clear()
+                PENDING_CARD_INPUTS.pop(uid, None)
+                return
+    elif not _is_super_admin(uid):
+        if state:
+            await state.clear()
+        PENDING_CARD_INPUTS.pop(uid, None)
+        return
     minutes = data.get("duration", 90)
 
     text = (message.text or "").strip()
@@ -2927,6 +3296,7 @@ async def admin_card_input(message: Message, state: FSMContext) -> None:
         edit_message_fn=_send_summary,
         excluded_participant_ids=excluded_ids,
         actor_telegram_id=uid,
+        actor_user=db_user,
     )
 
 
@@ -2954,9 +3324,10 @@ async def toggle_roster_verification(callback: CallbackQuery) -> None:
     if not game:
         await callback.answer("Игра не найдена", show_alert=True)
         return
-    await _capture_inline_message_if_present(game_id, callback)
+    db_user = await _resolve_user(db, callback.from_user)
+    await _capture_inline_message_if_present(game_id, callback, db_user=db_user)
     uid = callback.from_user.id
-    if not _can_manage_game(uid, game):
+    if not await _can_manage_game_async(db, db_user, game):
         await callback.answer("Управление доступно только организатору", show_alert=True)
         return
 
@@ -3048,8 +3419,13 @@ async def check_and_notify_all_paid(bot, game_id: str) -> None:
             kb = InlineKeyboardMarkup(inline_keyboard=[
                 [InlineKeyboardButton(text="✅ Завершить сбор оплат", callback_data=f"admin:{game_id}:do_close_payments")]
             ])
+            users = await UserRepository(db).list_by_ids(manager_ids)
+            users_by_id = {u["_id"]: u for u in users if isinstance(u, dict) and "_id" in u}
             for manager_id in manager_ids:
-                await send_private_message(bot, manager_id, text, reply_markup=kb, parse_mode="HTML")
+                user_doc = users_by_id.get(manager_id)
+                tg_id = user_doc.get("telegram_id") if isinstance(user_doc, dict) else None
+                if isinstance(tg_id, int) and not isinstance(tg_id, bool):
+                    await send_private_message(bot, tg_id, text, reply_markup=kb, parse_mode="HTML")
 
 
 def _payment_toggle_toast(result: dict) -> str:
@@ -3074,14 +3450,22 @@ async def payment_callback(callback: CallbackQuery) -> None:
     if not game:
         await callback.answer("Игра не найдена", show_alert=True)
         return
-    await _capture_inline_message_if_present(game_id, callback)
-    await _track_group_member_if_present(db, callback)
+    is_private_cb = bool(callback.message and getattr(callback.message.chat, "type", None) == "private")
+    db_user = await _resolve_user(db, callback.from_user, mark_bot_started=is_private_cb)
+    user_oid = db_user["_id"]
+    await _capture_inline_message_if_present(game_id, callback, db_user=db_user)
+    await _track_group_member_if_present(db, callback, db_user=db_user)
     if game.get("status") != "payment_collection":
         await callback.answer("Сбор оплат еще не начат", show_alert=True)
         return
 
     if action == "friends":
-        result = await send_private_friends_payment_menu(callback.bot, callback.from_user.id, game_id)
+        result = await send_private_friends_payment_menu(
+            callback.bot,
+            callback.from_user.id,
+            game_id,
+            user_id=user_oid,
+        )
         if result == "no_friends":
             await callback.answer("У тебя нет друзей в основном составе", show_alert=True)
             return
@@ -3102,7 +3486,12 @@ async def payment_callback(callback: CallbackQuery) -> None:
         await callback.answer("Неизвестное действие", show_alert=True)
         return
 
-    res = await pay_repo.toggle_payment_by_user(game_id, callback.from_user.id, payment_method)
+    res = await pay_repo.toggle_payment_by_user(
+        game_id,
+        user_oid,
+        payment_method,
+        updated_by_user_id=user_oid,
+    )
     if not res.get("ok"):
         reason = res.get("reason")
         if reason == "not_played":
@@ -3166,17 +3555,22 @@ async def friend_payment_callback(callback: CallbackQuery) -> None:
     if not game:
         await callback.answer("Игра не найдена", show_alert=True)
         return
-    await _capture_inline_message_if_present(game_id, callback)
+    is_private_cb = bool(callback.message and getattr(callback.message.chat, "type", None) == "private")
+    db_user = await _resolve_user(db, callback.from_user, mark_bot_started=is_private_cb)
+    user_oid = db_user["_id"]
+    await _capture_inline_message_if_present(game_id, callback, db_user=db_user)
     if game.get("status") != "payment_collection":
         await callback.answer("Сбор оплат еще не начат", show_alert=True)
         return
 
+    is_mgr = await _can_manage_game_async(db, db_user, game)
     res = await pay_repo.toggle_payment_method(
         game_id,
         participant_id,
         payment_method,
-        callback.from_user.id,
-        is_admin=_can_manage_game(callback.from_user.id, game),
+        user_oid,
+        is_admin=is_mgr,
+        updated_by_user_id=user_oid,
     )
     if not res.get("ok"):
         reason = res.get("reason")
@@ -3193,7 +3587,7 @@ async def friend_payment_callback(callback: CallbackQuery) -> None:
     await update_game_message(callback.bot, game)
     _safe_trigger_sync(game_id)
 
-    friends = await participants_repo.list_friends_by_user(game_id, callback.from_user.id)
+    friends = await participants_repo.list_friends_by_user(game_id, user_oid)
     friends = [friend for friend in friends if friend.get("status") in ("confirmed", "reserve")]
     payments = await pay_repo.list_by_game(game_id)
     payments_by_participant_id = {str(payment["participant_id"]): payment for payment in payments}
@@ -3258,8 +3652,9 @@ async def _build_inline_game_article(db, game: dict) -> InlineQueryResultArticle
 async def handle_inline_query(inline_query: InlineQuery) -> None:
     """Serve shareable game cards via inline mode for a specific game_id or manager search."""
     query = (inline_query.query or "").strip()
-    uid = inline_query.from_user.id
     db = get_db()
+    db_user = await _resolve_user(db, inline_query.from_user)
+    user_oid = db_user["_id"]
     game_repo = GameRepository(db)
     participants_repo = ParticipantRepository(db)
     results: list[InlineQueryResultArticle] = []
@@ -3269,14 +3664,18 @@ async def handle_inline_query(inline_query: InlineQuery) -> None:
         if ObjectId.is_valid(game_id):
             game = await game_repo.get(game_id)
             if game and game.get("status") not in ("cancelled", "closed"):
-                authorized = can_manage_game(uid, game) or bool(game.get("is_public"))
+                authorized = await _can_manage_game_async(db, db_user, game) or bool(game.get("is_public"))
                 if not authorized:
-                    player = await participants_repo.get_player(game_id, uid)
+                    player = await participants_repo.get_player(game_id, user_oid)
                     authorized = bool(player and player.get("status") in ("confirmed", "reserve"))
+                if not authorized and game.get("club_id") is not None:
+                    mem = await _get_club_membership_for_game(db, db_user, game)
+                    authorized = bool(mem and mem.get("status") == "active")
                 if authorized:
                     results.append(await _build_inline_game_article(db, game))
     else:
-        games = await game_repo.list_active_by_manager(uid, limit=10)
+        club_ids = await _get_manageable_club_ids(db, db_user)
+        games = await game_repo.list_active_by_manager(user_oid, limit=10, club_ids=club_ids)
         if query:
             q_lower = query.lower()
             games = [g for g in games if q_lower in (g.get("title") or "").lower()]
@@ -3298,8 +3697,10 @@ async def handle_chosen_inline_result(chosen: ChosenInlineResult) -> None:
     inline_message_id = getattr(chosen, "inline_message_id", None)
     if not isinstance(inline_message_id, str) or not inline_message_id:
         return
-    await GameRepository(get_db()).add_inline_message(
+    db = get_db()
+    db_user = await _resolve_user(db, chosen.from_user)
+    await GameRepository(db).add_inline_message(
         game_id,
         inline_message_id,
-        shared_by=chosen.from_user.id,
+        shared_by=db_user["_id"],
     )

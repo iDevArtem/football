@@ -29,8 +29,8 @@ interface AdminControlsProps {
   isPublic?: boolean;
   isOwner?: boolean;
   inviteToken?: string;
-  createdBy?: number | null;
-  coOrganizers?: number[];
+  createdBy?: string | null;
+  coOrganizers?: string[];
   participants?: Participant[];
   onRefresh: () => void | Promise<void>;
 }
@@ -115,7 +115,7 @@ export function AdminControls({
       setChatsLoading(true);
       setChatsError(null);
       setModalError(null);
-      apiRequest<any[]>("/api/admin/chats")
+      apiRequest<any[]>("/admin/chats")
         .then((data) => {
           setChats(data);
           setSelectedChats(data.map((c) => c.chat_id));
@@ -135,7 +135,7 @@ export function AdminControls({
     setLoading(true);
     setActionError(null);
     try {
-      await apiRequest(`/api/admin/games/${gameId}/start`, {
+      await apiRequest(`/admin/games/${gameId}/start`, {
         method: "POST",
       });
       await onRefresh();
@@ -150,7 +150,7 @@ export function AdminControls({
     setLoading(true);
     setModalError(null);
     try {
-      await apiRequest(`/api/admin/games/${gameId}/finish`, {
+      await apiRequest(`/admin/games/${gameId}/finish`, {
         method: "POST",
         body: JSON.stringify({ finish_note: finishNote.trim() || undefined }),
       });
@@ -169,7 +169,7 @@ export function AdminControls({
     setLoading(true);
     setActionError(null);
     try {
-      await apiRequest(`/api/admin/games/${gameId}/close`, {
+      await apiRequest(`/admin/games/${gameId}/close`, {
         method: "POST",
       });
       await onRefresh();
@@ -185,7 +185,7 @@ export function AdminControls({
     setLoading(true);
     setFriendError(null);
     try {
-      await apiRequest(`/api/games/${gameId}/friends`, {
+      await apiRequest(`/games/${gameId}/friends`, {
         method: "POST",
         body: JSON.stringify({ friend_name: guestName.trim() }),
       });
@@ -203,7 +203,7 @@ export function AdminControls({
     setLoading(true);
     setActionError(null);
     try {
-      await apiRequest(`/api/admin/games/${gameId}/friends/toggle`, {
+      await apiRequest(`/admin/games/${gameId}/friends/toggle`, {
         method: "POST",
         body: JSON.stringify({ allowed: !friendsAllowed }),
       });
@@ -219,7 +219,7 @@ export function AdminControls({
     setLoading(true);
     setActionError(null);
     try {
-      await apiRequest(`/api/admin/games/${gameId}`, {
+      await apiRequest(`/admin/games/${gameId}`, {
         method: "PATCH",
         body: JSON.stringify({ is_public: !isPublic }),
       });
@@ -256,7 +256,7 @@ export function AdminControls({
     setLoading(true);
     setModalError(null);
     try {
-      await apiRequest(`/api/admin/games/${gameId}/payment/start`, {
+      await apiRequest(`/admin/games/${gameId}/payment/start`, {
         method: "POST",
         body: JSON.stringify({
           duration_minutes: parsedDuration,
@@ -277,7 +277,7 @@ export function AdminControls({
     setLoading(true);
     setModalError(null);
     try {
-      await apiRequest(`/api/admin/games/${gameId}/cancel`, {
+      await apiRequest(`/admin/games/${gameId}/cancel`, {
         method: "POST",
         body: JSON.stringify({ reason: cancelReason || "Игра отменена организатором" }),
       });
@@ -295,7 +295,7 @@ export function AdminControls({
     setLoading(true);
     setModalError(null);
     try {
-      await apiRequest(`/api/admin/games/${gameId}/publish`, {
+      await apiRequest(`/admin/games/${gameId}/publish`, {
         method: "POST",
         body: JSON.stringify({ chat_ids: selectedChats }),
       });

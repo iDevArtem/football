@@ -1,5 +1,6 @@
 // frontend/src/pages/CabinetPage.tsx
 import React, { useCallback, useEffect, useState } from "react";
+import { Link } from "react-router-dom";
 import {
   AlertCircle,
   Calendar,
@@ -9,6 +10,7 @@ import {
   LogIn,
   MapPin,
   RefreshCw,
+  Shield,
   UserPlus,
   XCircle,
 } from "lucide-react";
@@ -101,7 +103,7 @@ export function CabinetPage({ initialGameId, inviteToken, onSelectGame }: Cabine
       if (!user) return [];
       setGamesLoading(true);
       try {
-        const data = await apiRequest<any[]>("/api/games?scope=my");
+        const data = await apiRequest<any[]>("/games?scope=my");
         setGames(data);
         if (overrideGameId) {
           setSelectedGameId(overrideGameId);
@@ -136,7 +138,7 @@ export function CabinetPage({ initialGameId, inviteToken, onSelectGame }: Cabine
       try {
         const token = activeInviteFor(id);
         const query = token ? `?invite=${encodeURIComponent(token)}` : "";
-        const detail = await apiRequest<any>(`/api/games/${id}${query}`);
+        const detail = await apiRequest<any>(`/games/${id}${query}`);
         if (seq !== detailReqSeqRef.current) return;
         setGame(detail);
       } catch (e: any) {
@@ -257,12 +259,12 @@ export function CabinetPage({ initialGameId, inviteToken, onSelectGame }: Cabine
 
   // Find current user's participant entry
   const myParticipant: Participant | undefined = game?.participants?.find(
-    (p: Participant) => p.telegram_id === user.telegram_id && p.type === "player"
+    (p: Participant) => !p.is_masked && p.user_id === user.id && p.type === "player"
   );
 
   // Find user's friends
   const myFriends: Participant[] = (game?.participants || []).filter(
-    (p: Participant) => p.type === "friend" && p.added_by_telegram_id === user.telegram_id
+    (p: Participant) => !p.is_masked && p.type === "friend" && p.added_by_user_id === user.id
   );
 
   // Handlers
@@ -274,7 +276,7 @@ export function CabinetPage({ initialGameId, inviteToken, onSelectGame }: Cabine
     try {
       const token = activeInviteFor(game.id);
       const query = token ? `?invite=${encodeURIComponent(token)}` : "";
-      await apiRequest(`/api/games/${game.id}/join${query}`, { method: "POST" });
+      await apiRequest(`/games/${game.id}/join${query}`, { method: "POST" });
       hapticNotification("success");
       await Promise.all([loadGameDetail(game.id), loadGames()]);
     } catch (err: any) {
@@ -291,7 +293,7 @@ export function CabinetPage({ initialGameId, inviteToken, onSelectGame }: Cabine
     setErrorMsg(null);
     hapticImpact("medium");
     try {
-      await apiRequest(`/api/games/${game.id}/leave`, { method: "POST" });
+      await apiRequest(`/games/${game.id}/leave`, { method: "POST" });
       hapticNotification("success");
       await Promise.all([loadGameDetail(game.id), loadGames()]);
     } catch (err: any) {
@@ -307,7 +309,7 @@ export function CabinetPage({ initialGameId, inviteToken, onSelectGame }: Cabine
     hapticImpact("light");
     const token = activeInviteFor(game.id);
     const query = token ? `?invite=${encodeURIComponent(token)}` : "";
-    await apiRequest(`/api/games/${game.id}/friends${query}`, {
+    await apiRequest(`/games/${game.id}/friends${query}`, {
       method: "POST",
       body: JSON.stringify({ friend_name: friendName }),
     });
@@ -318,7 +320,7 @@ export function CabinetPage({ initialGameId, inviteToken, onSelectGame }: Cabine
   const handleRemoveFriend = async (participantId: string) => {
     if (!game) return;
     hapticImpact("light");
-    await apiRequest(`/api/games/${game.id}/friends/${participantId}`, {
+    await apiRequest(`/games/${game.id}/friends/${participantId}`, {
       method: "DELETE",
     });
     hapticNotification("success");
@@ -327,7 +329,7 @@ export function CabinetPage({ initialGameId, inviteToken, onSelectGame }: Cabine
 
   const handleTogglePayment = async (paymentMethod: "card" | "cash") => {
     if (!game) return;
-    await apiRequest(`/api/games/${game.id}/payment/status`, {
+    await apiRequest(`/games/${game.id}/payment/status`, {
       method: "POST",
       body: JSON.stringify({ payment_method: paymentMethod }),
     });
@@ -337,7 +339,7 @@ export function CabinetPage({ initialGameId, inviteToken, onSelectGame }: Cabine
   const handleFriendTogglePayment = async (participantId: string, paymentMethod: "card" | "cash") => {
     if (!game) return;
     hapticImpact("light");
-    await apiRequest(`/api/games/${game.id}/payment/status`, {
+    await apiRequest(`/games/${game.id}/payment/status`, {
       method: "POST",
       body: JSON.stringify({ participant_id: participantId, payment_method: paymentMethod }),
     });
@@ -349,7 +351,7 @@ export function CabinetPage({ initialGameId, inviteToken, onSelectGame }: Cabine
     const newStatus = action === "toggle_reserve" ? "reserve" : "confirmed";
     setRosterActionBusy(true);
     try {
-      await apiRequest(`/api/admin/games/${game.id}/participants/${p.id}`, {
+      await apiRequest(`/admin/games/${game.id}/participants/${p.id}`, {
         method: "PATCH",
         body: JSON.stringify({ status: newStatus }),
       });
@@ -372,7 +374,7 @@ export function CabinetPage({ initialGameId, inviteToken, onSelectGame }: Cabine
       <div className="flex items-center justify-between gap-3">
         <div className="min-w-0">
           <h2 className="text-lg font-bold text-white flex items-center gap-2 truncate">
-            Привет, {user.first_name}!
+            Привет, {user.display_name || user.first_name || "Игрок"}!
           </h2>
           <p className="text-xs text-slate-400">
             {isAdmin
@@ -487,9 +489,27 @@ export function CabinetPage({ initialGameId, inviteToken, onSelectGame }: Cabine
           <div className="rounded-3xl p-6 bg-slate-900 border border-slate-800 shadow-xl">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-5">
               <div>
-                <span className="text-[10px] px-2.5 py-0.5 rounded-full bg-emerald-500/10 text-emerald-400 font-bold uppercase tracking-wider border border-emerald-500/20 mb-2 inline-block">
-                  {game.status_label}
-                </span>
+                <div className="flex flex-wrap items-center gap-1.5 mb-2">
+                  <span className="text-[10px] px-2.5 py-0.5 rounded-full bg-emerald-500/10 text-emerald-400 font-bold uppercase tracking-wider border border-emerald-500/20 inline-block">
+                    {game.status_label}
+                  </span>
+                  {game.club_name && (
+                    game.club_id ? (
+                      <Link
+                        to={`/cabinet/clubs/${game.club_id}`}
+                        className="inline-flex items-center gap-1 text-[10px] px-2.5 py-0.5 rounded-full bg-indigo-500/10 hover:bg-indigo-500/20 text-indigo-300 border border-indigo-500/20 font-semibold transition"
+                      >
+                        <Shield className="w-3 h-3" />
+                        {game.club_name}
+                      </Link>
+                    ) : (
+                      <span className="inline-flex items-center gap-1 text-[10px] px-2.5 py-0.5 rounded-full bg-indigo-500/10 text-indigo-300 border border-indigo-500/20 font-semibold">
+                        <Shield className="w-3 h-3" />
+                        {game.club_name}
+                      </span>
+                    )
+                  )}
+                </div>
                 <h3 className="text-xl font-extrabold text-white">{game.title}</h3>
                 <p className="text-xs text-emerald-400 font-medium mt-0.5">{game.format_description}</p>
                 {formattedStartAt && (
@@ -655,6 +675,7 @@ export function CabinetPage({ initialGameId, inviteToken, onSelectGame }: Cabine
               maxPlayers={game.max_players}
               showPayments={game.status === "payment_collection" || game.status === "closed"}
               isAdmin={canManage && REGISTRATION_OPEN_STATUSES.has(game.status)}
+              canLinkPlayers={Boolean(user)}
               onParticipantAction={handleAdminParticipantAction}
             />
           </div>

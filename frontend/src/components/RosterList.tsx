@@ -1,15 +1,21 @@
 // frontend/src/components/RosterList.tsx
-import React from "react";
+import { Link } from "react-router-dom";
+import type { PositionCode } from "../types/domain";
+import { PositionBadges } from "./PositionBadges";
 
 export interface Participant {
   id: string;
-  telegram_id?: number | null;
+  user_id?: string | null;
+  added_by_user_id?: string | null;
   display_name: string;
+  is_masked?: boolean;
+  primary_position?: PositionCode | null;
+  secondary_positions?: PositionCode[];
+  avatar_url?: string | null;
   type: "player" | "friend" | "guest";
   status: "confirmed" | "reserve" | "declined" | "removed";
   position: number;
-  added_by_telegram_id?: number | null;
-  payment_status: "paid" | "not_played" | "unpaid" | "pending";
+  payment_status?: "paid" | "not_played" | "unpaid" | "pending";
   payment_method?: "card" | "cash" | null;
   payment_amount?: number | null;
   confirmed_by_user?: boolean;
@@ -43,6 +49,49 @@ interface RosterListProps {
   showPayments?: boolean;
   onParticipantAction?: (p: Participant, action: string) => void;
   isAdmin?: boolean;
+  canLinkPlayers?: boolean;
+}
+
+function ParticipantName({
+  participant,
+  canLinkPlayers,
+  muted,
+}: {
+  participant: Participant;
+  canLinkPlayers: boolean;
+  muted?: boolean;
+}) {
+  if (participant.is_masked) {
+    return (
+      <span className="text-slate-500 font-medium">
+        {participant.display_name || "Игрок"}
+      </span>
+    );
+  }
+
+  const nameContent = (
+    <span className={muted ? "text-slate-300" : "text-slate-200"}>{participant.display_name}</span>
+  );
+
+  return (
+    <>
+      {canLinkPlayers && participant.user_id ? (
+        <Link
+          to={`/cabinet/players/${participant.user_id}`}
+          className="hover:text-emerald-300 underline decoration-slate-700 hover:decoration-emerald-400 transition"
+        >
+          {nameContent}
+        </Link>
+      ) : (
+        nameContent
+      )}
+      {(participant.type === "friend" || participant.type === "guest") && (
+        <span className="text-[10px] px-1.5 py-0.2 rounded bg-indigo-500/10 text-indigo-400 border border-indigo-500/20 inline-flex items-center gap-0.5 shrink-0">
+          <span>👥</span> друг
+        </span>
+      )}
+    </>
+  );
 }
 
 export function RosterList({
@@ -51,9 +100,71 @@ export function RosterList({
   showPayments = false,
   onParticipantAction,
   isAdmin = false,
+  canLinkPlayers = true,
 }: RosterListProps) {
   const confirmed = participants.filter((p) => p.status === "confirmed");
   const reserve = participants.filter((p) => p.status === "reserve");
+
+  const renderRow = (p: Participant, idx: number, isReserve: boolean) => (
+    <div
+      key={p.id}
+      className={`flex items-center justify-between p-2.5 rounded-xl border transition ${
+        isReserve
+          ? "bg-slate-900/40 border-slate-800/60"
+          : "bg-slate-900/60 border-slate-800/80 hover:border-slate-700/80"
+      }`}
+    >
+      <div className="flex items-center gap-2.5 overflow-hidden min-w-0">
+        <span
+          className={`w-5 h-5 rounded-md font-mono text-xs flex items-center justify-center font-bold shrink-0 ${
+            isReserve ? "bg-amber-500/10 text-amber-400" : "bg-emerald-500/10 text-emerald-400"
+          }`}
+        >
+          {idx + 1}
+        </span>
+        <div className="truncate min-w-0">
+          <p className="text-xs font-semibold truncate flex items-center gap-1.5">
+            <ParticipantName participant={p} canLinkPlayers={canLinkPlayers} muted={isReserve} />
+          </p>
+          {!p.is_masked && (p.primary_position || (p.secondary_positions && p.secondary_positions.length > 0)) && (
+            <div className="mt-0.5 truncate">
+              <PositionBadges
+                primaryPosition={p.primary_position}
+                secondaryPositions={p.secondary_positions}
+                variant="inline"
+                className="text-[10px]"
+              />
+            </div>
+          )}
+        </div>
+      </div>
+
+      <div className="flex items-center gap-1.5 shrink-0 ml-2">
+        {showPayments && (() => {
+          const badge = getPaymentBadge(p);
+          return (
+            <span
+              className={`text-[10px] px-2 py-0.5 rounded-full font-medium flex items-center gap-1 ${badge.className}`}
+            >
+              {badge.label}
+            </span>
+          );
+        })()}
+
+        {isAdmin && onParticipantAction && (
+          <button
+            onClick={() => onParticipantAction(p, isReserve ? "toggle_confirmed" : "toggle_reserve")}
+            title={isReserve ? "Переместить в основу" : "Переместить в резерв"}
+            className={`text-[10px] p-1 text-slate-400 ${
+              isReserve ? "hover:text-emerald-400" : "hover:text-amber-400"
+            }`}
+          >
+            {isReserve ? "⬆" : "⬇"}
+          </button>
+        )}
+      </div>
+    </div>
+  );
 
   return (
     <div className="space-y-6">
@@ -71,50 +182,7 @@ export function RosterList({
           <p className="text-xs text-slate-500 py-3 text-center">Пока никто не записался. Будь первым!</p>
         ) : (
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-            {confirmed.map((p, idx) => (
-              <div
-                key={p.id}
-                className="flex items-center justify-between p-2.5 rounded-xl bg-slate-900/60 border border-slate-800/80 hover:border-slate-700/80 transition"
-              >
-                <div className="flex items-center gap-2.5 overflow-hidden">
-                  <span className="w-5 h-5 rounded-md bg-emerald-500/10 text-emerald-400 font-mono text-xs flex items-center justify-center font-bold">
-                    {idx + 1}
-                  </span>
-                  <div className="truncate">
-                    <p className="text-xs font-semibold text-slate-200 truncate flex items-center gap-1.5">
-                      {p.display_name}
-                      {(p.type === "friend" || p.type === "guest") && (
-                        <span className="text-[10px] px-1.5 py-0.2 rounded bg-indigo-500/10 text-indigo-400 border border-indigo-500/20 flex items-center gap-0.5">
-                          <span>👥</span> друг
-                        </span>
-                      )}
-                    </p>
-                  </div>
-                </div>
-
-                {/* Payment badge or Admin actions */}
-                <div className="flex items-center gap-1.5 shrink-0">
-                  {showPayments && (() => {
-                    const badge = getPaymentBadge(p);
-                    return (
-                      <span className={`text-[10px] px-2 py-0.5 rounded-full font-medium flex items-center gap-1 ${badge.className}`}>
-                        {badge.label}
-                      </span>
-                    );
-                  })()}
-
-                  {isAdmin && onParticipantAction && (
-                    <button
-                      onClick={() => onParticipantAction(p, "toggle_reserve")}
-                      title="Переместить в резерв"
-                      className="text-[10px] p-1 text-slate-400 hover:text-amber-400"
-                    >
-                      ⬇
-                    </button>
-                  )}
-                </div>
-              </div>
-            ))}
+            {confirmed.map((p, idx) => renderRow(p, idx, false))}
           </div>
         )}
       </div>
@@ -131,49 +199,7 @@ export function RosterList({
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-            {reserve.map((p, idx) => (
-              <div
-                key={p.id}
-                className="flex items-center justify-between p-2.5 rounded-xl bg-slate-900/40 border border-slate-800/60"
-              >
-                <div className="flex items-center gap-2.5 overflow-hidden">
-                  <span className="w-5 h-5 rounded-md bg-amber-500/10 text-amber-400 font-mono text-xs flex items-center justify-center font-bold">
-                    {idx + 1}
-                  </span>
-                  <div className="truncate">
-                    <p className="text-xs font-semibold text-slate-300 truncate flex items-center gap-1.5">
-                      {p.display_name}
-                      {(p.type === "friend" || p.type === "guest") && (
-                        <span className="text-[10px] px-1.5 py-0.2 rounded bg-indigo-500/10 text-indigo-400 border border-indigo-500/20 flex items-center gap-0.5">
-                          <span>👥</span> друг
-                        </span>
-                      )}
-                    </p>
-                  </div>
-                </div>
-
-                <div className="flex items-center gap-1.5 shrink-0">
-                  {showPayments && (() => {
-                    const badge = getPaymentBadge(p);
-                    return (
-                      <span className={`text-[10px] px-2 py-0.5 rounded-full font-medium flex items-center gap-1 ${badge.className}`}>
-                        {badge.label}
-                      </span>
-                    );
-                  })()}
-
-                  {isAdmin && onParticipantAction && (
-                    <button
-                      onClick={() => onParticipantAction(p, "toggle_confirmed")}
-                      title="Переместить в основу"
-                      className="text-[10px] p-1 text-slate-400 hover:text-emerald-400"
-                    >
-                      ⬆
-                    </button>
-                  )}
-                </div>
-              </div>
-            ))}
+            {reserve.map((p, idx) => renderRow(p, idx, true))}
           </div>
         </div>
       )}

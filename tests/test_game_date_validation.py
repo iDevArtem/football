@@ -15,15 +15,21 @@ from app.bot.handlers import new_game, edit_date, admin_edit_value
 @pytest.fixture
 def admin_api_app():
     app = FastAPI()
-    app.include_router(admin_router, prefix="/api/admin")
+    app.include_router(admin_router, prefix="/admin")
     return app
 
 
 @pytest.fixture
-def admin_token():
+def admin_user_oid():
+    return ObjectId("6724123456789abcdef00999")
+
+
+@pytest.fixture
+def admin_token(admin_user_oid):
     secret = get_settings().jwt_secret
     return create_access_token(
-        {"sub": "999", "telegram_id": 999, "first_name": "Admin1", "username": "admin1", "role": "admin"},
+        user_id=str(admin_user_oid),
+        is_super_admin=True,
         secret=secret,
     )
 
@@ -180,32 +186,46 @@ def test_create_game_request_validation():
 
 
 @pytest.mark.asyncio
-async def test_api_admin_create_game_validation(admin_api_app, admin_token):
+async def test_api_admin_create_game_validation(admin_api_app, admin_token, admin_user_oid):
     past_date = (datetime.now(timezone.utc) - timedelta(days=1)).isoformat()
     future_date = (datetime.now(timezone.utc) + timedelta(days=1)).isoformat()
     headers = {"Authorization": f"Bearer {admin_token}"}
+    admin_doc = {
+        "_id": admin_user_oid,
+        "telegram_id": 999,
+        "display_name": "Admin1",
+        "is_super_admin": True,
+        "is_active": True,
+    }
 
-    async with AsyncClient(transport=ASGITransport(app=admin_api_app), base_url="http://test") as client:
-        # Past date -> 422 Unprocessable Entity
-        res_past = await client.post(
-            "/api/admin/games",
-            json={"title": "Test Game", "start_at": past_date},
-            headers=headers,
-        )
-        assert res_past.status_code == 422
-        assert "прошл" in res_past.text
+    with patch("app.api.dependencies.get_db", return_value=MagicMock()), \
+         patch("app.api.dependencies.UserRepository") as mock_dep_user_cls:
+        mock_dep_user_cls.return_value.get_by_id = AsyncMock(return_value=admin_doc)
 
-        # Future date -> 200 OK
-        with patch("app.api.routers.admin.get_db") as mock_get_db, \
-             patch("app.api.routers.admin.GameRepository") as mock_repo_cls:
-            mock_repo = MagicMock()
-            mock_repo.create_game = AsyncMock(return_value={"_id": ObjectId("64a8b79f2e3d4c5b6a7b8c9d")})
-            mock_repo_cls.return_value = mock_repo
-
-            res_future = await client.post(
-                "/api/admin/games",
-                json={"title": "Test Game", "start_at": future_date},
+        async with AsyncClient(transport=ASGITransport(app=admin_api_app), base_url="http://test") as client:
+            # Past date -> 422 Unprocessable Entity
+            res_past = await client.post(
+                "/admin/games",
+                json={"title": "Test Game", "start_at": past_date},
                 headers=headers,
             )
-            assert res_future.status_code == 200
-            assert res_future.json()["status"] == "created"
+            assert res_past.status_code == 422
+            assert "прошл" in res_past.text
+
+            # Future date -> 200 OK
+            mock_settings_repo = MagicMock()
+            mock_settings_repo.get_default_location = AsyncMock(return_value=None)
+            with patch("app.api.routers.admin.get_db", return_value=MagicMock()), \
+                 patch("app.api.routers.games.GameRepository") as mock_repo_cls, \
+                 patch("app.api.routers.games.SettingsRepository", return_value=mock_settings_repo):
+                mock_repo = MagicMock()
+                mock_repo.create_game = AsyncMock(return_value={"_id": ObjectId("64a8b79f2e3d4c5b6a7b8c9d")})
+                mock_repo_cls.return_value = mock_repo
+
+                res_future = await client.post(
+                    "/admin/games",
+                    json={"title": "Test Game", "start_at": future_date},
+                    headers=headers,
+                )
+                assert res_future.status_code == 200
+                assert res_future.json()["status"] == "created"

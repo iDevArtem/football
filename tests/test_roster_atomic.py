@@ -18,7 +18,7 @@ class TestRosterAtomic(unittest.IsolatedAsyncioTestCase):
         game = await game_repo.create_game(
             title="Футбол",
             start_at=datetime.now(timezone.utc),
-            created_by=123,
+            created_by=ObjectId(),
         )
         self.assertEqual(game.get("last_position"), 0)
         inserted_doc = db.games.insert_one.call_args[0][0]
@@ -63,12 +63,20 @@ class TestRosterAtomic(unittest.IsolatedAsyncioTestCase):
     async def test_create_indexes_has_partial_unique(self):
         db = MagicMock()
         db.users = MagicMock()
+        db.auth_tokens = MagicMock()
+        db.clubs = MagicMock()
+        db.club_memberships = MagicMock()
+        db.club_invites = MagicMock()
         db.chats = MagicMock()
         db.games = MagicMock()
         db.participants = MagicMock()
         db.payments = MagicMock()
 
         db.users.create_index = AsyncMock()
+        db.auth_tokens.create_index = AsyncMock()
+        db.clubs.create_index = AsyncMock()
+        db.club_memberships.create_index = AsyncMock()
+        db.club_invites.create_index = AsyncMock()
         db.chats.create_index = AsyncMock()
         db.games.create_index = AsyncMock()
         db.participants.create_index = AsyncMock()
@@ -82,13 +90,13 @@ class TestRosterAtomic(unittest.IsolatedAsyncioTestCase):
         player_index_call = None
         for call in calls:
             keys = call[0][0]
-            if keys == [("game_id", 1), ("telegram_id", 1)]:
+            if keys == [("game_id", 1), ("user_id", 1)]:
                 player_index_call = call
                 break
 
-        self.assertIsNotNone(player_index_call, "Index for (game_id, telegram_id) should exist")
+        self.assertIsNotNone(player_index_call, "Index for (game_id, user_id) should exist")
         self.assertTrue(player_index_call.kwargs.get("unique"))
         self.assertEqual(
             player_index_call.kwargs.get("partialFilterExpression"),
-            {"type": "player", "telegram_id": {"$type": "number"}},
+            {"type": "player", "user_id": {"$type": "objectId"}},
         )

@@ -128,12 +128,13 @@ async def test_custom_duration_input_flow_validation_and_back_clears_state():
 @pytest.mark.asyncio
 async def test_check_and_notify_all_paid_shows_card_cash_breakdown():
     game_id = "6724123456789abcdef01234"
+    owner_oid = ObjectId()
     p1_id, p2_id = ObjectId(), ObjectId()
     game = {
         "_id": ObjectId(game_id),
         "title": "Футбол 5х5",
         "status": "payment_collection",
-        "created_by": 999,
+        "created_by": owner_oid,
         "price": 60,
     }
     participants = [
@@ -149,6 +150,7 @@ async def test_check_and_notify_all_paid_shows_card_cash_breakdown():
          patch("app.bot.handlers.GameRepository") as game_cls, \
          patch("app.bot.handlers.ParticipantRepository") as part_cls, \
          patch("app.bot.handlers.PaymentRepository") as pay_cls, \
+         patch("app.bot.handlers.UserRepository") as user_cls, \
          patch("app.bot.handlers.send_private_message", new_callable=AsyncMock) as mock_send:
         game_repo = MagicMock()
         game_repo.get = AsyncMock(return_value=game)
@@ -162,6 +164,10 @@ async def test_check_and_notify_all_paid_shows_card_cash_breakdown():
         pay_repo = MagicMock()
         pay_repo.list_by_game = AsyncMock(return_value=payments)
         pay_cls.return_value = pay_repo
+
+        user_repo = MagicMock()
+        user_repo.list_by_ids = AsyncMock(return_value=[{"_id": owner_oid, "telegram_id": 999}])
+        user_cls.return_value = user_repo
 
         await check_and_notify_all_paid(MagicMock(), game_id)
         mock_send.assert_awaited_once()

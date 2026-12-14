@@ -19,11 +19,12 @@ def _make_repo_db(participant: dict | None, payment: dict | None):
 async def test_toggle_pending_to_card_and_cancel_and_switch():
     gid = str(ObjectId())
     pid = ObjectId()
-    part = {"_id": pid, "game_id": ObjectId(gid), "telegram_id": 100, "type": "player", "status": "confirmed"}
+    uid = ObjectId()
+    part = {"_id": pid, "game_id": ObjectId(gid), "user_id": uid, "type": "player", "status": "confirmed"}
 
     # pending -> card = paid
     db = _make_repo_db(part, {"status": "pending", "payment_method": None, "amount": 60})
-    res = await PaymentRepository(db).toggle_payment_method(gid, str(pid), "card", 100)
+    res = await PaymentRepository(db).toggle_payment_method(gid, str(pid), "card", uid)
     assert res == {"ok": True, "action": "paid", "status": "paid", "payment_method": "card"}
     set_doc = db.payments.update_one.call_args[0][1]["$set"]
     assert set_doc["status"] == "paid"
@@ -33,7 +34,7 @@ async def test_toggle_pending_to_card_and_cancel_and_switch():
 
     # card -> card = cancelled
     db = _make_repo_db(part, {"status": "paid", "payment_method": "card", "amount": 60})
-    res = await PaymentRepository(db).toggle_payment_method(gid, str(pid), "card", 100)
+    res = await PaymentRepository(db).toggle_payment_method(gid, str(pid), "card", uid)
     assert res == {"ok": True, "action": "cancelled", "status": "pending", "payment_method": None}
     set_doc = db.payments.update_one.call_args[0][1]["$set"]
     assert set_doc["status"] == "pending"
@@ -43,17 +44,17 @@ async def test_toggle_pending_to_card_and_cancel_and_switch():
 
     # card -> cash = switched
     db = _make_repo_db(part, {"status": "paid", "payment_method": "card", "amount": 60})
-    res = await PaymentRepository(db).toggle_payment_method(gid, str(pid), "cash", 100)
+    res = await PaymentRepository(db).toggle_payment_method(gid, str(pid), "cash", uid)
     assert res == {"ok": True, "action": "switched", "status": "paid", "payment_method": "cash"}
 
     # cash -> cash = cancelled
     db = _make_repo_db(part, {"status": "paid", "payment_method": "cash", "amount": 60})
-    res = await PaymentRepository(db).toggle_payment_method(gid, str(pid), "cash", 100)
+    res = await PaymentRepository(db).toggle_payment_method(gid, str(pid), "cash", uid)
     assert res == {"ok": True, "action": "cancelled", "status": "pending", "payment_method": None}
 
     # legacy paid (payment_method missing/None) -> cash = switched (never falsely cancels)
     db = _make_repo_db(part, {"status": "paid", "amount": 60})
-    res = await PaymentRepository(db).toggle_payment_method(gid, str(pid), "cash", 100)
+    res = await PaymentRepository(db).toggle_payment_method(gid, str(pid), "cash", uid)
     assert res == {"ok": True, "action": "switched", "status": "paid", "payment_method": "cash"}
 
 
@@ -61,13 +62,14 @@ async def test_toggle_pending_to_card_and_cancel_and_switch():
 async def test_toggle_by_user_delegates_to_toggle_method():
     gid = str(ObjectId())
     pid = ObjectId()
-    part = {"_id": pid, "game_id": ObjectId(gid), "telegram_id": 100, "type": "player", "status": "confirmed"}
+    uid = ObjectId()
+    part = {"_id": pid, "game_id": ObjectId(gid), "user_id": uid, "type": "player", "status": "confirmed"}
     db = _make_repo_db(part, {"status": "pending", "payment_method": None, "amount": 60})
-    res = await PaymentRepository(db).toggle_payment_by_user(gid, 100, "cash")
+    res = await PaymentRepository(db).toggle_payment_by_user(gid, uid, "cash")
     assert res == {"ok": True, "action": "paid", "status": "paid", "payment_method": "cash"}
 
     db_missing = _make_repo_db(None, None)
-    res_missing = await PaymentRepository(db_missing).toggle_payment_by_user(gid, 100, "cash")
+    res_missing = await PaymentRepository(db_missing).toggle_payment_by_user(gid, uid, "cash")
     assert res_missing == {"ok": False, "reason": "not_found"}
 
 
@@ -75,28 +77,30 @@ async def test_toggle_by_user_delegates_to_toggle_method():
 async def test_toggle_permissions_and_not_played_guard():
     gid = str(ObjectId())
     pid = ObjectId()
-    friend = {"_id": pid, "game_id": ObjectId(gid), "added_by_telegram_id": 100, "type": "friend", "status": "confirmed"}
+    owner_uid = ObjectId()
+    other_uid = ObjectId()
+    friend = {"_id": pid, "game_id": ObjectId(gid), "added_by_user_id": owner_uid, "type": "friend", "status": "confirmed"}
 
     # Other user cannot toggle friend
     db = _make_repo_db(friend, {"status": "pending", "amount": 60})
-    res = await PaymentRepository(db).toggle_payment_method(gid, str(pid), "card", 999)
+    res = await PaymentRepository(db).toggle_payment_method(gid, str(pid), "card", other_uid)
     assert res == {"ok": False, "reason": "forbidden"}
 
     # Owner cannot toggle not_played friend
     db = _make_repo_db(friend, {"status": "not_played", "amount": 0})
-    res = await PaymentRepository(db).toggle_payment_method(gid, str(pid), "card", 100)
+    res = await PaymentRepository(db).toggle_payment_method(gid, str(pid), "card", owner_uid)
     assert res == {"ok": False, "reason": "not_played"}
 
     # Guest can only be toggled by admin
     guest = {"_id": pid, "game_id": ObjectId(gid), "type": "guest", "status": "confirmed"}
     db = _make_repo_db(guest, {"status": "pending", "amount": 60})
-    res = await PaymentRepository(db).toggle_payment_method(gid, str(pid), "card", 100, is_admin=False)
+    res = await PaymentRepository(db).toggle_payment_method(gid, str(pid), "card", owner_uid, is_admin=False)
     assert res == {"ok": False, "reason": "forbidden"}
-    res_admin = await PaymentRepository(db).toggle_payment_method(gid, str(pid), "card", 999, is_admin=True)
+    res_admin = await PaymentRepository(db).toggle_payment_method(gid, str(pid), "card", other_uid, is_admin=True)
     assert res_admin == {"ok": True, "action": "paid", "status": "paid", "payment_method": "card"}
 
     # Invalid method rejected
-    res = await PaymentRepository(db).toggle_payment_method(gid, str(pid), "crypto", 100)
+    res = await PaymentRepository(db).toggle_payment_method(gid, str(pid), "crypto", owner_uid)
     assert res == {"ok": False, "reason": "invalid_method"}
 
 

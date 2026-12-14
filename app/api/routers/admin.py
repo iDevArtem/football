@@ -1,48 +1,58 @@
 import logging
 import math
-from datetime import datetime, timezone, timedelta
-from zoneinfo import ZoneInfo
-from fastapi import APIRouter, HTTPException, Depends, status
-from pydantic import BaseModel, Field, field_validator
-from typing import Literal, Optional, List
-from bson import ObjectId
+from datetime import datetime, timedelta, timezone
+from typing import List, Literal, Optional
 
+from bson import ObjectId
+from fastapi import APIRouter, Depends, HTTPException, status
+from pydantic import BaseModel, Field, field_validator
+
+from app.api.dependencies import (
+    get_current_user,
+    require_game_manager,
+    require_game_owner,
+    require_verified_user,
+)
+from app.api.routers.games import (
+    CreateGameRequest,
+    _attach_payment_fields,
+    _reject_bool,
+    _to_object_id,
+    _validate_future_datetime,
+    create_game_for_user,
+    trigger_dm_broadcast,
+)
+from app.api.sync import trigger_all_paid_check, trigger_sync
+from app.bot.bot_instance import get_bot
 from app.config.settings import get_settings
-from app.db.mongo import get_db
+from app.db import mongo as _mongo_mod
+from app.db.mongo import get_db as _orig_get_db
 from app.repositories.games import GameRepository
 from app.repositories.participants import ParticipantRepository
 from app.repositories.payments import PaymentRepository
 from app.repositories.settings import SettingsRepository
 from app.repositories.users import UserRepository
-from app.api.dependencies import (
-    get_current_user,
-    require_game_manager,
-    require_game_owner,
-)
-from app.api.sync import trigger_all_paid_check, trigger_sync
-from app.bot.bot_instance import get_bot
 from app.services.activity_notifications import clear_activity_notifications
 from app.services.chat_access import list_accessible_chats, verify_user_can_publish_to_chat
 from app.services.permissions import is_super_admin
-from app.utils.dates import to_utc
+from app.services.privacy import serialize_roster_for_viewer
 
 # For patching in tests
-from app.bot.handlers import update_game_message
+from app.bot.handlers import update_game_message  # noqa: F401
 
 logger = logging.getLogger(__name__)
 router = APIRouter(tags=["admin"])
 
-
-async def _get_personal_location(db, user_id: int) -> dict | None:
-    try:
-        return await UserRepository(db).get_default_location(user_id)
-    except TypeError as exc:
-        if "Mock" not in str(exc):
-            raise
-        return None
+get_db = _orig_get_db
 
 
-async def _get_personal_payment_details(db, user_id: int) -> dict:
+def _get_db():
+    if get_db is not _orig_get_db:
+        return get_db()
+    return _mongo_mod.get_db()
+
+
+async def _get_personal_payment_details(db, user_id: ObjectId) -> dict:
     try:
         return await UserRepository(db).get_default_payment_details(user_id)
     except TypeError as exc:
@@ -51,38 +61,17 @@ async def _get_personal_payment_details(db, user_id: int) -> dict:
         return {"card_number": "", "recipient": ""}
 
 
-async def _set_personal_payment_details(db, user_id: int, card_number: str, recipient: str) -> None:
+async def _set_personal_payment_details(
+    db,
+    user_id: ObjectId,
+    card_number: str,
+    recipient: str,
+) -> None:
     try:
         await UserRepository(db).set_default_payment_details(user_id, card_number, recipient)
     except TypeError as exc:
         if "Mock" not in str(exc):
             raise
-
-
-def _validate_future_datetime(v: datetime | None, err_msg: str = "Нельзя создать игру в прошлом") -> datetime | None:
-    if v is None:
-        return v
-    tz_name = get_settings().default_timezone
-    now = datetime.now(timezone.utc)
-    v_utc = to_utc(v, tz_name)
-    if v_utc < now:
-        raise ValueError(err_msg)
-    return v_utc
-
-
-class CreateGameRequest(BaseModel):
-    title: str = Field(default="⚽ Футбол 5х5", min_length=1, max_length=120)
-    start_at: datetime
-    max_players: int = Field(default=15, ge=2, le=60)
-    hourly_rate: int = Field(default=600, ge=0, le=100000)
-    duration_minutes: int = Field(default=90, ge=15, le=480)
-    friends_open_after_hours: int = Field(default=6, ge=0, le=168)
-    is_public: bool = False
-
-    @field_validator("start_at")
-    @classmethod
-    def validate_start_at(cls, v: datetime) -> datetime:
-        return _validate_future_datetime(v, "Нельзя создать игру в прошлом")
 
 
 class EditGameRequest(BaseModel):
@@ -94,10 +83,33 @@ class EditGameRequest(BaseModel):
     friends_open_after_hours: Optional[int] = Field(default=None, ge=0, le=168)
     is_public: Optional[bool] = None
 
+    @field_validator("title")
+    @classmethod
+    def validate_title(cls, value: Optional[str]) -> Optional[str]:
+        if value is None:
+            return None
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("Game title cannot be empty")
+        return cleaned
+
     @field_validator("start_at")
     @classmethod
     def validate_start_at(cls, v: Optional[datetime]) -> Optional[datetime]:
         return _validate_future_datetime(v, "Нельзя перенести игру в прошлое")
+
+    @field_validator(
+        "max_players",
+        "hourly_rate",
+        "duration_minutes",
+        "friends_open_after_hours",
+        mode="before",
+    )
+    @classmethod
+    def check_int_fields(cls, value, info):
+        if value is None:
+            return None
+        return _reject_bool(value, info.field_name)
 
 
 class CancelGameRequest(BaseModel):
@@ -124,6 +136,11 @@ class AddGuestRequest(BaseModel):
     status: Literal["confirmed", "reserve"] = "confirmed"
 
 
+class AddPlayerRequest(BaseModel):
+    user_id: str = Field(..., min_length=1)
+    status: Literal["confirmed", "reserve"] = "confirmed"
+
+
 class ParticipantStatusRequest(BaseModel):
     status: Optional[Literal["confirmed", "reserve", "removed"]] = None
     payment_status: Optional[Literal["paid", "not_played", "pending"]] = None
@@ -135,11 +152,33 @@ class PublishGameRequest(BaseModel):
 
 
 class CoOrganizerRequest(BaseModel):
-    telegram_id: int
+    user_id: str = Field(..., min_length=1)
 
 
 class TransferOwnershipRequest(BaseModel):
-    new_owner_telegram_id: int
+    new_owner_user_id: str = Field(..., min_length=1)
+
+
+def _serialize_guest_participant(guest: dict) -> dict:
+    added_by_oid = _to_object_id(guest.get("added_by_user_id"))
+    return {
+        "id": str(guest["_id"]),
+        "type": guest.get("type", "guest"),
+        "user_id": None,
+        "added_by_user_id": str(added_by_oid) if added_by_oid is not None else None,
+        "display_name": guest.get("display_name", ""),
+        "is_masked": False,
+        "primary_position": None,
+        "secondary_positions": [],
+        "avatar_url": None,
+        "status": guest.get("status", "confirmed"),
+        "position": guest.get("position", 0),
+        "payment_status": "unpaid",
+        "payment_method": None,
+        "payment_amount": None,
+        "confirmed_by_user": False,
+        "confirmed_by_admin": False,
+    }
 
 
 @router.post("/games")
@@ -147,43 +186,14 @@ async def create_game(
     req: CreateGameRequest,
     user: dict = Depends(get_current_user),
 ):
-    uid = user["telegram_id"]
-    db = get_db()
-    game_repo = GameRepository(db)
-
-    if not is_super_admin(uid, user_role=user.get("role")):
-        active_count = await game_repo.count_active_by_owner(uid)
-        max_active = get_settings().max_active_games_per_user
-        if active_count >= max_active:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail=f"Достигнут лимит активных игр ({max_active})",
-            )
-
-    location = await _get_personal_location(db, uid)
-    if location is None:
-        location = await SettingsRepository(db).get_default_location()
-
-    teams_count = 3
-    players_per_team = 5
-    if req.max_players != 15:
-        teams_count = max(2, req.max_players // 5)
-        players_per_team = req.max_players // teams_count
-
-    game = await game_repo.create_game(
-        title=req.title,
-        start_at=req.start_at,
-        created_by=uid,
-        teams_count=teams_count,
-        players_per_team=players_per_team,
-        max_players=req.max_players,
-        duration_minutes=req.duration_minutes,
-        friends_open_after_hours=req.friends_open_after_hours,
-        hourly_rate=req.hourly_rate,
-        location=location,
-        is_public=req.is_public,
-    )
-    return {"id": str(game["_id"]), "status": "created"}
+    db = _get_db()
+    game, club, _ = await create_game_for_user(db, req, user)
+    return {
+        "id": str(game["_id"]),
+        "status": "created",
+        "club_id": str(club["_id"]) if club else None,
+        "club_name": club.get("name") if club else None,
+    }
 
 
 @router.patch("/games/{game_id}")
@@ -192,16 +202,25 @@ async def edit_game(
     req: EditGameRequest,
     auth: tuple[dict, dict] = Depends(require_game_manager),
 ):
-    _, game = auth
+    user, game = auth
     current_status = game.get("status")
     if current_status in {"closed", "cancelled"}:
         raise HTTPException(status_code=400, detail=f"Cannot edit game in status {current_status}")
-    if req.max_players is not None and current_status in {"game_started", "finished", "payment_collection"}:
-        raise HTTPException(status_code=400, detail=f"Cannot change max_players in status {current_status}")
+    if req.max_players is not None and current_status in {
+        "game_started",
+        "finished",
+        "payment_collection",
+    }:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Cannot change max_players in status {current_status}",
+        )
+    if req.is_public is True and not bool(game.get("is_public", False)):
+        await require_verified_user(user)
 
-    db = get_db()
+    db = _get_db()
 
-    update_fields = {}
+    update_fields: dict = {}
     if req.title is not None:
         update_fields["title"] = req.title.strip()
     if req.start_at is not None:
@@ -215,7 +234,9 @@ async def edit_game(
         if created_at.tzinfo is None:
             created_at = created_at.replace(tzinfo=timezone.utc)
         update_fields["friends_open_after_hours"] = req.friends_open_after_hours
-        update_fields["friends_allowed_after"] = created_at + timedelta(hours=req.friends_open_after_hours)
+        update_fields["friends_allowed_after"] = created_at + timedelta(
+            hours=req.friends_open_after_hours
+        )
         update_fields["friends_auto_open_suppressed"] = False
     if req.max_players is not None:
         update_fields["max_players"] = req.max_players
@@ -246,7 +267,7 @@ async def cancel_game(
     if game.get("status") == "closed":
         raise HTTPException(status_code=400, detail="Cannot cancel a closed game")
 
-    db = get_db()
+    db = _get_db()
     game_repo = GameRepository(db)
 
     await game_repo.cancel_game(game_id, reason=req.reason)
@@ -269,9 +290,12 @@ async def toggle_friends(
         else {"registration_open", "friends_allowed", "full", "registration_closed"}
     )
     if current_status not in allowed_statuses:
-        raise HTTPException(status_code=400, detail=f"Cannot toggle friends in status {current_status}")
+        raise HTTPException(
+            status_code=400,
+            detail=f"Cannot toggle friends in status {current_status}",
+        )
 
-    db = get_db()
+    db = _get_db()
     game_repo = GameRepository(db)
 
     if req.allowed:
@@ -290,10 +314,18 @@ async def start_game(
 ):
     _, game = auth
     current_status = game.get("status")
-    if current_status not in {"registration_open", "friends_allowed", "full", "registration_closed"}:
-        raise HTTPException(status_code=400, detail=f"Cannot start game in status {current_status}")
+    if current_status not in {
+        "registration_open",
+        "friends_allowed",
+        "full",
+        "registration_closed",
+    }:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Cannot start game in status {current_status}",
+        )
 
-    db = get_db()
+    db = _get_db()
     game_repo = GameRepository(db)
 
     await game_repo.set_status(
@@ -314,9 +346,12 @@ async def finish_game_endpoint(
 ):
     _, game = auth
     if game.get("status") in {"cancelled", "closed", "payment_collection"}:
-        raise HTTPException(status_code=400, detail=f"Cannot finish game in status {game.get('status')}")
+        raise HTTPException(
+            status_code=400,
+            detail=f"Cannot finish game in status {game.get('status')}",
+        )
 
-    db = get_db()
+    db = _get_db()
     game_repo = GameRepository(db)
 
     await game_repo.finish_game(game_id, finish_note=req.finish_note)
@@ -332,9 +367,12 @@ async def close_game_endpoint(
 ):
     _, game = auth
     if game.get("status") not in {"payment_collection", "finished"}:
-        raise HTTPException(status_code=400, detail=f"Cannot close game in status {game.get('status')}")
+        raise HTTPException(
+            status_code=400,
+            detail=f"Cannot close game in status {game.get('status')}",
+        )
 
-    db = get_db()
+    db = _get_db()
     game_repo = GameRepository(db)
 
     await game_repo.close_game(game_id)
@@ -353,14 +391,16 @@ async def start_payment(
     # so invalid schema payloads return 422 without requiring DB initialization.
     user, game = await require_game_manager(game_id, user)
 
-    db = get_db()
-    game_repo = GameRepository(db)
+    db = _get_db()
     part_repo = ParticipantRepository(db)
     pay_repo = PaymentRepository(db)
     settings_repo = SettingsRepository(db)
 
     if game.get("status") != "finished":
-        raise HTTPException(status_code=400, detail="Сбор оплат доступен только после завершения игры")
+        raise HTTPException(
+            status_code=400,
+            detail="Сбор оплат доступен только после завершения игры",
+        )
 
     minutes = req.duration_minutes
     hourly_rate = game.get("hourly_rate", 600)
@@ -368,13 +408,14 @@ async def start_payment(
 
     res_parts = part_repo.list_by_game(game_id)
     all_participants = (await res_parts) if hasattr(res_parts, "__await__") else res_parts
-    active_participants = [p for p in (all_participants or []) if p.get("status") in ("confirmed", "reserve")]
+    active_participants = [
+        p for p in (all_participants or []) if p.get("status") in ("confirmed", "reserve")
+    ]
     if not active_participants:
-        # Fallback if list_by_game is mocked to empty or count_confirmed is used in test
         res_count = part_repo.count_confirmed(game_id)
         confirmed_count = (await res_count) if hasattr(res_count, "__await__") else res_count
         playing_count = confirmed_count or 1
-        excluded_set = set()
+        excluded_set: set[str] = set()
     elif req.excluded_participant_ids is not None:
         excluded_set = set(str(pid) for pid in req.excluded_participant_ids)
         playing_count = len([p for p in active_participants if str(p["_id"]) not in excluded_set])
@@ -384,18 +425,16 @@ async def start_payment(
                 detail="Должен остаться хотя бы один играющий участник",
             )
     else:
-        # По умолчанию резервисты исключены из расчета стоимости
         excluded_set = {str(p["_id"]) for p in active_participants if p.get("status") == "reserve"}
         playing_count = len([p for p in active_participants if str(p["_id"]) not in excluded_set])
         if playing_count <= 0:
-            # All active players are in reserve — include them cleanly without leaving excluded_set full
             excluded_set = set()
             playing_count = len(active_participants)
 
     per_player = math.ceil(total_cost / playing_count) if playing_count > 0 else 0
 
-    uid = user["telegram_id"]
-    super_admin = is_super_admin(uid, user_role=user.get("role"))
+    uid = user["_id"]
+    super_admin = is_super_admin(user)
     card_number = (req.card_number or "").strip()
     card_recipient = (req.card_recipient or "").strip()
     if not card_number:
@@ -414,29 +453,36 @@ async def start_payment(
             await settings_repo.set_default_payment_details(card_number, card_recipient)
 
     # Ensure payment docs BEFORE exposing payment_collection status to players
-    if excluded_set:
-        await pay_repo.ensure_for_game(game_id, per_player, excluded_participant_ids=excluded_set)
-    else:
-        await pay_repo.ensure_for_game(game_id, per_player, excluded_participant_ids=set())
+    await pay_repo.ensure_for_game(
+        game_id,
+        per_player,
+        excluded_participant_ids=excluded_set,
+        updated_by_user_id=uid,
+    )
 
     update_res = await db.games.update_one(
         {"_id": ObjectId(game_id), "status": "finished"},
-        {"$set": {
-            "status": "payment_collection",
-            "friends_allowed": False,
-            "duration_minutes": minutes,
-            "total_cost": total_cost,
-            "price": per_player,
-            "all_paid_notified": False,
-            "payment_details": {
-                "card_number": card_number,
-                "recipient": card_recipient,
-            },
-            "updated_at": datetime.now(timezone.utc),
-        }},
+        {
+            "$set": {
+                "status": "payment_collection",
+                "friends_allowed": False,
+                "duration_minutes": minutes,
+                "total_cost": total_cost,
+                "price": per_player,
+                "all_paid_notified": False,
+                "payment_details": {
+                    "card_number": card_number,
+                    "recipient": card_recipient,
+                },
+                "updated_at": datetime.now(timezone.utc),
+            }
+        },
     )
     if getattr(update_res, "matched_count", 1) == 0:
-        raise HTTPException(status_code=409, detail="Сбор оплат уже запущен или статус игры изменился")
+        raise HTTPException(
+            status_code=409,
+            detail="Сбор оплат уже запущен или статус игры изменился",
+        )
     trigger_sync(game_id)
 
     return {
@@ -461,18 +507,21 @@ async def add_guest_participant(
 ):
     user, game = auth
     if game.get("status") in {"closed", "cancelled"}:
-        raise HTTPException(status_code=400, detail=f"Cannot add guest in status {game.get('status')}")
+        raise HTTPException(
+            status_code=400,
+            detail=f"Cannot add guest in status {game.get('status')}",
+        )
 
     if not req.display_name.strip():
         raise HTTPException(status_code=400, detail="Display name cannot be empty")
 
-    db = get_db()
+    db = _get_db()
     part_repo = ParticipantRepository(db)
 
     guest = await part_repo.add_guest(
         game=game,
         display_name=req.display_name,
-        added_by_telegram_id=user["telegram_id"],
+        added_by_user_id=user["_id"],
         status=req.status or "confirmed",
     )
 
@@ -482,14 +531,81 @@ async def add_guest_participant(
             game_id=game_id,
             participant_id=str(guest["_id"]),
             status="pending" if guest.get("status") == "confirmed" else "not_played",
-            actor_telegram_id=user["telegram_id"],
+            actor_user_id=user["_id"],
             is_admin=True,
+            updated_by_user_id=user["_id"],
         )
 
     trigger_sync(game_id)
+    return _serialize_guest_participant(guest)
 
-    from app.api.routers.games import serialize_participant
-    return serialize_participant(guest)
+
+@router.post("/games/{game_id}/participants")
+async def add_player_participant(
+    game_id: str,
+    req: AddPlayerRequest,
+    auth: tuple[dict, dict] = Depends(require_game_manager),
+):
+    user, game = auth
+    if not ObjectId.is_valid(req.user_id):
+        raise HTTPException(status_code=400, detail="Invalid user_id")
+    if game.get("status") in {"closed", "cancelled"}:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Cannot add participant in status {game.get('status')}",
+        )
+
+    db = _get_db()
+    target_user = await UserRepository(db).get_by_id(req.user_id)
+    if target_user is None or not bool(target_user.get("is_active", True)):
+        raise HTTPException(status_code=404, detail="User not found")
+
+    part_repo = ParticipantRepository(db)
+    participant = await part_repo.admin_add_player(
+        game,
+        target_user,
+        status=req.status,
+    )
+
+    if game.get("status") == "payment_collection":
+        pay_repo = PaymentRepository(db)
+        await pay_repo.mark_by_participant_id(
+            game_id=game_id,
+            participant_id=str(participant["_id"]),
+            status="pending" if participant.get("status") == "confirmed" else "not_played",
+            actor_user_id=user["_id"],
+            is_admin=True,
+            updated_by_user_id=user["_id"],
+        )
+
+    trigger_sync(game_id)
+    serialized = await serialize_roster_for_viewer(db, [participant], user)
+    return _attach_payment_fields(serialized)[0]
+
+
+@router.delete("/games/{game_id}/participants/{participant_id}")
+async def remove_participant(
+    game_id: str,
+    participant_id: str,
+    auth: tuple[dict, dict] = Depends(require_game_manager),
+):
+    _, game = auth
+    if not ObjectId.is_valid(participant_id):
+        raise HTTPException(status_code=400, detail="Invalid participant_id")
+    if game.get("status") in {"closed", "cancelled"}:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Cannot modify roster in status {game.get('status')}",
+        )
+
+    db = _get_db()
+    part_repo = ParticipantRepository(db)
+    removed = await part_repo.admin_remove_participant(game, participant_id)
+    if not removed:
+        raise HTTPException(status_code=404, detail="Participant not found")
+
+    trigger_sync(game_id)
+    return {"status": "removed"}
 
 
 @router.patch("/games/{game_id}/participants/{participant_id}")
@@ -504,9 +620,12 @@ async def update_participant_status(
         raise HTTPException(status_code=400, detail="Invalid ID")
 
     if req.status and game.get("status") in {"closed", "cancelled"}:
-        raise HTTPException(status_code=400, detail=f"Cannot modify roster in status {game.get('status')}")
+        raise HTTPException(
+            status_code=400,
+            detail=f"Cannot modify roster in status {game.get('status')}",
+        )
 
-    db = get_db()
+    db = _get_db()
     game_repo = GameRepository(db)
     part_repo = ParticipantRepository(db)
     pay_repo = PaymentRepository(db)
@@ -521,19 +640,22 @@ async def update_participant_status(
         elif req.status == "reserve":
             await part_repo.move_to_reserve(game_id, participant_id)
         elif req.status == "removed":
-            await db.participants.update_one(
-                {"_id": ObjectId(participant_id)},
-                {"$set": {"status": "removed", "updated_at": datetime.now(timezone.utc)}},
-            )
-            await part_repo.normalize_roster(game_id, game.get("max_players", 15))
+            removed = await part_repo.admin_remove_participant(game, participant_id)
+            if not removed:
+                await db.participants.update_one(
+                    {"_id": ObjectId(participant_id)},
+                    {"$set": {"status": "removed", "updated_at": datetime.now(timezone.utc)}},
+                )
+                await part_repo.normalize_roster(game_id, game.get("max_players", 15))
 
     if req.payment_status:
         mark_kwargs = {
             "game_id": game_id,
             "participant_id": participant_id,
             "status": req.payment_status,
-            "actor_telegram_id": user["telegram_id"],
+            "actor_user_id": user["_id"],
             "is_admin": True,
+            "updated_by_user_id": user["_id"],
         }
         if req.payment_method is not None:
             mark_kwargs["payment_method"] = req.payment_method
@@ -551,16 +673,16 @@ async def update_participant_status(
 
 @router.get("/chats")
 async def list_chats(user: dict = Depends(get_current_user)):
-    db = get_db()
+    db = _get_db()
     bot = get_bot()
-    chats = await list_accessible_chats(
-        bot,
-        db,
-        user["telegram_id"],
-        user_role=user.get("role"),
-    )
+    chats = await list_accessible_chats(bot, db, user)
     return [
-        {"chat_id": c["chat_id"], "title": c["title"], "type": c.get("type", "group")}
+        {
+            "chat_id": c["chat_id"],
+            "title": c["title"],
+            "type": c.get("type", "group"),
+            "club_id": str(c["club_id"]) if c.get("club_id") is not None else None,
+        }
         for c in chats
     ]
 
@@ -580,17 +702,9 @@ async def publish_game(
         raise HTTPException(status_code=503, detail="Telegram bot is not connected")
 
     unique_chat_ids = list(dict.fromkeys(req.chat_ids))
-    db = get_db()
-    uid = user["telegram_id"]
-    user_role = user.get("role")
+    db = _get_db()
     for chat_id in unique_chat_ids:
-        allowed = await verify_user_can_publish_to_chat(
-            bot,
-            db,
-            uid,
-            chat_id,
-            user_role=user_role,
-        )
+        allowed = await verify_user_can_publish_to_chat(bot, db, user, chat_id)
         if not allowed:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
@@ -599,14 +713,16 @@ async def publish_game(
 
     game_repo = GameRepository(db)
 
-    from app.services.rich_message import send_game_message
     from app.bot.handlers import get_game_link_preview_options
     from app.bot.keyboards import game_keyboard
-    from app.repositories.participants import ParticipantRepository
-    from app.repositories.payments import PaymentRepository
+    from app.services.rich_message import send_game_message
 
     participants = await ParticipantRepository(db).list_by_game(game_id)
-    payments = await PaymentRepository(db).list_by_game(game_id) if game.get("status") in ("payment_collection", "closed") else []
+    payments = (
+        await PaymentRepository(db).list_by_game(game_id)
+        if game.get("status") in ("payment_collection", "closed")
+        else []
+    )
 
     keyboard = game_keyboard(
         game_id,
@@ -643,6 +759,9 @@ async def publish_game(
     if not published_chat_ids and failed_chat_ids:
         raise HTTPException(status_code=502, detail="Failed to publish game to selected chats")
 
+    if game.get("club_id") is not None:
+        trigger_dm_broadcast(game_id)
+
     return {
         "status": "published",
         "published_chat_ids": published_chat_ids,
@@ -657,22 +776,33 @@ async def add_co_organizer(
     auth: tuple[dict, dict] = Depends(require_game_owner),
 ):
     _, game = auth
-    if req.telegram_id <= 0:
-        raise HTTPException(status_code=400, detail="Invalid telegram_id")
-    if req.telegram_id == game.get("created_by"):
+    if not ObjectId.is_valid(req.user_id):
+        raise HTTPException(status_code=400, detail="Invalid user_id")
+    target_oid = ObjectId(req.user_id)
+
+    created_by_oid = _to_object_id(game.get("created_by"))
+    if created_by_oid is not None and target_oid == created_by_oid:
         raise HTTPException(status_code=400, detail="Cannot add game owner as co-organizer")
 
-    co_organizers = game.get("co_organizers") or []
+    db = _get_db()
+    target_user = await UserRepository(db).get_by_id(target_oid)
+    if target_user is None or not bool(target_user.get("is_active", True)):
+        raise HTTPException(status_code=404, detail="User not found")
+
+    co_organizers = [
+        oid
+        for oid in (_to_object_id(raw) for raw in (game.get("co_organizers") or []))
+        if oid is not None
+    ]
     max_co = get_settings().max_co_organizers_per_game
-    if req.telegram_id not in co_organizers and len(co_organizers) >= max_co:
+    if target_oid not in co_organizers and len(co_organizers) >= max_co:
         raise HTTPException(
             status_code=400,
             detail=f"Maximum {max_co} co-organizers allowed per game",
         )
 
-    db = get_db()
     game_repo = GameRepository(db)
-    ok = await game_repo.add_co_organizer(game_id, req.telegram_id, max_co_organizers=max_co)
+    ok = await game_repo.add_co_organizer(game_id, target_oid, max_co_organizers=max_co)
     if not ok:
         raise HTTPException(status_code=400, detail="Failed to add co-organizer")
 
@@ -680,24 +810,28 @@ async def add_co_organizer(
     trigger_sync(game_id)
     return {
         "status": "added",
-        "co_organizers": (updated or {}).get("co_organizers", []),
+        "co_organizers": [str(uid) for uid in (updated or {}).get("co_organizers", [])],
     }
 
 
-@router.delete("/games/{game_id}/co-organizers/{telegram_id}")
+@router.delete("/games/{game_id}/co-organizers/{user_id}")
 async def remove_co_organizer(
     game_id: str,
-    telegram_id: int,
+    user_id: str,
     auth: tuple[dict, dict] = Depends(require_game_owner),
 ):
-    db = get_db()
+    if not ObjectId.is_valid(user_id):
+        raise HTTPException(status_code=400, detail="Invalid user_id")
+    target_oid = ObjectId(user_id)
+
+    db = _get_db()
     game_repo = GameRepository(db)
-    await game_repo.remove_co_organizer(game_id, telegram_id)
+    await game_repo.remove_co_organizer(game_id, target_oid)
     updated = await game_repo.get(game_id)
     trigger_sync(game_id)
     return {
         "status": "removed",
-        "co_organizers": (updated or {}).get("co_organizers", []),
+        "co_organizers": [str(uid) for uid in (updated or {}).get("co_organizers", [])],
     }
 
 
@@ -708,19 +842,26 @@ async def transfer_ownership(
     auth: tuple[dict, dict] = Depends(require_game_owner),
 ):
     _, game = auth
-    if req.new_owner_telegram_id <= 0:
-        raise HTTPException(status_code=400, detail="Invalid new_owner_telegram_id")
-    if req.new_owner_telegram_id == game.get("created_by"):
+    if not ObjectId.is_valid(req.new_owner_user_id):
+        raise HTTPException(status_code=400, detail="Invalid new_owner_user_id")
+    new_owner_oid = ObjectId(req.new_owner_user_id)
+
+    created_by_oid = _to_object_id(game.get("created_by"))
+    if created_by_oid is not None and new_owner_oid == created_by_oid:
         raise HTTPException(status_code=400, detail="User is already the game owner")
 
-    db = get_db()
+    db = _get_db()
+    target_user = await UserRepository(db).get_by_id(new_owner_oid)
+    if target_user is None or not bool(target_user.get("is_active", True)):
+        raise HTTPException(status_code=404, detail="User not found")
+
     game_repo = GameRepository(db)
     settings = get_settings()
 
-    if not is_super_admin(req.new_owner_telegram_id):
+    if not is_super_admin(target_user):
         count_fn = getattr(game_repo, "count_active_by_owner", None)
         if callable(count_fn):
-            res = count_fn(req.new_owner_telegram_id)
+            res = count_fn(new_owner_oid)
             if hasattr(res, "__await__"):
                 active_count = await res
                 if isinstance(active_count, int) and active_count >= settings.max_active_games_per_user:
@@ -731,15 +872,16 @@ async def transfer_ownership(
 
     updated = await game_repo.transfer_ownership(
         game_id,
-        req.new_owner_telegram_id,
+        new_owner_oid,
         max_co_organizers=settings.max_co_organizers_per_game,
     )
     if not updated:
         raise HTTPException(status_code=404, detail="Game not found")
 
     trigger_sync(game_id)
+    updated_owner = _to_object_id(updated.get("created_by"))
     return {
         "status": "transferred",
-        "created_by": updated.get("created_by"),
-        "co_organizers": updated.get("co_organizers", []),
+        "created_by": str(updated_owner) if updated_owner is not None else None,
+        "co_organizers": [str(uid) for uid in updated.get("co_organizers", [])],
     }

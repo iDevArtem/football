@@ -1,27 +1,25 @@
 // frontend/src/hooks/useAuth.tsx
-import React, { createContext, useCallback, useContext, useState, useEffect } from "react";
+import React, { createContext, useCallback, useContext, useEffect, useState } from "react";
 import {
   apiRequest,
-  setToken,
   clearToken,
   getToken,
   registerAuthExpiredHandler,
+  setToken,
 } from "../api/client";
+import type { AuthResponse, User } from "../types/domain";
 import { useTelegram } from "./useTelegram";
 
-export interface User {
-  telegram_id: number;
-  first_name: string;
-  last_name?: string;
-  username?: string;
-  role: "player" | "admin";
-}
+export type { User } from "../types/domain";
 
 interface AuthContextType {
   user: User | null;
   loading: boolean;
   isAdmin: boolean;
-  loginWithWidget: (data: any) => Promise<void>;
+  loginWithEmail: (email: string, password: string) => Promise<User>;
+  registerWithEmail: (email: string, password: string, displayName: string) => Promise<User>;
+  loginWithGoogle: (idToken: string) => Promise<User>;
+  loginWithWidget: (data: any) => Promise<User>;
   logout: () => void;
   refreshUser: () => Promise<void>;
 }
@@ -42,7 +40,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const refreshUser = useCallback(async () => {
     try {
-      const userData = await apiRequest<User>("/api/auth/me");
+      if (isTma && initData && !getToken()) {
+        const res = await apiRequest<AuthResponse>("/auth/tma", {
+          method: "POST",
+          body: JSON.stringify({ init_data: initData }),
+        });
+        setToken(res.access_token);
+        setUser(res.user);
+        return;
+      }
+      const userData = await apiRequest<User>("/auth/me");
       setUser(userData);
     } catch {
       setUser(null);
@@ -50,15 +57,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [isTma, initData]);
 
   useEffect(() => {
     let cancelled = false;
     const initAuth = async () => {
-      // 1. If in Telegram Mini App and initData present, auto authenticate!
+      // 1. If in Telegram Mini App and initData present, auto-authenticate
       if (isTma && initData) {
         try {
-          const res = await apiRequest<{ access_token: string; user: User }>("/api/auth/tma", {
+          const res = await apiRequest<AuthResponse>("/auth/tma", {
             method: "POST",
             body: JSON.stringify({ init_data: initData }),
           });
@@ -73,7 +80,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         }
       }
 
-      // 2. If token in localStorage, verify with /api/auth/me
+      // 2. If token in localStorage, verify with /auth/me
       if (getToken()) {
         if (!cancelled) {
           await refreshUser();
@@ -89,25 +96,79 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     };
   }, [isTma, initData, refreshUser]);
 
-  const loginWithWidget = useCallback(
-    async (data: any) => {
-      setLoading(true);
+  const applyAuthSuccess = useCallback(
+    (res: AuthResponse): User => {
+      setToken(res.access_token);
+      setUser(res.user);
+      setLoading(false);
+      hapticNotification("success");
+      return res.user;
+    },
+    [hapticNotification]
+  );
+
+  const loginWithEmail = useCallback(
+    async (email: string, password: string): Promise<User> => {
       try {
-        const res = await apiRequest<{ access_token: string; user: User }>("/api/auth/widget", {
+        const res = await apiRequest<AuthResponse>("/auth/login", {
           method: "POST",
-          body: JSON.stringify(data),
+          body: JSON.stringify({ email, password }),
         });
-        setToken(res.access_token);
-        setUser(res.user);
-        hapticNotification("success");
+        return applyAuthSuccess(res);
       } catch (err) {
         hapticNotification("error");
         throw err;
-      } finally {
-        setLoading(false);
       }
     },
-    [hapticNotification]
+    [applyAuthSuccess, hapticNotification]
+  );
+
+  const registerWithEmail = useCallback(
+    async (email: string, password: string, displayName: string): Promise<User> => {
+      try {
+        const res = await apiRequest<AuthResponse>("/auth/register", {
+          method: "POST",
+          body: JSON.stringify({ email, password, display_name: displayName }),
+        });
+        return applyAuthSuccess(res);
+      } catch (err) {
+        hapticNotification("error");
+        throw err;
+      }
+    },
+    [applyAuthSuccess, hapticNotification]
+  );
+
+  const loginWithGoogle = useCallback(
+    async (idToken: string): Promise<User> => {
+      try {
+        const res = await apiRequest<AuthResponse>("/auth/google", {
+          method: "POST",
+          body: JSON.stringify({ id_token: idToken }),
+        });
+        return applyAuthSuccess(res);
+      } catch (err) {
+        hapticNotification("error");
+        throw err;
+      }
+    },
+    [applyAuthSuccess, hapticNotification]
+  );
+
+  const loginWithWidget = useCallback(
+    async (data: any): Promise<User> => {
+      try {
+        const res = await apiRequest<AuthResponse>("/auth/widget", {
+          method: "POST",
+          body: JSON.stringify(data),
+        });
+        return applyAuthSuccess(res);
+      } catch (err) {
+        hapticNotification("error");
+        throw err;
+      }
+    },
+    [applyAuthSuccess, hapticNotification]
   );
 
   const logout = useCallback(() => {
@@ -115,12 +176,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setUser(null);
   }, []);
 
+  const isAdmin = Boolean(user?.is_super_admin || user?.role === "admin");
+
   return (
     <AuthContext.Provider
       value={{
         user,
         loading,
-        isAdmin: user?.role === "admin",
+        isAdmin,
+        loginWithEmail,
+        registerWithEmail,
+        loginWithGoogle,
         loginWithWidget,
         logout,
         refreshUser,

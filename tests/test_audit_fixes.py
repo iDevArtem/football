@@ -22,15 +22,16 @@ from app.utils.location import parse_location_input
 
 def _build_api_app() -> FastAPI:
     app = FastAPI()
-    app.include_router(auth_router, prefix="/api/auth")
-    app.include_router(games_router, prefix="/api/games")
-    app.include_router(admin_router, prefix="/api/admin")
+    app.include_router(auth_router, prefix="/auth")
+    app.include_router(games_router, prefix="/games")
+    app.include_router(admin_router, prefix="/admin")
     return app
 
 
-def _token(uid: int, role: str = "player") -> str:
+def _token(uid: ObjectId | str, is_super_admin: bool = False) -> str:
     return create_access_token(
-        {"sub": str(uid), "telegram_id": uid, "first_name": f"User{uid}", "role": role},
+        user_id=str(uid),
+        is_super_admin=is_super_admin,
         secret=get_settings().jwt_secret,
     )
 
@@ -46,7 +47,7 @@ def test_validate_auth_rejects_empty_bot_token():
 async def test_widget_auth_rejects_non_string_hash_without_500():
     app = _build_api_app()
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
-        res = await client.post("/api/auth/widget", json={"id": 1, "auth_date": 9999999999, "hash": 123})
+        res = await client.post("/auth/widget", json={"id": 1, "auth_date": 9999999999, "hash": 123})
         assert res.status_code == 422
 
 
@@ -55,16 +56,27 @@ async def test_revoked_admin_jwt_loses_super_admin_immediately(monkeypatch):
     monkeypatch.setenv("ADMIN_TELEGRAM_IDS", "500")
     get_settings.cache_clear()
     app = _build_api_app()
-    # Token still carries stale role="admin" for user 999, who is no longer in ADMIN_TELEGRAM_IDS
-    stale_admin_token = _token(999, role="admin")
+    revoked_oid = ObjectId()
+    # Token still carries stale is_super_admin=True, while DB doc + ADMIN_TELEGRAM_IDS say False
+    stale_admin_token = _token(revoked_oid, is_super_admin=True)
+    revoked_user = {
+        "_id": revoked_oid,
+        "telegram_id": 999,
+        "display_name": "User999",
+        "is_super_admin": False,
+        "is_active": True,
+    }
 
-    with patch("app.api.routers.games.get_db", return_value=MagicMock()):
+    with patch("app.api.dependencies.get_db", return_value=MagicMock()), \
+         patch("app.api.dependencies.UserRepository") as dep_user_cls, \
+         patch("app.api.routers.games.get_db", return_value=MagicMock()):
+        dep_user_cls.return_value.get_by_id = AsyncMock(return_value=revoked_user)
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
-            me = await client.get("/api/auth/me", headers={"Authorization": f"Bearer {stale_admin_token}"})
+            me = await client.get("/auth/me", headers={"Authorization": f"Bearer {stale_admin_token}"})
             assert me.status_code == 200
-            assert me.json()["role"] == "player"
+            assert me.json()["is_super_admin"] is False
 
-            all_games = await client.get("/api/games?scope=all", headers={"Authorization": f"Bearer {stale_admin_token}"})
+            all_games = await client.get("/games?scope=all", headers={"Authorization": f"Bearer {stale_admin_token}"})
             assert all_games.status_code == 403
 
 
@@ -73,6 +85,14 @@ async def test_private_game_idor_invite_token_and_payment_card_isolation():
     app = _build_api_app()
     gid = str(ObjectId())
     p1_id = ObjectId()
+    owner_oid = ObjectId()
+    part_oid = ObjectId()
+    stranger_oid = ObjectId()
+    users_by_id = {
+        str(owner_oid): {"_id": owner_oid, "telegram_id": 100, "display_name": "Owner", "is_super_admin": False, "is_active": True},
+        str(part_oid): {"_id": part_oid, "telegram_id": 200, "display_name": "Игрок 200", "is_super_admin": False, "is_active": True},
+        str(stranger_oid): {"_id": stranger_oid, "telegram_id": 300, "display_name": "Stranger", "is_super_admin": False, "is_active": True},
+    }
     private_game = {
         "_id": ObjectId(gid),
         "title": "Secret Match",
@@ -80,7 +100,7 @@ async def test_private_game_idor_invite_token_and_payment_card_isolation():
         "status": "payment_collection",
         "is_public": False,
         "invite_token": "secret-invite-123",
-        "created_by": 100,
+        "created_by": owner_oid,
         "co_organizers": [],
         "max_players": 15,
         "price": 100,
@@ -88,56 +108,73 @@ async def test_private_game_idor_invite_token_and_payment_card_isolation():
         "messages": [{"chat_id": -1001, "message_id": 10, "chat_title": "Secret Chat"}],
     }
     participants = [
-        {"_id": p1_id, "telegram_id": 200, "display_name": "Игрок 200", "type": "player", "status": "confirmed", "position": 1}
+        {"_id": p1_id, "user_id": part_oid, "display_name": "Игрок 200", "type": "player", "status": "confirmed", "position": 1}
     ]
     payments = [{"participant_id": p1_id, "status": "pending", "amount": 100}]
+
+    class _EmptyCursor:
+        def sort(self, *a, **kw):
+            return self
+        def __aiter__(self):
+            return self
+        async def __anext__(self):
+            raise StopAsyncIteration
 
     db = MagicMock()
     db.chats.find_one = AsyncMock(return_value=None)
     db.participants.find_one = AsyncMock(return_value=None)
+    db.club_memberships.find = MagicMock(side_effect=lambda *a, **kw: _EmptyCursor())
+    db.users.find = MagicMock(side_effect=lambda *a, **kw: _EmptyCursor())
 
-    with patch("app.api.routers.games.get_db", return_value=db), \
+    async def _get_user(uid):
+        return users_by_id.get(str(uid))
+
+    with patch("app.api.dependencies.get_db", return_value=db), \
+         patch("app.api.dependencies.UserRepository") as dep_user_cls, \
+         patch("app.api.routers.games.get_db", return_value=db), \
          patch("app.api.routers.games.get_bot", return_value=None), \
          patch("app.api.routers.games.GameRepository") as g_cls, \
          patch("app.api.routers.games.ParticipantRepository") as p_cls, \
          patch("app.api.routers.games.PaymentRepository") as pay_cls:
+        dep_user_cls.return_value.get_by_id = AsyncMock(side_effect=_get_user)
         g_cls.return_value.get_by_id = AsyncMock(return_value=private_game)
         p_cls.return_value.list_by_game = AsyncMock(return_value=participants)
         pay_cls.return_value.list_by_game = AsyncMock(return_value=payments)
 
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
             # 1. Anonymous user blocked (401)
-            r_anon = await client.get(f"/api/games/{gid}")
+            r_anon = await client.get(f"/games/{gid}")
             assert r_anon.status_code == 401
 
             # 2. Unrelated authenticated user blocked (403)
-            stranger_headers = {"Authorization": f"Bearer {_token(300)}"}
-            r_stranger = await client.get(f"/api/games/{gid}", headers=stranger_headers)
+            stranger_headers = {"Authorization": f"Bearer {_token(stranger_oid)}"}
+            r_stranger = await client.get(f"/games/{gid}", headers=stranger_headers)
             assert r_stranger.status_code == 403
 
-            # 3. Valid invite_token grants read access, but NOT organizer card (user 300 is not a participant)
-            r_invite = await client.get(f"/api/games/{gid}?invite=secret-invite-123", headers=stranger_headers)
+            # 3. Valid invite_token grants read access, but NOT organizer card (stranger is not a participant)
+            r_invite = await client.get(f"/games/{gid}?invite=secret-invite-123", headers=stranger_headers)
             assert r_invite.status_code == 200
             d_inv = r_invite.json()
             assert d_inv["payment_details"] == {"card_number": "", "recipient": ""}
             assert d_inv["linked_chats"] == []
             assert "invite_token" not in d_inv
 
-            # 4. Participant (200) sees game and payment card
-            part_headers = {"Authorization": f"Bearer {_token(200)}"}
-            r_part = await client.get(f"/api/games/{gid}", headers=part_headers)
+            # 4. Participant sees game and payment card
+            part_headers = {"Authorization": f"Bearer {_token(part_oid)}"}
+            r_part = await client.get(f"/games/{gid}", headers=part_headers)
             assert r_part.status_code == 200
             assert r_part.json()["payment_details"]["card_number"] == "4441 1111 2222 3333"
 
-            # 5. Public game hides payment card & telegram_ids from anonymous visitors
+            # 5. Public game hides payment card & masks participant user_id from anonymous visitors
             public_game = {**private_game, "is_public": True}
             g_cls.return_value.get_by_id = AsyncMock(return_value=public_game)
-            r_pub_anon = await client.get(f"/api/games/{gid}")
+            r_pub_anon = await client.get(f"/games/{gid}")
             assert r_pub_anon.status_code == 200
             d_pub = r_pub_anon.json()
             assert d_pub["payment_details"] == {"card_number": "", "recipient": ""}
             assert d_pub["linked_chats"] == []
-            assert d_pub["participants"][0]["telegram_id"] is None
+            assert d_pub["participants"][0]["user_id"] is None
+            assert d_pub["participants"][0]["is_masked"] is True
             assert d_pub["start_at"].endswith("Z")
 
 
@@ -214,8 +251,14 @@ async def test_muted_restricted_member_cannot_publish(monkeypatch):
     bot.get_chat_member = AsyncMock(
         return_value=MagicMock(status="restricted", is_member=True, can_send_messages=False)
     )
-    allowed = await verify_user_can_publish_to_chat(bot, db, 100, -1001)
+    allowed = await verify_user_can_publish_to_chat(
+        bot,
+        db,
+        {"_id": ObjectId(), "telegram_id": 100, "is_active": True},
+        -1001,
+    )
     assert allowed is False
+    bot.get_chat_member.assert_awaited_once_with(-1001, 100)
 
 
 @pytest.mark.asyncio
@@ -241,8 +284,8 @@ async def test_join_player_handles_concurrent_duplicate_key():
     db.participants.find = MagicMock(return_value=_EmptyCursor())
 
     repo = ParticipantRepository(db)
-    tg_user = MagicMock(id=111, full_name="Ivan", username="ivan")
-    res = await repo.join_player({"_id": gid, "max_players": 15}, tg_user)
+    user_doc = {"_id": ObjectId(), "display_name": "Ivan", "telegram_id": 111}
+    res = await repo.join_player({"_id": gid, "max_players": 15}, user_doc)
     assert res["status"] == "confirmed"
     db.participants.update_one.assert_awaited_once()
 
@@ -315,23 +358,33 @@ async def test_close_friends_suppresses_scheduler_reopen():
 async def test_state_machine_blocks_resurrecting_closed_game_and_all_excluded_payment():
     app = _build_api_app()
     gid = str(ObjectId())
-    admin_headers = {"Authorization": f"Bearer {_token(999, role='admin')}"}
+    admin_oid = ObjectId()
+    admin_doc = {"_id": admin_oid, "telegram_id": 999, "display_name": "Admin", "is_super_admin": True, "is_active": True}
+    admin_headers = {"Authorization": f"Bearer {_token(admin_oid, is_super_admin=True)}"}
 
-    with patch("app.api.routers.admin.get_db", return_value=MagicMock()), \
+    with patch("app.api.dependencies.get_db", return_value=MagicMock()), \
+         patch("app.api.dependencies.UserRepository") as dep_user_cls, \
+         patch("app.api.dependencies.GameRepository") as dep_game_cls, \
+         patch("app.api.routers.admin.get_db", return_value=MagicMock()), \
          patch("app.api.routers.admin.GameRepository") as g_cls, \
          patch("app.api.routers.admin.ParticipantRepository") as p_cls:
-        g_cls.return_value.get = AsyncMock(return_value={"_id": ObjectId(gid), "status": "closed"})
+        dep_user_cls.return_value.get_by_id = AsyncMock(return_value=admin_doc)
+        closed_game = {"_id": ObjectId(gid), "status": "closed"}
+        dep_game_cls.return_value.get = AsyncMock(return_value=closed_game)
+        g_cls.return_value.get = AsyncMock(return_value=closed_game)
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
-            res_start = await client.post(f"/api/admin/games/{gid}/start", headers=admin_headers)
+            res_start = await client.post(f"/admin/games/{gid}/start", headers=admin_headers)
             assert res_start.status_code == 400
 
         # All-excluded payment start returns 400 instead of corrupting payment state
         p1 = ObjectId()
-        g_cls.return_value.get = AsyncMock(return_value={"_id": ObjectId(gid), "status": "finished", "hourly_rate": 600})
+        finished_game = {"_id": ObjectId(gid), "status": "finished", "hourly_rate": 600}
+        dep_game_cls.return_value.get = AsyncMock(return_value=finished_game)
+        g_cls.return_value.get = AsyncMock(return_value=finished_game)
         p_cls.return_value.list_by_game = AsyncMock(return_value=[{"_id": p1, "status": "confirmed"}])
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
             res_pay = await client.post(
-                f"/api/admin/games/{gid}/payment/start",
+                f"/admin/games/{gid}/payment/start",
                 json={"duration_minutes": 90, "excluded_participant_ids": [str(p1)]},
                 headers=admin_headers,
             )
@@ -341,7 +394,7 @@ async def test_state_machine_blocks_resurrecting_closed_game_and_all_excluded_pa
 @pytest.mark.asyncio
 async def test_create_indexes_adds_all_audit_indexes():
     db = MagicMock()
-    for coll in ("users", "chats", "games", "participants", "payments"):
+    for coll in ("users", "auth_tokens", "clubs", "club_memberships", "club_invites", "chats", "games", "participants", "payments"):
         getattr(db, coll).create_index = AsyncMock()
     await create_indexes(db)
 
@@ -352,7 +405,7 @@ async def test_create_indexes_adds_all_audit_indexes():
     assert "added_by" in chat_indexes
     assert [("status", 1), ("start_at", 1)] in game_indexes
     assert [("status", 1), ("friends_allowed", 1), ("friends_allowed_after", 1)] in game_indexes
-    assert [("telegram_id", 1), ("type", 1), ("status", 1)] in part_indexes
+    assert [("user_id", 1), ("type", 1), ("status", 1)] in part_indexes
 
 
 @pytest.mark.asyncio

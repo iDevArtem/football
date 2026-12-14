@@ -48,18 +48,56 @@ def _sanitize_location(location: dict | None) -> dict | None:
     }
 
 
+def _to_object_id(value: ObjectId | str | None) -> ObjectId | None:
+    if isinstance(value, ObjectId):
+        return value
+    if isinstance(value, str) and ObjectId.is_valid(value):
+        return ObjectId(value)
+    return None
+
+
+def _to_object_ids(values: list[ObjectId | str] | set[ObjectId | str] | tuple[ObjectId | str, ...] | None) -> list[ObjectId]:
+    if not values:
+        return []
+    result: list[ObjectId] = []
+    seen: set[ObjectId] = set()
+    for val in values:
+        oid = _to_object_id(val)
+        if oid is not None and oid not in seen:
+            seen.add(oid)
+            result.append(oid)
+    return result
+
+
 class GameRepository:
     def __init__(self, db):
         self.db = db
 
-    async def create_game(self, *, title: str, start_at: datetime, created_by: int,
-                          teams_count: int = 3, players_per_team: int = 5,
-                          price: int = 0, duration_minutes: int = 90,
-                          friends_open_after_hours: int = 6,
-                          hourly_rate: int = 600, max_players: int | None = None,
-                          chat_id: int | None = None,
-                          location: dict | None = None,
-                          is_public: bool = False) -> dict:
+    async def create_game(
+        self,
+        *,
+        title: str,
+        start_at: datetime,
+        created_by: ObjectId | str,
+        club_id: ObjectId | str | None = None,
+        teams_count: int = 3,
+        players_per_team: int = 5,
+        price: int = 0,
+        duration_minutes: int = 90,
+        friends_open_after_hours: int = 6,
+        hourly_rate: int = 600,
+        max_players: int | None = None,
+        chat_id: int | None = None,
+        location: dict | None = None,
+        is_public: bool = False,
+    ) -> dict:
+        created_by_oid = _to_object_id(created_by)
+        if created_by_oid is None:
+            raise ValueError("Invalid created_by user_id")
+        club_oid = _to_object_id(club_id) if club_id is not None else None
+        if club_id is not None and club_oid is None:
+            raise ValueError("Invalid club_id")
+
         calculated_max = max_players if max_players is not None else (teams_count * players_per_team)
         now = datetime.now(timezone.utc)
         tz_name = get_settings().default_timezone
@@ -67,10 +105,12 @@ class GameRepository:
         friends_after = now + timedelta(hours=friends_open_after_hours)
         safe_location = _sanitize_location(location)
         doc = {
+            "club_id": club_oid,
             "chat_id": chat_id,
             "message_id": None,
             "messages": [],
             "inline_messages": [],
+            "dm_messages": [],
             "title": title,
             "start_at": normalized_start,
             "location": safe_location,
@@ -88,7 +128,7 @@ class GameRepository:
             "friends_allowed_after": friends_after,
             "friends_auto_open_suppressed": False,
             "invite_token": secrets.token_urlsafe(16),
-            "created_by": created_by,
+            "created_by": created_by_oid,
             "co_organizers": [],
             "is_public": bool(is_public),
             "cancel_reason": None,
@@ -155,18 +195,24 @@ class GameRepository:
             },
         )
 
-    async def add_inline_message(self, game_id: str, inline_message_id: str, shared_by: int) -> None:
+    async def add_inline_message(self, game_id: str, inline_message_id: str, shared_by: ObjectId | str) -> None:
+        game_oid = _to_object_id(game_id)
+        shared_by_oid = _to_object_id(shared_by)
+        if game_oid is None:
+            return
+        if shared_by is not None and shared_by_oid is None:
+            raise ValueError("Invalid shared_by user_id")
         now = datetime.now(timezone.utc)
         await self.db.games.update_one(
             {
-                "_id": ObjectId(game_id),
+                "_id": game_oid,
                 "inline_messages.inline_message_id": {"$ne": inline_message_id},
             },
             {
                 "$push": {
                     "inline_messages": {
                         "inline_message_id": inline_message_id,
-                        "shared_by": shared_by,
+                        "shared_by": shared_by_oid,
                         "added_at": now,
                     }
                 },
@@ -175,10 +221,59 @@ class GameRepository:
         )
 
     async def remove_inline_message(self, game_id: str, inline_message_id: str) -> None:
+        game_oid = _to_object_id(game_id)
+        if game_oid is None:
+            return
         await self.db.games.update_one(
-            {"_id": ObjectId(game_id)},
+            {"_id": game_oid},
             {
                 "$pull": {"inline_messages": {"inline_message_id": inline_message_id}},
+                "$set": {"updated_at": datetime.now(timezone.utc)},
+            },
+        )
+
+    async def add_dm_message(
+        self,
+        game_id: str,
+        user_id: ObjectId | str,
+        telegram_id: int,
+        message_id: int,
+        venue_message_id: int | None = None,
+    ) -> None:
+        game_oid = _to_object_id(game_id)
+        user_oid = _to_object_id(user_id)
+        if game_oid is None or user_oid is None:
+            return
+        now = datetime.now(timezone.utc)
+        entry: dict = {
+            "user_id": user_oid,
+            "telegram_id": int(telegram_id),
+            "message_id": int(message_id),
+            "added_at": now,
+        }
+        if venue_message_id is not None:
+            entry["venue_message_id"] = int(venue_message_id)
+        await self.db.games.update_one(
+            {"_id": game_oid},
+            {"$pull": {"dm_messages": {"user_id": user_oid}}},
+        )
+        await self.db.games.update_one(
+            {"_id": game_oid},
+            {
+                "$push": {"dm_messages": entry},
+                "$set": {"updated_at": now},
+            },
+        )
+
+    async def remove_dm_message(self, game_id: str, user_id: ObjectId | str) -> None:
+        game_oid = _to_object_id(game_id)
+        user_oid = _to_object_id(user_id)
+        if game_oid is None or user_oid is None:
+            return
+        await self.db.games.update_one(
+            {"_id": game_oid},
+            {
+                "$pull": {"dm_messages": {"user_id": user_oid}},
                 "$set": {"updated_at": datetime.now(timezone.utc)},
             },
         )
@@ -232,14 +327,29 @@ class GameRepository:
         )
 
     async def get_manageable_for_chat_by_user(
-        self, chat_id: int, user_id: int, *, is_super_admin: bool = False
+        self,
+        chat_id: int,
+        user_id: ObjectId | str,
+        *,
+        is_super_admin: bool = False,
+        club_ids: list[ObjectId | str] | set[ObjectId | str] | None = None,
     ) -> dict | None:
+        user_oid = _to_object_id(user_id)
+        if not is_super_admin and user_oid is None:
+            return None
+        club_oids = _to_object_ids(club_ids)
+        or_clauses: list[dict] = []
+        if not is_super_admin:
+            or_clauses = [{"created_by": user_oid}, {"co_organizers": user_oid}]
+            if club_oids:
+                or_clauses.append({"club_id": {"$in": club_oids}})
+
         query: dict = {
             "messages.chat_id": chat_id,
             "status": {"$in": ACTIVE_STATUSES},
         }
-        if not is_super_admin:
-            query["$or"] = [{"created_by": user_id}, {"co_organizers": user_id}]
+        if or_clauses:
+            query["$or"] = or_clauses
         game = await self.db.games.find_one(query, sort=[("created_at", -1)])
         if game:
             return game
@@ -248,58 +358,80 @@ class GameRepository:
             "chat_id": chat_id,
             "status": {"$in": ACTIVE_STATUSES},
         }
-        if not is_super_admin:
-            legacy_query["$or"] = [{"created_by": user_id}, {"co_organizers": user_id}]
+        if or_clauses:
+            legacy_query["$or"] = or_clauses
         return await self.db.games.find_one(legacy_query, sort=[("created_at", -1)])
 
     async def get_latest_manageable_by_user(
-        self, user_id: int, *, is_super_admin: bool = False
+        self,
+        user_id: ObjectId | str,
+        *,
+        is_super_admin: bool = False,
+        club_ids: list[ObjectId | str] | set[ObjectId | str] | None = None,
     ) -> dict | None:
+        user_oid = _to_object_id(user_id)
+        if not is_super_admin and user_oid is None:
+            return None
         query: dict = {"status": {"$in": ACTIVE_STATUSES}}
         if not is_super_admin:
-            query["$or"] = [{"created_by": user_id}, {"co_organizers": user_id}]
+            or_clauses: list[dict] = [{"created_by": user_oid}, {"co_organizers": user_oid}]
+            club_oids = _to_object_ids(club_ids)
+            if club_oids:
+                or_clauses.append({"club_id": {"$in": club_oids}})
+            query["$or"] = or_clauses
         return await self.db.games.find_one(query, sort=[("created_at", -1)])
 
     async def set_public(self, game_id: str, is_public: bool) -> bool:
-        if not ObjectId.is_valid(game_id):
+        game_oid = _to_object_id(game_id)
+        if game_oid is None:
             return False
         res = await self.db.games.update_one(
-            {"_id": ObjectId(game_id)},
+            {"_id": game_oid},
             {"$set": {"is_public": bool(is_public), "updated_at": datetime.now(timezone.utc)}},
         )
         return bool(res.matched_count > 0)
 
-    async def add_co_organizer(self, game_id: str, telegram_id: int, *, max_co_organizers: int | None = None) -> bool:
-        if not ObjectId.is_valid(game_id):
+    async def add_co_organizer(
+        self,
+        game_id: str,
+        user_id: ObjectId | str,
+        *,
+        max_co_organizers: int | None = None,
+    ) -> bool:
+        game_oid = _to_object_id(game_id)
+        user_oid = _to_object_id(user_id)
+        if game_oid is None or user_oid is None:
             return False
         game = await self.get(game_id)
-        if not game or game.get("created_by") == telegram_id:
+        if not game or _to_object_id(game.get("created_by")) == user_oid:
             return False
-        existing_co = game.get("co_organizers") or []
-        if telegram_id in existing_co:
+        existing_co = _to_object_ids(game.get("co_organizers"))
+        if user_oid in existing_co:
             return True
         if max_co_organizers is not None and len(existing_co) >= max_co_organizers:
             return False
         update_filter: dict = {
-            "_id": ObjectId(game_id),
-            "created_by": {"$ne": telegram_id},
+            "_id": game_oid,
+            "created_by": {"$ne": user_oid},
         }
         res = await self.db.games.update_one(
             update_filter,
             {
-                "$addToSet": {"co_organizers": telegram_id},
+                "$addToSet": {"co_organizers": user_oid},
                 "$set": {"updated_at": datetime.now(timezone.utc)},
             },
         )
         return bool(res.matched_count > 0)
 
-    async def remove_co_organizer(self, game_id: str, telegram_id: int) -> bool:
-        if not ObjectId.is_valid(game_id):
+    async def remove_co_organizer(self, game_id: str, user_id: ObjectId | str) -> bool:
+        game_oid = _to_object_id(game_id)
+        user_oid = _to_object_id(user_id)
+        if game_oid is None or user_oid is None:
             return False
         res = await self.db.games.update_one(
-            {"_id": ObjectId(game_id)},
+            {"_id": game_oid},
             {
-                "$pull": {"co_organizers": telegram_id},
+                "$pull": {"co_organizers": user_oid},
                 "$set": {"updated_at": datetime.now(timezone.utc)},
             },
         )
@@ -308,28 +440,31 @@ class GameRepository:
     async def transfer_ownership(
         self,
         game_id: str,
-        new_owner_telegram_id: int,
+        new_owner_id: ObjectId | str,
         *,
         max_co_organizers: int | None = None,
     ) -> dict | None:
-        if not ObjectId.is_valid(game_id):
+        game_oid = _to_object_id(game_id)
+        new_owner_oid = _to_object_id(new_owner_id)
+        if game_oid is None or new_owner_oid is None:
             return None
         game = await self.get(game_id)
         if not game:
             return None
         old_owner = game.get("created_by")
-        co_organizers: list[int] = []
-        for uid in game.get("co_organizers") or []:
-            if uid != new_owner_telegram_id and uid not in co_organizers:
+        old_owner_oid = _to_object_id(old_owner)
+        co_organizers: list[ObjectId] = []
+        for uid in _to_object_ids(game.get("co_organizers")):
+            if uid != new_owner_oid and uid not in co_organizers:
                 co_organizers.append(uid)
-        if old_owner is not None and old_owner != new_owner_telegram_id and old_owner not in co_organizers:
+        if old_owner_oid is not None and old_owner_oid != new_owner_oid and old_owner_oid not in co_organizers:
             if max_co_organizers is None or len(co_organizers) < max_co_organizers:
-                co_organizers.append(old_owner)
+                co_organizers.append(old_owner_oid)
         res = await self.db.games.update_one(
-            {"_id": ObjectId(game_id), "created_by": old_owner},
+            {"_id": game_oid, "created_by": old_owner},
             {
                 "$set": {
-                    "created_by": new_owner_telegram_id,
+                    "created_by": new_owner_oid,
                     "co_organizers": co_organizers,
                     "updated_at": datetime.now(timezone.utc),
                 }
@@ -605,10 +740,15 @@ class GameRepository:
             cursor = cursor.limit(limit)
         return [doc async for doc in cursor]
 
-    async def count_active_by_owner(self, user_id: int) -> int:
+    async def count_active_by_owner(self, user_id: ObjectId | str) -> int:
+        user_oid = _to_object_id(user_id)
+        if user_oid is None:
+            return 0
         return await self.db.games.count_documents(
-            {"created_by": user_id, "status": {"$in": ACTIVE_STATUSES}}
+            {"created_by": user_oid, "status": {"$in": ACTIVE_STATUSES}}
         )
+
+    count_active_games_by_user = count_active_by_owner
 
     async def list_active_public(self, limit: int = 100) -> list[dict]:
         cursor = self.db.games.find(
@@ -618,12 +758,80 @@ class GameRepository:
             cursor = cursor.limit(limit)
         return [doc async for doc in cursor]
 
-    async def list_active_by_manager(self, user_id: int, limit: int = 20) -> list[dict]:
+    list_public_games = list_active_public
+
+    async def list_by_club(
+        self,
+        club_id: ObjectId | str,
+        statuses: list[str] | tuple[str, ...] | None = None,
+        *,
+        limit: int = 100,
+    ) -> list[dict]:
+        club_oid = _to_object_id(club_id)
+        if club_oid is None:
+            return []
+        flt: dict = {"club_id": club_oid}
+        if statuses is not None:
+            flt["status"] = {"$in": list(statuses)}
+        cursor = self.db.games.find(flt).sort("start_at", 1)
+        if hasattr(cursor, "limit"):
+            cursor = cursor.limit(limit)
+        return [doc async for doc in cursor]
+
+    async def list_for_user(
+        self,
+        user_id: ObjectId | str,
+        club_ids: list[ObjectId | str] | set[ObjectId | str] | None = None,
+        *,
+        participant_game_ids: list[ObjectId | str] | None = None,
+        statuses: list[str] | tuple[str, ...] | None = None,
+        include_public: bool = False,
+        active_only: bool = True,
+        limit: int = 100,
+    ) -> list[dict]:
+        user_oid = _to_object_id(user_id)
+        if user_oid is None:
+            return []
+        or_clauses: list[dict] = [{"created_by": user_oid}, {"co_organizers": user_oid}]
+        club_oids = _to_object_ids(club_ids)
+        if club_oids:
+            or_clauses.append({"club_id": {"$in": club_oids}})
+        part_oids = _to_object_ids(participant_game_ids)
+        if part_oids:
+            or_clauses.append({"_id": {"$in": part_oids}})
+        if include_public:
+            or_clauses.append({"is_public": True})
+
+        flt: dict = {"$or": or_clauses}
+        if statuses is not None:
+            flt["status"] = {"$in": list(statuses)}
+        elif active_only:
+            flt["status"] = {"$in": ACTIVE_STATUSES}
+
+        cursor = self.db.games.find(flt).sort("start_at", -1)
+        if hasattr(cursor, "limit"):
+            cursor = cursor.limit(limit)
+        return [doc async for doc in cursor]
+
+    async def list_active_by_manager(
+        self,
+        user_id: ObjectId | str,
+        limit: int = 20,
+        *,
+        club_ids: list[ObjectId | str] | set[ObjectId | str] | None = None,
+    ) -> list[dict]:
+        user_oid = _to_object_id(user_id)
+        if user_oid is None:
+            return []
+        or_clauses: list[dict] = [{"created_by": user_oid}, {"co_organizers": user_oid}]
+        club_oids = _to_object_ids(club_ids)
+        if club_oids:
+            or_clauses.append({"club_id": {"$in": club_oids}})
         cursor = (
             self.db.games.find(
                 {
                     "status": {"$in": ACTIVE_STATUSES},
-                    "$or": [{"created_by": user_id}, {"co_organizers": user_id}],
+                    "$or": or_clauses,
                 }
             )
             .sort("start_at", 1)
@@ -631,16 +839,21 @@ class GameRepository:
         )
         return [doc async for doc in cursor]
 
-    async def list_active_by_user(self, user_id: int, participant_game_ids: list[ObjectId], limit: int = 100) -> list[dict]:
-        or_clauses: list[dict] = [{"created_by": user_id}, {"co_organizers": user_id}]
-        if participant_game_ids:
-            or_clauses.append({"_id": {"$in": participant_game_ids}})
-        cursor = self.db.games.find(
-            {"status": {"$in": ACTIVE_STATUSES}, "$or": or_clauses}
-        ).sort("start_at", -1)
-        if hasattr(cursor, "limit"):
-            cursor = cursor.limit(limit)
-        return [doc async for doc in cursor]
+    async def list_active_by_user(
+        self,
+        user_id: ObjectId | str,
+        participant_game_ids: list[ObjectId | str],
+        limit: int = 100,
+        *,
+        club_ids: list[ObjectId | str] | set[ObjectId | str] | None = None,
+    ) -> list[dict]:
+        return await self.list_for_user(
+            user_id,
+            club_ids=club_ids,
+            participant_game_ids=participant_game_ids,
+            statuses=ACTIVE_STATUSES,
+            limit=limit,
+        )
 
     async def games_to_open_friends(self) -> list[dict]:
         now = datetime.now(timezone.utc)

@@ -73,9 +73,10 @@ async def test_check_and_notify_all_paid_sends_pm_with_close_button():
     bot.send_message = AsyncMock()
 
     game_id = "6724123456789abcdef01234"
+    owner_oid = ObjectId()
     mock_game = {
         "_id": ObjectId(game_id),
-        "created_by": 999,
+        "created_by": owner_oid,
         "status": "payment_collection",
         "title": "Футбол",
     }
@@ -99,9 +100,13 @@ async def test_check_and_notify_all_paid_sends_pm_with_close_button():
         pay_repo = MagicMock()
         pay_repo.list_by_game = AsyncMock(return_value=payments)
 
+        user_repo = MagicMock()
+        user_repo.list_by_ids = AsyncMock(return_value=[{"_id": owner_oid, "telegram_id": 999}])
+
         with patch("app.bot.handlers.GameRepository", return_value=game_repo), \
              patch("app.bot.handlers.ParticipantRepository", return_value=part_repo), \
-             patch("app.bot.handlers.PaymentRepository", return_value=pay_repo):
+             patch("app.bot.handlers.PaymentRepository", return_value=pay_repo), \
+             patch("app.bot.handlers.UserRepository", return_value=user_repo):
 
             await check_and_notify_all_paid(bot, game_id)
 

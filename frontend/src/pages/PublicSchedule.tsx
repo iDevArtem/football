@@ -1,45 +1,35 @@
 // frontend/src/pages/PublicSchedule.tsx
-import React, { useEffect, useRef, useState } from "react";
-import { AlertCircle, Calendar, Clock, MapPin, MessageCircle, ExternalLink, ChevronRight } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import {
+  AlertCircle,
+  Calendar,
+  ChevronRight,
+  Clock,
+  ExternalLink,
+  MapPin,
+  MessageCircle,
+  Shield,
+} from "lucide-react";
 import { apiRequest } from "../api/client";
-import { useAppConfig } from "../hooks/useAppConfig";
 import { RosterList } from "../components/RosterList";
+import { useAppConfig } from "../hooks/useAppConfig";
+import { useAuth } from "../hooks/useAuth";
+import type { GameSummary } from "../types/domain";
 import { parseUtcDate } from "../utils/dates";
-
-interface GameSummary {
-  id: string;
-  title: string;
-  start_at: string;
-  status: string;
-  status_label: string;
-  max_players: number;
-  confirmed_count: number;
-  reserve_count: number;
-  format_description: string;
-  friends_allowed: boolean;
-  price: number;
-  duration_minutes: number;
-  location?: {
-    title?: string;
-    address?: string;
-    latitude?: number;
-    longitude?: number;
-  };
-  linked_chats: { chat_id: number; title: string }[];
-}
 
 export function PublicSchedule({ onGoToCabinet }: { onGoToCabinet: (gameId?: string) => void }) {
   const { bot_username } = useAppConfig();
+  const { user } = useAuth();
   const [games, setGames] = useState<GameSummary[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [activeGameDetail, setActiveGameDetail] = useState<any | null>(null);
+  const [activeGameDetail, setActiveGameDetail] = useState<GameSummary | null>(null);
   const detailReqSeqRef = useRef(0);
 
   const loadGameDetail = async (id: string) => {
     const seq = ++detailReqSeqRef.current;
     try {
-      const detail = await apiRequest(`/api/games/${id}`);
+      const detail = await apiRequest<GameSummary>(`/games/${id}`);
       if (seq === detailReqSeqRef.current) {
         setActiveGameDetail(detail);
       }
@@ -51,20 +41,32 @@ export function PublicSchedule({ onGoToCabinet }: { onGoToCabinet: (gameId?: str
   };
 
   useEffect(() => {
+    let cancelled = false;
     setLoadError(null);
-    apiRequest<GameSummary[]>("/api/games?scope=public")
+    apiRequest<GameSummary[]>("/games/public")
       .then((data) => {
+        if (cancelled) return;
         setGames(data);
         if (data.length > 0) {
+          if (data[0].participants) {
+            setActiveGameDetail(data[0]);
+          }
           loadGameDetail(data[0].id);
         }
       })
       .catch((e: any) => {
+        if (cancelled) return;
         console.error(e);
         setLoadError(e?.message || "Не удалось загрузить расписание матчей");
       })
-      .finally(() => setLoading(false));
-  }, []);
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [user?.id]);
 
   const formatDate = (isoString: string) => {
     const d = parseUtcDate(isoString);
@@ -136,7 +138,9 @@ export function PublicSchedule({ onGoToCabinet }: { onGoToCabinet: (gameId?: str
         ) : games.length === 0 ? (
           <div className="p-8 rounded-3xl bg-slate-800/40 border border-slate-800 text-center">
             <p className="text-sm text-slate-400">На данный момент нет активных сборов.</p>
-            <p className="text-xs text-slate-500 mt-1">Организатор опубликует следующий матч в ближайшее время.</p>
+            <p className="text-xs text-slate-500 mt-1">
+              Организатор опубликует следующий матч в ближайшее время.
+            </p>
           </div>
         ) : (
           <div className="space-y-6">
@@ -155,7 +159,7 @@ export function PublicSchedule({ onGoToCabinet }: { onGoToCabinet: (gameId?: str
                 >
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-4">
                     <div>
-                      <div className="flex items-center gap-2 mb-1.5">
+                      <div className="flex flex-wrap items-center gap-2 mb-1.5">
                         <span
                           className={`text-[10px] px-2.5 py-0.5 rounded-full font-bold uppercase tracking-wider ${
                             g.status === "registration_open" || g.status === "friends_allowed"
@@ -171,6 +175,12 @@ export function PublicSchedule({ onGoToCabinet }: { onGoToCabinet: (gameId?: str
                         >
                           {g.status_label}
                         </span>
+                        {g.club_name && (
+                          <span className="inline-flex items-center gap-1 text-[10px] px-2.5 py-0.5 rounded-full bg-indigo-500/10 text-indigo-300 border border-indigo-500/20 font-semibold">
+                            <Shield className="w-3 h-3" />
+                            {g.club_name}
+                          </span>
+                        )}
                         <span className="text-xs font-semibold text-emerald-400">
                           {g.format_description}
                         </span>
@@ -183,7 +193,7 @@ export function PublicSchedule({ onGoToCabinet }: { onGoToCabinet: (gameId?: str
                             <strong className="text-white">{g.location.title || "Стадион"}</strong>
                             {g.location.address ? ` (${g.location.address})` : ""}
                           </span>
-                          {g.location.latitude && g.location.longitude && (
+                          {g.location.latitude != null && g.location.longitude != null && (
                             <a
                               href={`https://maps.google.com/?q=${g.location.latitude},${g.location.longitude}`}
                               target="_blank"
@@ -214,7 +224,8 @@ export function PublicSchedule({ onGoToCabinet }: { onGoToCabinet: (gameId?: str
                   <div className="mb-4">
                     <div className="flex items-center justify-between text-xs mb-1.5">
                       <span className="text-slate-400">
-                        Основа: <strong className="text-slate-200">{g.confirmed_count}</strong> / {g.max_players}
+                        Основа: <strong className="text-slate-200">{g.confirmed_count}</strong> /{" "}
+                        {g.max_players}
                       </span>
                       {g.reserve_count > 0 && (
                         <span className="text-amber-400 font-medium">
@@ -247,6 +258,9 @@ export function PublicSchedule({ onGoToCabinet }: { onGoToCabinet: (gameId?: str
                     <div className="flex items-center gap-2">
                       <button
                         onClick={() => {
+                          if (g.participants) {
+                            setActiveGameDetail(g);
+                          }
                           loadGameDetail(g.id);
                         }}
                         className="px-3.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-medium transition"
@@ -281,6 +295,7 @@ export function PublicSchedule({ onGoToCabinet }: { onGoToCabinet: (gameId?: str
                         participants={activeGameDetail.participants}
                         maxPlayers={g.max_players}
                         showPayments={g.status === "payment_collection"}
+                        canLinkPlayers={Boolean(user)}
                       />
                     </div>
                   )}

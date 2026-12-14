@@ -69,10 +69,15 @@ def test_validate_widget_data_tampered():
         validate_widget_data(data, BOT_TOKEN)
 
 def test_jwt_lifecycle():
-    token = create_access_token({"sub": "123", "role": "admin"}, secret=JWT_SECRET, expires_days=1)
+    token = create_access_token(
+        user_id="6724123456789abcdef01234",
+        is_super_admin=True,
+        secret=JWT_SECRET,
+        expires_days=1,
+    )
     payload = decode_access_token(token, secret=JWT_SECRET)
-    assert payload["sub"] == "123"
-    assert payload["role"] == "admin"
+    assert payload["sub"] == "6724123456789abcdef01234"
+    assert payload["is_super_admin"] is True
 
 
 @pytest.mark.asyncio
@@ -80,7 +85,7 @@ async def test_auth_config_endpoint():
     from httpx import AsyncClient, ASGITransport
     from app.main import app
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
-        res = await client.get("/api/auth/config")
+        res = await client.get("/auth/config")
         assert res.status_code == 200
         data = res.json()
         assert data["bot_username"] == "mini_football_robot"

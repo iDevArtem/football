@@ -1,13 +1,20 @@
 // frontend/src/components/CreateGameModal.tsx
 import React, { useEffect, useState } from "react";
-import { Calendar, Globe, Lock, PlusCircle, X } from "lucide-react";
+import { Calendar, Globe, Lock, PlusCircle, Shield, X } from "lucide-react";
 import { apiRequest } from "../api/client";
+import { useAuth } from "../hooks/useAuth";
 import { useTelegram } from "../hooks/useTelegram";
+import type { ClubSummary } from "../types/domain";
 
 interface CreateGameModalProps {
   isOpen: boolean;
   onClose: () => void;
   onCreated: (gameId: string) => void | Promise<void>;
+  clubId?: string | null;
+  clubName?: string | null;
+  defaultMaxPlayers?: number;
+  defaultHourlyRate?: number;
+  defaultDurationMinutes?: number;
 }
 
 function getDefaultDate(): string {
@@ -19,15 +26,29 @@ function getDefaultDate(): string {
   return `${year}-${month}-${day}`;
 }
 
-export function CreateGameModal({ isOpen, onClose, onCreated }: CreateGameModalProps) {
+export function CreateGameModal({
+  isOpen,
+  onClose,
+  onCreated,
+  clubId = null,
+  clubName = null,
+  defaultMaxPlayers = 15,
+  defaultHourlyRate = 600,
+  defaultDurationMinutes = 90,
+}: CreateGameModalProps) {
+  const { user } = useAuth();
   const { hapticNotification } = useTelegram();
+
+  const [selectedClubId, setSelectedClubId] = useState<string>(clubId || "");
+  const [manageableClubs, setManageableClubs] = useState<ClubSummary[]>([]);
+  const [clubsLoading, setClubsLoading] = useState(false);
 
   const [title, setTitle] = useState("⚽ Футбол 5х5");
   const [date, setDate] = useState(getDefaultDate);
   const [time, setTime] = useState("19:00");
-  const [maxPlayers, setMaxPlayers] = useState("15");
-  const [hourlyRate, setHourlyRate] = useState("600");
-  const [durationMinutes, setDurationMinutes] = useState("90");
+  const [maxPlayers, setMaxPlayers] = useState(String(defaultMaxPlayers));
+  const [hourlyRate, setHourlyRate] = useState(String(defaultHourlyRate));
+  const [durationMinutes, setDurationMinutes] = useState(String(defaultDurationMinutes));
   const [friendsOpenAfterHours, setFriendsOpenAfterHours] = useState("6");
   const [isPublic, setIsPublic] = useState(false);
 
@@ -35,20 +56,70 @@ export function CreateGameModal({ isOpen, onClose, onCreated }: CreateGameModalP
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (isOpen) {
-      setTitle("⚽ Футбол 5х5");
-      setDate(getDefaultDate());
-      setTime("19:00");
-      setMaxPlayers("15");
-      setHourlyRate("600");
-      setDurationMinutes("90");
-      setFriendsOpenAfterHours("6");
-      setIsPublic(false);
-      setError(null);
-    }
-  }, [isOpen]);
+    if (!isOpen) return;
+    setSelectedClubId(clubId || "");
+    setTitle("⚽ Футбол 5х5");
+    setDate(getDefaultDate());
+    setTime("19:00");
+    setMaxPlayers(String(defaultMaxPlayers));
+    setHourlyRate(String(defaultHourlyRate));
+    setDurationMinutes(String(defaultDurationMinutes));
+    setFriendsOpenAfterHours("6");
+    setIsPublic(false);
+    setError(null);
+
+    let cancelled = false;
+    setClubsLoading(true);
+    apiRequest<ClubSummary[]>("/clubs/my")
+      .then((clubs) => {
+        if (cancelled) return;
+        const filtered = (clubs || []).filter(
+          (c) =>
+            c.my_status === "active" &&
+            (Boolean(user?.is_super_admin) ||
+              c.my_roles?.includes("owner") ||
+              c.my_roles?.includes("manager"))
+        );
+        setManageableClubs(filtered);
+      })
+      .catch(() => {
+        if (!cancelled) setManageableClubs([]);
+      })
+      .finally(() => {
+        if (!cancelled) setClubsLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen, clubId, defaultMaxPlayers, defaultHourlyRate, defaultDurationMinutes, user?.is_super_admin]);
 
   if (!isOpen) return null;
+
+  const selectedClub = manageableClubs.find((c) => c.id === selectedClubId) || null;
+  const activeClubName =
+    selectedClub?.name || (selectedClubId && selectedClubId === clubId ? clubName : null);
+
+  const handleClubChange = (nextClubId: string) => {
+    setSelectedClubId(nextClubId);
+    if (!nextClubId) {
+      setMaxPlayers(String(defaultMaxPlayers));
+      setHourlyRate(String(defaultHourlyRate));
+      setDurationMinutes(String(defaultDurationMinutes));
+      return;
+    }
+    const club = manageableClubs.find((c) => c.id === nextClubId);
+    if (club) {
+      const clubDetail = club as ClubSummary & {
+        default_max_players?: number;
+        default_hourly_rate?: number;
+        default_duration_minutes?: number;
+      };
+      setMaxPlayers(String(clubDetail.default_max_players ?? 15));
+      setHourlyRate(String(clubDetail.default_hourly_rate ?? 600));
+      setDurationMinutes(String(clubDetail.default_duration_minutes ?? 90));
+    }
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -81,16 +152,16 @@ export function CreateGameModal({ isOpen, onClose, onCreated }: CreateGameModalP
     const parsedDuration = Number(durationMinutes);
     const parsedFriendsHours = Number(friendsOpenAfterHours);
 
-    if (!Number.isInteger(parsedMaxPlayers) || parsedMaxPlayers < 2 || parsedMaxPlayers > 100) {
-      setError("Лимит игроков должен быть целым числом от 2 до 100");
+    if (!Number.isInteger(parsedMaxPlayers) || parsedMaxPlayers < 2 || parsedMaxPlayers > 60) {
+      setError("Лимит игроков должен быть целым числом от 2 до 60");
       return;
     }
     if (!Number.isInteger(parsedHourlyRate) || parsedHourlyRate < 0) {
       setError("Ставка за час должна быть неотрицательным целым числом");
       return;
     }
-    if (!Number.isInteger(parsedDuration) || parsedDuration < 1 || parsedDuration > 600) {
-      setError("Длительность должна быть от 1 до 600 минут");
+    if (!Number.isInteger(parsedDuration) || parsedDuration < 15 || parsedDuration > 480) {
+      setError("Длительность должна быть от 15 до 480 минут");
       return;
     }
     if (!Number.isInteger(parsedFriendsHours) || parsedFriendsHours < 0 || parsedFriendsHours > 168) {
@@ -100,17 +171,21 @@ export function CreateGameModal({ isOpen, onClose, onCreated }: CreateGameModalP
 
     setLoading(true);
     try {
-      const res = await apiRequest<{ id: string; status: string }>("/api/admin/games", {
+      const payload: Record<string, unknown> = {
+        title: trimmedTitle,
+        start_at: startDate.toISOString(),
+        max_players: parsedMaxPlayers,
+        hourly_rate: parsedHourlyRate,
+        duration_minutes: parsedDuration,
+        friends_open_after_hours: parsedFriendsHours,
+        is_public: isPublic,
+      };
+      if (selectedClubId) {
+        payload.club_id = selectedClubId;
+      }
+      const res = await apiRequest<{ id: string; status: string }>("/games", {
         method: "POST",
-        body: JSON.stringify({
-          title: trimmedTitle,
-          start_at: startDate.toISOString(),
-          max_players: parsedMaxPlayers,
-          hourly_rate: parsedHourlyRate,
-          duration_minutes: parsedDuration,
-          friends_open_after_hours: parsedFriendsHours,
-          is_public: isPublic,
-        }),
+        body: JSON.stringify(payload),
       });
       hapticNotification("success");
       await onCreated(res.id);
@@ -142,10 +217,12 @@ export function CreateGameModal({ isOpen, onClose, onCreated }: CreateGameModalP
 
         <h3 className="text-base font-bold text-white mb-1 flex items-center gap-2 pr-8">
           <PlusCircle className="w-5 h-5 text-emerald-400 shrink-0" />
-          Создать игру
+          {selectedClubId ? "Создать игру клуба" : "Создать игру"}
         </h3>
         <p className="text-xs text-slate-400 mb-4">
-          Настройте параметры сбора. После создания вы сможете поделиться карточкой в любой чат.
+          {activeClubName
+            ? `Настройте параметры сбора для клуба «${activeClubName}». Участники клуба получат уведомление.`
+            : "Настройте параметры сбора. После создания вы сможете поделиться карточкой в любой чат."}
         </p>
 
         {error && (
@@ -155,6 +232,30 @@ export function CreateGameModal({ isOpen, onClose, onCreated }: CreateGameModalP
         )}
 
         <form onSubmit={handleSubmit} className="space-y-3.5">
+          {(manageableClubs.length > 0 || clubId) && (
+            <div>
+              <label className="text-[11px] font-semibold text-slate-300 block mb-1 flex items-center gap-1">
+                <Shield className="w-3 h-3 text-emerald-400" />
+                Клуб (опционально)
+              </label>
+              <select
+                value={selectedClubId}
+                onChange={(e) => handleClubChange(e.target.value)}
+                disabled={clubsLoading || loading}
+                className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-white text-xs focus:outline-none focus:border-emerald-500 transition"
+              >
+                <option value="">Личная игра (без клуба)</option>
+                {clubId && !manageableClubs.some((c) => c.id === clubId) && (
+                  <option value={clubId}>{clubName || "Текущий клуб"}</option>
+                )}
+                {manageableClubs.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
           <div>
             <label className="text-[11px] font-semibold text-slate-300 block mb-1">
               Название матча
@@ -207,7 +308,7 @@ export function CreateGameModal({ isOpen, onClose, onCreated }: CreateGameModalP
               <input
                 type="number"
                 min={2}
-                max={100}
+                max={60}
                 step={1}
                 value={maxPlayers}
                 onChange={(e) => setMaxPlayers(e.target.value)}
@@ -222,8 +323,8 @@ export function CreateGameModal({ isOpen, onClose, onCreated }: CreateGameModalP
               </label>
               <input
                 type="number"
-                min={1}
-                max={600}
+                min={15}
+                max={480}
                 step={1}
                 value={durationMinutes}
                 onChange={(e) => setDurationMinutes(e.target.value)}

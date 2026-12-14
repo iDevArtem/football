@@ -23,8 +23,22 @@ def _person_label(person: dict) -> str:
     full = " ".join(p for p in [person.get("first_name"), person.get("last_name")] if p).strip()
     if full:
         return full
-    if person.get("username"):
-        return f"@{person['username']}"
+    tg_handle = person.get("telegram_username") or person.get("username")
+    if tg_handle:
+        return f"@{str(tg_handle).lstrip('@')}"
+    if person.get("user_id") is not None:
+        return str(person["user_id"])
+    if person.get("_id") is not None:
+        return str(person["_id"])
+    return str(person.get("telegram_id", ""))
+
+
+def _person_id_str(person: dict) -> str:
+    """Extract canonical user_id string (or legacy telegram_id fallback) for callback_data."""
+    if person.get("user_id") is not None:
+        return str(person["user_id"])
+    if person.get("_id") is not None:
+        return str(person["_id"])
     return str(person.get("telegram_id", ""))
 
 
@@ -204,14 +218,14 @@ def organizers_menu_keyboard(
         rows.append([
             InlineKeyboardButton(
                 text=f"❌ {_person_label(co)}",
-                callback_data=f"or:{game_id}:{co['telegram_id']}",
+                callback_data=f"or:{game_id}:{_person_id_str(co)}",
             )
         ])
     for cand in candidates:
         rows.append([
             InlineKeyboardButton(
                 text=f"➕ {_person_label(cand)}",
-                callback_data=f"oa:{game_id}:{cand['telegram_id']}",
+                callback_data=f"oa:{game_id}:{_person_id_str(cand)}",
             )
         ])
     rows.append([InlineKeyboardButton(text="👑 Передать владение", callback_data=f"admin:{game_id}:transfer_menu")])
@@ -225,7 +239,7 @@ def transfer_ownership_keyboard(game_id: str, candidates: list[dict]) -> InlineK
         [
             InlineKeyboardButton(
                 text=f"👑 {_person_label(cand)}",
-                callback_data=f"ot:{game_id}:{cand['telegram_id']}",
+                callback_data=f"ot:{game_id}:{_person_id_str(cand)}",
             )
         ]
         for cand in candidates
@@ -234,10 +248,10 @@ def transfer_ownership_keyboard(game_id: str, candidates: list[dict]) -> InlineK
     return InlineKeyboardMarkup(inline_keyboard=rows)
 
 
-def transfer_confirm_keyboard(game_id: str, target_telegram_id: int) -> InlineKeyboardMarkup:
+def transfer_confirm_keyboard(game_id: str, target_user_id) -> InlineKeyboardMarkup:
     """Build confirmation keyboard for transferring game ownership."""
     return InlineKeyboardMarkup(inline_keyboard=[
-        [InlineKeyboardButton(text="👑 Да, передать владение", callback_data=f"oc:{game_id}:{target_telegram_id}")],
+        [InlineKeyboardButton(text="👑 Да, передать владение", callback_data=f"oc:{game_id}:{target_user_id}")],
         [InlineKeyboardButton(text="⬅️ Отмена", callback_data=f"admin:{game_id}:orgs")],
     ])
 

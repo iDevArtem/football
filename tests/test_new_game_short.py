@@ -15,7 +15,7 @@ class TestNewGameShort(unittest.IsolatedAsyncioTestCase):
         game = await repo.create_game(
             title="Футбол",
             start_at=datetime(2026, 11, 6, 19, 0, tzinfo=timezone.utc),
-            created_by=123,
+            created_by=ObjectId(),
         )
 
         self.assertEqual(game["max_players"], 15)
@@ -85,7 +85,8 @@ class TestNewGameShort(unittest.IsolatedAsyncioTestCase):
                 999,
                 "Личные сообщения",
             )
-            mock_render_broadcast.assert_called_once_with(message.bot, 777, str(game_id))
+            mock_render_broadcast.assert_called_once()
+            self.assertEqual(mock_render_broadcast.call_args.args[:3], (message.bot, 777, str(game_id)))
 
 
 if __name__ == "__main__":

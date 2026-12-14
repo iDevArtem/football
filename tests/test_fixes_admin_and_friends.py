@@ -127,10 +127,19 @@ async def test_api_add_and_remove_friend_updates_message():
     from app.config.settings import get_settings
 
     app = FastAPI()
-    app.include_router(games_router, prefix="/api/games")
+    app.include_router(games_router, prefix="/games")
 
+    user_oid = ObjectId()
+    user_doc = {
+        "_id": user_oid,
+        "telegram_id": 111,
+        "display_name": "Player1",
+        "is_super_admin": False,
+        "is_active": True,
+    }
     token = create_access_token(
-        {"sub": "111", "telegram_id": 111, "first_name": "Player1", "username": "player1", "role": "player"},
+        user_id=str(user_oid),
+        is_super_admin=False,
         secret=get_settings().jwt_secret,
     )
     headers = {"Authorization": f"Bearer {token}"}
@@ -155,27 +164,31 @@ async def test_api_add_and_remove_friend_updates_message():
     mock_part_repo.add_friend = AsyncMock(return_value={
         "_id": ObjectId(friend_part_id),
         "game_id": ObjectId(game_id),
-        "telegram_id": None,
+        "user_id": None,
         "type": "friend",
         "status": "confirmed",
-        "added_by_telegram_id": 111,
+        "added_by_user_id": user_oid,
         "display_name": "Friend Bob",
         "position": 5,
     })
-    mock_part_repo.cancel_friend = AsyncMock(return_value=True)
+    mock_part_repo.remove_friend = AsyncMock(return_value=True)
 
     mock_bot = MagicMock()
-    mock_update_message = AsyncMock()
 
-    with patch("app.api.routers.games.get_db", return_value=mock_db), \
+    with patch("app.api.dependencies.get_db", return_value=mock_db), \
+         patch("app.api.dependencies.UserRepository") as mock_dep_user_cls, \
+         patch("app.api.routers.games.get_db", return_value=mock_db), \
          patch("app.api.routers.games.GameRepository", return_value=mock_game_repo), \
          patch("app.api.routers.games.ParticipantRepository", return_value=mock_part_repo), \
          patch("app.api.routers.games.get_bot", return_value=mock_bot), \
+         patch("app.api.routers.games.serialize_roster_for_viewer", new_callable=AsyncMock) as mock_ser, \
          patch("app.api.routers.games.trigger_sync") as mock_trigger_sync:
+        mock_dep_user_cls.return_value.get_by_id = AsyncMock(return_value=user_doc)
+        mock_ser.return_value = [{"id": friend_part_id, "type": "friend", "display_name": "Friend Bob"}]
 
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
             # Add friend
-            res = await client.post(f"/api/games/{game_id}/friends", json={"friend_name": "Friend Bob"}, headers=headers)
+            res = await client.post(f"/games/{game_id}/friends", json={"friend_name": "Friend Bob"}, headers=headers)
             assert res.status_code == 200
             data = res.json()
             assert data["type"] == "friend"
@@ -184,7 +197,7 @@ async def test_api_add_and_remove_friend_updates_message():
 
             # Remove friend
             mock_trigger_sync.reset_mock()
-            res_del = await client.delete(f"/api/games/{game_id}/friends/{friend_part_id}", headers=headers)
+            res_del = await client.delete(f"/games/{game_id}/friends/{friend_part_id}", headers=headers)
             assert res_del.status_code == 200
             assert res_del.json()["status"] == "removed"
             mock_trigger_sync.assert_called_once_with(game_id)
@@ -199,10 +212,19 @@ async def test_api_add_friend_fails_when_friends_not_allowed():
     from app.config.settings import get_settings
 
     app = FastAPI()
-    app.include_router(games_router, prefix="/api/games")
+    app.include_router(games_router, prefix="/games")
 
+    user_oid = ObjectId()
+    user_doc = {
+        "_id": user_oid,
+        "telegram_id": 111,
+        "display_name": "Player1",
+        "is_super_admin": False,
+        "is_active": True,
+    }
     token = create_access_token(
-        {"sub": "111", "telegram_id": 111, "first_name": "Player1", "username": "player1", "role": "player"},
+        user_id=str(user_oid),
+        is_super_admin=False,
         secret=get_settings().jwt_secret,
     )
     headers = {"Authorization": f"Bearer {token}"}
@@ -221,11 +243,14 @@ async def test_api_add_friend_fails_when_friends_not_allowed():
     mock_game_repo.get_by_id = AsyncMock(return_value=mock_game)
     mock_part_repo = MagicMock()
 
-    with patch("app.api.routers.games.get_db", return_value=mock_db), \
+    with patch("app.api.dependencies.get_db", return_value=mock_db), \
+         patch("app.api.dependencies.UserRepository") as mock_dep_user_cls, \
+         patch("app.api.routers.games.get_db", return_value=mock_db), \
          patch("app.api.routers.games.GameRepository", return_value=mock_game_repo), \
          patch("app.api.routers.games.ParticipantRepository", return_value=mock_part_repo):
+        mock_dep_user_cls.return_value.get_by_id = AsyncMock(return_value=user_doc)
 
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
-            res = await client.post(f"/api/games/{game_id}/friends", json={"friend_name": "Friend Bob"}, headers=headers)
+            res = await client.post(f"/games/{game_id}/friends", json={"friend_name": "Friend Bob"}, headers=headers)
             assert res.status_code == 400
             assert "Friends registration is not allowed yet" in res.json()["detail"]

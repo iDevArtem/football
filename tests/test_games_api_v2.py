@@ -1,0 +1,1159 @@
+from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
+from unittest.mock import patch
+
+import pytest
+from bson import ObjectId
+from fastapi.testclient import TestClient
+from pymongo import ReturnDocument
+from pymongo.errors import DuplicateKeyError
+
+from app.api.auth import create_access_token
+from app.config.settings import Settings, get_settings
+from app.main import app
+
+
+BOT_TOKEN = "123456789:ABCdefGHIjklMNOpqrSTUvwxYZ"
+JWT_SECRET = "test-jwt-secret-key-at-least-32-chars-long"
+
+
+def _deep_copy(obj):
+    if isinstance(obj, dict):
+        return {k: _deep_copy(v) for k, v in obj.items()}
+    if isinstance(obj, list):
+        return [_deep_copy(v) for v in obj]
+    return obj
+
+
+def _get_field_values(doc: dict, dotted_key: str):
+    parts = dotted_key.split(".")
+    current = [doc]
+    for part in parts:
+        nxt = []
+        for item in current:
+            if isinstance(item, dict) and part in item:
+                val = item[part]
+                if isinstance(val, list):
+                    nxt.extend(val)
+                else:
+                    nxt.append(val)
+            elif isinstance(item, list):
+                for sub in item:
+                    if isinstance(sub, dict) and part in sub:
+                        val = sub[part]
+                        if isinstance(val, list):
+                            nxt.extend(val)
+                        else:
+                            nxt.append(val)
+        current = nxt
+    return current
+
+
+class InMemoryCollection:
+    """Async MongoDB collection double supporting filters, sorting, bulk_write, and updates."""
+
+    def __init__(self, unique_fields: tuple[str | tuple[str, ...], ...] = (), db_ref=None):
+        self.docs: list[dict] = []
+        self.unique_fields = unique_fields
+        self._db_ref = db_ref
+
+    def _match_value(self, doc_val, cond, exists: bool) -> bool:
+        if isinstance(cond, dict):
+            for op, expected in cond.items():
+                if op == "$exists":
+                    if exists != bool(expected):
+                        return False
+                elif op == "$eq":
+                    if isinstance(doc_val, list):
+                        if expected not in doc_val and doc_val != expected:
+                            return False
+                    elif doc_val != expected:
+                        return False
+                elif op == "$ne":
+                    if isinstance(doc_val, list):
+                        if expected in doc_val:
+                            return False
+                    elif doc_val == expected:
+                        return False
+                elif op == "$in":
+                    if isinstance(doc_val, list):
+                        if not any(item in expected for item in doc_val):
+                            return False
+                    elif doc_val not in expected:
+                        return False
+                elif op == "$nin":
+                    if isinstance(doc_val, list):
+                        if any(item in expected for item in doc_val):
+                            return False
+                    elif doc_val in expected:
+                        return False
+                elif op == "$lte":
+                    if doc_val is None or not (doc_val <= expected):
+                        return False
+                elif op == "$gt":
+                    if doc_val is None or not (doc_val > expected):
+                        return False
+                else:
+                    raise NotImplementedError(f"Unsupported operator: {op}")
+            return True
+
+        if isinstance(doc_val, list):
+            return cond in doc_val or doc_val == cond
+        return doc_val == cond
+
+    def _matches(self, doc: dict, flt: dict) -> bool:
+        for key, val in flt.items():
+            if key == "$and":
+                if not all(self._matches(doc, sub) for sub in val):
+                    return False
+                continue
+            if key == "$or":
+                if not any(self._matches(doc, sub) for sub in val):
+                    return False
+                continue
+
+            if "." in key:
+                vals = _get_field_values(doc, key)
+                if not self._match_value(vals, val, bool(vals)):
+                    return False
+            else:
+                exists = key in doc
+                doc_val = doc.get(key)
+                if not self._match_value(doc_val, val, exists):
+                    return False
+        return True
+
+    def _check_unique(self, candidate: dict, exclude_id: ObjectId | None = None) -> None:
+        for spec in self.unique_fields:
+            fields = (spec,) if isinstance(spec, str) else spec
+            vals = tuple(candidate.get(f) for f in fields)
+            if any(v is None for v in vals):
+                continue
+            for existing in self.docs:
+                if exclude_id is not None and existing.get("_id") == exclude_id:
+                    continue
+                if tuple(existing.get(f) for f in fields) == vals:
+                    raise DuplicateKeyError(f"E11000 duplicate key on {fields}: {vals!r}")
+
+    def _apply_update(self, target: dict, update: dict, is_insert: bool = False) -> None:
+        if is_insert:
+            for k, v in update.get("$setOnInsert", {}).items():
+                target[k] = _deep_copy(v)
+        for k, v in update.get("$set", {}).items():
+            target[k] = _deep_copy(v)
+        for k in update.get("$unset", {}):
+            target.pop(k, None)
+        for k, inc in update.get("$inc", {}).items():
+            target[k] = (target.get(k) or 0) + inc
+        for k, item in update.get("$addToSet", {}).items():
+            arr = target.setdefault(k, [])
+            if item not in arr:
+                arr.append(_deep_copy(item))
+        for k, item in update.get("$push", {}).items():
+            arr = target.setdefault(k, [])
+            arr.append(_deep_copy(item))
+        for k, cond in update.get("$pull", {}).items():
+            arr = target.get(k)
+            if isinstance(arr, list):
+                if isinstance(cond, dict):
+                    target[k] = [
+                        el
+                        for el in arr
+                        if not (isinstance(el, dict) and self._matches(el, cond))
+                    ]
+                else:
+                    target[k] = [el for el in arr if el != cond]
+
+    def _sort_items(self, items: list[dict], sort_spec) -> list[dict]:
+        if not sort_spec:
+            return items
+        if isinstance(sort_spec, tuple):
+            specs = [sort_spec]
+        else:
+            specs = list(sort_spec)
+        result = list(items)
+        for field, direction in reversed(specs):
+            result.sort(
+                key=lambda d: (d.get(field) is None, d.get(field)),
+                reverse=(direction < 0),
+            )
+        return result
+
+    async def insert_one(self, doc: dict):
+        stored = _deep_copy(doc)
+        if "_id" not in stored:
+            stored["_id"] = ObjectId()
+        self._check_unique(stored)
+        self.docs.append(stored)
+        doc["_id"] = stored["_id"]
+        return SimpleNamespace(inserted_id=stored["_id"])
+
+    async def find_one(self, flt: dict, sort=None):
+        matched = [doc for doc in self.docs if self._matches(doc, flt)]
+        if not matched:
+            return None
+        if sort:
+            matched = self._sort_items(matched, sort)
+        return _deep_copy(matched[0])
+
+    def find(self, flt: dict):
+        matched = [_deep_copy(doc) for doc in self.docs if self._matches(doc, flt)]
+        collection = self
+
+        class _Cursor:
+            def __init__(self, items):
+                self._items = items
+                self._idx = 0
+
+            def sort(self, key_or_list, direction=1):
+                if isinstance(key_or_list, str):
+                    spec = [(key_or_list, direction)]
+                else:
+                    spec = list(key_or_list)
+                self._items = collection._sort_items(self._items, spec)
+                return self
+
+            def skip(self, n: int):
+                self._items = self._items[n:]
+                return self
+
+            def limit(self, n: int):
+                self._items = self._items[:n]
+                return self
+
+            def __aiter__(self):
+                self._idx = 0
+                return self
+
+            async def __anext__(self):
+                if self._idx >= len(self._items):
+                    raise StopAsyncIteration
+                item = self._items[self._idx]
+                self._idx += 1
+                return item
+
+        return _Cursor(matched)
+
+    async def count_documents(self, flt: dict) -> int:
+        return sum(1 for doc in self.docs if self._matches(doc, flt))
+
+    async def update_one(self, flt: dict, update: dict, upsert: bool = False):
+        target = None
+        for doc in self.docs:
+            if self._matches(doc, flt):
+                target = doc
+                break
+        if target is None:
+            if not upsert:
+                return SimpleNamespace(matched_count=0, modified_count=0, upserted_id=None)
+            new_doc = {"_id": ObjectId()}
+            for k, v in flt.items():
+                if not isinstance(v, dict) and "." not in k:
+                    new_doc[k] = _deep_copy(v)
+            self._apply_update(new_doc, update, is_insert=True)
+            self._check_unique(new_doc)
+            self.docs.append(new_doc)
+            return SimpleNamespace(matched_count=0, modified_count=0, upserted_id=new_doc["_id"])
+
+        candidate = _deep_copy(target)
+        self._apply_update(candidate, update, is_insert=False)
+        self._check_unique(candidate, exclude_id=target["_id"])
+        self._apply_update(target, update, is_insert=False)
+        return SimpleNamespace(matched_count=1, modified_count=1, upserted_id=None)
+
+    async def find_one_and_update(
+        self,
+        flt: dict,
+        update: dict,
+        upsert: bool = False,
+        return_document=ReturnDocument.BEFORE,
+    ):
+        target = None
+        for doc in self.docs:
+            if self._matches(doc, flt):
+                target = doc
+                break
+        if target is None:
+            if not upsert:
+                return None
+            new_doc = {"_id": ObjectId()}
+            for k, v in flt.items():
+                if not isinstance(v, dict) and "." not in k:
+                    new_doc[k] = _deep_copy(v)
+            self._apply_update(new_doc, update, is_insert=True)
+            self._check_unique(new_doc)
+            self.docs.append(new_doc)
+            return _deep_copy(new_doc) if return_document == ReturnDocument.AFTER else None
+
+        before = _deep_copy(target)
+        candidate = _deep_copy(target)
+        self._apply_update(candidate, update, is_insert=False)
+        self._check_unique(candidate, exclude_id=target["_id"])
+        self._apply_update(target, update, is_insert=False)
+        return _deep_copy(target) if return_document == ReturnDocument.AFTER else before
+
+    async def bulk_write(self, operations):
+        modified = 0
+        for op in operations:
+            res = await self.update_one(op._filter, op._doc, upsert=bool(getattr(op, "_upsert", False)))
+            modified += res.modified_count
+        return SimpleNamespace(modified_count=modified)
+
+    async def aggregate(self, pipeline: list[dict]):
+        items = [_deep_copy(doc) for doc in self.docs]
+        for stage in pipeline:
+            if "$match" in stage:
+                flt = stage["$match"]
+                items = [d for d in items if self._matches(d, flt)]
+            elif "$lookup" in stage:
+                spec = stage["$lookup"]
+                other_col = getattr(self._db_ref, spec["from"])
+                local_field = spec["localField"]
+                foreign_field = spec["foreignField"]
+                as_field = spec["as"]
+                for d in items:
+                    lval = d.get(local_field)
+                    d[as_field] = [
+                        _deep_copy(o) for o in other_col.docs if o.get(foreign_field) == lval
+                    ]
+            elif "$unwind" in stage:
+                field = stage["$unwind"].lstrip("$")
+                unwound = []
+                for d in items:
+                    vals = d.get(field)
+                    if isinstance(vals, list):
+                        for v in vals:
+                            copy_d = _deep_copy(d)
+                            copy_d[field] = v
+                            unwound.append(copy_d)
+                items = unwound
+            elif "$sort" in stage:
+                sort_spec = list(stage["$sort"].items())
+                for field, direction in reversed(sort_spec):
+                    items.sort(
+                        key=lambda d: (
+                            _get_field_values(d, field)[0] if _get_field_values(d, field) else None
+                        ),
+                        reverse=(direction < 0),
+                    )
+
+        class _AggCursor:
+            def __init__(self, rows):
+                self._rows = rows
+                self._idx = 0
+
+            def __aiter__(self):
+                self._idx = 0
+                return self
+
+            async def __anext__(self):
+                if self._idx >= len(self._rows):
+                    raise StopAsyncIteration
+                row = self._rows[self._idx]
+                self._idx += 1
+                return row
+
+        return _AggCursor(items)
+
+
+def make_fake_db():
+    db = SimpleNamespace()
+    db.users = InMemoryCollection(unique_fields=("email", "google_id", "telegram_id"), db_ref=db)
+    db.clubs = InMemoryCollection(unique_fields=("slug",), db_ref=db)
+    db.club_memberships = InMemoryCollection(unique_fields=(("club_id", "user_id"),), db_ref=db)
+    db.club_invites = InMemoryCollection(unique_fields=("token",), db_ref=db)
+    db.chats = InMemoryCollection(unique_fields=("chat_id",), db_ref=db)
+    db.games = InMemoryCollection(db_ref=db)
+    db.participants = InMemoryCollection(db_ref=db)
+    db.payments = InMemoryCollection(unique_fields=(("game_id", "participant_id"),), db_ref=db)
+    db.settings = InMemoryCollection(db_ref=db)
+    return db
+
+
+def make_test_settings(**overrides) -> Settings:
+    defaults = {
+        "bot_token": BOT_TOKEN,
+        "bot_username": "mini_football_robot",
+        "webapp_url": "https://football.idev.wtf",
+        "jwt_secret": JWT_SECRET,
+        "admin_telegram_ids": "999000",
+        "allow_insecure_defaults": True,
+    }
+    defaults.update(overrides)
+    return Settings(**defaults)
+
+
+def seed_user(
+    db,
+    *,
+    display_name: str,
+    email: str | None = None,
+    email_verified: bool = True,
+    password_hash: str | None = "hashed-secret-pw",
+    google_id: str | None = None,
+    telegram_id: int | None = None,
+    telegram_username: str | None = None,
+    is_super_admin: bool = False,
+    primary_position: str | None = None,
+    secondary_positions: list[str] | None = None,
+    avatar_url: str | None = None,
+) -> dict:
+    now = datetime.now(timezone.utc)
+    oid = ObjectId()
+    parts = display_name.split(None, 1)
+    doc = {
+        "_id": oid,
+        "display_name": display_name,
+        "first_name": parts[0],
+        "last_name": parts[1] if len(parts) > 1 else None,
+        "email": email,
+        "email_verified": email_verified,
+        "password_hash": password_hash,
+        "google_id": google_id,
+        "telegram_id": telegram_id,
+        "telegram_username": telegram_username,
+        "bot_started": telegram_id is not None,
+        "notify_dm_games": True,
+        "avatar_url": avatar_url,
+        "city": "Kyiv",
+        "bio": None,
+        "player_profile": {
+            "primary_position": primary_position,
+            "secondary_positions": list(secondary_positions or []),
+            "preferred_foot": "right",
+        },
+        "coach_profile": {
+            "specialization": None,
+            "experience_years": None,
+            "bio": None,
+        },
+        "is_super_admin": is_super_admin,
+        "default_payment_details": {"card_number": "", "recipient": ""},
+        "default_location": None,
+        "is_active": True,
+        "created_at": now,
+        "updated_at": now,
+    }
+    db.users.docs.append(doc)
+    return doc
+
+
+def auth_headers_for(user_doc: dict) -> dict[str, str]:
+    token = create_access_token(
+        user_doc["_id"],
+        bool(user_doc.get("is_super_admin")),
+        JWT_SECRET,
+    )
+    return {"Authorization": f"Bearer {token}"}
+
+
+def seed_club(db, *, name: str, slug: str, created_by: ObjectId, is_active: bool = True, **overrides) -> dict:
+    now = datetime.now(timezone.utc)
+    doc = {
+        "_id": ObjectId(),
+        "name": name,
+        "slug": slug,
+        "description": f"{name} FC",
+        "city": "Kyiv",
+        "logo_url": None,
+        "visibility": "public",
+        "created_by": created_by,
+        "default_location": {
+            "title": "Arena 1",
+            "address": "Main St 1",
+            "latitude": 50.45,
+            "longitude": 30.52,
+        },
+        "default_hourly_rate": 800,
+        "default_duration_minutes": 120,
+        "default_max_players": 12,
+        "rating_metrics": None,
+        "is_active": is_active,
+        "created_at": now,
+        "updated_at": now,
+    }
+    doc.update(overrides)
+    db.clubs.docs.append(doc)
+    return doc
+
+
+def seed_membership(db, club_id: ObjectId, user_id: ObjectId, roles: list[str], status: str = "active") -> dict:
+    now = datetime.now(timezone.utc)
+    doc = {
+        "_id": ObjectId(),
+        "club_id": club_id,
+        "user_id": user_id,
+        "roles": list(roles),
+        "status": status,
+        "joined_via": "manual",
+        "invited_by": None,
+        "approved_by": None,
+        "created_at": now,
+        "updated_at": now,
+    }
+    db.club_memberships.docs.append(doc)
+    return doc
+
+
+@pytest.fixture
+def api_env():
+    fake_db = make_fake_db()
+    test_settings = make_test_settings()
+    dm_broadcasts: list[str] = []
+
+    app.dependency_overrides[get_settings] = lambda: test_settings
+    with (
+        patch("app.db.mongo.get_db", return_value=fake_db),
+        patch("app.api.dependencies.get_db", return_value=fake_db),
+        patch("app.api.routers.games.get_db", return_value=fake_db),
+        patch("app.api.routers.admin.get_db", return_value=fake_db),
+        patch("app.api.routers.games.trigger_sync"),
+        patch("app.api.routers.admin.trigger_sync"),
+        patch("app.api.routers.games.trigger_all_paid_check"),
+        patch("app.api.routers.admin.trigger_all_paid_check"),
+        patch("app.api.routers.games.get_bot", return_value=None),
+        patch("app.api.routers.admin.get_bot", return_value=None),
+        patch("app.api.sync.trigger_dm_broadcast", side_effect=lambda gid: dm_broadcasts.append(gid), create=True),
+    ):
+        client = TestClient(app)
+        yield SimpleNamespace(
+            client=client,
+            db=fake_db,
+            settings=test_settings,
+            dm_broadcasts=dm_broadcasts,
+        )
+
+    app.dependency_overrides.clear()
+
+
+def _future_iso(days: int = 3) -> str:
+    return (datetime.now(timezone.utc) + timedelta(days=days)).isoformat()
+
+
+def _assert_no_sensitive_fields(payload) -> None:
+    forbidden_keys = {"telegram_id", "added_by_telegram_id", "email", "password_hash", "google_id", "telegram_username"}
+    if isinstance(payload, dict):
+        for k, v in payload.items():
+            assert k not in forbidden_keys, f"Sensitive key {k!r} leaked in response"
+            _assert_no_sensitive_fields(v)
+    elif isinstance(payload, list):
+        for item in payload:
+            _assert_no_sensitive_fields(item)
+
+
+def test_public_game_masks_participants_and_friends_for_guest_and_outsider(api_env):
+    client = api_env.client
+    db = api_env.db
+
+    owner = seed_user(
+        db,
+        display_name="Алиса Капитан",
+        email="alice@example.com",
+        telegram_id=10101,
+        primary_position="MID",
+        secondary_positions=["FWD"],
+        avatar_url="https://img.example.com/alice.png",
+    )
+    club_mate = seed_user(
+        db,
+        display_name="Дмитрий Одноклубник",
+        email="dima@example.com",
+        primary_position="DEF",
+    )
+    outsider_player = seed_user(
+        db,
+        display_name="Боб Чужак",
+        email="bob@example.com",
+        telegram_id=20202,
+        google_id="google-bob",
+        primary_position="GK",
+    )
+    outsider_viewer = seed_user(
+        db,
+        display_name="Зритель Снаружи",
+        email="viewer@example.com",
+    )
+
+    club = seed_club(db, name="ФК Динамо Киев", slug="fk-dynamo", created_by=owner["_id"])
+    seed_membership(db, club["_id"], owner["_id"], ["owner", "player"], status="active")
+    seed_membership(db, club["_id"], club_mate["_id"], ["player"], status="active")
+
+    # Owner creates a public club game
+    create_res = client.post(
+        "/games",
+        json={
+            "title": "Открытый матч пятницы",
+            "start_at": _future_iso(2),
+            "club_id": str(club["_id"]),
+            "is_public": True,
+            "friends_open_after_hours": 0,
+        },
+        headers=auth_headers_for(owner),
+    )
+    assert create_res.status_code in (200, 201), create_res.text
+    game_id = create_res.json()["id"]
+
+    # Enable friends so both alice and outsider_player can add friends
+    toggle_res = client.post(
+        f"/admin/games/{game_id}/friends/toggle",
+        json={"allowed": True},
+        headers=auth_headers_for(owner),
+    )
+    assert toggle_res.status_code == 200, toggle_res.text
+
+    # Roster order:
+    # 1. owner ("Алиса Капитан")
+    # 2. owner's friend ("Саша Друг Алисы")
+    # 3. outsider_player ("Боб Чужак")
+    # 4. outsider_player's friend ("Тайный Друг Боба")
+    assert client.post(f"/games/{game_id}/join", headers=auth_headers_for(owner)).status_code == 200
+    assert (
+        client.post(
+            f"/games/{game_id}/friends",
+            json={"friend_name": "Саша Друг Алисы"},
+            headers=auth_headers_for(owner),
+        ).status_code
+        == 200
+    )
+    assert client.post(f"/games/{game_id}/join", headers=auth_headers_for(outsider_player)).status_code == 200
+    assert (
+        client.post(
+            f"/games/{game_id}/friends",
+            json={"friend_name": "Тайный Друг Боба"},
+            headers=auth_headers_for(outsider_player),
+        ).status_code
+        == 200
+    )
+
+    # 1. Guest (unauthenticated) on GET /games/public AND GET /games/{id}
+    for path in ("/games/public", f"/games/{game_id}"):
+        res = client.get(path)
+        assert res.status_code == 200, f"{path}: {res.text}"
+        data = res.json()
+        _assert_no_sensitive_fields(data)
+        game_obj = data[0] if isinstance(data, list) else data
+        assert game_obj["club_id"] == str(club["_id"])
+        assert game_obj["club_name"] == "ФК Динамо Киев"
+
+        roster = game_obj["participants"]
+        assert len(roster) == 4
+        assert [p["display_name"] for p in roster] == ["Игрок 1", "Игрок 2", "Игрок 3", "Игрок 4"]
+        for p in roster:
+            assert p["is_masked"] is True
+            assert p["user_id"] is None
+            assert p["added_by_user_id"] is None
+            assert p["primary_position"] is None
+
+        raw_text = res.text
+        for leaked in ("Алиса Капитан", "Саша Друг Алисы", "Боб Чужак", "Тайный Друг Боба", "alice@example.com"):
+            assert leaked not in raw_text
+
+    # 2. Authenticated outsider (shares no active club with anyone) on GET /games/public AND GET /games/{id}
+    for path in ("/games/public", f"/games/{game_id}"):
+        res = client.get(path, headers=auth_headers_for(outsider_viewer))
+        assert res.status_code == 200, f"{path}: {res.text}"
+        data = res.json()
+        _assert_no_sensitive_fields(data)
+        game_obj = data[0] if isinstance(data, list) else data
+        roster = game_obj["participants"]
+        assert [p["display_name"] for p in roster] == ["Игрок 1", "Игрок 2", "Игрок 3", "Игрок 4"]
+        assert all(p["is_masked"] is True and p["user_id"] is None and p["added_by_user_id"] is None for p in roster)
+        for leaked in ("Алиса Капитан", "Саша Друг Алисы", "Боб Чужак", "Тайный Друг Боба"):
+            assert leaked not in res.text
+
+    # 3. Active club mate sees owner & owner's friend unmasked with primary_position, but outsider & friend masked!
+    for path in ("/games/public", f"/games/{game_id}"):
+        res = client.get(path, headers=auth_headers_for(club_mate))
+        assert res.status_code == 200, f"{path}: {res.text}"
+        data = res.json()
+        _assert_no_sensitive_fields(data)
+        game_obj = data[0] if isinstance(data, list) else data
+        roster = game_obj["participants"]
+        assert len(roster) == 4
+
+        # Slot 1: Alice (visible club mate)
+        assert roster[0]["display_name"] == "Алиса Капитан"
+        assert roster[0]["user_id"] == str(owner["_id"])
+        assert roster[0]["primary_position"] == "MID"
+        assert roster[0]["is_masked"] is False
+
+        # Slot 2: Alice's friend (visible because inviter is visible)
+        assert roster[1]["display_name"] == "Саша Друг Алисы"
+        assert roster[1]["added_by_user_id"] == str(owner["_id"])
+        assert roster[1]["is_masked"] is False
+
+        # Slot 3 & 4: Outsider + outsider's friend remain masked
+        assert roster[2]["display_name"] == "Игрок 3"
+        assert roster[2]["is_masked"] is True
+        assert roster[2]["user_id"] is None
+        assert roster[3]["display_name"] == "Игрок 4"
+        assert roster[3]["is_masked"] is True
+        assert roster[3]["added_by_user_id"] is None
+        assert "Боб Чужак" not in res.text
+        assert "Тайный Друг Боба" not in res.text
+
+
+def test_create_club_game_checks_club_role_and_filters_by_club(api_env):
+    client = api_env.client
+    db = api_env.db
+
+    owner = seed_user(db, display_name="Owner One", email="owner@example.com")
+    manager = seed_user(db, display_name="Manager One", email="manager@example.com")
+    player = seed_user(db, display_name="Player One", email="player@example.com")
+    unverified = seed_user(
+        db,
+        display_name="Unverified Email",
+        email="unverified@example.com",
+        email_verified=False,
+        telegram_id=None,
+        google_id=None,
+    )
+    outsider = seed_user(db, display_name="Outsider", email="outsider@example.com")
+
+    club_a = seed_club(db, name="Club Alpha", slug="club-alpha", created_by=owner["_id"])
+    club_b = seed_club(db, name="Club Beta", slug="club-beta", created_by=owner["_id"])
+    seed_membership(db, club_a["_id"], owner["_id"], ["owner", "player"])
+    seed_membership(db, club_a["_id"], manager["_id"], ["manager", "player"])
+    seed_membership(db, club_a["_id"], player["_id"], ["player"])
+    seed_membership(db, club_b["_id"], owner["_id"], ["owner", "player"])
+    seed_membership(db, club_b["_id"], manager["_id"], ["manager"])
+
+    # Unverified email-only user cannot create a public game (403 EMAIL_NOT_VERIFIED)
+    unv_res = client.post(
+        "/games",
+        json={"title": "Public Unverified", "start_at": _future_iso(2), "is_public": True},
+        headers=auth_headers_for(unverified),
+    )
+    assert unv_res.status_code == 403
+    assert unv_res.json()["detail"] == "EMAIL_NOT_VERIFIED"
+
+    # Club player creating game with club_id -> 403
+    player_res = client.post(
+        "/games",
+        json={"title": "Player Club Game", "start_at": _future_iso(2), "club_id": str(club_a["_id"])},
+        headers=auth_headers_for(player),
+    )
+    assert player_res.status_code == 403
+
+    # Club manager creating game with club_id -> 200/201, inherits club defaults, triggers DM broadcast hook
+    mgr_res = client.post(
+        "/games",
+        json={"title": "Alpha Training", "start_at": _future_iso(2), "club_id": str(club_a["_id"])},
+        headers=auth_headers_for(manager),
+    )
+    assert mgr_res.status_code in (200, 201), mgr_res.text
+    alpha_game = mgr_res.json()
+    assert alpha_game["club_id"] == str(club_a["_id"])
+    assert alpha_game["club_name"] == "Club Alpha"
+    assert alpha_game["max_players"] == 12  # inherited from club_a default_max_players
+    assert alpha_game["hourly_rate"] == 800  # inherited from club_a default_hourly_rate
+    assert alpha_game["duration_minutes"] == 120  # inherited from club_a default_duration_minutes
+    assert alpha_game["id"] in api_env.dm_broadcasts
+
+    # Owner creates a game in Club B and a standalone game
+    beta_res = client.post(
+        "/games",
+        json={"title": "Beta Match", "start_at": _future_iso(3), "club_id": str(club_b["_id"])},
+        headers=auth_headers_for(owner),
+    )
+    assert beta_res.status_code in (200, 201), beta_res.text
+    beta_game_id = beta_res.json()["id"]
+
+    standalone_res = client.post(
+        "/games",
+        json={"title": "Standalone Kickabout", "start_at": _future_iso(4)},
+        headers=auth_headers_for(owner),
+    )
+    assert standalone_res.status_code in (200, 201), standalone_res.text
+    standalone_game_id = standalone_res.json()["id"]
+
+    # GET /games/my?club_id=<club_a> returns ONLY Club A games
+    my_a = client.get(f"/games/my?club_id={club_a['_id']}", headers=auth_headers_for(player))
+    assert my_a.status_code == 200, my_a.text
+    my_a_games = my_a.json()
+    assert [g["id"] for g in my_a_games] == [alpha_game["id"]]
+    assert my_a_games[0]["club_id"] == str(club_a["_id"])
+    assert my_a_games[0]["club_name"] == "Club Alpha"
+    assert "participants" in my_a_games[0]
+
+    # GET /games/my without club_id for owner includes all three (Club A, Club B, standalone)
+    my_all = client.get("/games/my", headers=auth_headers_for(owner))
+    assert my_all.status_code == 200, my_all.text
+    returned_ids = {g["id"] for g in my_all.json()}
+    assert {alpha_game["id"], beta_game_id, standalone_game_id}.issubset(returned_ids)
+
+    # Outsider filtering by Club A gets 403; invalid club_id gets 400
+    assert client.get(f"/games/my?club_id={club_a['_id']}", headers=auth_headers_for(outsider)).status_code == 403
+    assert client.get("/games/my?club_id=not-an-oid", headers=auth_headers_for(owner)).status_code == 400
+
+    # Club manager can manage Club B's game created by owner (PATCH /admin/games/{beta_game_id})
+    edit_ok = client.patch(
+        f"/admin/games/{beta_game_id}",
+        json={"title": "Beta Match Updated"},
+        headers=auth_headers_for(manager),
+    )
+    assert edit_ok.status_code == 200, edit_ok.text
+
+    # Archiving Club B revokes club manager's access to Club B's game (require_game_manager verifies club is active!)
+    for doc in db.clubs.docs:
+        if doc["_id"] == club_b["_id"]:
+            doc["is_active"] = False
+    edit_archived = client.patch(
+        f"/admin/games/{beta_game_id}",
+        json={"title": "Should Fail"},
+        headers=auth_headers_for(manager),
+    )
+    assert edit_archived.status_code == 403
+
+
+def test_web_only_user_full_game_lifecycle(api_env):
+    client = api_env.client
+    db = api_env.db
+
+    organizer = seed_user(
+        db,
+        display_name="Web Organizer",
+        email="org@example.com",
+        telegram_id=None,
+    )
+    web_player = seed_user(
+        db,
+        display_name="Web Striker",
+        email="striker@example.com",
+        telegram_id=None,
+        primary_position="FWD",
+    )
+
+    # Web-only organizer creates a public game
+    create_res = client.post(
+        "/games",
+        json={
+            "title": "Web-Only Sunday Game",
+            "start_at": _future_iso(1),
+            "max_players": 4,
+            "hourly_rate": 600,
+            "duration_minutes": 90,
+            "is_public": True,
+        },
+        headers=auth_headers_for(organizer),
+    )
+    assert create_res.status_code in (200, 201), create_res.text
+    game_id = create_res.json()["id"]
+
+    # Web-only player joins game without telegram_id
+    join_res = client.post(f"/games/{game_id}/join", headers=auth_headers_for(web_player))
+    assert join_res.status_code == 200, join_res.text
+    assert join_res.json()["status"] == "confirmed"
+
+    # Web-only player declines and re-joins cleanly
+    decline_res = client.post(f"/games/{game_id}/decline", headers=auth_headers_for(web_player))
+    assert decline_res.status_code == 200, decline_res.text
+    assert decline_res.json()["status"] == "declined"
+
+    rejoin_res = client.post(f"/games/{game_id}/join", headers=auth_headers_for(web_player))
+    assert rejoin_res.status_code == 200, rejoin_res.text
+    assert rejoin_res.json()["status"] == "confirmed"
+
+    # Organizer opens friends
+    toggle_res = client.post(
+        f"/admin/games/{game_id}/friends/toggle",
+        json={"allowed": True},
+        headers=auth_headers_for(organizer),
+    )
+    assert toggle_res.status_code == 200, toggle_res.text
+
+    # Web-only player adds a friend and removes another
+    f1_res = client.post(
+        f"/games/{game_id}/friends",
+        json={"friend_name": "Друг Веб-Игрока"},
+        headers=auth_headers_for(web_player),
+    )
+    assert f1_res.status_code == 200, f1_res.text
+    friend_1 = f1_res.json()
+    assert friend_1["display_name"] == "Друг Веб-Игрока"
+    assert friend_1["added_by_user_id"] == str(web_player["_id"])
+    _assert_no_sensitive_fields(friend_1)
+
+    f2_res = client.post(
+        f"/games/{game_id}/friends",
+        json={"friend_name": "Временный Друг"},
+        headers=auth_headers_for(web_player),
+    )
+    assert f2_res.status_code == 200
+    f2_id = f2_res.json()["id"]
+
+    del_res = client.delete(
+        f"/games/{game_id}/friends/{f2_id}",
+        headers=auth_headers_for(web_player),
+    )
+    assert del_res.status_code == 200, del_res.text
+
+    # Organizer finishes game and starts payment collection (web-only organizer!)
+    fin_res = client.post(
+        f"/admin/games/{game_id}/finish",
+        json={"finish_note": "Отлично поиграли!"},
+        headers=auth_headers_for(organizer),
+    )
+    assert fin_res.status_code == 200, fin_res.text
+
+    pay_start = client.post(
+        f"/admin/games/{game_id}/payment/start",
+        json={
+            "duration_minutes": 90,
+            "card_number": "4149 4999 0000 1111",
+            "card_recipient": "Web Organizer",
+        },
+        headers=auth_headers_for(organizer),
+    )
+    assert pay_start.status_code == 200, pay_start.text
+    assert pay_start.json()["status"] == "payment_collection"
+    assert pay_start.json()["price_per_player"] == 450  # 900 / 2 active (web_player + friend_1)
+
+    # Web-only player toggles own payment to card -> paid, then cancels -> pending, then marks cash -> paid
+    p_card = client.post(
+        f"/games/{game_id}/payment/status",
+        json={"payment_method": "card"},
+        headers=auth_headers_for(web_player),
+    )
+    assert p_card.status_code == 200, p_card.text
+    assert p_card.json() == {"status": "paid", "payment_method": "card", "action": "paid"}
+
+    p_cancel = client.post(
+        f"/games/{game_id}/payment/status",
+        json={"payment_method": "card"},
+        headers=auth_headers_for(web_player),
+    )
+    assert p_cancel.status_code == 200, p_cancel.text
+    assert p_cancel.json() == {"status": "pending", "payment_method": None, "action": "cancelled"}
+
+    # Web-only player pays for their friend via participant_id
+    pf_cash = client.post(
+        f"/games/{game_id}/payment/status",
+        json={"participant_id": friend_1["id"], "payment_method": "cash"},
+        headers=auth_headers_for(web_player),
+    )
+    assert pf_cash.status_code == 200, pf_cash.text
+    assert pf_cash.json() == {"status": "paid", "payment_method": "cash", "action": "paid"}
+
+    # Organizer overrides payment via PATCH /admin/games/{id}/participants/{pid} without telegram_id
+    detail_res = client.get(f"/games/{game_id}", headers=auth_headers_for(web_player))
+    assert detail_res.status_code == 200
+    _assert_no_sensitive_fields(detail_res.json())
+    my_part = next(p for p in detail_res.json()["participants"] if p["user_id"] == str(web_player["_id"]))
+
+    override_res = client.patch(
+        f"/admin/games/{game_id}/participants/{my_part['id']}",
+        json={"payment_status": "paid", "payment_method": "card"},
+        headers=auth_headers_for(organizer),
+    )
+    assert override_res.status_code == 200, override_res.text
+
+    # Verify payment state persisted in detail response
+    detail_after = client.get(f"/games/{game_id}", headers=auth_headers_for(web_player))
+    assert detail_after.status_code == 200
+    parts_after = {p["id"]: p for p in detail_after.json()["participants"]}
+    assert parts_after[my_part["id"]]["payment_status"] == "paid"
+    assert parts_after[my_part["id"]]["confirmed_by_admin"] is True
+    assert parts_after[friend_1["id"]]["payment_status"] == "paid"
+    assert parts_after[friend_1["id"]]["payment_method"] == "cash"
+
+
+def test_co_organizer_management_uses_user_id(api_env):
+    client = api_env.client
+    db = api_env.db
+
+    owner = seed_user(db, display_name="Main Owner", email="main@example.com", telegram_id=None)
+    co_org = seed_user(db, display_name="Co Organizer", email="co@example.com", telegram_id=None)
+    regular = seed_user(db, display_name="Regular Player", email="reg@example.com", telegram_id=None)
+
+    create_res = client.post(
+        "/admin/games",
+        json={"title": "Co-Org Test Game", "start_at": _future_iso(2), "is_public": True},
+        headers=auth_headers_for(owner),
+    )
+    assert create_res.status_code == 200, create_res.text
+    game_id = create_res.json()["id"]
+
+    # Invalid user_id returns 400
+    bad_add = client.post(
+        f"/admin/games/{game_id}/co-organizers",
+        json={"user_id": "invalid-object-id"},
+        headers=auth_headers_for(owner),
+    )
+    assert bad_add.status_code == 400
+
+    # Add co-organizer via canonical user_id string
+    add_res = client.post(
+        f"/admin/games/{game_id}/co-organizers",
+        json={"user_id": str(co_org["_id"])},
+        headers=auth_headers_for(owner),
+    )
+    assert add_res.status_code == 200, add_res.text
+    assert add_res.json()["status"] == "added"
+    assert add_res.json()["co_organizers"] == [str(co_org["_id"])]
+    _assert_no_sensitive_fields(add_res.json())
+
+    # Co-organizer can edit game and add/remove a registered player by user_id
+    assert (
+        client.patch(
+            f"/admin/games/{game_id}",
+            json={"title": "Edited by Co-Org"},
+            headers=auth_headers_for(co_org),
+        ).status_code
+        == 200
+    )
+
+    bad_part_add = client.post(
+        f"/admin/games/{game_id}/participants",
+        json={"user_id": "bad-oid"},
+        headers=auth_headers_for(co_org),
+    )
+    assert bad_part_add.status_code == 400
+
+    add_part = client.post(
+        f"/admin/games/{game_id}/participants",
+        json={"user_id": str(regular["_id"]), "status": "confirmed"},
+        headers=auth_headers_for(co_org),
+    )
+    assert add_part.status_code == 200, add_part.text
+    part_id = add_part.json()["id"]
+    _assert_no_sensitive_fields(add_part.json())
+
+    del_part = client.delete(
+        f"/admin/games/{game_id}/participants/{part_id}",
+        headers=auth_headers_for(co_org),
+    )
+    assert del_part.status_code == 200, del_part.text
+
+    # Co-organizer cannot add another co-organizer (403)
+    assert (
+        client.post(
+            f"/admin/games/{game_id}/co-organizers",
+            json={"user_id": str(regular["_id"])},
+            headers=auth_headers_for(co_org),
+        ).status_code
+        == 403
+    )
+
+    # Invalid user_id on DELETE returns 400
+    assert (
+        client.delete(
+            f"/admin/games/{game_id}/co-organizers/not-an-oid",
+            headers=auth_headers_for(owner),
+        ).status_code
+        == 400
+    )
+
+    # Owner removes co-organizer by user_id
+    rem_res = client.delete(
+        f"/admin/games/{game_id}/co-organizers/{co_org['_id']}",
+        headers=auth_headers_for(owner),
+    )
+    assert rem_res.status_code == 200, rem_res.text
+    assert rem_res.json()["status"] == "removed"
+    assert rem_res.json()["co_organizers"] == []
+
+    # Former co-organizer can no longer edit game (403)
+    assert (
+        client.patch(
+            f"/admin/games/{game_id}",
+            json={"title": "Should Fail"},
+            headers=auth_headers_for(co_org),
+        ).status_code
+        == 403
+    )
+
+    # Owner transfers ownership using new_owner_user_id (invalid -> 400, valid -> 200)
+    assert (
+        client.post(
+            f"/admin/games/{game_id}/transfer-ownership",
+            json={"new_owner_user_id": "invalid-oid"},
+            headers=auth_headers_for(owner),
+        ).status_code
+        == 400
+    )
+    transfer_res = client.post(
+        f"/admin/games/{game_id}/transfer-ownership",
+        json={"new_owner_user_id": str(co_org["_id"])},
+        headers=auth_headers_for(owner),
+    )
+    assert transfer_res.status_code == 200, transfer_res.text
+    assert transfer_res.json()["created_by"] == str(co_org["_id"])
+    assert str(owner["_id"]) in transfer_res.json()["co_organizers"]
+    _assert_no_sensitive_fields(transfer_res.json())
+
+
+def test_admin_chats_publish_dm_hook_and_club_validation_errors(api_env):
+    client = api_env.client
+    db = api_env.db
+
+    super_admin = seed_user(
+        db,
+        display_name="Super Boss",
+        email="boss@example.com",
+        telegram_id=999000,
+        is_super_admin=True,
+    )
+    web_user = seed_user(
+        db,
+        display_name="Web Only",
+        email="webonly@example.com",
+        telegram_id=None,
+    )
+    archived_club = seed_club(
+        db,
+        name="Archived Club",
+        slug="archived-club",
+        created_by=super_admin["_id"],
+        is_active=False,
+    )
+    seed_membership(db, archived_club["_id"], super_admin["_id"], ["owner", "player"])
+
+    # Invalid club_id -> 400; archived club_id -> 404
+    assert (
+        client.post(
+            "/games",
+            json={"title": "Bad Club", "start_at": _future_iso(2), "club_id": "bad-oid"},
+            headers=auth_headers_for(super_admin),
+        ).status_code
+        == 400
+    )
+    assert (
+        client.post(
+            "/games",
+            json={"title": "Archived Club Game", "start_at": _future_iso(2), "club_id": str(archived_club["_id"])},
+            headers=auth_headers_for(super_admin),
+        ).status_code
+        == 404
+    )
+
+    # GET /admin/chats works cleanly for web-only user (returns []) and super-admin (returns active chats with club_id)
+    active_club = seed_club(db, name="Active Club", slug="active-club", created_by=super_admin["_id"])
+    db.chats.docs.append(
+        {
+            "_id": ObjectId(),
+            "chat_id": -100123456,
+            "title": "Club Chat",
+            "type": "supergroup",
+            "club_id": active_club["_id"],
+            "is_active": True,
+            "added_by": super_admin["_id"],
+            "member_user_ids": [super_admin["_id"]],
+        }
+    )
+
+    web_chats = client.get("/admin/chats", headers=auth_headers_for(web_user))
+    assert web_chats.status_code == 200
+    assert web_chats.json() == []
+
+    admin_chats = client.get("/admin/chats", headers=auth_headers_for(super_admin))
+    assert admin_chats.status_code == 200
+    assert admin_chats.json() == [
+        {
+            "chat_id": -100123456,
+            "title": "Club Chat",
+            "type": "supergroup",
+            "club_id": str(active_club["_id"]),
+        }
+    ]
+

@@ -20,7 +20,7 @@ class TestGameRepositoryMultiGroup(unittest.IsolatedAsyncioTestCase):
             price=200,
             duration_minutes=90,
             friends_open_after_hours=6,
-            created_by=123,
+            created_by=ObjectId(),
         )
         self.assertEqual(game["messages"], [])
         db.games.insert_one.assert_called_once()

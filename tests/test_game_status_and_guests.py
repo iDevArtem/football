@@ -60,6 +60,7 @@ async def test_add_guest_participant():
     game_id = "6724123456789abcdef01234"
 
     inserted_id = ObjectId("6724123456789abcdef09999")
+    admin_oid = ObjectId()
     db.games.find_one_and_update = AsyncMock(return_value={"_id": ObjectId(game_id), "last_position": 7})
     db.participants.insert_one = AsyncMock(return_value=MagicMock(inserted_id=inserted_id))
     db.participants.find_one = AsyncMock(return_value={
@@ -68,17 +69,17 @@ async def test_add_guest_participant():
         "status": "confirmed",
         "display_name": "Саня (гость)",
         "position": 7,
-        "added_by_telegram_id": 123,
-        "telegram_id": None,
+        "added_by_user_id": admin_oid,
+        "user_id": None,
     })
 
     game = {"_id": ObjectId(game_id), "title": "Guest Game"}
     part_repo = ParticipantRepository(db)
 
-    guest = await part_repo.add_guest(game, "Саня (гость)", added_by_telegram_id=123)
+    guest = await part_repo.add_guest(game, "Саня (гость)", added_by_user_id=admin_oid)
     assert guest["type"] == "guest"
     assert guest["status"] == "confirmed"
     assert guest["display_name"] == "Саня (гость)"
     assert guest["position"] == 7
-    assert guest["added_by_telegram_id"] == 123
-    assert guest["telegram_id"] is None
+    assert guest["added_by_user_id"] == admin_oid
+    assert guest["user_id"] is None

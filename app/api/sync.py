@@ -117,3 +117,41 @@ def trigger_all_paid_check(game_id: str) -> None:
     if not get_bot():
         return
     _spawn_tracked_task(_run_all_paid_check(game_id))
+
+
+async def sync_dm_broadcast(game_id: str, bot=None) -> None:
+    active_bot = bot or get_bot()
+    if not active_bot:
+        return
+    try:
+        from app.services.dm_notifications import broadcast_club_game_cards
+        db = get_db()
+        game = await GameRepository(db).get(game_id)
+        if game:
+            await broadcast_club_game_cards(active_bot, db, game)
+    except Exception as e:
+        logger.exception("Failed to broadcast DM game cards for %s: %s", game_id, e)
+
+
+def trigger_dm_broadcast(game_id: str, *, bot=None) -> None:
+    if not (bot or get_bot()):
+        return
+    _spawn_tracked_task(sync_dm_broadcast(game_id, bot=bot))
+
+
+async def sync_dm_notification(user_id, text: str, bot=None) -> None:
+    active_bot = bot or get_bot()
+    if not active_bot:
+        return
+    try:
+        from app.services.dm_notifications import notify_user_dm
+        db = get_db()
+        await notify_user_dm(active_bot, db, user_id, text)
+    except Exception as e:
+        logger.exception("Failed to send DM notification to %s: %s", user_id, e)
+
+
+def trigger_dm_notification(user_id, text: str, *, bot=None) -> None:
+    if not (bot or get_bot()):
+        return
+    _spawn_tracked_task(sync_dm_notification(user_id, text, bot=bot))

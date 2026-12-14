@@ -1,32 +1,47 @@
-import { useState, useEffect } from "react";
+// frontend/src/hooks/useAppConfig.ts
+import { useEffect, useState } from "react";
 import { apiRequest } from "../api/client";
+import type { AppPublicConfig, AuthProviders } from "../types/domain";
 
-interface AppConfig {
-  bot_username: string;
-  webapp_url: string;
+interface AppConfigState extends AppPublicConfig {
   loaded: boolean;
 }
 
-const DEFAULT_CONFIG: AppConfig = {
+const DEFAULT_PROVIDERS: AuthProviders = {
+  email: true,
+  google: false,
+  telegram: true,
+};
+
+const DEFAULT_CONFIG: AppConfigState = {
   bot_username: (import.meta as any).env?.VITE_BOT_USERNAME || "mini_football_robot",
   webapp_url: "https://football.idev.wtf",
+  google_client_id: "",
+  providers: DEFAULT_PROVIDERS,
   loaded: false,
 };
 
 export function useAppConfig() {
-  const [config, setConfig] = useState<AppConfig>(DEFAULT_CONFIG);
+  const [config, setConfig] = useState<AppConfigState>(DEFAULT_CONFIG);
 
   useEffect(() => {
     let cancelled = false;
-    apiRequest<{ bot_username: string; webapp_url: string }>("/api/auth/config")
+    apiRequest<AppPublicConfig>("/auth/config")
       .then((data) => {
-        if (!cancelled && data && data.bot_username) {
+        if (cancelled) return;
+        if (data && typeof data === "object") {
           setConfig({
-            bot_username: data.bot_username,
+            bot_username: data.bot_username || DEFAULT_CONFIG.bot_username,
             webapp_url: data.webapp_url || DEFAULT_CONFIG.webapp_url,
+            google_client_id: data.google_client_id || "",
+            providers: data.providers || {
+              email: true,
+              google: Boolean((data.google_client_id || "").trim()),
+              telegram: Boolean((data.bot_username || "").trim()),
+            },
             loaded: true,
           });
-        } else if (!cancelled) {
+        } else {
           setConfig((prev) => ({ ...prev, loaded: true }));
         }
       })

@@ -1,5 +1,13 @@
 from functools import lru_cache
+from urllib.parse import urlsplit
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+def _extract_origin(url: str) -> str | None:
+    parts = urlsplit((url or "").strip())
+    if parts.scheme in ("http", "https") and parts.netloc:
+        return f"{parts.scheme}://{parts.netloc}"
+    return None
 
 
 class Settings(BaseSettings):
@@ -10,7 +18,15 @@ class Settings(BaseSettings):
     default_timezone: str = "Europe/Kyiv"
     admin_telegram_ids: str = ""
     webapp_url: str = "https://football.idev.wtf"
+    cors_origins: str = ""
     jwt_secret: str = "change-me-secret-key-32-chars-minimum-length!"
+    google_client_id: str = ""
+    smtp_host: str = ""
+    smtp_port: int = 587
+    smtp_user: str = ""
+    smtp_password: str = ""
+    smtp_from: str = ""
+    smtp_use_tls: bool = True
     card_number: str = ""
     card_recipient: str = ""
     max_active_games_per_user: int = 5
@@ -19,6 +35,15 @@ class Settings(BaseSettings):
     cors_allow_localhost: bool = False
 
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8")
+
+    @property
+    def parsed_cors_origins(self) -> list[str]:
+        origins: list[str] = []
+        for raw in self.cors_origins.split(","):
+            origin = _extract_origin(raw)
+            if origin and origin not in origins:
+                origins.append(origin)
+        return origins
 
     @property
     def admin_ids(self) -> set[int]:

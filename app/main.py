@@ -2,19 +2,16 @@ import asyncio
 import logging
 import os
 from contextlib import asynccontextmanager
-from pathlib import Path
-from urllib.parse import urlsplit
 
-from fastapi import FastAPI, Request
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
-from fastapi.staticfiles import StaticFiles
+from fastapi import FastAPI
+from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 from aiogram import Bot, Dispatcher
 from aiogram.client.default import DefaultBotProperties
 from aiogram.enums import ParseMode
 from aiogram.fsm.storage.memory import MemoryStorage
 
-from app.config.settings import get_settings
+from app.config.settings import _extract_origin, get_settings
 from app.db.mongo import init_mongo, close_mongo
 from app.bot.handlers import router as bot_router
 from app.bot.bot_instance import set_bot
@@ -22,18 +19,13 @@ from app.api.sync import drain_background_tasks
 from app.services.scheduler import setup_scheduler
 
 from app.api.routers.auth import router as auth_router
+from app.api.routers.clubs import router as clubs_router
 from app.api.routers.games import router as games_router
 from app.api.routers.admin import router as admin_router
+from app.api.routers.users import router as users_router
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
-
-
-def _extract_origin(url: str) -> str | None:
-    parts = urlsplit((url or "").strip())
-    if parts.scheme in ("http", "https") and parts.netloc:
-        return f"{parts.scheme}://{parts.netloc}"
-    return None
 
 
 @asynccontextmanager
@@ -135,18 +127,19 @@ app = FastAPI(
 # CORS middleware for WebApp (and optional local frontend dev)
 _settings = get_settings()
 _cors_origins: list[str] = []
-if _settings.webapp_url:
-    origin = _extract_origin(_settings.webapp_url)
-    if origin:
-        _cors_origins.append(origin)
+for _origin in [*_settings.parsed_cors_origins, _extract_origin(_settings.webapp_url)]:
+    if _origin and _origin not in _cors_origins:
+        _cors_origins.append(_origin)
 
 if _settings.cors_allow_localhost or _settings.allow_insecure_defaults:
-    _cors_origins.extend([
+    for _origin in (
         "http://localhost:5173",
         "http://localhost:8000",
         "http://127.0.0.1:5173",
         "http://127.0.0.1:8000",
-    ])
+    ):
+        if _origin not in _cors_origins:
+            _cors_origins.append(_origin)
 
 app.add_middleware(
     CORSMiddleware,
@@ -157,7 +150,7 @@ app.add_middleware(
 )
 
 
-@app.get("/api/health")
+@app.get("/health")
 async def health_check():
     db_connected = False
     try:
@@ -186,33 +179,11 @@ async def health_check():
 
 
 # API Routers
-app.include_router(auth_router, prefix="/api/auth")
-app.include_router(games_router, prefix="/api/games")
-app.include_router(admin_router, prefix="/api/admin")
-
-# Static files & SPA fallback (used only if static build is present)
-STATIC_DIR = Path(__file__).resolve().parent / "static"
-
-if (STATIC_DIR / "assets").exists():
-    app.mount("/assets", StaticFiles(directory=str(STATIC_DIR / "assets")), name="assets")
-
-
-@app.get("/{full_path:path}", response_class=HTMLResponse)
-async def spa_fallback(request: Request, full_path: str):
-    # Don't hijack /api or /api/* routes with HTML
-    if full_path == "api" or full_path.startswith("api/"):
-        return JSONResponse(status_code=404, content={"detail": "API endpoint not found"})
-
-    resolved_static = STATIC_DIR.resolve()
-    target_file = (STATIC_DIR / full_path).resolve()
-    if full_path and target_file.is_file() and target_file.is_relative_to(resolved_static):
-        return FileResponse(target_file)
-
-    index_html = STATIC_DIR / "index.html"
-    if index_html.is_file():
-        return FileResponse(index_html)
-
-    return HTMLResponse("<html><body><h1>Football Mini App</h1></body></html>")
+app.include_router(auth_router, prefix="/auth")
+app.include_router(users_router, prefix="/users")
+app.include_router(clubs_router, prefix="/clubs")
+app.include_router(games_router, prefix="/games")
+app.include_router(admin_router, prefix="/admin")
 
 
 def main() -> None:

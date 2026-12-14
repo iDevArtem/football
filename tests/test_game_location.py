@@ -68,7 +68,7 @@ class TestGameLocation(unittest.IsolatedAsyncioTestCase):
         game = await repo.create_game(
             title="Футбол",
             start_at=datetime(2026, 11, 6, 19, 0, tzinfo=timezone.utc),
-            created_by=123,
+            created_by=ObjectId(),
             location=loc,
         )
         self.assertEqual(game["location"], loc)

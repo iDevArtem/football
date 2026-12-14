@@ -2,6 +2,14 @@ from datetime import datetime, timezone
 from bson import ObjectId
 
 
+def _to_object_id(value: ObjectId | str | None) -> ObjectId | None:
+    if isinstance(value, ObjectId):
+        return value
+    if isinstance(value, str) and ObjectId.is_valid(value):
+        return ObjectId(value)
+    return None
+
+
 class PaymentRepository:
     def __init__(self, db):
         self.db = db
@@ -11,9 +19,15 @@ class PaymentRepository:
         game_id: str,
         amount: int,
         excluded_participant_ids: set[str] | list[str] | None = None,
+        *,
+        updated_by_user_id: ObjectId | str | None = None,
     ) -> None:
         if not ObjectId.is_valid(game_id):
             return
+        updated_by_oid = _to_object_id(updated_by_user_id) if updated_by_user_id is not None else None
+        if updated_by_user_id is not None and updated_by_oid is None:
+            raise ValueError("Invalid updated_by_user_id")
+
         game_oid = ObjectId(game_id)
         excluded = (
             set(str(pid) for pid in excluded_participant_ids)
@@ -44,6 +58,7 @@ class PaymentRepository:
                             "payment_method": None,
                             "confirmed_by_user": False,
                             "confirmed_by_admin": True,
+                            "updated_by_user_id": updated_by_oid,
                             "updated_at": now,
                         },
                         "$setOnInsert": {
@@ -64,6 +79,7 @@ class PaymentRepository:
                     "payment_method": None,
                     "confirmed_by_user": False,
                     "confirmed_by_admin": False,
+                    "updated_by_user_id": updated_by_oid,
                     "updated_at": now,
                 }
                 if existing:
@@ -115,13 +131,22 @@ class PaymentRepository:
         game_id: str,
         participant_id: str,
         payment_method: str,
-        actor_telegram_id: int,
+        actor_user_id: ObjectId | str | None = None,
         is_admin: bool = False,
+        *,
+        updated_by_user_id: ObjectId | str | None = None,
     ) -> dict:
         if payment_method not in {"card", "cash"}:
             return {"ok": False, "reason": "invalid_method"}
         if not (ObjectId.is_valid(game_id) and ObjectId.is_valid(participant_id)):
             return {"ok": False, "reason": "not_found"}
+
+        actor_oid = _to_object_id(actor_user_id) if actor_user_id is not None else None
+        audit_oid = (
+            _to_object_id(updated_by_user_id)
+            if updated_by_user_id is not None
+            else actor_oid
+        )
 
         game_oid = ObjectId(game_id)
         participant = await self.db.participants.find_one({
@@ -133,12 +158,14 @@ class PaymentRepository:
             return {"ok": False, "reason": "not_found"}
 
         if not is_admin:
+            if actor_oid is None:
+                return {"ok": False, "reason": "forbidden"}
             p_type = participant.get("type")
             if p_type == "friend":
-                if participant.get("added_by_telegram_id") != actor_telegram_id:
+                if _to_object_id(participant.get("added_by_user_id")) != actor_oid:
                     return {"ok": False, "reason": "forbidden"}
             elif p_type == "player":
-                if participant.get("telegram_id") != actor_telegram_id:
+                if _to_object_id(participant.get("user_id")) != actor_oid:
                     return {"ok": False, "reason": "forbidden"}
             else:
                 return {"ok": False, "reason": "forbidden"}
@@ -166,6 +193,7 @@ class PaymentRepository:
                 "payment_method": new_method,
                 "confirmed_by_user": False,
                 "confirmed_by_admin": False,
+                "updated_by_user_id": audit_oid,
                 "updated_at": now,
             }
         else:
@@ -177,6 +205,7 @@ class PaymentRepository:
                 "payment_method": new_method,
                 "confirmed_by_user": not is_admin,
                 "confirmed_by_admin": is_admin,
+                "updated_by_user_id": audit_oid,
                 "updated_at": now,
             }
             if existing_status == "not_played" or not existing.get("amount"):
@@ -213,17 +242,20 @@ class PaymentRepository:
     async def toggle_payment_by_user(
         self,
         game_id: str,
-        telegram_id: int,
+        user_id: ObjectId | str,
         payment_method: str,
+        *,
+        updated_by_user_id: ObjectId | str | None = None,
     ) -> dict:
         if payment_method not in {"card", "cash"}:
             return {"ok": False, "reason": "invalid_method"}
-        if not ObjectId.is_valid(game_id):
+        user_oid = _to_object_id(user_id)
+        if not ObjectId.is_valid(game_id) or user_oid is None:
             return {"ok": False, "reason": "not_found"}
 
         participant = await self.db.participants.find_one({
             "game_id": ObjectId(game_id),
-            "telegram_id": telegram_id,
+            "user_id": user_oid,
             "type": "player",
             "status": {"$in": ["confirmed", "reserve"]},
         })
@@ -234,19 +266,29 @@ class PaymentRepository:
             game_id=game_id,
             participant_id=str(participant["_id"]),
             payment_method=payment_method,
-            actor_telegram_id=telegram_id,
+            actor_user_id=user_oid,
             is_admin=False,
+            updated_by_user_id=updated_by_user_id if updated_by_user_id is not None else user_oid,
         )
 
-    async def mark_paid_by_user(self, game_id: str, telegram_id: int, payment_method: str = "card") -> bool:
+    async def mark_paid_by_user(
+        self,
+        game_id: str,
+        user_id: ObjectId | str,
+        payment_method: str = "card",
+        *,
+        updated_by_user_id: ObjectId | str | None = None,
+    ) -> bool:
         if payment_method not in {"card", "cash"}:
             return False
-        if not ObjectId.is_valid(game_id):
+        user_oid = _to_object_id(user_id)
+        if not ObjectId.is_valid(game_id) or user_oid is None:
             return False
+        audit_oid = _to_object_id(updated_by_user_id) if updated_by_user_id is not None else user_oid
         game_oid = ObjectId(game_id)
         participant = await self.db.participants.find_one({
             "game_id": game_oid,
-            "telegram_id": telegram_id,
+            "user_id": user_oid,
             "type": "player",
             "status": {"$in": ["confirmed", "reserve"]},
         })
@@ -265,6 +307,7 @@ class PaymentRepository:
             "payment_method": payment_method,
             "confirmed_by_user": True,
             "confirmed_by_admin": False,
+            "updated_by_user_id": audit_oid,
             "updated_at": datetime.now(timezone.utc),
         }
         if not existing or not existing.get("amount"):
@@ -283,7 +326,7 @@ class PaymentRepository:
         )
         return result.matched_count > 0
 
-    async def mark_not_played_by_user(self, game_id: str, telegram_id: int) -> bool:
+    async def mark_not_played_by_user(self, game_id: str, user_id: ObjectId | str) -> bool:
         # Игрокам больше недоступна смена статуса на "не играл"
         return False
 
@@ -292,9 +335,11 @@ class PaymentRepository:
         game_id: str,
         participant_id: str,
         status: str,
-        actor_telegram_id: int,
+        actor_user_id: ObjectId | str | None = None,
         is_admin: bool = False,
         payment_method: str | None = None,
+        *,
+        updated_by_user_id: ObjectId | str | None = None,
     ) -> bool:
         if status not in {"paid", "not_played", "pending"}:
             return False
@@ -302,6 +347,13 @@ class PaymentRepository:
             return False
         if not (ObjectId.is_valid(game_id) and ObjectId.is_valid(participant_id)):
             return False
+
+        actor_oid = _to_object_id(actor_user_id) if actor_user_id is not None else None
+        audit_oid = (
+            _to_object_id(updated_by_user_id)
+            if updated_by_user_id is not None
+            else actor_oid
+        )
 
         game_oid = ObjectId(game_id)
         participant = await self.db.participants.find_one({
@@ -312,12 +364,14 @@ class PaymentRepository:
         if not participant:
             return False
         if not is_admin:
+            if actor_oid is None:
+                return False
             p_type = participant.get("type")
             if p_type == "friend":
-                if participant.get("added_by_telegram_id") != actor_telegram_id:
+                if _to_object_id(participant.get("added_by_user_id")) != actor_oid:
                     return False
             elif p_type == "player":
-                if participant.get("telegram_id") != actor_telegram_id:
+                if _to_object_id(participant.get("user_id")) != actor_oid:
                     return False
             else:
                 return False
@@ -334,6 +388,7 @@ class PaymentRepository:
             "status": status,
             "confirmed_by_user": False if status == "pending" else (not is_admin),
             "confirmed_by_admin": False if status == "pending" else is_admin,
+            "updated_by_user_id": audit_oid,
             "updated_at": now,
         }
         if status == "not_played":
