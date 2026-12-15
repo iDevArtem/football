@@ -20,6 +20,7 @@ import { useAuth } from "../hooks/useAuth";
 import { ALL_CITIES, useCityFilter } from "../hooks/useCityFilter";
 import type { GameSummary } from "../types/domain";
 import { parseUtcDate } from "../utils/dates";
+import { isStandalonePwa, openTelegramLink } from "../utils/pwa";
 
 type DateFilter = "all" | "today" | "tomorrow" | "weekend";
 
@@ -388,6 +389,12 @@ export function PublicSchedule({
           target="_blank"
           rel="noopener noreferrer"
           className="btn secondary"
+          onClick={(e) => {
+            if (isStandalonePwa()) {
+              e.preventDefault();
+              openTelegramLink(`https://t.me/${cleanBotUsername}`);
+            }
+          }}
         >
           Открыть в Telegram
         </a>

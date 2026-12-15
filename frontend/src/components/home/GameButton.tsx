@@ -48,6 +48,13 @@ export function GameButton({
   }
 
   if (href) {
+    if (href.startsWith("/")) {
+      return (
+        <Link to={href} className={fullClass} aria-label={ariaLabel}>
+          {content}
+        </Link>
+      );
+    }
     return (
       <a
         href={href}

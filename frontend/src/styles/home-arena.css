@@ -55,7 +55,7 @@ body:has(.isArena) #sheet .primary {
 }
 
 .layout.content.isArena {
-  padding-block: 0 calc(var(--gm-dock) + var(--gm-safe) + 36px);
+  padding-block: var(--gm-safe-top) calc(var(--gm-dock) + var(--gm-safe) + 36px);
 }
 
 .layout.content.isArena .public {

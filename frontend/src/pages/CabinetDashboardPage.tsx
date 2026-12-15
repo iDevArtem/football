@@ -27,6 +27,7 @@ import { useToast } from "../components/ui/ToastContext";
 import { useAppConfig } from "../hooks/useAppConfig";
 import { useAuth } from "../hooks/useAuth";
 import { useTelegram } from "../hooks/useTelegram";
+import { isStandalonePwa, openTelegramLink } from "../utils/pwa";
 import type {
   ClubRole,
   ClubSummary,
@@ -74,7 +75,7 @@ function getPrimaryClubRole(roles?: ClubRole[]): ClubRole {
 export function CabinetDashboardPage() {
   const { user, refreshUser } = useAuth();
   const { bot_username } = useAppConfig();
-  const { hapticNotification } = useTelegram();
+  const { hapticNotification, isTma } = useTelegram();
   const { toast } = useToast();
   const navigate = useNavigate();
 
@@ -288,6 +289,12 @@ export function CabinetDashboardPage() {
                   target="_blank"
                   rel="noopener noreferrer"
                   className="btn secondary"
+                  onClick={(e) => {
+                    if (isStandalonePwa() || isTma) {
+                      e.preventDefault();
+                      openTelegramLink(`https://t.me/${cleanBotUsername}`);
+                    }
+                  }}
                 >
                   <Send
                     size={18}

@@ -6,6 +6,7 @@ import { useAppConfig } from "../hooks/useAppConfig";
 import { useAuth } from "../hooks/useAuth";
 import { useTelegram } from "../hooks/useTelegram";
 import type { User } from "../types/domain";
+import { isStandalonePwa, openTelegramLink } from "../utils/pwa";
 
 interface SocialAuthButtonsProps {
   onSuccess: () => void;
@@ -188,7 +189,7 @@ export function SocialAuthButtons({
       setTgDeepLink(res.deep_link);
       setTgExpiresAt(Date.now() + Math.max(1, res.expires_in) * 1000);
       setTgState("waiting");
-      window.open(res.deep_link, "_blank", "noopener,noreferrer");
+      openTelegramLink(res.deep_link);
     } catch (err: any) {
       if (!mountedRef.current || sessionIdRef.current !== mySession) {
         return;
@@ -357,6 +358,12 @@ export function SocialAuthButtons({
                 target="_blank"
                 rel="noopener noreferrer"
                 className="btn primary"
+                onClick={(e) => {
+                  if (isStandalonePwa()) {
+                    e.preventDefault();
+                    openTelegramLink(tgDeepLink);
+                  }
+                }}
               >
                 <ExternalLink
                   size={18}

@@ -1,0 +1,77 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <radialGradient id="bgGlow" cx="50%" cy="28%" r="72%">
+      <stop offset="0%" stop-color="#481c78" stop-opacity="0.92" />
+      <stop offset="48%" stop-color="#1a1030" stop-opacity="0.98" />
+      <stop offset="100%" stop-color="#100b1f" stop-opacity="1" />
+    </radialGradient>
+    <radialGradient id="coreGlow" cx="50%" cy="50%" r="42%">
+      <stop offset="0%" stop-color="#ffce48" stop-opacity="0.28" />
+      <stop offset="100%" stop-color="#ffce48" stop-opacity="0" />
+    </radialGradient>
+    <linearGradient id="goldFill" x1="15%" y1="10%" x2="85%" y2="90%">
+      <stop offset="0%" stop-color="#ffbc31" />
+      <stop offset="52%" stop-color="#ffe17a" />
+      <stop offset="100%" stop-color="#ffc139" />
+    </linearGradient>
+    <linearGradient id="shieldFill" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#261445" />
+      <stop offset="100%" stop-color="#120b24" />
+    </linearGradient>
+  </defs>
+
+  <!-- Opaque dark-purple background -->
+  <rect width="512" height="512" fill="#100b1f" />
+  <rect width="512" height="512" fill="url(#bgGlow)" />
+  <circle cx="256" cy="256" r="200" fill="url(#coreGlow)" />
+
+  <!-- Outer subtle metallic orbital ring -->
+  <circle cx="256" cy="256" r="188" fill="none" stroke="url(#goldFill)" stroke-width="5" stroke-opacity="0.45" />
+
+  <!-- Heraldic football shield -->
+  <path
+    d="M256 88 L382 132 V246 C382 332 328 394 256 426 C184 394 130 332 130 246 V132 Z"
+    fill="url(#shieldFill)"
+    stroke="url(#goldFill)"
+    stroke-width="14"
+    stroke-linejoin="round"
+  />
+
+  <!-- Inner shield bevel -->
+  <path
+    d="M256 108 L364 146 V244 C364 318 318 372 256 402 C194 372 148 318 148 244 V146 Z"
+    fill="none"
+    stroke="#ffe17a"
+    stroke-opacity="0.25"
+    stroke-width="3"
+    stroke-linejoin="round"
+  />
+
+  <!-- Stylized geometric football -->
+  <g transform="translate(256 248)">
+    <circle r="86" fill="url(#goldFill)" />
+    <circle r="76" fill="none" stroke="#100b1f" stroke-opacity="0.2" stroke-width="4" />
+
+    <!-- Center pentagon -->
+    <polygon
+      points="0,-32 30,-10 19,25 -19,25 -30,-10"
+      fill="#100b1f"
+    />
+
+    <!-- Seam lines -->
+    <g stroke="#100b1f" stroke-width="7" stroke-linecap="round">
+      <line x1="0" y1="-32" x2="0" y2="-62" />
+      <line x1="30" y1="-10" x2="58" y2="-19" />
+      <line x1="19" y1="25" x2="36" y2="50" />
+      <line x1="-19" y1="25" x2="-36" y2="50" />
+      <line x1="-30" y1="-10" x2="-58" y2="-19" />
+    </g>
+
+    <!-- Outer pentagon caps -->
+    <polygon points="0,-86 24,-74 0,-60 -24,-74" fill="#100b1f" />
+    <polygon points="82,-27 74,-4 56,-19 66,-44" fill="#100b1f" />
+    <polygon points="50,70 25,74 35,49 62,52" fill="#100b1f" />
+    <polygon points="-50,70 -62,52 -35,49 -25,74" fill="#100b1f" />
+    <polygon points="-82,-27 -66,-44 -56,-19 -74,-4" fill="#100b1f" />
+  </g>
+</svg>

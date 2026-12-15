@@ -22,6 +22,7 @@ import { apiRequest } from "../api/client";
 import { useTelegram } from "../hooks/useTelegram";
 import type { GameParticipant } from "../types/domain";
 import { copyToClipboard } from "../utils/clipboard";
+import { shareOrOpenTelegram } from "../utils/pwa";
 import { OrganizersModal } from "./OrganizersModal";
 import { ModalSheet } from "./ui/ModalSheet";
 import { useToast } from "./ui/ToastContext";
@@ -444,7 +445,7 @@ export function AdminControls({
     }
   };
 
-  const handleInlineShare = () => {
+  const handleInlineShare = async () => {
     if (isTma && switchInlineQuery(`game_${gameId}`, ["groups", "users"])) {
       return;
     }
@@ -452,7 +453,18 @@ export function AdminControls({
     const tgShareUrl = `https://t.me/share/url?url=${encodeURIComponent(
       shareUrl
     )}&text=${encodeURIComponent(text)}`;
-    window.open(tgShareUrl, "_blank", "noopener,noreferrer");
+    const outcome = await shareOrOpenTelegram({
+      title: text,
+      text,
+      url: shareUrl,
+      tgShareUrl,
+      isTma,
+      copyToClipboard,
+    });
+    if (outcome === "copied") {
+      hapticNotification("success");
+      toast("Ссылка скопирована");
+    }
   };
 
   const toggleExcluded = (id: string) => {

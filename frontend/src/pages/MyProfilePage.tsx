@@ -33,6 +33,7 @@ import {
 } from "../components/ui/Badges";
 import { ClubCrest } from "../components/ui/ClubCrest";
 import { ImageUploadField } from "../components/ui/ImageUploadField";
+import { isStandalonePwa, openTelegramLink } from "../utils/pwa";
 import { ModalSheet } from "../components/ui/ModalSheet";
 import { PlayerAvatar } from "../components/ui/PlayerAvatar";
 import { useToast } from "../components/ui/ToastContext";
@@ -1683,6 +1684,12 @@ export function MyProfilePage() {
                       target="_blank"
                       rel="noreferrer"
                       className="btn primary"
+                      onClick={(e) => {
+                        if (isStandalonePwa() || isTma) {
+                          e.preventDefault();
+                          openTelegramLink(`https://t.me/${cleanBotUsername}`);
+                        }
+                      }}
                     >
                       <Send
                         size={17}
@@ -2180,6 +2187,12 @@ export function MyProfilePage() {
                   target="_blank"
                   rel="noreferrer"
                   className="btn primary"
+                  onClick={(e) => {
+                    if (isStandalonePwa() || isTma) {
+                      e.preventDefault();
+                      openTelegramLink(tgDeepLink);
+                    }
+                  }}
                 >
                   <ExternalLink
                     size={17}

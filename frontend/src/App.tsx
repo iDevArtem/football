@@ -15,6 +15,7 @@ import { Shield } from "lucide-react";
 import { CabinetLayout } from "./components/CabinetLayout";
 import { CreateGameModal } from "./components/CreateGameModal";
 import { GameBottomNavigation } from "./components/home/GameBottomNavigation";
+import { OfflineNotice } from "./components/OfflineNotice";
 import { EmptyState } from "./components/ui/EmptyState";
 import { ToastProvider } from "./components/ui/ToastContext";
 import { AuthProvider, useAuth } from "./hooks/useAuth";
@@ -37,6 +38,7 @@ import { RegisterPage } from "./pages/RegisterPage";
 import { ResetPasswordPage } from "./pages/ResetPasswordPage";
 import { VerifyEmailPage } from "./pages/VerifyEmailPage";
 import { VotesPreviewPage } from "./pages/VotesPreviewPage";
+import { isStandalonePwa } from "./utils/pwa";
 
 function parseQueryDeepLink(search: string): {
   gameId: string | null;
@@ -227,6 +229,25 @@ function AppShell() {
   }, [isTma]);
 
   useEffect(() => {
+    const syncStandalone = () => {
+      document.body.classList.toggle(
+        "pwa-standalone",
+        isStandalonePwa() && !isTma
+      );
+    };
+    syncStandalone();
+    const mq =
+      typeof window !== "undefined" && typeof window.matchMedia === "function"
+        ? window.matchMedia("(display-mode: standalone)")
+        : null;
+    mq?.addEventListener?.("change", syncStandalone);
+    return () => {
+      mq?.removeEventListener?.("change", syncStandalone);
+      document.body.classList.remove("pwa-standalone");
+    };
+  }, [isTma]);
+
+  useEffect(() => {
     document.title = `${resolvePageTitle(location.pathname)} · Футбол`;
   }, [location.pathname]);
 
@@ -271,6 +292,8 @@ function AppShell() {
 
   return (
     <>
+      <div className="pwa-status-scrim" aria-hidden="true" />
+      <OfflineNotice />
       <Routes>
         {/* Home Route */}
         <Route

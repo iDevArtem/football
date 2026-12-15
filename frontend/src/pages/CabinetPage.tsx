@@ -32,6 +32,7 @@ import { useAuth } from "../hooks/useAuth";
 import { useTelegram } from "../hooks/useTelegram";
 import type { GameParticipant, GameSummary } from "../types/domain";
 import { copyToClipboard } from "../utils/clipboard";
+import { shareOrOpenTelegram } from "../utils/pwa";
 
 export interface CabinetPageProps {
   initialGameId?: string | null;
@@ -316,7 +317,7 @@ export function CabinetPage({
     }
   };
 
-  const handleTelegramShare = () => {
+  const handleTelegramShare = async () => {
     if (!game) return;
     if (isTma && switchInlineQuery(`game_${game.id}`, ["groups", "users"])) {
       return;
@@ -324,7 +325,18 @@ export function CabinetPage({
     const tgShareUrl = `https://t.me/share/url?url=${encodeURIComponent(
       shareUrl
     )}&text=${encodeURIComponent(game.title)}`;
-    window.open(tgShareUrl, "_blank", "noopener,noreferrer");
+    const outcome = await shareOrOpenTelegram({
+      title: game.title,
+      text: game.title,
+      url: shareUrl,
+      tgShareUrl,
+      isTma,
+      copyToClipboard,
+    });
+    if (outcome === "copied") {
+      hapticNotification("success");
+      toast("Ссылка скопирована");
+    }
   };
 
   if (authLoading) {

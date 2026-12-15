@@ -34,6 +34,9 @@
 
   /* Layout Geometry */
   --gm-max: min(87.2%, 1600px);
+  --gm-safe-top: env(safe-area-inset-top, 0px);
+  --gm-safe-left: env(safe-area-inset-left, 0px);
+  --gm-safe-right: env(safe-area-inset-right, 0px);
   --gm-safe: env(safe-area-inset-bottom, 0px);
   --gm-dock: clamp(87px, 12.4svh, 120px);
   --gm-bar: clamp(66px, 4.55vw, 82px);

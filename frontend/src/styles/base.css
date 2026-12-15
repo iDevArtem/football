@@ -21,9 +21,79 @@
   min-width: 0;
 }
 
+html {
+  background-color: var(--bg);
+}
+
 html,
 body {
   overflow-x: clip;
+}
+
+body.pwa-standalone {
+  overscroll-behavior-y: none;
+}
+
+.pwa-status-scrim {
+  display: none;
+}
+
+body.pwa-standalone .pwa-status-scrim {
+  display: block;
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: var(--gm-safe-top);
+  z-index: 90;
+  pointer-events: none;
+  background: rgba(16, 11, 31, 0.72);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+}
+
+.offline-notice {
+  position: fixed;
+  top: calc(var(--gm-safe-top) + 10px);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 110;
+  width: min(calc(100% - 24px), 440px);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: rgba(26, 16, 48, 0.96);
+  box-shadow: var(--gm-shadow-card);
+  color: var(--white);
+  font-size: 14px;
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+}
+
+.offline-notice__info {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.offline-notice__icon {
+  color: var(--gm-gold);
+  flex-shrink: 0;
+}
+
+.offline-notice__btn {
+  flex-shrink: 0;
+  padding: 6px 12px;
+  border-radius: 8px;
+  background: var(--gm-gold-fill);
+  color: #15101c;
+  font-weight: 700;
+  font-size: 13px;
 }
 
 body {
@@ -434,7 +504,7 @@ small {
 }
 
 .content {
-  padding-block: clamp(18px, 3svh, 30px) calc(var(--gm-dock) + var(--gm-safe) + 40px);
+  padding-block: calc(clamp(18px, 3svh, 30px) + var(--gm-safe-top)) calc(var(--gm-dock) + var(--gm-safe) + 40px);
 }
 
 .public {
@@ -457,7 +527,7 @@ small {
 .sidebar {
   align-self: start;
   position: sticky;
-  top: 20px;
+  top: calc(20px + var(--gm-safe-top));
 }
 
 .idcard {
@@ -1607,7 +1677,7 @@ td:last-child {
 
 @media (max-width: 700px) {
   .content {
-    padding-top: 16px;
+    padding-top: calc(16px + var(--gm-safe-top));
   }
   .public,
   .cab main {

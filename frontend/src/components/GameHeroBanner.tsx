@@ -9,6 +9,7 @@ import {
   Wallet,
 } from "lucide-react";
 import type { GameSummary } from "../types/domain";
+import { isStandalonePwa, openMapsLocation } from "../utils/pwa";
 import { formatMatchWhen, getPitchAsset } from "./MatchCard";
 import { GameStateBadge } from "./ui/Badges";
 import { ClubCrest } from "./ui/ClubCrest";
@@ -105,6 +106,12 @@ export function GameHeroBanner({
             href={mapsUrl}
             target="_blank"
             rel="noopener noreferrer"
+            onClick={(e) => {
+              if (isStandalonePwa()) {
+                e.preventDefault();
+                openMapsLocation(mapsUrl);
+              }
+            }}
           >
             <MapPin
               size={18}
