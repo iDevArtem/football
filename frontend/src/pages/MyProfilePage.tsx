@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import {
   Check,
@@ -37,9 +37,11 @@ import { PlayerAvatar } from "../components/ui/PlayerAvatar";
 import { useToast } from "../components/ui/ToastContext";
 import { useAppConfig } from "../hooks/useAppConfig";
 import { useAuth } from "../hooks/useAuth";
+import { ALL_CITIES, useCityFilter } from "../hooks/useCityFilter";
 import { useTelegram } from "../hooks/useTelegram";
 import type {
   ClubSummary,
+  GameSummary,
   PositionCode,
   PreferredFoot,
   User,
@@ -100,6 +102,8 @@ export function MyProfilePage() {
   } = useAppConfig();
   const { isTma, hapticNotification } = useTelegram();
   const { toast } = useToast();
+  const { selectedCity, setSelectedCity, availableCities, registerCities } =
+    useCityFilter();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
 
@@ -247,18 +251,60 @@ export function MyProfilePage() {
       if (cancelled) return;
       if (profileRes.status === "fulfilled") {
         applyProfileToForms(profileRes.value);
+        registerCities([profileRes.value.city]);
       } else if (user) {
         applyProfileToForms(user);
+        registerCities([user.city]);
       }
       if (clubsRes.status === "fulfilled" && Array.isArray(clubsRes.value)) {
         setClubs(clubsRes.value);
+        registerCities(clubsRes.value.map((c) => c.city));
       }
     });
 
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [registerCities]);
+
+  useEffect(() => {
+    if (activeTab !== "account" || availableCities.length > 0) {
+      return;
+    }
+    let cancelled = false;
+    Promise.allSettled([
+      apiRequest<GameSummary[]>("/games/public"),
+      apiRequest<ClubSummary[]>("/clubs?limit=100"),
+    ]).then(([gamesRes, clubsRes]) => {
+      if (cancelled) return;
+      const cities: (string | null | undefined)[] = [];
+      if (gamesRes.status === "fulfilled" && Array.isArray(gamesRes.value)) {
+        for (const game of gamesRes.value) {
+          cities.push(game.city);
+        }
+      }
+      if (clubsRes.status === "fulfilled" && Array.isArray(clubsRes.value)) {
+        for (const club of clubsRes.value) {
+          cities.push(club.city);
+        }
+      }
+      if (cities.length > 0) {
+        registerCities(cities);
+      }
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [activeTab, availableCities.length, registerCities]);
+
+  const cityOptions = useMemo(() => {
+    const unique = new Set<string>([ALL_CITIES, ...availableCities]);
+    if (selectedCity && selectedCity !== ALL_CITIES) {
+      unique.add(selectedCity);
+    }
+    return Array.from(unique);
+  }, [availableCities, selectedCity]);
 
   useEffect(() => {
     if (!user) return;
@@ -1438,6 +1484,30 @@ export function MyProfilePage() {
           </section>
 
           <div className="stack">
+            <section className="panel stack">
+              <h2>Регион</h2>
+              <p className="muted">
+                Город по умолчанию для афиши матчей и каталога клубов.
+              </p>
+              <label className="field">
+                Город показа
+                <select
+                  value={selectedCity}
+                  onChange={(e) => {
+                    const nextCity = e.target.value;
+                    setSelectedCity(nextCity);
+                    toast(`Выбран регион: ${nextCity}`);
+                  }}
+                >
+                  {cityOptions.map((city) => (
+                    <option key={city} value={city}>
+                      {city}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </section>
+
             <section className="panel stack">
               <h2>Уведомления</h2>
               <p className="muted">

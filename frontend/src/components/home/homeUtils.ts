@@ -1,40 +1,7 @@
 import type { GameParticipant, GameSummary } from "../../types/domain";
 import { parseUtcDate } from "../../utils/dates";
 
-export type HeroVariant = 1 | 2 | 3;
 export type HomeDateFilter = "all" | "today" | "tomorrow" | "weekend";
-
-export const HERO_STORAGE_KEY = "football_home_hero_variant";
-
-export const HERO_VIEWS: readonly {
-  id: HeroVariant;
-  label: string;
-  kicker: string;
-  titleLine1: string;
-  titleLine2: string;
-}[] = [
-  {
-    id: 1,
-    label: "Твоя карьера",
-    kicker: "Профиль игрока",
-    titleLine1: "Твоя",
-    titleLine2: "карьера",
-  },
-  {
-    id: 2,
-    label: "День матча",
-    kicker: "Футбол 5×5",
-    titleLine1: "День",
-    titleLine2: "матча",
-  },
-  {
-    id: 3,
-    label: "Твоя команда",
-    kicker: "Клубный режим",
-    titleLine1: "Твоя",
-    titleLine2: "команда",
-  },
-];
 
 export const HOME_DATE_TABS: readonly { key: HomeDateFilter; label: string }[] = [
   { key: "all", label: "Все даты" },
@@ -44,25 +11,6 @@ export const HOME_DATE_TABS: readonly { key: HomeDateFilter; label: string }[] =
 ];
 
 export const KYIV_TIMEZONE = "Europe/Kyiv";
-
-export function readStoredHeroVariant(): HeroVariant {
-  try {
-    const raw = localStorage.getItem(HERO_STORAGE_KEY);
-    if (raw === "2") return 2;
-    if (raw === "3") return 3;
-  } catch {
-    // Ignore storage access failures in restricted WebViews
-  }
-  return 1;
-}
-
-export function saveHeroVariant(variant: HeroVariant): void {
-  try {
-    localStorage.setItem(HERO_STORAGE_KEY, String(variant));
-  } catch {
-    // Ignore storage access failures
-  }
-}
 
 interface KyivDateParts {
   year: number;

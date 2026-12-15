@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
-import { CalendarSearch, MapPin } from "lucide-react";
+import { Link } from "react-router-dom";
+import { CalendarSearch } from "lucide-react";
 import { apiRequest } from "../api/client";
-import { HeroSlider } from "../components/home/HeroSlider";
+import { HomeHero } from "../components/home/HomeHero";
 import { MatchEventCard } from "../components/home/MatchEventCard";
 import { MatchFilters } from "../components/home/MatchFilters";
 import {
@@ -10,7 +10,6 @@ import {
   isKyivWeekend,
   prefersReducedMotion,
   sortGamesByStartAt,
-  type HeroVariant,
   type HomeDateFilter,
 } from "../components/home/homeUtils";
 import { EmptyState } from "../components/ui/EmptyState";
@@ -18,25 +17,15 @@ import { ModalSheet } from "../components/ui/ModalSheet";
 import { useToast } from "../components/ui/ToastContext";
 import { useAuth } from "../hooks/useAuth";
 import { ALL_CITIES, useCityFilter } from "../hooks/useCityFilter";
-import type { ClubSummary, GameSummary } from "../types/domain";
+import type { GameSummary } from "../types/domain";
 import { parseUtcDate } from "../utils/dates";
 
 export interface HomePageProps {
-  heroVariant: HeroVariant;
-  onSelectVariant: (variant: HeroVariant) => void;
   onCreateGame: () => void;
   onGoToCabinet: (gameId?: string) => void;
-  onOpenProfile?: () => void;
-  onOpenClub?: () => void;
 }
 
-export function HomePage({
-  heroVariant,
-  onSelectVariant,
-  onCreateGame,
-  onGoToCabinet,
-}: HomePageProps) {
-  const navigate = useNavigate();
+export function HomePage({ onCreateGame, onGoToCabinet }: HomePageProps) {
   const { user } = useAuth();
   const { selectedCity, setSelectedCity, availableCities, registerCities } =
     useCityFilter();
@@ -49,11 +38,9 @@ export function HomePage({
   const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({});
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [primaryClub, setPrimaryClub] = useState<ClubSummary | null>(null);
 
   const [dayFilter, setDayFilter] = useState<HomeDateFilter>("all");
   const [onlyAvailable, setOnlyAvailable] = useState(false);
-  const [cityModalOpen, setCityModalOpen] = useState(false);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [draftCity, setDraftCity] = useState(selectedCity);
   const [draftAvailable, setDraftAvailable] = useState(false);
@@ -114,32 +101,6 @@ export function HomePage({
       cancelled = true;
     };
   }, [user?.id, registerCities]);
-
-  // Fetch user's active clubs for Squad Hero & Player Card crest
-  useEffect(() => {
-    if (!user) {
-      setPrimaryClub(null);
-      return;
-    }
-
-    let cancelled = false;
-    apiRequest<ClubSummary[]>("/clubs/my")
-      .then((clubs) => {
-        if (cancelled) return;
-        const list = Array.isArray(clubs) ? clubs : [];
-        const active =
-          list.find((c) => c.is_active !== false && c.my_status === "active") ??
-          null;
-        setPrimaryClub(active);
-      })
-      .catch(() => {
-        if (!cancelled) setPrimaryClub(null);
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [user?.id]);
 
   const handleToggleExpand = async (game: GameSummary) => {
     const id = game.id;
@@ -278,35 +239,14 @@ export function HomePage({
     <>
       <div className="layout content isArena">
         <main className="public">
-          <div className={`gm-home skin${heroVariant}`}>
-            <HeroSlider
-              activeVariant={heroVariant}
-              onSelectVariant={onSelectVariant}
-              selectedCity={selectedCity}
-              onOpenCityModal={() => setCityModalOpen(true)}
-              user={user}
-              primaryClub={primaryClub}
+          <div className="gm-home">
+            <HomeHero
               nearestGame={nearestGame}
               hasActiveFilters={hasAnyActiveFilters}
               onQuickPlay={handleQuickPlay}
-              onOpenGame={(id) => onGoToCabinet(id)}
               onResetFilters={handleResetFilters}
               onScrollToFeed={handleScrollToFeed}
               onCreateGame={onCreateGame}
-              onOpenProfile={() => {
-                if (user) {
-                  navigate("/cabinet/profile");
-                } else {
-                  navigate("/login?next=/cabinet/profile");
-                }
-              }}
-              onOpenClub={() => {
-                if (primaryClub) {
-                  navigate(`/cabinet/clubs/${primaryClub.id}`);
-                } else {
-                  navigate("/clubs");
-                }
-              }}
             />
 
             <section id="list" className="gm-list" ref={listSectionRef}>
@@ -385,27 +325,6 @@ export function HomePage({
           </div>
         </main>
       </div>
-
-      <ModalSheet
-        open={cityModalOpen}
-        onClose={() => setCityModalOpen(false)}
-        title="Город"
-      >
-        {cityOptions.map((city) => (
-          <button
-            key={city}
-            type="button"
-            className={`btn ${selectedCity === city ? "active" : "secondary"}`}
-            onClick={() => {
-              setSelectedCity(city);
-              setCityModalOpen(false);
-            }}
-          >
-            <MapPin size={18} strokeWidth={1.85} className="i" aria-hidden="true" />
-            <span>{city}</span>
-          </button>
-        ))}
-      </ModalSheet>
 
       <ModalSheet
         open={filtersOpen}

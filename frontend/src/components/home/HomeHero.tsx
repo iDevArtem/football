@@ -1,41 +1,24 @@
 import { Play, Plus, RotateCcw, Search } from "lucide-react";
-import type { ClubSummary, GameSummary, User } from "../../types/domain";
+import type { GameSummary } from "../../types/domain";
 import { GameButton } from "./GameButton";
-import { PlayerCollectibleCard } from "./PlayerCollectibleCard";
 
-export interface CareerHeroProps {
-  user: User | null;
-  primaryClub: ClubSummary | null;
+export interface HomeHeroProps {
   nearestGame: GameSummary | null;
   hasActiveFilters: boolean;
   onQuickPlay: () => void;
   onResetFilters: () => void;
   onScrollToFeed: () => void;
   onCreateGame: () => void;
-  onOpenProfile: () => void;
 }
 
-export function CareerHero({
-  user,
-  primaryClub,
+export function HomeHero({
   nearestGame,
   hasActiveFilters,
   onQuickPlay,
   onResetFilters,
   onScrollToFeed,
   onCreateGame,
-  onOpenProfile,
-}: CareerHeroProps) {
-  const firstName = user
-    ? (user.display_name || user.first_name || "Игрок")
-        .trim()
-        .split(/\s+/)[0] || "Игрок"
-    : "";
-
-  const caption = user
-    ? `С возвращением, ${firstName}!`
-    : "Войди, чтобы собрать свою команду.";
-
+}: HomeHeroProps) {
   const nearestIsFull = Boolean(
     nearestGame &&
       (nearestGame.status === "full" ||
@@ -43,19 +26,21 @@ export function CareerHero({
   );
 
   return (
-    <>
-      <PlayerCollectibleCard
-        user={user}
-        primaryClub={primaryClub}
-        onClick={onOpenProfile}
-      />
+    <section className="gm-hero" aria-label="Главный баннер">
+      <div className="gm-sky" aria-hidden="true" />
+      <div className="gm-art" aria-hidden="true" />
+
+      <div className="gm-ball gm-ball-ambient" aria-hidden="true">
+        <img src="/assets/gold/ball.webp" alt="" draggable={false} />
+      </div>
 
       <div className="gm-copy gm-slide-enter">
-        <div className="gm-kicker">Профиль игрока</div>
+        <div className="gm-kicker">Футбол</div>
         <h1>
-          Твоя<em>карьера</em>
+          Выходи <em>на поле</em>
         </h1>
-        <p>{caption}</p>
+        <p>Матчи, клубы и сборы любого формата</p>
+
         <div className="gm-actions">
           {nearestGame ? (
             <GameButton
@@ -112,6 +97,6 @@ export function CareerHero({
           </GameButton>
         </div>
       </div>
-    </>
+    </section>
   );
 }

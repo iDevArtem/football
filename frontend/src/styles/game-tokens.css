@@ -39,11 +39,7 @@
   --gm-bar: clamp(66px, 4.55vw, 82px);
   --gm-tile: clamp(190px, 12.3vw, 223px);
   --gm-space: clamp(30px, 4.8svh, 48px);
-  --gm-hero: clamp(
-    345px,
-    100svh - var(--gm-dock) - var(--gm-bar) - var(--gm-tile) - var(--gm-space) - var(--gm-safe),
-    665px
-  );
+  --gm-hero: clamp(248px, 34svh, 340px);
 
   /* Elevation & Glow */
   --gm-glow-gold: 0 0 18px rgba(255, 206, 72, 0.36);
@@ -59,7 +55,7 @@
     --gm-tile: 184px;
     --gm-bar: 62px;
     --gm-space: 29px;
-    --gm-hero: clamp(332px, 100svh - 361px, 445px);
+    --gm-hero: clamp(220px, 32svh, 280px);
   }
 }
 
@@ -72,7 +68,7 @@
 @media (max-width: 1024px) {
   :root {
     --gm-max: calc(100% - 48px);
-    --gm-hero: clamp(350px, 46svh, 430px);
+    --gm-hero: clamp(236px, 34svh, 300px);
     --gm-dock: 82px;
   }
 }
@@ -83,7 +79,7 @@
     --gm-dock: 70px;
     --gm-bar: 101px;
     --gm-tile: 185px;
-    --gm-hero: clamp(356px, 100svh - 385px - var(--gm-safe), 456px);
+    --gm-hero: clamp(228px, 34svh, 284px);
   }
 }
 

@@ -7,7 +7,8 @@ import React, {
   useState,
 } from "react";
 
-export const ALL_CITIES = "Все города";
+export const ALL_CITIES = "Вся страна";
+const LEGACY_ALL_CITIES = "Все города";
 const STORAGE_KEY = "football_city";
 
 interface CityFilterContextValue {
@@ -19,10 +20,17 @@ interface CityFilterContextValue {
 
 const CityFilterContext = createContext<CityFilterContextValue | null>(null);
 
+function normalizeCityValue(raw: string | null | undefined): string {
+  const trimmed = typeof raw === "string" ? raw.trim() : "";
+  if (!trimmed || trimmed === ALL_CITIES || trimmed === LEGACY_ALL_CITIES) {
+    return ALL_CITIES;
+  }
+  return trimmed;
+}
+
 function readStoredCity(): string {
   try {
-    const saved = localStorage.getItem(STORAGE_KEY)?.trim();
-    return saved || ALL_CITIES;
+    return normalizeCityValue(localStorage.getItem(STORAGE_KEY));
   } catch {
     return ALL_CITIES;
   }
@@ -33,7 +41,7 @@ export function CityFilterProvider({ children }: { children: React.ReactNode }) 
   const [availableCities, setAvailableCities] = useState<string[]>([]);
 
   const setSelectedCity = useCallback((city: string) => {
-    const normalized = city.trim() || ALL_CITIES;
+    const normalized = normalizeCityValue(city);
     setSelectedCityState(normalized);
     try {
       localStorage.setItem(STORAGE_KEY, normalized);
@@ -48,7 +56,12 @@ export function CityFilterProvider({ children }: { children: React.ReactNode }) 
       let changed = false;
       for (const raw of cities) {
         const city = typeof raw === "string" ? raw.trim() : "";
-        if (city && city !== ALL_CITIES && !next.has(city)) {
+        if (
+          city &&
+          city !== ALL_CITIES &&
+          city !== LEGACY_ALL_CITIES &&
+          !next.has(city)
+        ) {
           next.add(city);
           changed = true;
         }

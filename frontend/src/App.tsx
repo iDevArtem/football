@@ -2,7 +2,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   BrowserRouter,
-  Link,
   Navigate,
   Outlet,
   Route,
@@ -12,20 +11,12 @@ import {
   useParams,
   useSearchParams,
 } from "react-router-dom";
-import { Send, Shield } from "lucide-react";
+import { Shield } from "lucide-react";
 import { CabinetLayout } from "./components/CabinetLayout";
 import { CreateGameModal } from "./components/CreateGameModal";
 import { GameBottomNavigation } from "./components/home/GameBottomNavigation";
-import {
-  HERO_VIEWS,
-  readStoredHeroVariant,
-  saveHeroVariant,
-  type HeroVariant,
-} from "./components/home/homeUtils";
 import { EmptyState } from "./components/ui/EmptyState";
-import { ModalSheet } from "./components/ui/ModalSheet";
 import { ToastProvider } from "./components/ui/ToastContext";
-import { useAppConfig } from "./hooks/useAppConfig";
 import { AuthProvider, useAuth } from "./hooks/useAuth";
 import { CityFilterProvider } from "./hooks/useCityFilter";
 import { useTelegram } from "./hooks/useTelegram";
@@ -46,10 +37,6 @@ import { RegisterPage } from "./pages/RegisterPage";
 import { ResetPasswordPage } from "./pages/ResetPasswordPage";
 import { VerifyEmailPage } from "./pages/VerifyEmailPage";
 import { VotesPreviewPage } from "./pages/VotesPreviewPage";
-
-const IS_DEV = Boolean(
-  (import.meta as unknown as { env?: { DEV?: boolean } }).env?.DEV
-);
 
 function parseQueryDeepLink(search: string): {
   gameId: string | null;
@@ -114,20 +101,10 @@ function PublicLayout() {
   );
 }
 
-function HomeRoute({
-  heroVariant,
-  onSelectVariant,
-  onCreateGame,
-}: {
-  heroVariant: HeroVariant;
-  onSelectVariant: (variant: HeroVariant) => void;
-  onCreateGame: () => void;
-}) {
+function HomeRoute({ onCreateGame }: { onCreateGame: () => void }) {
   const navigate = useNavigate();
   return (
     <HomePage
-      heroVariant={heroVariant}
-      onSelectVariant={onSelectVariant}
       onCreateGame={onCreateGame}
       onGoToCabinet={(gameId) => {
         if (gameId) {
@@ -226,26 +203,13 @@ function RequireCabinetAuth() {
 
 function AppShell() {
   const { user } = useAuth();
-  const { bot_username } = useAppConfig();
   const { isTma, startParam } = useTelegram();
   const location = useLocation();
   const navigate = useNavigate();
   const handledStartParamRef = useRef<string | null>(null);
   const tmaInitialRedirectDoneRef = useRef(false);
 
-  const [heroVariant, setHeroVariant] = useState<HeroVariant>(
-    readStoredHeroVariant
-  );
   const [createOpen, setCreateOpen] = useState(false);
-  const [devScreensOpen, setDevScreensOpen] = useState(false);
-
-  const handleSelectVariant = useCallback((variant: HeroVariant) => {
-    setHeroVariant(variant);
-    saveHeroVariant(variant);
-    if (window.scrollY > 0) {
-      window.scrollTo({ top: 0, behavior: "auto" });
-    }
-  }, []);
 
   const handleCreateGame = useCallback(() => {
     if (user) {
@@ -305,23 +269,13 @@ function AppShell() {
     }
   }, [isTma, location.pathname, navigate]);
 
-  const cleanBotUsername = (bot_username || "mini_football_robot")
-    .trim()
-    .replace(/^@+/, "");
-
   return (
     <>
       <Routes>
         {/* Home Route */}
         <Route
           path="/"
-          element={
-            <HomeRoute
-              heroVariant={heroVariant}
-              onSelectVariant={handleSelectVariant}
-              onCreateGame={handleCreateGame}
-            />
-          }
+          element={<HomeRoute onCreateGame={handleCreateGame} />}
         />
 
         {/* Public & Auth Routes */}
@@ -354,76 +308,13 @@ function AppShell() {
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
 
-      <GameBottomNavigation
-        user={user}
-        botUsername={bot_username}
-        activeVariant={heroVariant}
-        onCreateGame={handleCreateGame}
-        onOpenDevScreens={IS_DEV ? () => setDevScreensOpen(true) : undefined}
-      />
+      <GameBottomNavigation user={user} onCreateGame={handleCreateGame} />
 
       <CreateGameModal
         isOpen={createOpen}
         onClose={() => setCreateOpen(false)}
         onCreated={(gameId) => navigate(`/cabinet/games/${gameId}`)}
       />
-
-      {IS_DEV ? (
-        <ModalSheet
-          open={devScreensOpen}
-          onClose={() => setDevScreensOpen(false)}
-          title="Экраны (Dev)"
-        >
-          <p className="muted">
-            Переключение вариантов главного баннера и быстрый переход по разделам.
-          </p>
-          <div className="stack">
-            {HERO_VIEWS.map((view) => (
-              <button
-                key={view.id}
-                type="button"
-                className={`btn ${heroVariant === view.id ? "active" : "secondary"}`}
-                onClick={() => {
-                  handleSelectVariant(view.id);
-                  setDevScreensOpen(false);
-                  if (location.pathname !== "/") {
-                    navigate("/");
-                  }
-                }}
-              >
-                <span>
-                  0{view.id} · {view.label}
-                </span>
-              </button>
-            ))}
-          </div>
-          <div className="stack">
-            <Link
-              to="/clubs"
-              className="btn secondary"
-              onClick={() => setDevScreensOpen(false)}
-            >
-              Каталог клубов
-            </Link>
-            <Link
-              to="/cabinet"
-              className="btn secondary"
-              onClick={() => setDevScreensOpen(false)}
-            >
-              Личный кабинет
-            </Link>
-            <a
-              href={`https://t.me/${cleanBotUsername}`}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="btn secondary"
-            >
-              <Send size={17} strokeWidth={1.85} className="i" aria-hidden="true" />
-              <span>Открыть Telegram-бот</span>
-            </a>
-          </div>
-        </ModalSheet>
-      ) : null}
     </>
   );
 }
