@@ -31,6 +31,7 @@ import { MyClubsPage } from "./pages/MyClubsPage";
 import { MyProfilePage } from "./pages/MyProfilePage";
 import { PitchPreviewPage } from "./pages/PitchPreviewPage";
 import { PlayerProfilePage } from "./pages/PlayerProfilePage";
+import { ProfileEditPage } from "./pages/ProfileEditPage";
 import { PublicClubDetailPage } from "./pages/PublicClubDetailPage";
 import { PublicClubsPage } from "./pages/PublicClubsPage";
 import { RegisterPage } from "./pages/RegisterPage";
@@ -88,6 +89,7 @@ function resolvePageTitle(pathname: string): string {
   if (pathname === "/cabinet/games/pitch") return "Расстановка";
   if (pathname.startsWith("/cabinet/games")) return "Матч";
   if (pathname.startsWith("/cabinet/players/")) return "Карточка игрока";
+  if (pathname === "/cabinet/profile/edit") return "Изменить профиль";
   if (pathname === "/cabinet/profile/votes") return "Голосование";
   if (pathname.startsWith("/cabinet/profile")) return "Профиль";
   return "Матчи";
@@ -314,6 +316,16 @@ function AppShell() {
           element={
             <RequireAuth>
               <CreateGamePage />
+            </RequireAuth>
+          }
+        />
+
+        {/* Dedicated Full-Screen Profile Edit Route */}
+        <Route
+          path="/cabinet/profile/edit"
+          element={
+            <RequireAuth>
+              <ProfileEditPage />
             </RequireAuth>
           }
         />

@@ -28,7 +28,6 @@ import { ApiError, apiRequest } from "../api/client";
 import { CoachCard } from "../components/CoachCard";
 import { EmailVerifyTrigger } from "../components/EmailVerifyTrigger";
 import { PlayerShieldCard } from "../components/PlayerShieldCard";
-import { ProfileEditorModal } from "../components/ProfileEditorModal";
 import { TacticalPitchSvg } from "../components/TacticalPitchSvg";
 import { PlayerRatingTeaser } from "../components/teasers/PlayerRatingTeaser";
 import {
@@ -39,10 +38,8 @@ import {
   RoleBadge,
 } from "../components/ui/Badges";
 import { ClubCrest } from "../components/ui/ClubCrest";
-import { ImageUploadField } from "../components/ui/ImageUploadField";
 import { isStandalonePwa, openTelegramLink } from "../utils/pwa";
 import { ModalSheet } from "../components/ui/ModalSheet";
-import { PlayerAvatar } from "../components/ui/PlayerAvatar";
 import { useToast } from "../components/ui/ToastContext";
 import { useAppConfig } from "../hooks/useAppConfig";
 import { useAuth } from "../hooks/useAuth";
@@ -51,15 +48,12 @@ import { useTelegram } from "../hooks/useTelegram";
 import type {
   ClubSummary,
   GameSummary,
-  PositionCode,
-  PreferredFoot,
   User,
 } from "../types/domain";
 import { formatAuthError } from "../utils/authErrors";
 import { copyToClipboard } from "../utils/clipboard";
 
 type ProfileTab = "player" | "coach" | "account" | "personal" | "rating";
-type EditModalMode = "edit" | "position" | null;
 type UnlinkProvider = "telegram" | "google" | "email" | null;
 
 const USERNAME_RE = /^[a-z0-9][a-z0-9_.-]{1,30}[a-z0-9]$/i;
@@ -81,16 +75,6 @@ function isProfileTab(value: string | null): value is ProfileTab {
     value === "rating"
   );
 }
-
-const ALL_POSITIONS: PositionCode[] = ["GK", "DEF", "MID", "FWD"];
-
-const FOOT_OPTIONS: ReadonlyArray<{ value: PreferredFoot | ""; label: string }> =
-  [
-    { value: "", label: "Не указана" },
-    { value: "right", label: "Правая" },
-    { value: "left", label: "Левая" },
-    { value: "both", label: "Обе" },
-  ];
 
 function formatCardInput(raw: string): string {
   const digits = raw.replace(/\D/g, "").slice(0, 19);
@@ -139,24 +123,6 @@ export function MyProfilePage() {
   };
   const [myProfile, setMyProfile] = useState<User | null>(user);
   const [clubs, setClubs] = useState<ClubSummary[]>([]);
-
-  // Player Edit Modal state
-  const [editModalMode, setEditModalMode] = useState<EditModalMode>(null);
-  const [editDisplayName, setEditDisplayName] = useState("");
-  const [editCity, setEditCity] = useState("");
-  const [editBio, setEditBio] = useState("");
-  const [editAvatarUrl, setEditAvatarUrl] = useState("");
-  const [editPrimaryPosition, setEditPrimaryPosition] = useState<
-    PositionCode | ""
-  >("");
-  const [editSecondaryPositions, setEditSecondaryPositions] = useState<
-    PositionCode[]
-  >([]);
-  const [editPreferredFoot, setEditPreferredFoot] = useState<
-    PreferredFoot | ""
-  >("");
-  const [editError, setEditError] = useState<string | null>(null);
-  const [savingEdit, setSavingEdit] = useState(false);
 
   // Coach Tab state
   const [coachSpecialization, setCoachSpecialization] = useState("");
@@ -547,98 +513,6 @@ export function MyProfilePage() {
         profile.coach_profile?.experience_years !== undefined) ||
       profile.coach_profile?.bio
   );
-
-  // Handlers: Player edit modal
-  const openProfileModal = (mode: Exclude<EditModalMode, null>) => {
-    const curPrimary = profile.player_profile?.primary_position || "";
-    setEditDisplayName(profile.display_name || displayName);
-    setEditCity(profile.city || "");
-    setEditBio(profile.bio || "");
-    setEditAvatarUrl(profile.avatar_url || "");
-    setEditPrimaryPosition(curPrimary);
-    setEditSecondaryPositions(
-      (profile.player_profile?.secondary_positions || [])
-        .filter((p) => p !== curPrimary)
-        .slice(0, 3)
-    );
-    setEditPreferredFoot(profile.player_profile?.preferred_foot || "");
-    setEditError(null);
-    setEditModalMode(mode);
-  };
-
-  const handleSelectEditPrimary = (pos: PositionCode | "") => {
-    setEditPrimaryPosition(pos);
-    if (pos) {
-      setEditSecondaryPositions((prev) => prev.filter((item) => item !== pos));
-    }
-  };
-
-  const handleToggleEditSecondary = (pos: PositionCode) => {
-    if (pos === editPrimaryPosition) return;
-    setEditSecondaryPositions((prev) => {
-      if (prev.includes(pos)) {
-        return prev.filter((item) => item !== pos);
-      }
-      if (prev.length >= 3) {
-        return prev;
-      }
-      return [...prev, pos];
-    });
-  };
-
-  const handleSaveProfileModal = async (e: FormEvent) => {
-    e.preventDefault();
-    setEditError(null);
-
-    if (editModalMode === "edit" && !editDisplayName.trim()) {
-      setEditError("Введите имя игрока");
-      toast("Введите имя игрока");
-      return;
-    }
-
-    if (editModalMode === "position" && !editPrimaryPosition) {
-      setEditError("Выберите основную позицию");
-      toast("Выберите основную позицию");
-      return;
-    }
-
-    const payload: Record<string, unknown> = {
-      player_profile: {
-        primary_position: editPrimaryPosition || null,
-        secondary_positions: editSecondaryPositions
-          .filter((p) => p !== editPrimaryPosition)
-          .slice(0, 3),
-        preferred_foot: editPreferredFoot || null,
-      },
-    };
-
-    if (editModalMode === "edit") {
-      payload.display_name = editDisplayName.trim();
-      payload.city = editCity.trim() || null;
-      payload.bio = editBio.trim() || null;
-      payload.avatar_url = editAvatarUrl.trim() || null;
-    }
-
-    setSavingEdit(true);
-    try {
-      const updated = await apiRequest<User>("/users/me/profile", {
-        method: "PATCH",
-        body: JSON.stringify(payload),
-      });
-      applyProfileToForms(updated);
-      await refreshUser();
-      hapticNotification("success");
-      setEditModalMode(null);
-      toast("Профиль сохранён");
-    } catch (err: unknown) {
-      hapticNotification("error");
-      const msg = getErrorMessage(err, "Не удалось сохранить профиль");
-      setEditError(msg);
-      toast(msg);
-    } finally {
-      setSavingEdit(false);
-    }
-  };
 
   // Handlers: Coach tab
   const parsedCoachYearsLive = (() => {
@@ -1195,7 +1069,7 @@ export function MyProfilePage() {
               <button
                 type="button"
                 className="pl-skew-btn is-gold"
-                onClick={() => openProfileModal("edit")}
+                onClick={() => navigate("/cabinet/profile/edit")}
               >
                 <span>
                   <Pencil size={15} strokeWidth={2.2} aria-hidden="true" />
@@ -1230,7 +1104,7 @@ export function MyProfilePage() {
                         type="button"
                         className="btn secondary"
                         style={{ padding: "5px 10px", minHeight: 32, fontSize: 12 }}
-                        onClick={() => openProfileModal("position")}
+                        onClick={() => navigate("/cabinet/profile/edit#position")}
                       >
                         <Plus size={14} strokeWidth={2} className="i" aria-hidden="true" />
                         Амплуа
@@ -2047,40 +1921,6 @@ export function MyProfilePage() {
           primaryClubRoles={primaryClubRoles}
         />
       ) : null}
-
-      {/* Game-Styled Edit Player / Position Modal */}
-      <ProfileEditorModal
-        mode={editModalMode}
-        saving={savingEdit}
-        error={editError}
-        fallbackDisplayName={displayName}
-        displayName={editDisplayName}
-        city={editCity}
-        bio={editBio}
-        avatarUrl={editAvatarUrl}
-        primaryPosition={editPrimaryPosition}
-        secondaryPositions={editSecondaryPositions}
-        preferredFoot={editPreferredFoot}
-        club={
-          primaryClub
-            ? {
-                id: primaryClub.id,
-                name: primaryClub.name,
-                logoUrl: primaryClub.logo_url,
-              }
-            : null
-        }
-        roles={primaryClubRoles}
-        onDisplayNameChange={setEditDisplayName}
-        onCityChange={setEditCity}
-        onBioChange={setEditBio}
-        onAvatarUrlChange={setEditAvatarUrl}
-        onPrimaryPositionChange={handleSelectEditPrimary}
-        onToggleSecondaryPosition={handleToggleEditSecondary}
-        onPreferredFootChange={setEditPreferredFoot}
-        onSubmit={handleSaveProfileModal}
-        onClose={() => setEditModalMode(null)}
-      />
 
       {/* Remove Coach Block Confirm Modal */}
       <ModalSheet

@@ -2,7 +2,7 @@ import { useContext, useState, type ChangeEvent, type ReactNode } from "react";
 import { resolveMediaUrl, uploadMedia } from "../../api/client";
 import { ToastContext } from "./ToastContext";
 
-const ALLOWED_MIME_TYPES = new Set([
+export const ALLOWED_MIME_TYPES = new Set([
   "image/png",
   "image/jpeg",
   "image/webp",
@@ -45,7 +45,7 @@ function canvasToBlob(
   });
 }
 
-async function resizeAndCompressImage(file: File): Promise<Blob> {
+export async function resizeAndCompressImage(file: File): Promise<Blob> {
   const img = await loadImageFromFile(file);
   const srcWidth = img.naturalWidth || img.width;
   const srcHeight = img.naturalHeight || img.height;
