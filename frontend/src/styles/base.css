@@ -514,8 +514,7 @@ small {
 
 .cab {
   display: grid;
-  grid-template-columns: 230px minmax(0, 1fr);
-  gap: 28px;
+  grid-template-columns: minmax(0, 1fr);
 }
 
 .cab main {
