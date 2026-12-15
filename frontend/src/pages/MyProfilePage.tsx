@@ -1,9 +1,13 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import {
+  ArrowLeft,
+  Award,
   Check,
+  ChevronRight,
   ClipboardList,
   Copy,
+  Crown,
   ExternalLink,
   Footprints,
   Globe,
@@ -16,7 +20,9 @@ import {
   RefreshCw,
   Search,
   Send,
+  Settings,
   Trash2,
+  Trophy,
 } from "lucide-react";
 import { ApiError, apiRequest } from "../api/client";
 import { CoachCard } from "../components/CoachCard";
@@ -1098,193 +1104,321 @@ export function MyProfilePage() {
     locTitle.trim() || locAddress.trim() || locLat.trim() || locLng.trim()
   );
 
+  const isSubSettingsTab =
+    activeTab === "coach" ||
+    activeTab === "account" ||
+    activeTab === "personal" ||
+    activeTab === "rating";
+
   return (
-    <div className="stack pl-page">
-      <div className="row between wrap">
-        <h1>{activeTab === "rating" ? "Рейтинг игрока" : "Мой профиль"}</h1>
-        <div className="row" style={{ gap: 8 }}>
-          <EmailVerifyTrigger />
-          {activeTab === "player" ? (
+    <div className="stack pl-page pl-arena">
+      {isSubSettingsTab ? (
+        <>
+          <div className="pl-subview-bar">
             <button
               type="button"
               className="btn secondary"
-              onClick={() => openProfileModal("edit")}
+              onClick={() => handleSelectTab("player")}
             >
-              <Pencil
-                size={17}
-                strokeWidth={1.85}
-                className="i"
-                aria-hidden="true"
-              />
-              Редактировать
+              <ArrowLeft size={16} strokeWidth={2} className="i" aria-hidden="true" />
+              <span>В профиль</span>
             </button>
-          ) : null}
-        </div>
-      </div>
-
-      <nav className="tabs" aria-label="Разделы профиля">
-        {PROFILE_TABS.map((tab) => (
-          <button
-            key={tab.key}
-            type="button"
-            className={`btn ${activeTab === tab.key ? "active" : "ghost"}`}
-            onClick={() => handleSelectTab(tab.key)}
-          >
-            {tab.label}
-            {tab.key === "account" && hasUnverifiedEmail ? (
-              <span className="verifyDotInline" aria-hidden="true" />
-            ) : null}
-          </button>
-        ))}
-      </nav>
-
-      {activeTab === "player" ? (
-        <div className="pl-layout">
-          <div className="pl-left">
-            <PlayerShieldCard
-              name={displayName}
-              avatarUrl={profile.avatar_url}
-              primaryPosition={primaryPosition}
-              secondaryPositions={secondaryPositions}
-              preferredFoot={foot}
-              city={profile.city}
-              club={
-                primaryClub
-                  ? {
-                      id: primaryClub.id,
-                      name: primaryClub.name,
-                      logoUrl: primaryClub.logo_url,
-                    }
-                  : null
-              }
-              roles={primaryClubRoles}
-            />
+            <EmailVerifyTrigger />
           </div>
 
-          <section className="stack pl-overview">
-            <div className="panel stack">
-              <div className="row between wrap">
-                <h2>На поле</h2>
-                {!primaryPosition ? (
-                  <button
-                    type="button"
-                    className="btn secondary"
-                    onClick={() => openProfileModal("position")}
-                  >
-                    <Plus
-                      size={17}
-                      strokeWidth={1.85}
-                      className="i"
-                      aria-hidden="true"
-                    />
-                    Выбрать амплуа
-                  </button>
+          <div className="pl-sec-div">
+            <span className="pl-slashes">//</span>
+            <h2>
+              {activeTab === "coach"
+                ? "ПРОФИЛЬ ТРЕНЕРА"
+                : activeTab === "account"
+                  ? "ДОСТУП И УВЕДОМЛЕНИЯ"
+                  : activeTab === "personal"
+                    ? "РЕКВИЗИТЫ И ПОЛЕ"
+                    : "РЕЙТИНГ ИГРОКА"}
+            </h2>
+            <i aria-hidden="true" />
+          </div>
+
+          <nav className="tabs" aria-label="Дополнительные разделы профиля">
+            {PROFILE_TABS.filter((t) => t.key !== "player").map((tab) => (
+              <button
+                key={tab.key}
+                type="button"
+                className={`btn ${activeTab === tab.key ? "active" : "ghost"}`}
+                onClick={() => handleSelectTab(tab.key)}
+              >
+                {tab.label}
+                {tab.key === "account" && hasUnverifiedEmail ? (
+                  <span className="verifyDotInline" aria-hidden="true" />
                 ) : null}
+              </button>
+            ))}
+          </nav>
+        </>
+      ) : (
+        <div className="pl-arena-grid">
+          <div className="pl-arena-left">
+            <section className="pl-hero-stage" aria-label="Карточка профиля">
+              <div className="pl-arena-topbar">
+                <span aria-hidden="true" />
+                <h1 className="pl-arena-title">
+                  <span className="pl-slashes">//</span>
+                  <span>МОЙ</span>
+                  <em>ПРОФИЛЬ</em>
+                </h1>
+                <EmailVerifyTrigger />
               </div>
 
-              <div className="pl-field-info">
-                <TacticalPitchSvg
-                  primaryPosition={primaryPosition}
-                  secondaryPositions={secondaryPositions}
-                />
-                <dl>
-                  <dt>Основная позиция</dt>
-                  <dd>
-                    {primaryPosition ? (
-                      <>
-                        <PositionBadge code={primaryPosition} />{" "}
-                        <span>{POSITION_LABELS[primaryPosition]}</span>
-                      </>
-                    ) : (
-                      "Не указана"
-                    )}
-                  </dd>
-                  <dt>Другие позиции</dt>
-                  <dd>
-                    {secondaryPositions.length > 0
-                      ? secondaryPositions.map((pos) => (
-                          <PositionBadge key={pos} code={pos} />
-                        ))
-                      : "Не указаны"}
-                  </dd>
-                  <dt>Рабочая нога</dt>
-                  <dd>
-                    <Footprints
-                      size={18}
-                      strokeWidth={1.85}
-                      className="i"
-                      aria-hidden="true"
-                    />{" "}
-                    {foot ? FOOT_LABELS[foot] || foot : "Не указана"}
-                  </dd>
-                </dl>
-              </div>
+              <PlayerShieldCard
+                name={displayName}
+                avatarUrl={profile.avatar_url}
+                primaryPosition={primaryPosition}
+                secondaryPositions={secondaryPositions}
+                preferredFoot={foot}
+                city={profile.city}
+                club={
+                  primaryClub
+                    ? {
+                        id: primaryClub.id,
+                        name: primaryClub.name,
+                        logoUrl: primaryClub.logo_url,
+                      }
+                    : null
+                }
+                roles={primaryClubRoles}
+              />
+            </section>
 
-              <div className="pl-bio">
-                <h3>О себе</h3>
-                <p className="pl-text">
-                  {profile.bio?.trim() || "Пока нет описания."}
-                </p>
-              </div>
+            <div className="pl-arena-actions">
+              <button
+                type="button"
+                className="pl-skew-btn is-gold"
+                onClick={() => openProfileModal("edit")}
+              >
+                <span>
+                  <Pencil size={15} strokeWidth={2.2} aria-hidden="true" />
+                  <span>РЕДАКТИРОВАТЬ</span>
+                </span>
+              </button>
+
+              <button
+                type="button"
+                className="pl-skew-btn is-dark"
+                onClick={() => handleSelectTab("account")}
+              >
+                <span>
+                  <Settings size={17} strokeWidth={2} aria-hidden="true" />
+                  <span>Доступ и уведомления</span>
+                  {hasUnverifiedEmail ? (
+                    <span className="verifyDotInline" aria-hidden="true" />
+                  ) : null}
+                </span>
+              </button>
             </div>
+          </div>
 
-            <CoachCard
-              specialization={profile.coach_profile?.specialization}
-              experienceYears={profile.coach_profile?.experience_years}
-              bio={profile.coach_profile?.bio}
-            />
-
-            <div className="panel stack">
-              <h2>Мои клубы</h2>
-              {activeClubs.length > 0 ? (
-                activeClubs.map((club) => {
-                  const roles = club.my_roles?.length
-                    ? club.my_roles
-                    : club.roles || [];
-                  return (
-                    <Link
-                      key={club.id}
-                      to={`/cabinet/clubs/${club.id}`}
-                      className="pl-club"
-                    >
-                      <ClubCrest
-                        clubId={club.id}
-                        name={club.name}
-                        logoUrl={club.logo_url}
-                        size={45}
-                      />
-                      <span>
-                        <b>{club.name}</b>
-                        <span>{club.city?.trim() || "Город не указан"}</span>
-                      </span>
-                      <span className="row wrap pl-clubroles">
-                        {roles.map((role) => (
-                          <RoleBadge key={role} role={role} />
-                        ))}
-                      </span>
-                    </Link>
-                  );
-                })
-              ) : (
-                <>
-                  <p className="muted">Вы ещё не состоите в клубе.</p>
-                  <div>
-                    <Link to="/clubs" className="btn secondary">
-                      <Search
-                        size={17}
-                        strokeWidth={1.85}
-                        className="i"
-                        aria-hidden="true"
-                      />
-                      Найти клуб
-                    </Link>
+          <div className="pl-arena-right">
+            <section className="pl-pitch-block" aria-label="На поле">
+                  <div className="pl-sec-div">
+                    <span className="pl-slashes">//</span>
+                    <h2>НА ПОЛЕ</h2>
+                    <i aria-hidden="true" />
+                    {!primaryPosition ? (
+                      <button
+                        type="button"
+                        className="btn secondary"
+                        style={{ padding: "5px 10px", minHeight: 32, fontSize: 12 }}
+                        onClick={() => openProfileModal("position")}
+                      >
+                        <Plus size={14} strokeWidth={2} className="i" aria-hidden="true" />
+                        Амплуа
+                      </button>
+                    ) : null}
                   </div>
-                </>
-              )}
-            </div>
-          </section>
+
+                  <div className="pl-pitch-row">
+                    <TacticalPitchSvg
+                      primaryPosition={primaryPosition}
+                      secondaryPositions={secondaryPositions}
+                    />
+                    <dl className="pl-stats-dl">
+                      <div className="pl-stat-item">
+                        <dt>Основная позиция</dt>
+                        <dd>
+                          {primaryPosition ? (
+                            <>
+                              <span className="pl-pos-chip is-primary">
+                                <span>{primaryPosition}</span>
+                              </span>
+                              <span>{POSITION_LABELS[primaryPosition]}</span>
+                            </>
+                          ) : (
+                            <span className="muted">Не указана</span>
+                          )}
+                        </dd>
+                      </div>
+
+                      <div className="pl-stat-item">
+                        <dt>Другие позиции</dt>
+                        <dd>
+                          {secondaryPositions.length > 0 ? (
+                            secondaryPositions.map((pos) => (
+                              <span key={pos} className="row" style={{ gap: 6 }}>
+                                <span className="pl-pos-chip is-secondary">
+                                  <span>{pos}</span>
+                                </span>
+                                {secondaryPositions.length === 1 ? (
+                                  <span>{POSITION_LABELS[pos]}</span>
+                                ) : null}
+                              </span>
+                            ))
+                          ) : (
+                            <span className="muted">Не указаны</span>
+                          )}
+                        </dd>
+                      </div>
+
+                      <div className="pl-stat-item">
+                        <dt>Рабочая нога</dt>
+                        <dd>
+                          <Footprints
+                            size={16}
+                            strokeWidth={2}
+                            className="i"
+                            aria-hidden="true"
+                          />
+                          <span>
+                            {foot ? FOOT_LABELS[foot] || foot : "Не указана"}
+                          </span>
+                        </dd>
+                      </div>
+                    </dl>
+                  </div>
+
+                  <div className="pl-bio-line">
+                    <span className="pl-bio-key">О себе</span>
+                    <span className="pl-bio-sep" aria-hidden="true">
+                      |
+                    </span>
+                    <span className="pl-bio-val">
+                      {profile.bio?.trim() || "Пока нет описания."}
+                    </span>
+                  </div>
+                </section>
+
+                <CoachCard
+                  specialization={profile.coach_profile?.specialization}
+                  experienceYears={profile.coach_profile?.experience_years}
+                  bio={profile.coach_profile?.bio}
+                />
+
+                <section className="pl-clubs-list" aria-label="Мои клубы">
+                  <div className="pl-sec-div">
+                    <span className="pl-slashes">//</span>
+                    <h2>МОИ КЛУБЫ</h2>
+                    <i aria-hidden="true" />
+                  </div>
+
+                  {activeClubs.length > 0 ? (
+                    activeClubs.map((club) => {
+                      const roles = club.my_roles?.length
+                        ? club.my_roles
+                        : club.roles || [];
+                      return (
+                        <Link
+                          key={club.id}
+                          to={`/cabinet/clubs/${club.id}`}
+                          className="pl-club-card"
+                        >
+                          <ClubCrest
+                            clubId={club.id}
+                            name={club.name}
+                            logoUrl={club.logo_url}
+                            size={40}
+                          />
+                          <span className="pl-club-meta">
+                            <b>{club.name}</b>
+                            <span>{club.city?.trim() || "Город не указан"}</span>
+                          </span>
+                          <span className="pl-club-right">
+                            {roles.map((role) =>
+                              role === "owner" ? (
+                                <span key={role} className="pl-role-pill is-owner">
+                                  <Crown size={11} strokeWidth={2.2} aria-hidden="true" />
+                                  <span>Владелец</span>
+                                </span>
+                              ) : role === "player" ? (
+                                <span key={role} className="pl-role-pill is-player">
+                                  <span>Игрок</span>
+                                </span>
+                              ) : (
+                                <RoleBadge key={role} role={role} />
+                              )
+                            )}
+                            <ChevronRight
+                              size={18}
+                              strokeWidth={2.2}
+                              className="pl-club-chevron"
+                              aria-hidden="true"
+                            />
+                          </span>
+                        </Link>
+                      );
+                    })
+                  ) : (
+                    <div className="row between wrap" style={{ gap: 10 }}>
+                      <p className="muted" style={{ margin: 0 }}>
+                        Вы ещё не состоите в клубе.
+                      </p>
+                      <Link to="/clubs" className="btn secondary">
+                        <Search
+                          size={16}
+                          strokeWidth={1.85}
+                          className="i"
+                          aria-hidden="true"
+                        />
+                        Найти клуб
+                      </Link>
+                    </div>
+                  )}
+
+                  <div className="pl-more-links">
+                    <button
+                      type="button"
+                      className="pl-more-row"
+                      onClick={() => handleSelectTab("coach")}
+                    >
+                      <span className="row" style={{ gap: 6 }}>
+                        <Award size={14} strokeWidth={2} aria-hidden="true" />
+                        <span>Тренер</span>
+                      </span>
+                      <ChevronRight size={16} strokeWidth={2.2} aria-hidden="true" />
+                    </button>
+                    <button
+                      type="button"
+                      className="pl-more-row"
+                      onClick={() => handleSelectTab("personal")}
+                    >
+                      <span>Реквизиты и поле</span>
+                      <ChevronRight size={16} strokeWidth={2.2} aria-hidden="true" />
+                    </button>
+                    <button
+                      type="button"
+                      className="pl-more-row"
+                      onClick={() => handleSelectTab("rating")}
+                    >
+                      <span className="row" style={{ gap: 6 }}>
+                        <Trophy size={14} strokeWidth={2} aria-hidden="true" />
+                        <span>Рейтинг · Этап 2</span>
+                      </span>
+                      <ChevronRight size={16} strokeWidth={2.2} aria-hidden="true" />
+                    </button>
+                  </div>
+                </section>
+          </div>
         </div>
-      ) : null}
+      )}
 
       {activeTab === "coach" ? (
         <div className="pl-split">

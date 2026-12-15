@@ -3,6 +3,8 @@ import { Link, useNavigate, useParams } from "react-router-dom";
 import {
   AlertCircle,
   ArrowLeft,
+  ChevronRight,
+  Crown,
   Footprints,
   LockKeyhole,
   Pencil,
@@ -19,7 +21,6 @@ import { TacticalPitchSvg } from "../components/TacticalPitchSvg";
 import {
   FOOT_LABELS,
   POSITION_LABELS,
-  PositionBadge,
   RoleBadge,
 } from "../components/ui/Badges";
 import { ClubCrest } from "../components/ui/ClubCrest";
@@ -206,109 +207,136 @@ export function PlayerProfilePage() {
   const primaryClub = profile.shared_clubs[0] ?? null;
 
   return (
-    <div className="stack pl-page">
-      <div className="row between wrap">
-        <h1>Карточка игрока</h1>
-        {isMe ? (
-          <Link to="/cabinet/profile" className="btn secondary">
-            <Pencil
-              size={17}
-              strokeWidth={1.85}
-              className="i"
-              aria-hidden="true"
-            />
-            Редактировать
-          </Link>
-        ) : (
-          <button
-            type="button"
-            className="btn secondary"
-            onClick={() => navigate(-1)}
-          >
-            <ArrowLeft
-              size={17}
-              strokeWidth={1.85}
-              className="i"
-              aria-hidden="true"
-            />
-            Назад
-          </button>
-        )}
-      </div>
-
-      <div className="pl-layout">
-        <div className="pl-left">
-          <PlayerShieldCard
-            name={displayName}
-            avatarUrl={profile.avatar_url}
-            primaryPosition={primaryPosition}
-            secondaryPositions={secondaryPositions}
-            preferredFoot={foot}
-            city={profile.city}
-            club={
-              primaryClub
-                ? {
-                    id: primaryClub.id,
-                    name: primaryClub.name,
-                    logoUrl: primaryClub.logo_url,
-                  }
-                : null
-            }
-            roles={primaryClub?.roles}
-          />
-        </div>
-
-        <section className="stack pl-overview">
-          <div className="panel stack">
-            <div className="row between wrap">
-              <h2>На поле</h2>
+    <div className="stack pl-page pl-arena">
+      <div className="pl-arena-grid">
+        <div className="pl-arena-left">
+          <section className="pl-hero-stage" aria-label="Карточка игрока">
+            <div className="pl-arena-topbar">
+              <button
+                type="button"
+                className="pl-arena-back"
+                aria-label="Назад"
+                onClick={() => navigate(-1)}
+              >
+                <ArrowLeft size={18} strokeWidth={2.2} aria-hidden="true" />
+              </button>
+              <h1 className="pl-arena-title">
+                <span className="pl-slashes">//</span>
+                <span>ПРОФИЛЬ</span>
+                <em>ИГРОКА</em>
+              </h1>
+              <span aria-hidden="true" />
             </div>
 
-            <div className="pl-field-info">
+            <PlayerShieldCard
+              name={displayName}
+              avatarUrl={profile.avatar_url}
+              primaryPosition={primaryPosition}
+              secondaryPositions={secondaryPositions}
+              preferredFoot={foot}
+              city={profile.city}
+              club={
+                primaryClub
+                  ? {
+                      id: primaryClub.id,
+                      name: primaryClub.name,
+                      logoUrl: primaryClub.logo_url,
+                    }
+                  : null
+              }
+              roles={primaryClub?.roles}
+            />
+          </section>
+
+          {isMe ? (
+            <div className="pl-arena-actions" style={{ gridTemplateColumns: "1fr" }}>
+              <Link to="/cabinet/profile" className="pl-skew-btn is-gold">
+                <span>
+                  <Pencil size={15} strokeWidth={2.2} aria-hidden="true" />
+                  <span>РЕДАКТИРОВАТЬ</span>
+                </span>
+              </Link>
+            </div>
+          ) : null}
+        </div>
+
+        <div className="pl-arena-right">
+          <section className="pl-pitch-block" aria-label="На поле">
+            <div className="pl-sec-div">
+              <span className="pl-slashes">//</span>
+              <h2>НА ПОЛЕ</h2>
+              <i aria-hidden="true" />
+            </div>
+
+            <div className="pl-pitch-row">
               <TacticalPitchSvg
                 primaryPosition={primaryPosition}
                 secondaryPositions={secondaryPositions}
               />
-              <dl>
-                <dt>Основная позиция</dt>
-                <dd>
-                  {primaryPosition ? (
-                    <>
-                      <PositionBadge code={primaryPosition} />{" "}
-                      <span>{POSITION_LABELS[primaryPosition]}</span>
-                    </>
-                  ) : (
-                    "Не указана"
-                  )}
-                </dd>
-                <dt>Другие позиции</dt>
-                <dd>
-                  {secondaryPositions.length > 0
-                    ? secondaryPositions.map((pos) => (
-                        <PositionBadge key={pos} code={pos} />
+              <dl className="pl-stats-dl">
+                <div className="pl-stat-item">
+                  <dt>Основная позиция</dt>
+                  <dd>
+                    {primaryPosition ? (
+                      <>
+                        <span className="pl-pos-chip is-primary">
+                          <span>{primaryPosition}</span>
+                        </span>
+                        <span>{POSITION_LABELS[primaryPosition]}</span>
+                      </>
+                    ) : (
+                      <span className="muted">Не указана</span>
+                    )}
+                  </dd>
+                </div>
+
+                <div className="pl-stat-item">
+                  <dt>Другие позиции</dt>
+                  <dd>
+                    {secondaryPositions.length > 0 ? (
+                      secondaryPositions.map((pos) => (
+                        <span key={pos} className="row" style={{ gap: 6 }}>
+                          <span className="pl-pos-chip is-secondary">
+                            <span>{pos}</span>
+                          </span>
+                          {secondaryPositions.length === 1 ? (
+                            <span>{POSITION_LABELS[pos]}</span>
+                          ) : null}
+                        </span>
                       ))
-                    : "Не указаны"}
-                </dd>
-                <dt>Рабочая нога</dt>
-                <dd>
-                  <Footprints
-                    size={18}
-                    strokeWidth={1.85}
-                    className="i"
-                    aria-hidden="true"
-                  />{" "}
-                  {foot ? FOOT_LABELS[foot] || foot : "Не указана"}
-                </dd>
+                    ) : (
+                      <span className="muted">Не указаны</span>
+                    )}
+                  </dd>
+                </div>
+
+                <div className="pl-stat-item">
+                  <dt>Рабочая нога</dt>
+                  <dd>
+                    <Footprints
+                      size={16}
+                      strokeWidth={2}
+                      className="i"
+                      aria-hidden="true"
+                    />
+                    <span>
+                      {foot ? FOOT_LABELS[foot] || foot : "Не указана"}
+                    </span>
+                  </dd>
+                </div>
               </dl>
             </div>
 
-            <div className="pl-bio">
-              <h3>О себе</h3>
-              <p className="pl-text">
+            <div className="pl-bio-line">
+              <span className="pl-bio-key">О себе</span>
+              <span className="pl-bio-sep" aria-hidden="true">
+                |
+              </span>
+              <span className="pl-bio-val">
                 {profile.bio?.trim() || "Пока нет описания."}
-              </p>
+              </span>
             </div>
-          </div>
+          </section>
 
           <CoachCard
             specialization={coach?.specialization}
@@ -316,37 +344,61 @@ export function PlayerProfilePage() {
             bio={coach?.bio}
           />
 
-          <div className="panel stack">
-            <h2>Общие клубы</h2>
+          <section className="pl-clubs-list" aria-label="Общие клубы">
+            <div className="pl-sec-div">
+              <span className="pl-slashes">//</span>
+              <h2>ОБЩИЕ КЛУБЫ</h2>
+              <i aria-hidden="true" />
+            </div>
+
             {profile.shared_clubs.length > 0 ? (
               profile.shared_clubs.map((club) => (
                 <Link
                   key={club.id}
                   to={`/cabinet/clubs/${club.id}`}
-                  className="pl-club"
+                  className="pl-club-card"
                 >
                   <ClubCrest
                     clubId={club.id}
                     name={club.name}
                     logoUrl={club.logo_url}
-                    size={45}
+                    size={40}
                   />
-                  <span>
+                  <span className="pl-club-meta">
                     <b>{club.name}</b>
                     <span>{club.city?.trim() || "Город не указан"}</span>
                   </span>
-                  <span className="row wrap pl-clubroles">
-                    {(club.roles || []).map((role) => (
-                      <RoleBadge key={role} role={role} />
-                    ))}
+                  <span className="pl-club-right">
+                    {(club.roles || []).map((role) =>
+                      role === "owner" ? (
+                        <span key={role} className="pl-role-pill is-owner">
+                          <Crown size={11} strokeWidth={2.2} aria-hidden="true" />
+                          <span>Владелец</span>
+                        </span>
+                      ) : role === "player" ? (
+                        <span key={role} className="pl-role-pill is-player">
+                          <span>Игрок</span>
+                        </span>
+                      ) : (
+                        <RoleBadge key={role} role={role} />
+                      )
+                    )}
+                    <ChevronRight
+                      size={18}
+                      strokeWidth={2.2}
+                      className="pl-club-chevron"
+                      aria-hidden="true"
+                    />
                   </span>
                 </Link>
               ))
             ) : (
-              <p className="muted">Нет общих активных клубов.</p>
+              <p className="muted" style={{ margin: 0 }}>
+                Нет общих активных клубов.
+              </p>
             )}
-          </div>
-        </section>
+          </section>
+        </div>
       </div>
     </div>
   );

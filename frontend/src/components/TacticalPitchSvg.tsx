@@ -1,10 +1,11 @@
+import { useId } from "react";
 import type { PositionCode } from "../types/domain";
 
 const PITCH_POSITIONS: ReadonlyArray<readonly [PositionCode, number, number]> = [
-  ["GK", 80, 166],
-  ["DEF", 80, 132],
-  ["MID", 80, 96],
-  ["FWD", 80, 43],
+  ["FWD", 105, 38],
+  ["MID", 105, 76],
+  ["DEF", 105, 110],
+  ["GK", 105, 134],
 ];
 
 export interface TacticalPitchSvgProps {
@@ -16,44 +17,96 @@ export function TacticalPitchSvg({
   primaryPosition = null,
   secondaryPositions = [],
 }: TacticalPitchSvgProps) {
-  const secondary = secondaryPositions ?? [];
+  const uid = useId().replace(/:/g, "");
+  const secondary = (secondaryPositions ?? []).filter(
+    (pos) => pos !== primaryPosition
+  );
+
+  const clipId = `pitch-clip-${uid}`;
+  const glowLineId = `pitch-glow-${uid}`;
+  const greenGradId = `pitch-green-${uid}`;
+  const blueGradId = `pitch-blue-${uid}`;
 
   return (
     <svg
-      className="pl-pitch"
-      viewBox="0 0 160 192"
+      className="pl-pitch pl-pitch-3d"
+      viewBox="0 0 210 158"
       aria-label="Амплуа на поле"
       role="img"
     >
-      <rect x="1" y="1" width="158" height="190" rx="9" fill="#191233" />
-      <path
-        d="M1 24H159M1 72H159M1 120H159M1 168H159"
-        stroke="#211742"
-        strokeWidth="23"
-      />
-      <g fill="none" stroke="#6d5691" strokeWidth="1">
-        <path d="M10 10H150V182H10ZM10 96H150M42 10V39H118V10M42 182V153H118V182M63 10V21H97V10M63 182V171H97V182" />
-        <circle cx="80" cy="96" r="20" />
-        <path d="M67 39Q80 51 93 39M67 153Q80 141 93 153" />
+      <defs>
+        <clipPath id={clipId}>
+          <polygon points="38,14 172,14 198,144 12,144" />
+        </clipPath>
+        <filter id={glowLineId} x="-15%" y="-15%" width="130%" height="130%">
+          <feGaussianBlur stdDeviation="2.2" result="blur" />
+          <feMerge>
+            <feMergeNode in="blur" />
+            <feMergeNode in="SourceGraphic" />
+          </feMerge>
+        </filter>
+        <radialGradient id={greenGradId}>
+          <stop offset="0%" stopColor="#52ff9b" stopOpacity="0.95" />
+          <stop offset="55%" stopColor="#26d973" stopOpacity="0.45" />
+          <stop offset="100%" stopColor="#26d973" stopOpacity="0" />
+        </radialGradient>
+        <radialGradient id={blueGradId}>
+          <stop offset="0%" stopColor="#58ccff" stopOpacity="0.95" />
+          <stop offset="55%" stopColor="#2da6ff" stopOpacity="0.45" />
+          <stop offset="100%" stopColor="#2da6ff" stopOpacity="0" />
+        </radialGradient>
+      </defs>
+
+      {/* Perspective turf base + horizontal grass stripes */}
+      <g clipPath={`url(#${clipId})`}>
+        <rect x="0" y="0" width="210" height="158" fill="#170d2c" />
+        <rect x="0" y="14" width="210" height="22" fill="#21123d" opacity="0.72" />
+        <rect x="0" y="58" width="210" height="22" fill="#21123d" opacity="0.72" />
+        <rect x="0" y="102" width="210" height="22" fill="#21123d" opacity="0.72" />
       </g>
+
+      {/* Neon purple pitch lines */}
+      <g
+        fill="none"
+        stroke="#b27eff"
+        strokeWidth="1.5"
+        strokeLinejoin="round"
+        filter={`url(#${glowLineId})`}
+        opacity="0.92"
+      >
+        {/* Outer touchline trapezoid */}
+        <polygon points="38,14 172,14 198,144 12,144" />
+        {/* Halfway line */}
+        <line x1="25.5" y1="76" x2="184.5" y2="76" />
+        {/* Center circle (foreshortened ellipse) */}
+        <ellipse cx="105" cy="76" rx="26" ry="15" />
+        {/* Top penalty area + 6-yard box */}
+        <polygon points="73,14 137,14 142,38 68,38" />
+        <polygon points="88,14 122,14 124,24 86,24" />
+        {/* Bottom penalty area + 6-yard box */}
+        <polygon points="59,113 151,113 158,144 52,144" />
+        <polygon points="80,129 130,129 133,144 77,144" />
+      </g>
+
+      {/* Position markers */}
       {PITCH_POSITIONS.map(([pos, x, y]) => {
         const isMain = primaryPosition === pos;
         const isSub = !isMain && secondary.includes(pos);
+        if (!isMain && !isSub) return null;
 
         return (
           <g key={pos} transform={`translate(${x} ${y})`}>
-            {isMain ? (
-              <circle r="18" fill="var(--lime)" opacity=".21" />
-            ) : null}
             <circle
-              r={isMain ? 11 : isSub ? 7 : 4}
-              fill={
-                isMain ? "var(--lime)" : isSub ? "#2a194b" : "#7d64a6"
-              }
-              stroke={isMain ? "white" : isSub ? "var(--lime)" : "none"}
-              strokeWidth="2"
+              r={isMain ? 20 : 16}
+              fill={`url(#${isMain ? greenGradId : blueGradId})`}
             />
-            {isMain ? <circle r="3" fill="#15101c" /> : null}
+            <circle
+              r={isMain ? 7.5 : 6}
+              fill={isMain ? "#3df28b" : "#38bdf8"}
+              stroke="#ffffff"
+              strokeOpacity="0.85"
+              strokeWidth="1.4"
+            />
           </g>
         );
       })}
