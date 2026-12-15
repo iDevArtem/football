@@ -775,7 +775,7 @@ body:has(.isArena) #sheet .primary {
   );
   isolation: isolate;
   display: grid;
-  grid-template-columns: minmax(120px, 16%) 1fr minmax(76px, 12%) 1fr minmax(140px, 20%);
+  grid-template-columns: minmax(120px, 16%) 1fr minmax(112px, 14%) 1fr minmax(140px, 20%);
   align-items: center;
   height: var(--gm-dock);
   position: relative;
@@ -922,16 +922,40 @@ body:has(.isArena) #sheet .primary {
   object-position: center top;
 }
 
+.dk-create-slot {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.dk-create-cradle {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  width: clamp(134px, 12vw, 178px);
+  height: 28px;
+  pointer-events: none;
+  z-index: 1;
+}
+
 .dk-create {
   --hex: polygon(24% 0, 76% 0, 100% 50%, 76% 100%, 24% 100%, 0 50%);
   isolation: isolate;
+  z-index: 3;
   align-self: center;
   justify-self: center;
-  aspect-ratio: 1.06;
-  height: min(86%, 72px);
-  top: -6%;
-  min-height: 48px;
-  filter: drop-shadow(0 0 13px #ffbe3238);
+  aspect-ratio: 1.08;
+  height: calc(var(--gm-dock) + 20px);
+  max-height: 108px;
+  min-height: 58px;
+  transform: translateY(-7px);
+  filter:
+    drop-shadow(0 0 18px rgba(255, 190, 40, 0.48))
+    drop-shadow(0 6px 14px rgba(0, 0, 0, 0.55));
   transition: transform 0.18s ease, filter 0.16s ease;
 }
 
@@ -942,27 +966,27 @@ body:has(.isArena) #sheet .primary {
   position: absolute;
   inset: 0;
   clip-path: var(--hex);
-  background: linear-gradient(130deg, #fff49e, #ffc632 58%, #cc7e14);
+  background: linear-gradient(155deg, #fff5a8 0%, #ffcb3d 48%, #d78a14 100%);
   z-index: -2;
 }
 
 .dk-create:after {
-  background: #21112a;
-  inset: 2.5px;
+  background: #190d2a;
+  inset: 3px;
   z-index: -1;
 }
 
 .dk-create span {
-  background: linear-gradient(135deg, #fff08a, #ffca33 58%, #e78618);
-  color: #180a21;
+  background: linear-gradient(160deg, #ffe961 0%, #ffbf1c 56%, #f08f0c 100%);
+  color: #160a22;
   z-index: 0;
-  inset: 8%;
+  inset: 8.5%;
 }
 
 .dk-create svg {
-  width: 50%;
+  width: 46%;
   height: auto;
-  stroke-width: 2.8;
+  stroke-width: 2.7;
 }
 
 @media (hover: hover) and (pointer: fine) {
@@ -970,13 +994,15 @@ body:has(.isArena) #sheet .primary {
     transform: translateY(-3px) scale(1.06);
   }
   .dk-create:hover {
-    filter: drop-shadow(0 0 18px #ffbf45aa);
-    transform: scale(1.06) translateY(-1px);
+    filter:
+      drop-shadow(0 0 24px rgba(255, 198, 56, 0.78))
+      drop-shadow(0 8px 16px rgba(0, 0, 0, 0.6));
+    transform: translateY(-9px) scale(1.05);
   }
 }
 
 .dk-create:active {
-  transform: scale(0.95);
+  transform: translateY(-6px) scale(0.96);
 }
 
 .dk-track button:focus-visible,
@@ -1045,7 +1071,7 @@ body:has(.isArena) #sheet .primary {
     gap: 16px;
   }
   .dk-track {
-    grid-template-columns: minmax(112px, 16%) 1fr minmax(68px, 12%) 1fr minmax(120px, 20%);
+    grid-template-columns: minmax(112px, 16%) 1fr minmax(98px, 14%) 1fr minmax(120px, 20%);
   }
   .dk-user {
     gap: 6px;
@@ -1082,9 +1108,14 @@ body:has(.isArena) #sheet .primary {
   .dk-home:after {
     display: none;
   }
+  .dk-create-cradle {
+    width: clamp(96px, 24vw, 124px);
+    height: 21px;
+  }
   .dk-create {
-    height: min(13.5vw, 58px);
-    top: -6%;
+    height: calc(var(--gm-dock) + 14px);
+    max-height: 86px;
+    transform: translateY(-6px);
   }
   .gm-actions {
     gap: 9px;
@@ -1223,17 +1254,21 @@ body:has(.isArena) #sheet .primary {
     border-width: 1px;
     font-size: 11px;
   }
+  .dk-create-cradle {
+    width: clamp(88px, 24vw, 110px);
+    height: 18px;
+  }
   .dk-create {
-    height: min(13vw, 54px);
-    min-height: 44px;
-    align-self: center;
-    top: -6%;
+    height: calc(var(--gm-dock) + 12px);
+    max-height: 80px;
+    min-height: 54px;
+    transform: translateY(-5px);
   }
   .dk-create:after {
-    inset: 2px;
+    inset: 2.5px;
   }
   .dk-create span {
-    inset: 10%;
+    inset: 9.5%;
   }
   .gm-board {
     row-gap: 24px;
