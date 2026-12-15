@@ -4,6 +4,7 @@ import { Link, Navigate, useNavigate, useSearchParams } from "react-router-dom";
 import { Eye, EyeOff } from "lucide-react";
 import { SocialAuthButtons } from "../components/SocialAuthButtons";
 import { useAuth } from "../hooks/useAuth";
+import { formatAuthError } from "../utils/authErrors";
 
 export function sanitizeNextPath(
   rawNext: string | null,
@@ -62,8 +63,8 @@ export function LoginPage() {
     try {
       await loginWithCredentials(identifier.trim(), password);
       navigate(nextPath, { replace: true });
-    } catch (err: any) {
-      setError(err?.message || "Неверный логин или пароль");
+    } catch (err: unknown) {
+      setError(formatAuthError(err, "Неверный логин или пароль"));
     } finally {
       setSubmitting(false);
     }

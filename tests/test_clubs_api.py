@@ -220,7 +220,7 @@ class InMemoryCollection:
 
 def make_fake_db():
     return SimpleNamespace(
-        users=InMemoryCollection(unique_fields=("email", "google_id", "telegram_id")),
+        users=InMemoryCollection(unique_fields=("username", "email", "google_id", "telegram_id")),
         clubs=InMemoryCollection(unique_fields=("slug",)),
         club_memberships=InMemoryCollection(unique_fields=(("club_id", "user_id"),)),
         club_invites=InMemoryCollection(unique_fields=("token",)),

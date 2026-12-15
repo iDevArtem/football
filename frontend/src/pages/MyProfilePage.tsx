@@ -47,6 +47,7 @@ import type {
   PreferredFoot,
   User,
 } from "../types/domain";
+import { formatAuthError } from "../utils/authErrors";
 import { copyToClipboard } from "../utils/clipboard";
 
 type ProfileTab = "player" | "coach" | "account" | "personal" | "rating";
@@ -89,10 +90,7 @@ function formatCardInput(raw: string): string {
 }
 
 function getErrorMessage(err: unknown, fallback: string): string {
-  if (err instanceof Error && err.message) {
-    return err.message;
-  }
-  return fallback;
+  return formatAuthError(err, fallback);
 }
 
 export function MyProfilePage() {
@@ -813,16 +811,23 @@ export function MyProfilePage() {
 
     setEmailBusy(true);
     try {
-      await apiRequest("/auth/link/email", {
-        method: "POST",
-        body: JSON.stringify({
-          email: trimmedEmail,
-        }),
-      });
+      const res = await apiRequest<{ ok: boolean; user?: User }>(
+        "/auth/link/email",
+        {
+          method: "POST",
+          body: JSON.stringify({
+            email: trimmedEmail,
+          }),
+        }
+      );
       await refreshUser();
       hapticNotification("success");
       setEmailLinkModalOpen(false);
-      toast("Почта сохранена. Проверьте письмо для подтверждения.");
+      toast(
+        res?.user?.email_verified
+          ? "Почта сохранена"
+          : "Почта сохранена. Проверьте письмо для подтверждения."
+      );
     } catch (err: unknown) {
       hapticNotification("error");
       setEmailModalError(

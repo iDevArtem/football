@@ -6,6 +6,7 @@ import { ApiError, apiRequest } from "../api/client";
 import { useAuth } from "../hooks/useAuth";
 import { useTelegram } from "../hooks/useTelegram";
 import type { ClubDetail, ClubVisibility } from "../types/domain";
+import { formatAuthError } from "../utils/authErrors";
 import { ModalSheet } from "./ui/ModalSheet";
 import { useToast } from "./ui/ToastContext";
 
@@ -115,11 +116,7 @@ export function CreateClubModal({
       onClose();
     } catch (err: unknown) {
       hapticNotification("error");
-      setError(
-        err instanceof Error && err.message
-          ? err.message
-          : "Не удалось создать клуб"
-      );
+      setError(formatAuthError(err, "Не удалось создать клуб"));
     } finally {
       setLoading(false);
     }

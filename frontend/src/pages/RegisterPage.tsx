@@ -4,6 +4,7 @@ import { Link, Navigate, useNavigate, useSearchParams } from "react-router-dom";
 import { Eye, EyeOff } from "lucide-react";
 import { SocialAuthButtons } from "../components/SocialAuthButtons";
 import { useAuth } from "../hooks/useAuth";
+import { formatAuthError } from "../utils/authErrors";
 import { sanitizeNextPath } from "./LoginPage";
 
 const MIN_PASSWORD_LENGTH = 8;
@@ -72,8 +73,8 @@ export function RegisterPage() {
     try {
       await registerWithLogin(cleanUsername, password);
       navigate(nextPath, { replace: true });
-    } catch (err: any) {
-      setError(err?.message || "Не удалось завершить регистрацию");
+    } catch (err: unknown) {
+      setError(formatAuthError(err, "Не удалось завершить регистрацию"));
     } finally {
       setSubmitting(false);
     }

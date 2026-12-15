@@ -1133,6 +1133,30 @@ def test_forgot_password_telegram_forbidden_still_sends_email_and_no_enumeration
     assert client.post("/auth/forgot-password", json={"identifier": "purelogin"}).json() == {"ok": True}
     assert client.post("/auth/forgot-password", json={"identifier": "nobody_here"}).json() == {"ok": True}
 
+    # Telegram-only user when get_bot() is None does not create unused token or trigger cooldown
+    client.post("/auth/register", json={"username": "TgBotDown", "password": "Password123!"})
+    auth_env.db.users.docs[-1]["telegram_id"] = 555099
+    tokens_before = len(auth_env.db.auth_tokens.docs)
+    with patch("app.api.routers.auth.get_bot", return_value=None):
+        assert client.post("/auth/forgot-password", json={"identifier": "   ", "email": ""}).json() == {"ok": True}
+        assert client.post("/auth/forgot-password", json={"identifier": "tgbotdown"}).json() == {"ok": True}
+    assert len(auth_env.db.auth_tokens.docs) == tokens_before
+
+    # Once bot is available, request succeeds immediately (no stale cooldown from bot=None)
+    live_bot = SimpleNamespace(send_message=AsyncMock())
+    with patch("app.api.routers.auth.get_bot", return_value=live_bot):
+        assert client.post("/auth/forgot-password", json={"identifier": "tgbotdown"}).json() == {"ok": True}
+    assert live_bot.send_message.await_count == 1
+
+    # Whitespace-only identifier falls back to email on /login
+    assert (
+        client.post(
+            "/auth/login",
+            json={"identifier": "   ", "email": "nobot@example.com", "password": "Password123!"},
+        ).status_code
+        == 200
+    )
+
 
 def test_profile_link_login_email_change_password_and_unlink_email(auth_env):
     client = auth_env.client

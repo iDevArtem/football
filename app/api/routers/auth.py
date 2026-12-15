@@ -244,7 +244,11 @@ async def login_credentials(
     req: LoginRequest,
     settings: Settings = Depends(get_settings),
 ):
-    raw_identifier = (req.identifier or req.username or req.email or "").strip()
+    raw_identifier = (
+        (req.identifier or "").strip()
+        or (req.username or "").strip()
+        or (req.email or "").strip()
+    )
     if not raw_identifier or not req.password:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
@@ -376,7 +380,7 @@ async def forgot_password(
     req: ForgotPasswordRequest,
     settings: Settings = Depends(get_settings),
 ):
-    raw_identifier = (req.identifier or req.email or "").strip()
+    raw_identifier = (req.identifier or "").strip() or (req.email or "").strip()
     if not raw_identifier:
         return {"ok": True}
 
@@ -402,7 +406,9 @@ async def forgot_password(
     can_send_email = bool(
         email and (bool(user_doc.get("email_verified")) or telegram_id is None)
     )
-    can_send_telegram = telegram_id is not None and not isinstance(telegram_id, bool)
+    has_telegram = telegram_id is not None and not isinstance(telegram_id, bool)
+    bot = get_bot() if has_telegram else None
+    can_send_telegram = has_telegram and bot is not None
 
     if not can_send_email and not can_send_telegram:
         return {"ok": True}
@@ -425,23 +431,21 @@ async def forgot_password(
                 user_doc["_id"],
             )
 
-    if can_send_telegram:
-        bot = get_bot()
-        if bot is not None:
-            reset_url = f"{settings.webapp_url.rstrip('/')}/reset-password?token={quote(raw_token, safe='')}"
-            try:
-                await _send_telegram_password_reset(bot, int(telegram_id), reset_url)
-            except TelegramForbiddenError:
-                logger.info(
-                    "Telegram DM blocked/unstarted for password reset user_id=%s",
-                    user_doc["_id"],
-                )
-                await user_repo.set_bot_started(user_doc["_id"], False)
-            except Exception:
-                logger.exception(
-                    "Failed to send password reset Telegram DM for user_id=%s",
-                    user_doc["_id"],
-                )
+    if can_send_telegram and bot is not None:
+        reset_url = f"{settings.webapp_url.rstrip('/')}/reset-password?token={quote(raw_token, safe='')}"
+        try:
+            await _send_telegram_password_reset(bot, int(telegram_id), reset_url)
+        except TelegramForbiddenError:
+            logger.info(
+                "Telegram DM blocked/unstarted for password reset user_id=%s",
+                user_doc["_id"],
+            )
+            await user_repo.set_bot_started(user_doc["_id"], False)
+        except Exception:
+            logger.exception(
+                "Failed to send password reset Telegram DM for user_id=%s",
+                user_doc["_id"],
+            )
 
     return {"ok": True}
 
