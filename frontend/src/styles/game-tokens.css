@@ -38,7 +38,7 @@
   --gm-safe-left: env(safe-area-inset-left, 0px);
   --gm-safe-right: env(safe-area-inset-right, 0px);
   --gm-safe: env(safe-area-inset-bottom, 0px);
-  --gm-dock: clamp(87px, 12.4svh, 120px);
+  --gm-dock: clamp(62px, 7.6svh, 74px);
   --gm-bar: clamp(66px, 4.55vw, 82px);
   --gm-tile: clamp(190px, 12.3vw, 223px);
   --gm-space: clamp(30px, 4.8svh, 48px);
@@ -54,7 +54,7 @@
 
 @media (max-height: 800px) and (min-width: 1025px) {
   :root {
-    --gm-dock: 86px;
+    --gm-dock: 62px;
     --gm-tile: 184px;
     --gm-bar: 62px;
     --gm-space: 29px;
@@ -72,14 +72,14 @@
   :root {
     --gm-max: calc(100% - 48px);
     --gm-hero: clamp(236px, 34svh, 300px);
-    --gm-dock: 82px;
+    --gm-dock: 60px;
   }
 }
 
 @media (max-width: 730px) {
   :root {
     --gm-max: calc(100% - 32px);
-    --gm-dock: 70px;
+    --gm-dock: 56px;
     --gm-bar: 101px;
     --gm-tile: 185px;
     --gm-hero: clamp(228px, 34svh, 284px);

@@ -757,14 +757,14 @@ body:has(.isArena) #sheet .primary {
 .consoleDock:before {
   content: "";
   position: absolute;
-  inset: -23px 0 0;
+  inset: -16px 0 0;
   z-index: -1;
   pointer-events: none;
   background: linear-gradient(transparent, #100b1fee 42%);
 }
 
 .dk-track {
-  --dip: clamp(14px, 1.4vw, 24px);
+  --dip: clamp(10px, 1vw, 16px);
   --track: polygon(
     0 var(--dip),
     var(--dip) 0,
@@ -775,7 +775,7 @@ body:has(.isArena) #sheet .primary {
   );
   isolation: isolate;
   display: grid;
-  grid-template-columns: minmax(120px, 16%) 1fr minmax(112px, 14%) 1fr minmax(140px, 20%);
+  grid-template-columns: minmax(112px, 16%) 1fr minmax(96px, 13%) 1fr minmax(128px, 20%);
   align-items: center;
   height: var(--gm-dock);
   position: relative;
@@ -821,27 +821,27 @@ body:has(.isArena) #sheet .primary {
 }
 
 .dk-brand-word {
-  font: 700 clamp(18px, 1.5vw, 25px) / 1 var(--gm-display);
+  font: 700 clamp(16px, 1.25vw, 20px) / 1 var(--gm-display);
   letter-spacing: 0.04em;
   transform: skewX(-10deg);
 }
 
 .dk-link {
   flex-direction: column;
-  gap: 0.38em;
+  gap: 0.28em;
   isolation: isolate;
   color: #f9f6ff;
-  font-size: clamp(14px, 1.05vw, 20px);
+  font-size: clamp(12px, 0.85vw, 14px);
   line-height: 1.1;
   font-weight: 700;
-  padding: 6px 0 4px;
+  padding: 4px 0 3px;
   min-height: 44px;
   height: 100%;
   transition: color 0.16s ease, transform 0.14s ease;
 }
 
 .dk-link > svg {
-  width: clamp(24px, 2.25vw, 37px);
+  width: clamp(20px, 1.65vw, 24px);
   height: auto;
   aspect-ratio: 1;
   transition: transform 0.18s ease;
@@ -859,11 +859,22 @@ body:has(.isArena) #sheet .primary {
 .dk-active:before {
   content: "";
   position: absolute;
-  inset: 0 -2%;
+  inset: 0;
   background: linear-gradient(180deg, #ffc23855, #ffca4212 78%, transparent);
   z-index: -1;
-  border-top: 5px solid #ffdc71;
+  border-top: 3px solid #ffdc71;
   clip-path: polygon(0 0, 100% 0, 84% 100%, 16% 100%);
+}
+
+.dk-user.dk-active:before {
+  inset: 0 1px 0 0;
+  clip-path: polygon(
+    0 0,
+    calc(100% - var(--dip)) 0,
+    100% var(--dip),
+    84% 100%,
+    16% 100%
+  );
 }
 
 .dk-link:is(.dk-home, .dk-clubs, .dk-user):after {
@@ -888,7 +899,7 @@ body:has(.isArena) #sheet .primary {
 }
 
 .dk-face {
-  width: clamp(44px, 3.6vw, 64px);
+  width: clamp(30px, 2.4vw, 38px);
   aspect-ratio: 1;
   border-radius: 50%;
   overflow: hidden;
@@ -898,7 +909,7 @@ body:has(.isArena) #sheet .primary {
   place-items: center;
   flex-shrink: 0;
   color: var(--gm-gold-light);
-  font: 700 clamp(14px, 1.15vw, 21px) / 1 var(--gm-display);
+  font: 700 clamp(12px, 0.9vw, 15px) / 1 var(--gm-display);
 }
 
 .dk-face-dot {
@@ -936,8 +947,8 @@ body:has(.isArena) #sheet .primary {
   top: 0;
   left: 50%;
   transform: translateX(-50%);
-  width: clamp(134px, 12vw, 178px);
-  height: 28px;
+  width: clamp(104px, 9.5vw, 132px);
+  height: 20px;
   pointer-events: none;
   z-index: 1;
 }
@@ -949,13 +960,13 @@ body:has(.isArena) #sheet .primary {
   align-self: center;
   justify-self: center;
   aspect-ratio: 1.08;
-  height: calc(var(--gm-dock) + 20px);
-  max-height: 108px;
-  min-height: 58px;
-  transform: translateY(-7px);
+  height: calc(var(--gm-dock) + 12px);
+  max-height: 80px;
+  min-height: 52px;
+  transform: translateY(-5px);
   filter:
-    drop-shadow(0 0 18px rgba(255, 190, 40, 0.48))
-    drop-shadow(0 6px 14px rgba(0, 0, 0, 0.55));
+    drop-shadow(0 0 16px rgba(255, 190, 40, 0.46))
+    drop-shadow(0 5px 12px rgba(0, 0, 0, 0.55));
   transition: transform 0.18s ease, filter 0.16s ease;
 }
 
@@ -1014,7 +1025,7 @@ body:has(.isArena) #sheet .primary {
 @media (max-height: 800px) and (min-width: 1025px) {
   html.arena-home,
   html:has(.isArena) {
-    --gm-dock: 86px;
+    --gm-dock: 62px;
     --gm-tile: 184px;
     --gm-bar: 62px;
     --gm-space: 29px;
@@ -1064,21 +1075,21 @@ body:has(.isArena) #sheet .primary {
   html:has(.isArena) {
     --gm-max: calc(100% - 48px);
     --gm-hero: clamp(236px, 34svh, 300px);
-    --gm-dock: 82px;
+    --gm-dock: 60px;
   }
   .gm-board {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 16px;
   }
   .dk-track {
-    grid-template-columns: minmax(112px, 16%) 1fr minmax(98px, 14%) 1fr minmax(120px, 20%);
+    grid-template-columns: minmax(104px, 16%) 1fr minmax(88px, 13%) 1fr minmax(112px, 20%);
   }
   .dk-user {
     gap: 6px;
   }
   .dk-face {
-    width: 38px;
-    font-size: 13px;
+    width: 30px;
+    font-size: 12px;
   }
   .gm-copy {
     gap: 12px;
@@ -1108,14 +1119,25 @@ body:has(.isArena) #sheet .primary {
   .dk-home:after {
     display: none;
   }
+  .dk-home.dk-active:before {
+    inset: 0 0 0 1px;
+    clip-path: polygon(
+      var(--dip) 0,
+      100% 0,
+      84% 100%,
+      16% 100%,
+      0 var(--dip)
+    );
+  }
   .dk-create-cradle {
-    width: clamp(96px, 24vw, 124px);
-    height: 21px;
+    width: clamp(84px, 20vw, 104px);
+    height: 17px;
   }
   .dk-create {
-    height: calc(var(--gm-dock) + 14px);
-    max-height: 86px;
-    transform: translateY(-6px);
+    height: calc(var(--gm-dock) + 10px);
+    max-height: 68px;
+    min-height: 50px;
+    transform: translateY(-4px);
   }
   .gm-actions {
     gap: 9px;
@@ -1138,7 +1160,7 @@ body:has(.isArena) #sheet .primary {
   html.arena-home,
   html:has(.isArena) {
     --gm-max: calc(100% - 32px);
-    --gm-dock: 70px;
+    --gm-dock: 56px;
     --gm-bar: 101px;
     --gm-tile: 185px;
     --gm-hero: clamp(228px, 34svh, 284px);
@@ -1231,38 +1253,38 @@ body:has(.isArena) #sheet .primary {
     font-size: 13px;
   }
   .dk-track {
-    --dip: 12px;
+    --dip: 10px;
     grid-template-columns: repeat(4, minmax(0, 1fr));
   }
   .dk-track:after {
     inset: 2px 1px 0;
   }
   .dk-link {
-    font-size: clamp(10px, 2.3vw, 13px);
-    gap: 5px;
+    font-size: clamp(10px, 2.2vw, 12px);
+    gap: 3px;
     white-space: nowrap;
   }
   .dk-link > svg {
-    width: 22px;
+    width: 19px;
   }
   .dk-user {
     flex-direction: column;
-    gap: 4px;
+    gap: 3px;
   }
   .dk-face {
-    width: 26px;
+    width: 22px;
     border-width: 1px;
-    font-size: 11px;
+    font-size: 10px;
   }
   .dk-create-cradle {
-    width: clamp(88px, 24vw, 110px);
-    height: 18px;
+    width: clamp(76px, 21vw, 94px);
+    height: 15px;
   }
   .dk-create {
-    height: calc(var(--gm-dock) + 12px);
-    max-height: 80px;
-    min-height: 54px;
-    transform: translateY(-5px);
+    height: calc(var(--gm-dock) + 8px);
+    max-height: 64px;
+    min-height: 48px;
+    transform: translateY(-4px);
   }
   .dk-create:after {
     inset: 2.5px;
