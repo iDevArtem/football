@@ -42,13 +42,8 @@ export function CreateClubModal({
   const [resending, setResending] = useState(false);
   const [resendOk, setResendOk] = useState(false);
 
-  const needsEmailVerification = Boolean(
-    user &&
-      user.email &&
-      !user.email_verified &&
-      !user.telegram_id &&
-      !user.providers?.google
-  );
+  const needsVerification = Boolean(user && !user.is_verified);
+  const hasUnverifiedEmail = Boolean(user?.email && !user.email_verified);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -93,7 +88,7 @@ export function CreateClubModal({
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
-    if (needsEmailVerification) return;
+    if (needsVerification) return;
 
     setError(null);
     const trimmedName = name.trim();
@@ -136,15 +131,21 @@ export function CreateClubModal({
       onClose={() => {
         if (!loading && !resending) onClose();
       }}
-      title={needsEmailVerification ? "Подтвердите почту" : "Создать клуб"}
+      title={
+        needsVerification
+          ? hasUnverifiedEmail
+            ? "Подтвердите почту"
+            : "Подтвердите профиль"
+          : "Создать клуб"
+      }
     >
-      {needsEmailVerification ? (
+      {needsVerification && hasUnverifiedEmail ? (
         <div className="cl-stack">
           <p className="muted">
             После подтверждения почты ({user?.email}) вы сможете создать свой
             клуб. Вы также можете привязать Telegram или Google в{" "}
             <Link
-              to="/cabinet/profile"
+              to="/cabinet/profile?tab=account"
               onClick={onClose}
               style={{ color: "var(--lime)", textDecoration: "underline" }}
             >
@@ -179,6 +180,25 @@ export function CreateClubModal({
             </button>
             <Link to="/verify-email" onClick={onClose} className="btn secondary">
               Подтвердить почту
+            </Link>
+            <button type="button" className="btn ghost" onClick={onClose}>
+              Отмена
+            </button>
+          </div>
+        </div>
+      ) : needsVerification ? (
+        <div className="cl-stack">
+          <p className="muted">
+            Чтобы создать клуб, привяжите Telegram или подтвердите email в
+            профиле.
+          </p>
+          <div className="cl-actions">
+            <Link
+              to="/cabinet/profile?tab=account"
+              onClick={onClose}
+              className="btn primary"
+            >
+              Открыть профиль
             </Link>
             <button type="button" className="btn ghost" onClick={onClose}>
               Отмена

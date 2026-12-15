@@ -18,7 +18,7 @@ export function sanitizeNextPath(
 }
 
 export function LoginPage() {
-  const { user, loading: authLoading, loginWithEmail } = useAuth();
+  const { user, loading: authLoading, loginWithCredentials } = useAuth();
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
 
@@ -28,7 +28,7 @@ export function LoginPage() {
     ? `/register?next=${encodeURIComponent(rawNext)}`
     : "/register";
 
-  const [email, setEmail] = useState("");
+  const [identifier, setIdentifier] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -53,17 +53,17 @@ export function LoginPage() {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
-    if (!email.trim() || !password) {
-      setError("Введите email и пароль");
+    if (!identifier.trim() || !password) {
+      setError("Введите логин (или email) и пароль");
       return;
     }
 
     setSubmitting(true);
     try {
-      await loginWithEmail(email.trim(), password);
+      await loginWithCredentials(identifier.trim(), password);
       navigate(nextPath, { replace: true });
     } catch (err: any) {
-      setError(err?.message || "Неверный email или пароль");
+      setError(err?.message || "Неверный логин или пароль");
     } finally {
       setSubmitting(false);
     }
@@ -88,19 +88,19 @@ export function LoginPage() {
 
         <form onSubmit={handleSubmit} className="stack">
           <div className="field">
-            <label htmlFor="login-email">Электронная почта</label>
+            <label htmlFor="login-identifier">Логин или email</label>
             <input
-              id="login-email"
-              name="email"
-              type="email"
+              id="login-identifier"
+              name="identifier"
+              type="text"
               autoComplete="username"
               spellCheck={false}
               autoCapitalize="none"
               enterKeyHint="next"
               required
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              placeholder="player@example.com"
+              value={identifier}
+              onChange={(e) => setIdentifier(e.target.value)}
+              placeholder="alex_99 или player@example.com"
             />
           </div>
 

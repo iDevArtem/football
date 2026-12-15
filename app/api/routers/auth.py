@@ -2,7 +2,10 @@ import asyncio
 import logging
 import time
 from typing import Optional
+from urllib.parse import quote
 
+from aiogram.exceptions import TelegramForbiddenError
+from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 from email_validator import EmailNotValidError, validate_email
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, ConfigDict, field_validator
@@ -14,6 +17,7 @@ from app.api.auth import (
     verify_google_id_token,
 )
 from app.api.dependencies import get_current_user
+from app.bot.bot_instance import get_bot
 from app.config.settings import Settings, get_settings
 from app.db import mongo as _mongo_mod
 from app.db.mongo import get_db as _orig_get_db
@@ -32,8 +36,10 @@ PASSWORD_RESET_TTL_SECONDS = 3600
 TELEGRAM_LINK_TTL_SECONDS = 900
 TELEGRAM_LOGIN_TTL_SECONDS = 300
 RESEND_VERIFICATION_COOLDOWN_SECONDS = 60
+PASSWORD_RESET_COOLDOWN_SECONDS = 60
 
 _RESEND_VERIFICATION_COOLDOWNS: dict[str, float] = {}
+_FORGOT_PASSWORD_COOLDOWNS: dict[str, float] = {}
 
 
 def _get_db():
@@ -77,6 +83,7 @@ def serialize_user(user_doc: dict, settings: Settings) -> dict:
     }
     return {
         "id": uid,
+        "username": user_doc.get("username"),
         "display_name": user_doc.get("display_name") or "",
         "first_name": user_doc.get("first_name") or "",
         "last_name": user_doc.get("last_name"),
@@ -85,6 +92,12 @@ def serialize_user(user_doc: dict, settings: Settings) -> dict:
         "bio": user_doc.get("bio"),
         "email": user_doc.get("email"),
         "email_verified": bool(user_doc.get("email_verified", False)),
+        "is_verified": bool(
+            is_admin
+            or user_doc.get("email_verified")
+            or (user_doc.get("telegram_id") is not None)
+            or user_doc.get("google_id")
+        ),
         "telegram_id": user_doc.get("telegram_id"),
         "telegram_username": user_doc.get("telegram_username"),
         "bot_started": bool(user_doc.get("bot_started", False)),
@@ -94,7 +107,9 @@ def serialize_user(user_doc: dict, settings: Settings) -> dict:
         "player_profile": player_profile,
         "coach_profile": coach_profile,
         "providers": {
-            "email": bool(user_doc.get("password_hash")),
+            "login": bool(user_doc.get("username") and user_doc.get("password_hash")),
+            "password": bool(user_doc.get("password_hash")),
+            "email": bool(user_doc.get("email")),
             "google": bool(user_doc.get("google_id")),
             "telegram": user_doc.get("telegram_id") is not None,
         },
@@ -112,18 +127,15 @@ def _issue_auth_response(user_doc: dict, settings: Settings) -> dict:
 
 
 class RegisterRequest(BaseModel):
-    email: str
+    username: str
     password: str
     display_name: str = ""
 
-    @field_validator("email")
-    @classmethod
-    def validate_email_field(cls, value: str) -> str:
-        return _normalize_email_input(value)
-
 
 class LoginRequest(BaseModel):
-    email: str
+    identifier: str = ""
+    username: str = ""
+    email: str = ""
     password: str
 
 
@@ -132,7 +144,8 @@ class VerifyEmailRequest(BaseModel):
 
 
 class ForgotPasswordRequest(BaseModel):
-    email: str
+    identifier: str = ""
+    email: str = ""
 
 
 class ResetPasswordRequest(BaseModel):
@@ -144,14 +157,24 @@ class GoogleAuthRequest(BaseModel):
     id_token: str
 
 
+class LinkLoginRequest(BaseModel):
+    username: str
+    password: Optional[str] = None
+
+
 class LinkEmailRequest(BaseModel):
     email: str
-    password: str
+    password: Optional[str] = None
 
     @field_validator("email")
     @classmethod
     def validate_email_field(cls, value: str) -> str:
         return _normalize_email_input(value)
+
+
+class ChangePasswordRequest(BaseModel):
+    current_password: Optional[str] = None
+    new_password: str
 
 
 class TMALoginRequest(BaseModel):
@@ -188,11 +211,12 @@ class TelegramUserObj:
 
 
 @router.post("/register")
-async def register_email(
+async def register_login(
     req: RegisterRequest,
     settings: Settings = Depends(get_settings),
 ):
     try:
+        UserRepository.validate_username(req.username)
         validate_password_strength(req.password)
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
@@ -200,11 +224,10 @@ async def register_email(
     pw_hash = await asyncio.to_thread(hash_password, req.password)
     db = _get_db()
     user_repo = UserRepository(db)
-    token_repo = AuthTokenRepository(db)
 
     try:
-        user_doc = await user_repo.create_email_user(
-            email=req.email,
+        user_doc = await user_repo.create_login_user(
+            username=req.username,
             password_hash=pw_hash,
             display_name=req.display_name,
         )
@@ -213,34 +236,23 @@ async def register_email(
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
 
-    raw_token = await token_repo.create_token(
-        user_doc["_id"],
-        "email_verify",
-        ttl_seconds=EMAIL_VERIFY_TTL_SECONDS,
-        target_email=user_doc["email"],
-    )
-    try:
-        await send_verification_email(user_doc["email"], raw_token)
-    except Exception:
-        logger.exception("Failed to send verification email during registration for user_id=%s", user_doc["_id"])
-
     return _issue_auth_response(user_doc, settings)
 
 
 @router.post("/login")
-async def login_email(
+async def login_credentials(
     req: LoginRequest,
     settings: Settings = Depends(get_settings),
 ):
-    normalized_email = UserRepository.normalize_email(req.email)
-    if not normalized_email or not req.password:
+    raw_identifier = (req.identifier or req.username or req.email or "").strip()
+    if not raw_identifier or not req.password:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid email or password",
+            detail="Invalid login or password",
         )
 
     user_repo = UserRepository(_get_db())
-    user_doc = await user_repo.get_by_email(normalized_email)
+    user_doc = await user_repo.get_by_identifier(raw_identifier)
     if (
         user_doc is None
         or not bool(user_doc.get("is_active", True))
@@ -249,7 +261,7 @@ async def login_email(
     ):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid email or password",
+            detail="Invalid login or password",
         )
 
     return _issue_auth_response(user_doc, settings)
@@ -346,26 +358,88 @@ async def resend_verification_email(
     return {"ok": True}
 
 
+async def _send_telegram_password_reset(bot, telegram_id: int, reset_url: str) -> None:
+    text = (
+        "🔑 Запрос на сброс пароля.\n\n"
+        "Чтобы задать новый пароль, нажмите кнопку ниже или перейдите по ссылке:\n"
+        f"{reset_url}\n\n"
+        "Ссылка действительна 1 час. Если вы не запрашивали сброс пароля, просто проигнорируйте это сообщение."
+    )
+    keyboard = InlineKeyboardMarkup(
+        inline_keyboard=[[InlineKeyboardButton(text="🔑 Сбросить пароль", url=reset_url)]]
+    )
+    await bot.send_message(chat_id=int(telegram_id), text=text, reply_markup=keyboard)
+
+
 @router.post("/forgot-password")
-async def forgot_password(req: ForgotPasswordRequest):
-    normalized_email = UserRepository.normalize_email(req.email)
-    if normalized_email:
-        db = _get_db()
-        user_repo = UserRepository(db)
-        user_doc = await user_repo.get_by_email(normalized_email)
-        if user_doc is not None and bool(user_doc.get("is_active", True)):
-            token_repo = AuthTokenRepository(db)
-            raw_token = await token_repo.create_token(
+async def forgot_password(
+    req: ForgotPasswordRequest,
+    settings: Settings = Depends(get_settings),
+):
+    raw_identifier = (req.identifier or req.email or "").strip()
+    if not raw_identifier:
+        return {"ok": True}
+
+    db = _get_db()
+    user_repo = UserRepository(db)
+    user_doc = await user_repo.get_by_identifier(raw_identifier)
+    if user_doc is None or not bool(user_doc.get("is_active", True)):
+        return {"ok": True}
+
+    uid = str(user_doc["_id"])
+    now_mono = time.monotonic()
+    if len(_FORGOT_PASSWORD_COOLDOWNS) > 1000:
+        cutoff = now_mono - PASSWORD_RESET_COOLDOWN_SECONDS
+        for stale_uid in [k for k, ts in _FORGOT_PASSWORD_COOLDOWNS.items() if ts < cutoff]:
+            _FORGOT_PASSWORD_COOLDOWNS.pop(stale_uid, None)
+
+    last_sent = _FORGOT_PASSWORD_COOLDOWNS.get(uid)
+    if last_sent is not None and (now_mono - last_sent) < PASSWORD_RESET_COOLDOWN_SECONDS:
+        return {"ok": True}
+
+    email = user_doc.get("email")
+    telegram_id = user_doc.get("telegram_id")
+    can_send_email = bool(
+        email and (bool(user_doc.get("email_verified")) or telegram_id is None)
+    )
+    can_send_telegram = telegram_id is not None and not isinstance(telegram_id, bool)
+
+    if not can_send_email and not can_send_telegram:
+        return {"ok": True}
+
+    _FORGOT_PASSWORD_COOLDOWNS[uid] = now_mono
+    token_repo = AuthTokenRepository(db)
+    raw_token = await token_repo.create_token(
+        user_doc["_id"],
+        "password_reset",
+        ttl_seconds=PASSWORD_RESET_TTL_SECONDS,
+        target_email=email,
+    )
+
+    if can_send_email:
+        try:
+            await send_password_reset_email(email, raw_token)
+        except Exception:
+            logger.exception(
+                "Failed to send password reset email for user_id=%s",
                 user_doc["_id"],
-                "password_reset",
-                ttl_seconds=PASSWORD_RESET_TTL_SECONDS,
-                target_email=user_doc["email"],
             )
+
+    if can_send_telegram:
+        bot = get_bot()
+        if bot is not None:
+            reset_url = f"{settings.webapp_url.rstrip('/')}/reset-password?token={quote(raw_token, safe='')}"
             try:
-                await send_password_reset_email(user_doc["email"], raw_token)
+                await _send_telegram_password_reset(bot, int(telegram_id), reset_url)
+            except TelegramForbiddenError:
+                logger.info(
+                    "Telegram DM blocked/unstarted for password reset user_id=%s",
+                    user_doc["_id"],
+                )
+                await user_repo.set_bot_started(user_doc["_id"], False)
             except Exception:
                 logger.exception(
-                    "Failed to send password reset email for user_id=%s",
+                    "Failed to send password reset Telegram DM for user_id=%s",
                     user_doc["_id"],
                 )
 
@@ -633,18 +707,59 @@ async def link_telegram_widget(
     return {"ok": True, "user": serialize_user(updated, settings)}
 
 
+@router.post("/link/login")
+async def link_login_provider(
+    req: LinkLoginRequest,
+    user: dict = Depends(get_current_user),
+    settings: Settings = Depends(get_settings),
+):
+    try:
+        UserRepository.validate_username(req.username)
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
+
+    pw_hash: str | None = None
+    if req.password is not None and req.password != "":
+        try:
+            validate_password_strength(req.password)
+        except ValueError as exc:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
+        pw_hash = await asyncio.to_thread(hash_password, req.password)
+    elif not user.get("password_hash"):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="PASSWORD_REQUIRED",
+        )
+
+    user_repo = UserRepository(_get_db())
+    try:
+        updated = await user_repo.link_login(
+            user["_id"],
+            username=req.username,
+            password_hash=pw_hash,
+        )
+    except ConflictError as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc))
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
+
+    return {"ok": True, "user": serialize_user(updated, settings)}
+
+
 @router.post("/link/email")
 async def link_email_provider(
     req: LinkEmailRequest,
     user: dict = Depends(get_current_user),
     settings: Settings = Depends(get_settings),
 ):
-    try:
-        validate_password_strength(req.password)
-    except ValueError as exc:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
+    pw_hash: str | None = None
+    if req.password is not None and req.password != "":
+        try:
+            validate_password_strength(req.password)
+        except ValueError as exc:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
+        pw_hash = await asyncio.to_thread(hash_password, req.password)
 
-    pw_hash = await asyncio.to_thread(hash_password, req.password)
     db = _get_db()
     user_repo = UserRepository(db)
 
@@ -672,6 +787,38 @@ async def link_email_provider(
             )
 
     return {"ok": True, "user": serialize_user(updated, settings)}
+
+
+@router.post("/change-password")
+async def change_password(
+    req: ChangePasswordRequest,
+    user: dict = Depends(get_current_user),
+):
+    if not user.get("username") and not user.get("email"):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Set a login or email first",
+        )
+
+    existing_hash = user.get("password_hash")
+    if existing_hash:
+        if not req.current_password or not await asyncio.to_thread(
+            verify_password, req.current_password, existing_hash
+        ):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Current password is incorrect",
+            )
+
+    try:
+        validate_password_strength(req.new_password)
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
+
+    new_hash = await asyncio.to_thread(hash_password, req.new_password)
+    user_repo = UserRepository(_get_db())
+    await user_repo.update_password(user["_id"], new_hash)
+    return {"ok": True}
 
 
 @router.post("/link/google")
@@ -716,10 +863,10 @@ async def unlink_auth_provider(
     user: dict = Depends(get_current_user),
     settings: Settings = Depends(get_settings),
 ):
-    if provider not in ("telegram", "google"):
+    if provider not in ("telegram", "google", "email"):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Unsupported provider; allowed: telegram, google",
+            detail="Unsupported provider; allowed: telegram, google, email",
         )
 
     user_repo = UserRepository(_get_db())
@@ -748,6 +895,7 @@ async def get_public_config(settings: Settings = Depends(get_settings)):
         "webapp_url": settings.webapp_url,
         "google_client_id": settings.google_client_id,
         "providers": {
+            "login": True,
             "email": True,
             "google": bool((settings.google_client_id or "").strip()),
             "telegram": bool((settings.bot_username or "").strip()),

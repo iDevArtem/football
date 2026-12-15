@@ -19,6 +19,8 @@ export interface CoachProfile {
 }
 
 export interface AuthProviders {
+  login: boolean;
+  password: boolean;
   email: boolean;
   google: boolean;
   telegram: boolean;
@@ -26,6 +28,7 @@ export interface AuthProviders {
 
 export interface User {
   id: string;
+  username?: string | null;
   display_name: string;
   first_name: string;
   last_name?: string | null;
@@ -34,6 +37,7 @@ export interface User {
   bio?: string | null;
   email?: string | null;
   email_verified: boolean;
+  is_verified: boolean;
   telegram_id?: number | null;
   telegram_username?: string | null;
   bot_started: boolean;

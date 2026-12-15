@@ -157,7 +157,7 @@ class InMemoryCollection:
 
 def make_fake_db():
     return SimpleNamespace(
-        users=InMemoryCollection(unique_fields=("email", "google_id", "telegram_id")),
+        users=InMemoryCollection(unique_fields=("username", "email", "google_id", "telegram_id")),
         auth_tokens=InMemoryCollection(unique_fields=("token_hash",)),
     )
 
@@ -453,4 +453,127 @@ async def test_user_repo_unlink_provider_atomic_guard_against_race():
         with pytest.raises(LastAuthMethodError, match="CANNOT_UNLINK_LAST_PROVIDER"):
             await repo.unlink_provider(user["_id"], "telegram")
     assert db.users.docs[0]["telegram_id"] == 888001
+
+
+@pytest.mark.asyncio
+async def test_username_validation_and_create_login_user():
+    db = make_fake_db()
+    repo = UserRepository(db)
+
+    created = await repo.create_login_user("  Alex_99  ", "hashed_pw")
+    assert created["username"] == "alex_99"
+    assert created["display_name"] == "Alex_99"
+    assert created["first_name"] == "Alex_99"
+    assert created["email"] is None
+    assert created["email_verified"] is False
+    assert created["password_hash"] == "hashed_pw"
+
+    with pytest.raises(ConflictError, match="USERNAME_ALREADY_EXISTS"):
+        await repo.create_login_user("ALEX_99", "hashed_pw_2")
+
+    for bad in ("ab", "a" * 33, "user@mail", "bad..name", "-start", "end.", "кириллица"):
+        with pytest.raises(ValueError):
+            await repo.create_login_user(bad, "hashed_pw")
+
+
+@pytest.mark.asyncio
+async def test_get_by_identifier_resolves_username_and_email():
+    db = make_fake_db()
+    repo = UserRepository(db)
+
+    login_u = await repo.create_login_user("Alex_99", "pw1")
+    email_u = await repo.create_email_user("legacy@example.com", "pw2", "Legacy")
+
+    assert (await repo.get_by_identifier("  ALEX_99 "))["_id"] == login_u["_id"]
+    assert (await repo.get_by_identifier("LEGACY@EXAMPLE.COM"))["_id"] == email_u["_id"]
+    assert await repo.get_by_identifier("missing_user") is None
+
+
+@pytest.mark.asyncio
+async def test_link_login_and_link_email_without_password():
+    db = make_fake_db()
+    repo = UserRepository(db)
+
+    tg_user = await repo.upsert_from_telegram(
+        SimpleNamespace(id=777, first_name="Tg", last_name=None, username="tg_u")
+    )
+    assert tg_user.get("username") is None
+
+    with pytest.raises(ValueError, match="PASSWORD_REQUIRED"):
+        await repo.link_login(tg_user["_id"], "tg_login", password_hash=None)
+
+    linked_tg = await repo.link_login(tg_user["_id"], "Tg_Login", password_hash="tg_pw")
+    assert linked_tg["username"] == "tg_login"
+    assert linked_tg["password_hash"] == "tg_pw"
+
+    with pytest.raises(ConflictError, match="USERNAME_ALREADY_SET"):
+        await repo.link_login(tg_user["_id"], "another_login")
+
+    login_user = await repo.create_login_user("solo_player", "orig_hash")
+    updated = await repo.link_email(login_user["_id"], "Solo@Example.com", password_hash=None)
+    assert updated["email"] == "solo@example.com"
+    assert updated["email_verified"] is False
+    assert updated["password_hash"] == "orig_hash"
+
+
+@pytest.mark.asyncio
+async def test_unlink_email_variants():
+    db = make_fake_db()
+    repo = UserRepository(db)
+
+    # 1. login + email -> keeps password_hash
+    login_user = await repo.create_login_user("login_keep", "pw_hash")
+    await repo.link_email(login_user["_id"], "keep@example.com")
+    after_unlink = await repo.unlink_provider(login_user["_id"], "email")
+    assert after_unlink["email"] is None
+    assert after_unlink["email_verified"] is False
+    assert after_unlink["password_hash"] == "pw_hash"
+
+    # 2. telegram + email (without username) -> clears password_hash
+    tg_user = await repo.upsert_from_telegram(
+        SimpleNamespace(id=888, first_name="Tg2", last_name=None, username=None)
+    )
+    await repo.link_email(tg_user["_id"], "tg2@example.com", password_hash="pw_tg2")
+    after_tg_unlink = await repo.unlink_provider(tg_user["_id"], "email")
+    assert after_tg_unlink["email"] is None
+    assert after_tg_unlink["password_hash"] is None
+
+    # 3. legacy email-only without username/TG/Google -> LastAuthMethodError
+    legacy = await repo.create_email_user("only@example.com", "pw_only", "Only")
+    with pytest.raises(LastAuthMethodError):
+        await repo.unlink_provider(legacy["_id"], "email")
+
+
+@pytest.mark.asyncio
+async def test_unlink_email_and_link_login_atomic_guards_and_dup_key_classification():
+    db = make_fake_db()
+    repo = UserRepository(db)
+
+    # Critical #1: stale snapshot had username=None, but DB concurrently gained username -> must NOT wipe password_hash
+    user = await repo.create_login_user("race_user", "keep_my_hash")
+    await repo.link_email(user["_id"], "race_email@example.com")
+    stale_no_username = dict(db.users.docs[0], username=None, telegram_id=12345)
+    with patch.object(repo, "get_by_id", AsyncMock(side_effect=[stale_no_username, db.users.docs[0]])):
+        unlinked = await repo.unlink_provider(user["_id"], "email")
+    assert unlinked["email"] is None
+    assert unlinked["password_hash"] == "keep_my_hash"
+
+    # Important #1: concurrent link_login cannot overwrite already-set username even with stale snapshot
+    stale_for_link = dict(db.users.docs[0], username=None)
+    with patch.object(repo, "get_by_id", AsyncMock(side_effect=[stale_for_link, db.users.docs[0]])):
+        with pytest.raises(ConflictError, match="USERNAME_ALREADY_SET"):
+            await repo.link_login(user["_id"], "overwritten_login")
+    assert db.users.docs[0]["username"] == "race_user"
+
+    # Important #2: DuplicateKeyError on email_1 containing "username" in email value maps to EMAIL_ALREADY_EXISTS
+    db_dup = make_fake_db()
+    db_dup.users.find_one = AsyncMock(return_value=None)
+    db_dup.users.insert_one = AsyncMock(
+        side_effect=DuplicateKeyError(
+            'E11000 duplicate key error index: email_1 dup key: { email: "my.username@example.com" }'
+        )
+    )
+    dup_repo = UserRepository(db_dup)
+    with pytest.raises(ConflictError, match="EMAIL_ALREADY_EXISTS"):
+        await dup_repo.create_email_user("my.username@example.com", "pw", "User")
 

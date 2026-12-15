@@ -1,5 +1,6 @@
 // frontend/src/components/CreateGameModal.tsx
 import { useEffect, useRef, useState, type FormEvent } from "react";
+import { Link } from "react-router-dom";
 import { Plus } from "lucide-react";
 import { apiRequest } from "../api/client";
 import { useAuth } from "../hooks/useAuth";
@@ -380,10 +381,15 @@ export function CreateGameModal({
       onClose();
     } catch (err: any) {
       hapticNotification("error");
+      const rawMsg =
+        err?.message && err.message !== "[object Object]" ? String(err.message) : "";
       const msg =
-        err?.message && err.message !== "[object Object]"
-          ? err.message
-          : "Не удалось создать игру. Проверьте параметры и попробуйте снова.";
+        rawMsg === "CONTACT_VERIFICATION_REQUIRED"
+          ? "Для публикации игры в общей афише привяжите Telegram или подтвердите email в профиле."
+          : rawMsg === "EMAIL_NOT_VERIFIED"
+          ? "Подтвердите электронную почту в профиле, чтобы опубликовать открытую игру."
+          : rawMsg ||
+            "Не удалось создать игру. Проверьте параметры и попробуйте снова.";
       setError(msg);
     } finally {
       setLoading(false);
@@ -637,6 +643,21 @@ export function CreateGameModal({
             </select>
           </label>
         </div>
+
+        {isPublic && user && !user.is_verified ? (
+          <small className="muted" role="status">
+            Для публикации игры в общей афише привяжите Telegram или подтвердите
+            email в{" "}
+            <Link
+              to="/cabinet/profile?tab=account"
+              onClick={onClose}
+              style={{ color: "var(--lime)", textDecoration: "underline" }}
+            >
+              профиле
+            </Link>
+            .
+          </small>
+        ) : null}
 
         <button type="submit" className="btn primary" disabled={loading}>
           <Plus size={18} strokeWidth={1.85} className="i" aria-hidden="true" />

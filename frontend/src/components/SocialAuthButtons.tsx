@@ -462,7 +462,7 @@ export function SocialAuthButtons({
         ) : null}
       </div>
 
-      <div className="or">или по почте</div>
+      <div className="or">или по логину</div>
     </>
   );
 }

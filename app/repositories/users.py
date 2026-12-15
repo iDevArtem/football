@@ -1,4 +1,5 @@
 from datetime import datetime, timezone
+import re
 
 from bson import ObjectId
 from pymongo import ReturnDocument
@@ -6,9 +7,11 @@ from pymongo.errors import DuplicateKeyError
 
 from app.utils.location import validate_coordinates
 
+_USERNAME_RE = re.compile(r"^[a-z0-9][a-z0-9_.-]{1,30}[a-z0-9]$")
+
 
 class ConflictError(ValueError):
-    """Raised when a unique identity field (email, google_id, telegram_id) collides."""
+    """Raised when a unique identity field (username, email, google_id, telegram_id) collides."""
 
 
 class LastAuthMethodError(ValueError):
@@ -65,13 +68,36 @@ def _split_display_name(display_name: str, fallback: str = "User") -> tuple[str,
 
 
 def _conflict_from_duplicate_key(exc: DuplicateKeyError, fallback: str = "CONFLICT") -> ConflictError:
+    details = getattr(exc, "details", None)
+    if isinstance(details, dict):
+        key_pattern = details.get("keyPattern")
+        if isinstance(key_pattern, dict):
+            if "username" in key_pattern:
+                return ConflictError("USERNAME_ALREADY_EXISTS")
+            if "email" in key_pattern:
+                return ConflictError("EMAIL_ALREADY_EXISTS")
+            if "google_id" in key_pattern:
+                return ConflictError("GOOGLE_ALREADY_LINKED")
+            if "telegram_id" in key_pattern:
+                return ConflictError("TELEGRAM_ALREADY_LINKED")
+
     msg = str(exc)
-    if "email" in msg:
+    if "username_1" in msg:
+        return ConflictError("USERNAME_ALREADY_EXISTS")
+    if "email_1" in msg:
         return ConflictError("EMAIL_ALREADY_EXISTS")
+    if "google_id_1" in msg:
+        return ConflictError("GOOGLE_ALREADY_LINKED")
+    if "telegram_id_1" in msg:
+        return ConflictError("TELEGRAM_ALREADY_LINKED")
     if "google_id" in msg:
         return ConflictError("GOOGLE_ALREADY_LINKED")
     if "telegram_id" in msg:
         return ConflictError("TELEGRAM_ALREADY_LINKED")
+    if "email" in msg:
+        return ConflictError("EMAIL_ALREADY_EXISTS")
+    if "username" in msg:
+        return ConflictError("USERNAME_ALREADY_EXISTS")
     return ConflictError(fallback)
 
 
@@ -82,6 +108,24 @@ class UserRepository:
     @staticmethod
     def normalize_email(email: str) -> str:
         return (email or "").strip().lower()
+
+    @staticmethod
+    def normalize_username(username: str) -> str:
+        return (username or "").strip().lower()
+
+    @classmethod
+    def validate_username(cls, username: str) -> str:
+        if not isinstance(username, str):
+            raise ValueError("INVALID_USERNAME")
+        normalized = cls.normalize_username(username)
+        if (
+            not normalized
+            or "@" in normalized
+            or ".." in normalized
+            or not _USERNAME_RE.fullmatch(normalized)
+        ):
+            raise ValueError("INVALID_USERNAME")
+        return normalized
 
     async def get_by_id(self, user_id: ObjectId | str) -> dict | None:
         oid = _to_object_id(user_id)
@@ -102,11 +146,25 @@ class UserRepository:
         cursor = self.db.users.find({"_id": {"$in": oids}})
         return [doc async for doc in cursor]
 
+    async def get_by_username(self, username: str) -> dict | None:
+        normalized = self.normalize_username(username)
+        if not normalized or "@" in normalized:
+            return None
+        return await self.db.users.find_one({"username": normalized})
+
     async def get_by_email(self, email: str) -> dict | None:
         normalized = self.normalize_email(email)
         if not normalized:
             return None
         return await self.db.users.find_one({"email": normalized})
+
+    async def get_by_identifier(self, identifier: str) -> dict | None:
+        cleaned = (identifier or "").strip()
+        if not cleaned:
+            return None
+        if "@" in cleaned:
+            return await self.get_by_email(cleaned)
+        return await self.get_by_username(cleaned)
 
     async def get_by_google_id(self, google_id: str) -> dict | None:
         gid = (google_id or "").strip()
@@ -126,6 +184,7 @@ class UserRepository:
         display_name: str,
         first_name: str,
         last_name: str | None,
+        username: str | None = None,
         email: str | None = None,
         email_verified: bool = False,
         password_hash: str | None = None,
@@ -137,6 +196,7 @@ class UserRepository:
         is_super_admin: bool = False,
     ) -> dict:
         return {
+            "username": username,
             "email": email,
             "email_verified": email_verified,
             "password_hash": password_hash,
@@ -160,6 +220,36 @@ class UserRepository:
             "created_at": now,
             "updated_at": now,
         }
+
+    async def create_login_user(self, username: str, password_hash: str, display_name: str = "") -> dict:
+        raw_clean = (username or "").strip()
+        normalized = self.validate_username(raw_clean)
+        if not password_hash:
+            raise ValueError("PASSWORD_REQUIRED")
+        if await self.get_by_username(normalized) is not None:
+            raise ConflictError("USERNAME_ALREADY_EXISTS")
+
+        now = datetime.now(timezone.utc)
+        clean_display, first_name, last_name = _split_display_name(
+            display_name, fallback=raw_clean
+        )
+        doc = self._build_base_user(
+            now=now,
+            display_name=clean_display,
+            first_name=first_name,
+            last_name=last_name,
+            username=normalized,
+            email=None,
+            email_verified=False,
+            password_hash=password_hash,
+        )
+        try:
+            res = await self.db.users.insert_one(doc)
+        except DuplicateKeyError as exc:
+            raise _conflict_from_duplicate_key(exc, fallback="USERNAME_ALREADY_EXISTS") from exc
+        if "_id" not in doc:
+            doc["_id"] = res.inserted_id
+        return doc
 
     async def create_email_user(self, email: str, password_hash: str, display_name: str) -> dict:
         normalized = self.normalize_email(email)
@@ -252,6 +342,7 @@ class UserRepository:
         }
         set_on_insert: dict = {
             "telegram_id": tg_id,
+            "username": None,
             "email": None,
             "email_verified": False,
             "password_hash": None,
@@ -407,7 +498,64 @@ class UserRepository:
             raise ValueError("USER_NOT_FOUND")
         return updated
 
-    async def link_email(self, user_id: ObjectId, email: str, password_hash: str) -> dict:
+    async def link_login(
+        self,
+        user_id: ObjectId,
+        username: str,
+        password_hash: str | None = None,
+    ) -> dict:
+        oid = _to_object_id(user_id)
+        if oid is None:
+            raise ValueError("USER_NOT_FOUND")
+        normalized = self.validate_username(username)
+
+        user = await self.get_by_id(oid)
+        if user is None:
+            raise ValueError("USER_NOT_FOUND")
+        if user.get("username"):
+            raise ConflictError("USERNAME_ALREADY_SET")
+
+        existing = await self.get_by_username(normalized)
+        if existing is not None and existing["_id"] != oid:
+            raise ConflictError("USERNAME_ALREADY_EXISTS")
+
+        if not user.get("password_hash") and not password_hash:
+            raise ValueError("PASSWORD_REQUIRED")
+
+        updates: dict = {
+            "username": normalized,
+            "updated_at": datetime.now(timezone.utc),
+        }
+        if password_hash:
+            updates["password_hash"] = password_hash
+
+        atomic_filter: dict = {"_id": oid, "username": {"$in": [None, ""]}}
+        if not password_hash:
+            atomic_filter["password_hash"] = {"$type": "string", "$ne": ""}
+
+        try:
+            updated = await self.db.users.find_one_and_update(
+                atomic_filter,
+                {"$set": updates},
+                return_document=ReturnDocument.AFTER,
+            )
+        except DuplicateKeyError as exc:
+            raise _conflict_from_duplicate_key(exc, fallback="USERNAME_ALREADY_EXISTS") from exc
+        if updated is None:
+            current = await self.get_by_id(oid)
+            if current is None:
+                raise ValueError("USER_NOT_FOUND")
+            if current.get("username"):
+                raise ConflictError("USERNAME_ALREADY_SET")
+            raise ValueError("PASSWORD_REQUIRED")
+        return updated
+
+    async def link_email(
+        self,
+        user_id: ObjectId,
+        email: str,
+        password_hash: str | None = None,
+    ) -> dict:
         oid = _to_object_id(user_id)
         if oid is None:
             raise ValueError("USER_NOT_FOUND")
@@ -424,12 +572,13 @@ class UserRepository:
             raise ConflictError("EMAIL_ALREADY_EXISTS")
 
         keep_verified = user.get("email") == normalized and bool(user.get("email_verified"))
-        updates = {
+        updates: dict = {
             "email": normalized,
-            "password_hash": password_hash,
             "email_verified": keep_verified,
             "updated_at": datetime.now(timezone.utc),
         }
+        if password_hash is not None:
+            updates["password_hash"] = password_hash
         try:
             updated = await self.db.users.find_one_and_update(
                 {"_id": oid},
@@ -457,8 +606,15 @@ class UserRepository:
         if provider == "telegram":
             remaining_filter: dict = {
                 "$or": [
-                    {"password_hash": {"$type": "string", "$ne": ""}},
                     {"google_id": {"$type": "string", "$ne": ""}},
+                    {
+                        "username": {"$type": "string", "$ne": ""},
+                        "password_hash": {"$type": "string", "$ne": ""},
+                    },
+                    {
+                        "email": {"$type": "string", "$ne": ""},
+                        "password_hash": {"$type": "string", "$ne": ""},
+                    },
                 ]
             }
             updates: dict = {
@@ -470,22 +626,64 @@ class UserRepository:
         elif provider == "google":
             remaining_filter = {
                 "$or": [
-                    {"password_hash": {"$type": "string", "$ne": ""}},
                     {"telegram_id": {"$type": "number"}},
+                    {
+                        "username": {"$type": "string", "$ne": ""},
+                        "password_hash": {"$type": "string", "$ne": ""},
+                    },
+                    {
+                        "email": {"$type": "string", "$ne": ""},
+                        "password_hash": {"$type": "string", "$ne": ""},
+                    },
                 ]
             }
             updates = {"google_id": None, "updated_at": now}
         else:
-            remaining_filter = {
-                "$or": [
-                    {"google_id": {"$type": "string", "$ne": ""}},
-                    {"telegram_id": {"$type": "number"}},
-                ]
-            }
-            updates = {"password_hash": None, "updated_at": now}
-            if not user.get("google_id"):
-                updates["email"] = None
-                updates["email_verified"] = False
+            # 1. Atomically unlink email while keeping password_hash if username+password_hash exist
+            updated = await self.db.users.find_one_and_update(
+                {
+                    "_id": oid,
+                    "username": {"$type": "string", "$ne": ""},
+                    "password_hash": {"$type": "string", "$ne": ""},
+                },
+                {
+                    "$set": {
+                        "email": None,
+                        "email_verified": False,
+                        "updated_at": now,
+                    }
+                },
+                return_document=ReturnDocument.AFTER,
+            )
+            if updated is not None:
+                return updated
+
+            # 2. Otherwise atomically unlink email + clear password_hash only while username is unset
+            #    and another external provider (Google/Telegram) remains.
+            updated = await self.db.users.find_one_and_update(
+                {
+                    "_id": oid,
+                    "username": {"$in": [None, ""]},
+                    "$or": [
+                        {"google_id": {"$type": "string", "$ne": ""}},
+                        {"telegram_id": {"$type": "number"}},
+                    ],
+                },
+                {
+                    "$set": {
+                        "email": None,
+                        "email_verified": False,
+                        "password_hash": None,
+                        "updated_at": now,
+                    }
+                },
+                return_document=ReturnDocument.AFTER,
+            )
+            if updated is None:
+                if await self.get_by_id(oid) is None:
+                    raise ValueError("USER_NOT_FOUND")
+                raise LastAuthMethodError("CANNOT_UNLINK_LAST_PROVIDER")
+            return updated
 
         updated = await self.db.users.find_one_and_update(
             {"_id": oid, **remaining_filter},

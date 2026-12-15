@@ -10,8 +10,8 @@ export function ResetPasswordPage() {
   const [searchParams] = useSearchParams();
   const token = searchParams.get("token")?.trim() || "";
 
-  // Mode 1: Request reset email
-  const [email, setEmail] = useState("");
+  // Mode 1: Request reset link by login or email
+  const [identifier, setIdentifier] = useState("");
   const [requestSent, setRequestSent] = useState(false);
 
   // Mode 2: Set new password with token
@@ -27,8 +27,8 @@ export function ResetPasswordPage() {
   const handleRequestReset = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
-    if (!email.trim()) {
-      setError("Введите email");
+    if (!identifier.trim()) {
+      setError("Введите логин или email");
       return;
     }
 
@@ -36,12 +36,12 @@ export function ResetPasswordPage() {
     try {
       await apiRequest("/auth/forgot-password", {
         method: "POST",
-        body: JSON.stringify({ email: email.trim() }),
+        body: JSON.stringify({ identifier: identifier.trim() }),
       });
       setRequestSent(true);
     } catch (err: any) {
       setError(
-        err?.message || "Не удалось отправить письмо для сброса пароля"
+        err?.message || "Не удалось отправить ссылку для сброса пароля"
       );
     } finally {
       setSubmitting(false);
@@ -104,10 +104,11 @@ export function ResetPasswordPage() {
                     aria-hidden="true"
                   />
                 </span>
-                <b>Письмо отправлено</b>
+                <b>Запрос отправлен</b>
                 <p className="muted">
-                  Если аккаунт с адресом <strong>{email}</strong>{" "}
-                  зарегистрирован, на него придёт инструкция по смене пароля.
+                  Если аккаунт <strong>{identifier}</strong> найден, мы
+                  отправили ссылку для сброса пароля на привязанную почту и/или
+                  в Telegram-бот.
                 </p>
               </div>
               <Link to="/login" className="btn primary">
@@ -117,23 +118,24 @@ export function ResetPasswordPage() {
           ) : (
             <>
               <p className="muted">
-                Укажите email — мы отправим ссылку для сброса пароля.
+                Укажите логин или email — мы отправим ссылку для сброса пароля
+                на привязанную почту и/или в Telegram-бот.
               </p>
               <form onSubmit={handleRequestReset} className="stack">
                 <div className="field">
-                  <label htmlFor="reset-email">Электронная почта</label>
+                  <label htmlFor="reset-identifier">Логин или email</label>
                   <input
-                    id="reset-email"
-                    name="email"
-                    type="email"
+                    id="reset-identifier"
+                    name="identifier"
+                    type="text"
                     autoComplete="username"
                     spellCheck={false}
                     autoCapitalize="none"
                     enterKeyHint="done"
                     required
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    placeholder="player@example.com"
+                    value={identifier}
+                    onChange={(e) => setIdentifier(e.target.value)}
+                    placeholder="alex_99 или player@example.com"
                   />
                 </div>
 

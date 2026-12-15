@@ -314,6 +314,16 @@ async def test_create_club_requires_verified_user_and_grants_owner_player(clubs_
     assert unverified_resp.status_code == 403
     assert unverified_resp.json()["detail"] == "EMAIL_NOT_VERIFIED"
 
+    # Login-only user (no email, no Telegram/Google) -> 403 CONTACT_VERIFICATION_REQUIRED
+    login_only = await user_repo.create_login_user("login_only_club", "hashed")
+    login_only_resp = client.post(
+        "/clubs",
+        json={"name": "FC Login Only"},
+        headers=_auth_header(login_only),
+    )
+    assert login_only_resp.status_code == 403
+    assert login_only_resp.json()["detail"] == "CONTACT_VERIFICATION_REQUIRED"
+
     # Verified user -> 201 with generated slug and roles=["owner", "player"]
     resp = client.post(
         "/clubs",

@@ -20,6 +20,7 @@ import {
 } from "lucide-react";
 import { ApiError, apiRequest } from "../api/client";
 import { CoachCard } from "../components/CoachCard";
+import { EmailVerifyTrigger } from "../components/EmailVerifyTrigger";
 import { PlayerShieldCard } from "../components/PlayerShieldCard";
 import { TacticalPitchSvg } from "../components/TacticalPitchSvg";
 import { PlayerRatingTeaser } from "../components/teasers/PlayerRatingTeaser";
@@ -50,7 +51,9 @@ import { copyToClipboard } from "../utils/clipboard";
 
 type ProfileTab = "player" | "coach" | "account" | "personal" | "rating";
 type EditModalMode = "edit" | "position" | null;
-type UnlinkProvider = "telegram" | "google" | null;
+type UnlinkProvider = "telegram" | "google" | "email" | null;
+
+const USERNAME_RE = /^[a-z0-9][a-z0-9_.-]{1,30}[a-z0-9]$/i;
 
 const PROFILE_TABS: ReadonlyArray<{ key: ProfileTab; label: string }> = [
   { key: "player", label: "Игрок" },
@@ -181,18 +184,32 @@ export function MyProfilePage() {
   const [googleModalError, setGoogleModalError] = useState<string | null>(null);
   const googleLinkBtnRef = useRef<HTMLDivElement>(null);
 
+  // Login link modal
+  const [loginLinkModalOpen, setLoginLinkModalOpen] = useState(false);
+  const [linkUsernameValue, setLinkUsernameValue] = useState("");
+  const [linkLoginPasswordValue, setLinkLoginPasswordValue] = useState("");
+  const [loginLinkBusy, setLoginLinkBusy] = useState(false);
+  const [loginModalError, setLoginModalError] = useState<string | null>(null);
+
   // Email link modal
   const [emailLinkModalOpen, setEmailLinkModalOpen] = useState(false);
   const [linkEmailValue, setLinkEmailValue] = useState("");
-  const [linkPasswordValue, setLinkPasswordValue] = useState("");
   const [emailBusy, setEmailBusy] = useState(false);
   const [emailModalError, setEmailModalError] = useState<string | null>(null);
+
+  // Change password modal
+  const [changePasswordModalOpen, setChangePasswordModalOpen] = useState(false);
+  const [currentPasswordValue, setCurrentPasswordValue] = useState("");
+  const [newPasswordValue, setNewPasswordValue] = useState("");
+  const [confirmNewPasswordValue, setConfirmNewPasswordValue] = useState("");
+  const [changePasswordBusy, setChangePasswordBusy] = useState(false);
+  const [changePasswordError, setChangePasswordError] = useState<string | null>(
+    null
+  );
 
   // Confirm modals for Account tab
   const [unlinkProviderTarget, setUnlinkProviderTarget] =
     useState<UnlinkProvider>(null);
-  const [passwordResetModalOpen, setPasswordResetModalOpen] = useState(false);
-  const [passwordResetBusy, setPasswordResetBusy] = useState(false);
   const [logoutModalOpen, setLogoutModalOpen] = useState(false);
 
   // Personal (Payment & Home Field) Tab state
@@ -503,12 +520,20 @@ export function MyProfilePage() {
       : primaryClub.roles
     : null;
 
+  const hasUnverifiedEmail = Boolean(user.email && !user.email_verified);
+  const hasPasswordLogin = Boolean(
+    user.providers.password && (user.username || user.email)
+  );
   const linkedMethodsCount = [
-    user.providers.email,
+    hasPasswordLogin,
     user.providers.google,
     user.providers.telegram,
   ].filter(Boolean).length;
   const isSoleLoginMethod = linkedMethodsCount <= 1;
+  const canUnlinkEmail = Boolean(
+    user.email &&
+      (user.username || user.providers.telegram || user.providers.google)
+  );
 
   const hasSavedCoach = Boolean(
     profile.coach_profile?.specialization ||
@@ -733,16 +758,56 @@ export function MyProfilePage() {
     }
   };
 
+  const handleLinkLoginSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    setLoginModalError(null);
+    const cleanUsername = linkUsernameValue.trim();
+    if (
+      !cleanUsername ||
+      cleanUsername.includes("@") ||
+      cleanUsername.includes("..") ||
+      !USERNAME_RE.test(cleanUsername)
+    ) {
+      setLoginModalError(
+        "Логин: от 3 до 32 символов, латиница, цифры, _ . - (начинается и заканчивается буквой или цифрой)"
+      );
+      return;
+    }
+    if (!user.providers.password && linkLoginPasswordValue.length < 8) {
+      setLoginModalError("Пароль должен содержать минимум 8 символов");
+      return;
+    }
+
+    setLoginLinkBusy(true);
+    try {
+      const payload: Record<string, string> = { username: cleanUsername };
+      if (!user.providers.password && linkLoginPasswordValue) {
+        payload.password = linkLoginPasswordValue;
+      }
+      await apiRequest("/auth/link/login", {
+        method: "POST",
+        body: JSON.stringify(payload),
+      });
+      setLinkUsernameValue("");
+      setLinkLoginPasswordValue("");
+      await refreshUser();
+      hapticNotification("success");
+      setLoginLinkModalOpen(false);
+      toast("Логин успешно задан");
+    } catch (err: unknown) {
+      hapticNotification("error");
+      setLoginModalError(getErrorMessage(err, "Не удалось задать логин"));
+    } finally {
+      setLoginLinkBusy(false);
+    }
+  };
+
   const handleLinkEmailSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setEmailModalError(null);
     const trimmedEmail = linkEmailValue.trim();
     if (!trimmedEmail) {
       setEmailModalError("Введите email");
-      return;
-    }
-    if (linkPasswordValue.length < 8) {
-      setEmailModalError("Пароль должен содержать минимум 8 символов");
       return;
     }
 
@@ -752,26 +817,71 @@ export function MyProfilePage() {
         method: "POST",
         body: JSON.stringify({
           email: trimmedEmail,
-          password: linkPasswordValue,
         }),
       });
-      setLinkPasswordValue("");
       await refreshUser();
       hapticNotification("success");
       setEmailLinkModalOpen(false);
-      toast("Email и пароль привязаны к аккаунту");
+      toast("Почта сохранена. Проверьте письмо для подтверждения.");
     } catch (err: unknown) {
       hapticNotification("error");
       setEmailModalError(
-        getErrorMessage(err, "Не удалось привязать Email и пароль")
+        getErrorMessage(err, "Не удалось привязать электронную почту")
       );
     } finally {
       setEmailBusy(false);
     }
   };
 
+  const handleChangePasswordSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    setChangePasswordError(null);
+    if (user.providers.password && !currentPasswordValue) {
+      setChangePasswordError("Введите текущий пароль");
+      return;
+    }
+    if (newPasswordValue.length < 8) {
+      setChangePasswordError("Новый пароль должен содержать минимум 8 символов");
+      return;
+    }
+    if (newPasswordValue !== confirmNewPasswordValue) {
+      setChangePasswordError("Пароли не совпадают");
+      return;
+    }
+
+    setChangePasswordBusy(true);
+    try {
+      const payload: Record<string, string> = {
+        new_password: newPasswordValue,
+      };
+      if (user.providers.password) {
+        payload.current_password = currentPasswordValue;
+      }
+      await apiRequest("/auth/change-password", {
+        method: "POST",
+        body: JSON.stringify(payload),
+      });
+      setCurrentPasswordValue("");
+      setNewPasswordValue("");
+      setConfirmNewPasswordValue("");
+      await refreshUser();
+      hapticNotification("success");
+      setChangePasswordModalOpen(false);
+      toast("Пароль успешно обновлён");
+    } catch (err: unknown) {
+      hapticNotification("error");
+      setChangePasswordError(
+        getErrorMessage(err, "Не удалось сменить пароль")
+      );
+    } finally {
+      setChangePasswordBusy(false);
+    }
+  };
+
   const handleConfirmUnlink = async () => {
-    if (!unlinkProviderTarget || isSoleLoginMethod) return;
+    if (!unlinkProviderTarget) return;
+    if (unlinkProviderTarget !== "email" && isSoleLoginMethod) return;
+    if (unlinkProviderTarget === "email" && !canUnlinkEmail) return;
     setProviderBusy(true);
     setLinkError(null);
     try {
@@ -780,9 +890,14 @@ export function MyProfilePage() {
       });
       await refreshUser();
       hapticNotification("success");
-      const label = unlinkProviderTarget === "telegram" ? "Telegram" : "Google";
+      const label =
+        unlinkProviderTarget === "telegram"
+          ? "Telegram"
+          : unlinkProviderTarget === "google"
+          ? "Google"
+          : "Эл. почта";
       setUnlinkProviderTarget(null);
-      toast(`${label} отвязан от аккаунта`);
+      toast(`${label} отвязан${unlinkProviderTarget === "email" ? "а" : ""} от аккаунта`);
     } catch (err: unknown) {
       hapticNotification("error");
       const msg = getErrorMessage(err, "Не удалось отвязать способ входа");
@@ -820,29 +935,6 @@ export function MyProfilePage() {
       }
     } finally {
       setResendBusy(false);
-    }
-  };
-
-  const handleConfirmPasswordReset = async () => {
-    if (!user.email) {
-      toast("Укажите и привяжите почту");
-      setPasswordResetModalOpen(false);
-      return;
-    }
-    setPasswordResetBusy(true);
-    try {
-      await apiRequest("/auth/forgot-password", {
-        method: "POST",
-        body: JSON.stringify({ email: user.email }),
-      });
-      hapticNotification("success");
-      setPasswordResetModalOpen(false);
-      toast("Письмо со ссылкой для смены пароля отправлено");
-    } catch (err: unknown) {
-      hapticNotification("error");
-      toast(getErrorMessage(err, "Не удалось отправить письмо для смены пароля"));
-    } finally {
-      setPasswordResetBusy(false);
     }
   };
 
@@ -1004,21 +1096,24 @@ export function MyProfilePage() {
     <div className="stack pl-page">
       <div className="row between wrap">
         <h1>{activeTab === "rating" ? "Рейтинг игрока" : "Мой профиль"}</h1>
-        {activeTab === "player" ? (
-          <button
-            type="button"
-            className="btn secondary"
-            onClick={() => openProfileModal("edit")}
-          >
-            <Pencil
-              size={17}
-              strokeWidth={1.85}
-              className="i"
-              aria-hidden="true"
-            />
-            Редактировать
-          </button>
-        ) : null}
+        <div className="row" style={{ gap: 8 }}>
+          <EmailVerifyTrigger />
+          {activeTab === "player" ? (
+            <button
+              type="button"
+              className="btn secondary"
+              onClick={() => openProfileModal("edit")}
+            >
+              <Pencil
+                size={17}
+                strokeWidth={1.85}
+                className="i"
+                aria-hidden="true"
+              />
+              Редактировать
+            </button>
+          ) : null}
+        </div>
       </div>
 
       <nav className="tabs" aria-label="Разделы профиля">
@@ -1030,6 +1125,9 @@ export function MyProfilePage() {
             onClick={() => handleSelectTab(tab.key)}
           >
             {tab.label}
+            {tab.key === "account" && hasUnverifiedEmail ? (
+              <span className="verifyDotInline" aria-hidden="true" />
+            ) : null}
           </button>
         ))}
       </nav>
@@ -1300,18 +1398,139 @@ export function MyProfilePage() {
         <div className="pl-split">
           <section className="panel stack">
             <div className="row between wrap">
-              <h2>Способы входа</h2>
+              <h2>Вход и восстановление</h2>
               {user.is_super_admin ? (
                 <Badge color="gold">Суперадмин</Badge>
               ) : null}
             </div>
             <p className="muted">
-              Оставьте хотя бы один способ входа в аккаунт.
+              Логин и пароль — основной вход; почта и Telegram помогают
+              восстанавливать доступ и создавать клубы.
             </p>
             {linkError ? (
               <small className="red" role="alert">
                 {linkError}
               </small>
+            ) : null}
+
+            {/* Login & Password */}
+            <div className="pl-provider">
+              <div className="row">
+                <div className="pl-icon">
+                  <KeyRound
+                    size={21}
+                    strokeWidth={1.85}
+                    className="i"
+                    aria-hidden="true"
+                  />
+                </div>
+                <div>
+                  <b>Логин и пароль</b>
+                  <span className="pl-hint">
+                    {user.username ? user.username : "Логин не задан"}
+                  </span>
+                </div>
+              </div>
+              <div className="row wrap" style={{ gap: 8 }}>
+                {!user.username ? (
+                  <button
+                    type="button"
+                    className="btn secondary"
+                    disabled={providerBusy}
+                    onClick={() => {
+                      setLoginModalError(null);
+                      setLinkUsernameValue("");
+                      setLinkLoginPasswordValue("");
+                      setLoginLinkModalOpen(true);
+                    }}
+                  >
+                    Задать логин
+                  </button>
+                ) : null}
+                {user.providers.password || user.username || user.email ? (
+                  <button
+                    type="button"
+                    className="btn ghost"
+                    disabled={providerBusy}
+                    onClick={() => {
+                      setChangePasswordError(null);
+                      setCurrentPasswordValue("");
+                      setNewPasswordValue("");
+                      setConfirmNewPasswordValue("");
+                      setChangePasswordModalOpen(true);
+                    }}
+                  >
+                    {user.providers.password ? "Сменить пароль" : "Задать пароль"}
+                  </button>
+                ) : null}
+              </div>
+            </div>
+
+            {/* Email (recovery & verification) */}
+            <div className="pl-provider">
+              <div className="row">
+                <div className="pl-icon">
+                  <Mail
+                    size={21}
+                    strokeWidth={1.85}
+                    className="i"
+                    aria-hidden="true"
+                  />
+                </div>
+                <div>
+                  <b>Электронная почта</b>
+                  <span className="pl-hint">
+                    {user.email
+                      ? !user.email_verified
+                        ? `${user.email} · Ожидает подтверждения`
+                        : `${user.email} · Подтверждена`
+                      : "Не указана · для восстановления и клубов"}
+                  </span>
+                </div>
+              </div>
+              <div className="row wrap" style={{ gap: 8 }}>
+                <button
+                  type="button"
+                  className="btn secondary"
+                  disabled={providerBusy}
+                  onClick={() => {
+                    setEmailModalError(null);
+                    setLinkEmailValue(user.email || "");
+                    setEmailLinkModalOpen(true);
+                  }}
+                >
+                  {user.email ? "Изменить" : "Добавить"}
+                </button>
+                {canUnlinkEmail ? (
+                  <button
+                    type="button"
+                    className="btn ghost"
+                    disabled={providerBusy}
+                    onClick={() => setUnlinkProviderTarget("email")}
+                  >
+                    Отвязать
+                  </button>
+                ) : null}
+              </div>
+            </div>
+
+            {user.email && !user.email_verified ? (
+              <div className="row wrap">
+                <button
+                  type="button"
+                  className="btn secondary"
+                  disabled={resendBusy}
+                  onClick={handleResendVerification}
+                >
+                  <Mail
+                    size={17}
+                    strokeWidth={1.85}
+                    className="i"
+                    aria-hidden="true"
+                  />
+                  {resendBusy ? "Отправка..." : "Подтвердить почту"}
+                </button>
+              </div>
             ) : null}
 
             {/* Telegram */}
@@ -1330,9 +1549,9 @@ export function MyProfilePage() {
                   <span className="pl-hint">
                     {user.providers.telegram
                       ? user.telegram_username
-                        ? `@${user.telegram_username}`
-                        : "Подключено"
-                      : "Не подключено"}
+                        ? `@${user.telegram_username} · уведомления и восстановление`
+                        : "Подключено · уведомления и восстановление"
+                      : "Не подключено · уведомления и восстановление"}
                   </span>
                 </div>
               </div>
@@ -1406,81 +1625,6 @@ export function MyProfilePage() {
                 </button>
               )}
             </div>
-
-            {/* Email & Password */}
-            <div className="pl-provider">
-              <div className="row">
-                <div className="pl-icon">
-                  <Mail
-                    size={21}
-                    strokeWidth={1.85}
-                    className="i"
-                    aria-hidden="true"
-                  />
-                </div>
-                <div>
-                  <b>Эл. почта и пароль</b>
-                  <span className="pl-hint">
-                    {user.providers.email
-                      ? !user.email_verified
-                        ? `${user.email || "Почта"} · Ожидает подтверждения`
-                        : user.email || "Подключено"
-                      : "Не подключено"}
-                  </span>
-                </div>
-              </div>
-              {user.providers.email && isSoleLoginMethod ? (
-                <Badge color="gray">Единственный вход</Badge>
-              ) : user.providers.email ? (
-                <Badge color="green">Подключено</Badge>
-              ) : (
-                <button
-                  type="button"
-                  className="btn secondary"
-                  disabled={providerBusy}
-                  onClick={() => {
-                    setEmailModalError(null);
-                    setEmailLinkModalOpen(true);
-                  }}
-                >
-                  Привязать
-                </button>
-              )}
-            </div>
-
-            {user.providers.email ? (
-              <div className="row wrap">
-                {!user.email_verified ? (
-                  <button
-                    type="button"
-                    className="btn secondary"
-                    disabled={resendBusy}
-                    onClick={handleResendVerification}
-                  >
-                    <Mail
-                      size={17}
-                      strokeWidth={1.85}
-                      className="i"
-                      aria-hidden="true"
-                    />
-                    {resendBusy ? "Отправка..." : "Подтвердить почту"}
-                  </button>
-                ) : null}
-                <button
-                  type="button"
-                  className="btn ghost"
-                  onClick={() => setPasswordResetModalOpen(true)}
-                >
-                  <KeyRound
-                    size={17}
-                    strokeWidth={1.85}
-                    className="i"
-                    aria-hidden="true"
-                  />
-                  Сменить пароль
-                </button>
-              </div>
-            ) : null}
           </section>
 
           <div className="stack">
@@ -2130,15 +2274,86 @@ export function MyProfilePage() {
         </div>
       </ModalSheet>
 
+      {/* Login Link Modal */}
+      <ModalSheet
+        open={loginLinkModalOpen}
+        onClose={() => {
+          if (!loginLinkBusy) setLoginLinkModalOpen(false);
+        }}
+        title="Задать логин"
+      >
+        <form className="stack" onSubmit={handleLinkLoginSubmit}>
+          <p className="muted">
+            Логин задаётся один раз и используется для входа вместе с паролем.
+          </p>
+          <label className="field">
+            Логин
+            <input
+              type="text"
+              value={linkUsernameValue}
+              onChange={(e) => setLinkUsernameValue(e.target.value)}
+              placeholder="alex_99"
+              minLength={3}
+              maxLength={32}
+              autoCapitalize="none"
+              spellCheck={false}
+              required
+              disabled={loginLinkBusy}
+            />
+            <small>3–32 символа: латиница, цифры, _ . -</small>
+          </label>
+          {!user.providers.password ? (
+            <label className="field">
+              Пароль
+              <input
+                type="password"
+                value={linkLoginPasswordValue}
+                onChange={(e) => setLinkLoginPasswordValue(e.target.value)}
+                placeholder="Минимум 8 символов"
+                minLength={8}
+                required
+                disabled={loginLinkBusy}
+              />
+            </label>
+          ) : null}
+          {loginModalError ? (
+            <small className="red" role="alert">
+              {loginModalError}
+            </small>
+          ) : null}
+          <div className="row wrap">
+            <button
+              type="submit"
+              className="btn primary"
+              disabled={loginLinkBusy}
+            >
+              {loginLinkBusy ? "Сохраняем..." : "Сохранить"}
+            </button>
+            <button
+              type="button"
+              className="btn ghost"
+              disabled={loginLinkBusy}
+              onClick={() => setLoginLinkModalOpen(false)}
+            >
+              Отмена
+            </button>
+          </div>
+        </form>
+      </ModalSheet>
+
       {/* Email Link Modal */}
       <ModalSheet
         open={emailLinkModalOpen}
         onClose={() => {
           if (!emailBusy) setEmailLinkModalOpen(false);
         }}
-        title="Привязать Email и пароль"
+        title={user.email ? "Изменить почту" : "Добавить почту"}
       >
         <form className="stack" onSubmit={handleLinkEmailSubmit}>
+          <p className="muted">
+            Почта используется для восстановления пароля и подтверждения профиля
+            при создании клубов.
+          </p>
           <label className="field">
             Эл. почта
             <input
@@ -2150,18 +2365,6 @@ export function MyProfilePage() {
               disabled={emailBusy}
             />
           </label>
-          <label className="field">
-            Пароль
-            <input
-              type="password"
-              value={linkPasswordValue}
-              onChange={(e) => setLinkPasswordValue(e.target.value)}
-              placeholder="Минимум 8 символов"
-              minLength={8}
-              required
-              disabled={emailBusy}
-            />
-          </label>
           {emailModalError ? (
             <small className="red" role="alert">
               {emailModalError}
@@ -2169,13 +2372,86 @@ export function MyProfilePage() {
           ) : null}
           <div className="row wrap">
             <button type="submit" className="btn primary" disabled={emailBusy}>
-              {emailBusy ? "Привязываем..." : "Привязать"}
+              {emailBusy ? "Сохраняем..." : "Сохранить"}
             </button>
             <button
               type="button"
               className="btn ghost"
               disabled={emailBusy}
               onClick={() => setEmailLinkModalOpen(false)}
+            >
+              Отмена
+            </button>
+          </div>
+        </form>
+      </ModalSheet>
+
+      {/* Change Password Modal */}
+      <ModalSheet
+        open={changePasswordModalOpen}
+        onClose={() => {
+          if (!changePasswordBusy) setChangePasswordModalOpen(false);
+        }}
+        title={user.providers.password ? "Смена пароля" : "Установка пароля"}
+      >
+        <form className="stack" onSubmit={handleChangePasswordSubmit}>
+          {user.providers.password ? (
+            <label className="field">
+              Текущий пароль
+              <input
+                type="password"
+                autoComplete="current-password"
+                value={currentPasswordValue}
+                onChange={(e) => setCurrentPasswordValue(e.target.value)}
+                required
+                disabled={changePasswordBusy}
+              />
+            </label>
+          ) : null}
+          <label className="field">
+            Новый пароль
+            <input
+              type="password"
+              autoComplete="new-password"
+              value={newPasswordValue}
+              onChange={(e) => setNewPasswordValue(e.target.value)}
+              placeholder="Минимум 8 символов"
+              minLength={8}
+              required
+              disabled={changePasswordBusy}
+            />
+          </label>
+          <label className="field">
+            Повторите новый пароль
+            <input
+              type="password"
+              autoComplete="new-password"
+              value={confirmNewPasswordValue}
+              onChange={(e) => setConfirmNewPasswordValue(e.target.value)}
+              placeholder="Повторите пароль"
+              minLength={8}
+              required
+              disabled={changePasswordBusy}
+            />
+          </label>
+          {changePasswordError ? (
+            <small className="red" role="alert">
+              {changePasswordError}
+            </small>
+          ) : null}
+          <div className="row wrap">
+            <button
+              type="submit"
+              className="btn primary"
+              disabled={changePasswordBusy}
+            >
+              {changePasswordBusy ? "Сохраняем..." : "Сохранить пароль"}
+            </button>
+            <button
+              type="button"
+              className="btn ghost"
+              disabled={changePasswordBusy}
+              onClick={() => setChangePasswordModalOpen(false)}
             >
               Отмена
             </button>
@@ -2192,13 +2468,16 @@ export function MyProfilePage() {
         title={
           unlinkProviderTarget === "telegram"
             ? "Отвязать Telegram?"
-            : "Отвязать Google?"
+            : unlinkProviderTarget === "google"
+            ? "Отвязать Google?"
+            : "Отвязать почту?"
         }
       >
         <div className="stack">
           <p className="muted">
-            Этот способ входа будет отключён. Для доступа к профилю используйте
-            другой привязанный аккаунт.
+            {unlinkProviderTarget === "email"
+              ? "Адрес электронной почты будет удалён из профиля. Вход по логину и другим привязанным способам сохранится."
+              : "Этот способ входа будет отключён. Для доступа к профилю используйте другой привязанный способ."}
           </p>
           <div className="row wrap">
             <button
@@ -2214,41 +2493,6 @@ export function MyProfilePage() {
               className="btn ghost"
               disabled={providerBusy}
               onClick={() => setUnlinkProviderTarget(null)}
-            >
-              Отмена
-            </button>
-          </div>
-        </div>
-      </ModalSheet>
-
-      {/* Password Reset Confirm Modal */}
-      <ModalSheet
-        open={passwordResetModalOpen}
-        onClose={() => {
-          if (!passwordResetBusy) setPasswordResetModalOpen(false);
-        }}
-        title="Смена пароля"
-      >
-        <div className="stack">
-          <p className="muted">
-            На привязанную почту{" "}
-            {user.email ? <strong>{user.email}</strong> : null} придёт письмо со
-            ссылкой для смены пароля.
-          </p>
-          <div className="row wrap">
-            <button
-              type="button"
-              className="btn primary"
-              disabled={passwordResetBusy}
-              onClick={handleConfirmPasswordReset}
-            >
-              {passwordResetBusy ? "Отправка..." : "Продолжить"}
-            </button>
-            <button
-              type="button"
-              className="btn ghost"
-              disabled={passwordResetBusy}
-              onClick={() => setPasswordResetModalOpen(false)}
             >
               Отмена
             </button>

@@ -61,7 +61,12 @@ export function GameBottomNavigation({
   }, [resolvedAvatarUrl]);
 
   const userDisplayName =
-    user?.display_name || user?.first_name || user?.email || "Игрок";
+    user?.display_name ||
+    user?.first_name ||
+    user?.username ||
+    user?.email ||
+    "Игрок";
+  const hasUnverifiedEmail = Boolean(user?.email && !user.email_verified);
 
   const { pathname } = location;
   const isHome = pathname === "/";
@@ -159,19 +164,27 @@ export function GameBottomNavigation({
           to={user ? "/cabinet" : "/login"}
           className={`dk-link dk-user${isUserSection ? " dk-active" : ""}`}
           aria-current={isUserSection ? "page" : undefined}
+          aria-label={
+            user && hasUnverifiedEmail
+              ? "Кабинет — почта не подтверждена"
+              : undefined
+          }
         >
           {user ? (
-            <span className="dk-face" aria-hidden="true">
-              {resolvedAvatarUrl && !avatarError ? (
-                <img
-                  src={resolvedAvatarUrl}
-                  alt=""
-                  draggable={false}
-                  onError={() => setAvatarError(true)}
-                />
-              ) : (
-                getInitials(userDisplayName)
-              )}
+            <span className="dk-face-wrap" aria-hidden="true">
+              <span className="dk-face">
+                {resolvedAvatarUrl && !avatarError ? (
+                  <img
+                    src={resolvedAvatarUrl}
+                    alt=""
+                    draggable={false}
+                    onError={() => setAvatarError(true)}
+                  />
+                ) : (
+                  getInitials(userDisplayName)
+                )}
+              </span>
+              {hasUnverifiedEmail ? <span className="dk-face-dot" /> : null}
             </span>
           ) : (
             <LogIn

@@ -7,9 +7,10 @@ import { useAuth } from "../hooks/useAuth";
 import { sanitizeNextPath } from "./LoginPage";
 
 const MIN_PASSWORD_LENGTH = 8;
+const USERNAME_RE = /^[a-z0-9][a-z0-9_.-]{1,30}[a-z0-9]$/i;
 
 export function RegisterPage() {
-  const { user, loading: authLoading, registerWithEmail } = useAuth();
+  const { user, loading: authLoading, registerWithLogin } = useAuth();
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
 
@@ -19,8 +20,7 @@ export function RegisterPage() {
     ? `/login?next=${encodeURIComponent(rawNext)}`
     : "/login";
 
-  const [displayName, setDisplayName] = useState("");
-  const [email, setEmail] = useState("");
+  const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -46,14 +46,19 @@ export function RegisterPage() {
     e.preventDefault();
     setError(null);
 
-    const cleanName = displayName.trim();
-    const cleanEmail = email.trim();
-    if (!cleanName) {
-      setError("Укажите ваше имя");
+    const cleanUsername = username.trim();
+    if (!cleanUsername) {
+      setError("Придумайте логин");
       return;
     }
-    if (!cleanEmail) {
-      setError("Укажите email");
+    if (
+      cleanUsername.includes("@") ||
+      cleanUsername.includes("..") ||
+      !USERNAME_RE.test(cleanUsername)
+    ) {
+      setError(
+        "Логин: от 3 до 32 символов, латиница, цифры, _ . - (начинается и заканчивается буквой или цифрой)"
+      );
       return;
     }
     if (password.length < MIN_PASSWORD_LENGTH) {
@@ -65,7 +70,7 @@ export function RegisterPage() {
 
     setSubmitting(true);
     try {
-      await registerWithEmail(cleanEmail, password, cleanName);
+      await registerWithLogin(cleanUsername, password);
       navigate(nextPath, { replace: true });
     } catch (err: any) {
       setError(err?.message || "Не удалось завершить регистрацию");
@@ -93,36 +98,26 @@ export function RegisterPage() {
 
         <form onSubmit={handleSubmit} className="stack">
           <div className="field">
-            <label htmlFor="register-name">Ваше имя</label>
+            <label htmlFor="register-username">Логин</label>
             <input
-              id="register-name"
-              name="name"
+              id="register-username"
+              name="username"
               type="text"
-              autoComplete="name"
-              enterKeyHint="next"
-              required
-              maxLength={80}
-              value={displayName}
-              onChange={(e) => setDisplayName(e.target.value)}
-              placeholder="Алексей Петров"
-            />
-          </div>
-
-          <div className="field">
-            <label htmlFor="register-email">Электронная почта</label>
-            <input
-              id="register-email"
-              name="email"
-              type="email"
               autoComplete="username"
               spellCheck={false}
               autoCapitalize="none"
               enterKeyHint="next"
               required
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              placeholder="player@example.com"
+              minLength={3}
+              maxLength={32}
+              aria-describedby="register-username-hint"
+              value={username}
+              onChange={(e) => setUsername(e.target.value)}
+              placeholder="alex_99"
             />
+            <small id="register-username-hint">
+              3–32 символа: латиница, цифры, _ . -
+            </small>
           </div>
 
           <div className="field">

@@ -727,6 +727,29 @@ def test_create_club_game_checks_club_role_and_filters_by_club(api_env):
     assert unv_res.status_code == 403
     assert unv_res.json()["detail"] == "EMAIL_NOT_VERIFIED"
 
+    # Login-only user (no email/Telegram/Google) cannot create public game, but can create private game
+    login_only = seed_user(
+        db,
+        display_name="Login Only",
+        email=None,
+        email_verified=False,
+        telegram_id=None,
+        google_id=None,
+    )
+    login_pub = client.post(
+        "/games",
+        json={"title": "Public Login Only", "start_at": _future_iso(2), "is_public": True},
+        headers=auth_headers_for(login_only),
+    )
+    assert login_pub.status_code == 403
+    assert login_pub.json()["detail"] == "CONTACT_VERIFICATION_REQUIRED"
+    login_priv = client.post(
+        "/games",
+        json={"title": "Private Login Only", "start_at": _future_iso(2), "is_public": False},
+        headers=auth_headers_for(login_only),
+    )
+    assert login_priv.status_code in (200, 201), login_priv.text
+
     # Club player creating game with club_id -> 403
     player_res = client.post(
         "/games",

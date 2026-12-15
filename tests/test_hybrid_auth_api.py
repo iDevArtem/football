@@ -188,7 +188,7 @@ class InMemoryCollection:
 
 def make_fake_db():
     return SimpleNamespace(
-        users=InMemoryCollection(unique_fields=("email", "google_id", "telegram_id")),
+        users=InMemoryCollection(unique_fields=("username", "email", "google_id", "telegram_id")),
         auth_tokens=InMemoryCollection(unique_fields=("token_hash",)),
         games=InMemoryCollection(),
     )
@@ -257,10 +257,13 @@ def auth_env():
     async def fake_send_reset(to_email: str, raw_token: str) -> None:
         sent_reset.append((to_email, raw_token))
 
-    # Clear resend cooldown state if present
+    # Clear cooldown states if present
     cooldowns = getattr(auth_router_mod, "_RESEND_VERIFICATION_COOLDOWNS", None)
     if isinstance(cooldowns, dict):
         cooldowns.clear()
+    reset_cooldowns = getattr(auth_router_mod, "_FORGOT_PASSWORD_COOLDOWNS", None)
+    if isinstance(reset_cooldowns, dict):
+        reset_cooldowns.clear()
 
     app.dependency_overrides[get_settings] = lambda: test_settings
     with (
@@ -282,16 +285,18 @@ def auth_env():
     app.dependency_overrides.clear()
     if isinstance(cooldowns, dict):
         cooldowns.clear()
+    if isinstance(reset_cooldowns, dict):
+        reset_cooldowns.clear()
 
 
 def test_register_verify_login_and_unverified_gate(auth_env):
     client = auth_env.client
 
-    # Register with mixed case and trailing space
+    # Register by login with mixed case and trailing space
     res = client.post(
         "/auth/register",
         json={
-            "email": "Mixed@Case.com ",
+            "username": "  Alex_Striker ",
             "password": "Password123!",
             "display_name": "Alex Striker",
         },
@@ -302,26 +307,32 @@ def test_register_verify_login_and_unverified_gate(auth_env):
     assert body["token_type"] == "bearer"
     user = body["user"]
     assert ObjectId.is_valid(user["id"])
-    assert user["email"] == "mixed@case.com"
+    assert user["username"] == "alex_striker"
+    assert user["email"] is None
     assert user["email_verified"] is False
+    assert user["is_verified"] is False
     assert user["display_name"] == "Alex Striker"
     assert "password_hash" not in user
-    assert user["providers"] == {"email": True, "google": False, "telegram": False}
+    assert user["providers"] == {
+        "login": True,
+        "password": True,
+        "email": False,
+        "google": False,
+        "telegram": False,
+    }
     assert user["is_super_admin"] is False
     assert user["role"] == "player"
 
     payload = decode_access_token(body["access_token"], JWT_SECRET)
     assert payload["sub"] == user["id"]
     assert payload["is_super_admin"] is False
-    assert len(auth_env.sent_verify) == 1
-    assert auth_env.sent_verify[0][0] == "mixed@case.com"
-    verify_token = auth_env.sent_verify[0][1]
+    assert len(auth_env.sent_verify) == 0
 
-    # Duplicate email (lowercase) returns 409
+    # Duplicate username (lowercase) returns 409
     dup = client.post(
         "/auth/register",
         json={
-            "email": "mixed@case.com",
+            "username": "alex_striker",
             "password": "AnotherPassword123!",
             "display_name": "Duplicate User",
         },
@@ -334,11 +345,19 @@ def test_register_verify_login_and_unverified_gate(auth_env):
     assert me.status_code == 200
     me_body = me.json()
     assert me_body["id"] == user["id"]
+    assert me_body["username"] == "alex_striker"
     assert me_body["email_verified"] is False
+    assert me_body["is_verified"] is False
     assert "password_hash" not in me_body
-    assert me_body["providers"] == {"email": True, "google": False, "telegram": False}
+    assert me_body["providers"] == {
+        "login": True,
+        "password": True,
+        "email": False,
+        "google": False,
+        "telegram": False,
+    }
 
-    # Unverified email user is blocked by require_verified_user (403 EMAIL_NOT_VERIFIED)
+    # Login-only user is blocked by require_verified_user (403 CONTACT_VERIFICATION_REQUIRED)
     gate_app = FastAPI()
 
     @gate_app.get("/verified-only")
@@ -349,6 +368,21 @@ def test_register_verify_login_and_unverified_gate(auth_env):
 
     gate_app.dependency_overrides[get_settings] = lambda: auth_env.settings
     gate_client = TestClient(gate_app)
+    blocked_login_only = gate_client.get("/verified-only", headers=headers)
+    assert blocked_login_only.status_code == 403
+    assert blocked_login_only.json()["detail"] == "CONTACT_VERIFICATION_REQUIRED"
+
+    # Link unverified email -> blocked with 403 EMAIL_NOT_VERIFIED
+    link_res = client.post(
+        "/auth/link/email",
+        json={"email": "Mixed@Case.com ", "password": "Password123!"},
+        headers=headers,
+    )
+    assert link_res.status_code == 200
+    assert len(auth_env.sent_verify) == 1
+    assert auth_env.sent_verify[0][0] == "mixed@case.com"
+    verify_token = auth_env.sent_verify[0][1]
+
     blocked = gate_client.get("/verified-only", headers=headers)
     assert blocked.status_code == 403
     assert blocked.json()["detail"] == "EMAIL_NOT_VERIFIED"
@@ -365,6 +399,7 @@ def test_register_verify_login_and_unverified_gate(auth_env):
     verify_res = client.post("/auth/verify-email", json={"token": verify_token})
     assert verify_res.status_code == 200
     assert verify_res.json()["user"]["email_verified"] is True
+    assert verify_res.json()["user"]["is_verified"] is True
 
     # Reusing verification token fails
     verify_again = client.post("/auth/verify-email", json={"token": verify_token})
@@ -378,11 +413,19 @@ def test_register_verify_login_and_unverified_gate(auth_env):
     # Login with wrong password -> 401
     bad_login = client.post(
         "/auth/login",
-        json={"email": "mixed@case.com", "password": "WrongPassword!"},
+        json={"identifier": "alex_striker", "password": "WrongPassword!"},
     )
     assert bad_login.status_code == 401
 
-    # Login with correct password -> 200 + JWT with sub = str(user_id)
+    # Login with username (case-insensitive) -> 200
+    ok_login_user = client.post(
+        "/auth/login",
+        json={"identifier": "ALEX_STRIKER ", "password": "Password123!"},
+    )
+    assert ok_login_user.status_code == 200
+    assert ok_login_user.json()["user"]["username"] == "alex_striker"
+
+    # Login with email alias -> 200 + JWT with sub = str(user_id)
     ok_login = client.post(
         "/auth/login",
         json={"email": "MIXED@CASE.COM ", "password": "Password123!"},
@@ -395,18 +438,74 @@ def test_register_verify_login_and_unverified_gate(auth_env):
     assert "password_hash" not in login_body["user"]
 
 
+def test_register_by_login_defaults_display_name_and_rejects_at_sign(auth_env):
+    client = auth_env.client
+
+    res = client.post(
+        "/auth/register",
+        json={"username": "  Alex_99 ", "password": "Password123!"},
+    )
+    assert res.status_code == 200, res.text
+    user = res.json()["user"]
+    assert user["username"] == "alex_99"
+    assert user["display_name"] == "Alex_99"
+    assert user["first_name"] == "Alex_99"
+
+    bad = client.post(
+        "/auth/register",
+        json={"username": "bad@name", "password": "Password123!"},
+    )
+    assert bad.status_code in (400, 422)
+
+    # Legacy email-only user (without username) can still log in via identifier or email
+    from app.services.passwords import hash_password
+
+    auth_env.db.users.docs.append(
+        {
+            "_id": ObjectId(),
+            "username": None,
+            "email": "legacy@example.com",
+            "email_verified": True,
+            "password_hash": hash_password("LegacyPass123!"),
+            "google_id": None,
+            "telegram_id": None,
+            "telegram_username": None,
+            "bot_started": False,
+            "notify_dm_games": True,
+            "display_name": "Legacy",
+            "first_name": "Legacy",
+            "last_name": None,
+            "is_super_admin": False,
+            "is_active": True,
+        }
+    )
+    legacy_id = client.post(
+        "/auth/login",
+        json={"identifier": "Legacy@Example.com", "password": "LegacyPass123!"},
+    )
+    assert legacy_id.status_code == 200
+    assert legacy_id.json()["user"]["email"] == "legacy@example.com"
+
+
 def test_forgot_and_reset_password(auth_env):
     client = auth_env.client
 
     reg = client.post(
         "/auth/register",
         json={
-            "email": "keeper@example.com",
+            "username": "keeper_user",
             "password": "OldPassword123",
             "display_name": "Keeper",
         },
     )
     assert reg.status_code == 200
+    headers = {"Authorization": f"Bearer {reg.json()['access_token']}"}
+    link_res = client.post(
+        "/auth/link/email",
+        json={"email": "keeper@example.com", "password": "OldPassword123"},
+        headers=headers,
+    )
+    assert link_res.status_code == 200
 
     # Forgot password returns 200 for non-existing email without sending email
     non_exist = client.post("/auth/forgot-password", json={"email": "nobody@example.com"})
@@ -476,20 +575,35 @@ def test_google_login_new_verified_merge_and_unverified_409(auth_env):
     assert new_body["user"]["email"] == "newgoogle@example.com"
     assert new_body["user"]["email_verified"] is True
     assert new_body["user"]["avatar_url"] == "https://img.example.com/1.png"
-    assert new_body["user"]["providers"] == {"email": False, "google": True, "telegram": False}
+    assert new_body["user"]["providers"] == {
+        "login": False,
+        "password": False,
+        "email": True,
+        "google": True,
+        "telegram": False,
+    }
     assert decode_access_token(new_body["access_token"], JWT_SECRET)["sub"] == new_body["user"]["id"]
 
     # 2. Existing verified email user merges google_id seamlessly
     reg_verified = client.post(
         "/auth/register",
         json={
-            "email": "verified@example.com",
+            "username": "verified_u",
             "password": "Password123!",
             "display_name": "Verified User",
         },
     )
     assert reg_verified.status_code == 200
     verified_uid = reg_verified.json()["user"]["id"]
+    verified_headers = {"Authorization": f"Bearer {reg_verified.json()['access_token']}"}
+    assert (
+        client.post(
+            "/auth/link/email",
+            json={"email": "verified@example.com", "password": "Password123!"},
+            headers=verified_headers,
+        ).status_code
+        == 200
+    )
     verify_tok = auth_env.sent_verify[-1][1]
     assert client.post("/auth/verify-email", json={"token": verify_tok}).status_code == 200
 
@@ -507,18 +621,33 @@ def test_google_login_new_verified_merge_and_unverified_409(auth_env):
     assert res_merge.status_code == 200, res_merge.text
     merged_user = res_merge.json()["user"]
     assert merged_user["id"] == verified_uid
-    assert merged_user["providers"] == {"email": True, "google": True, "telegram": False}
+    assert merged_user["providers"] == {
+        "login": True,
+        "password": True,
+        "email": True,
+        "google": True,
+        "telegram": False,
+    }
 
     # 3. Existing unverified email user gets 409 Conflict (account takeover guard)
     reg_unverified = client.post(
         "/auth/register",
         json={
-            "email": "unverified@example.com",
+            "username": "unverified_u",
             "password": "Password123!",
             "display_name": "Unverified User",
         },
     )
     assert reg_unverified.status_code == 200
+    unverified_headers = {"Authorization": f"Bearer {reg_unverified.json()['access_token']}"}
+    assert (
+        client.post(
+            "/auth/link/email",
+            json={"email": "unverified@example.com", "password": "Password123!"},
+            headers=unverified_headers,
+        ).status_code
+        == 200
+    )
 
     with patch(
         "app.api.routers.auth.verify_google_id_token",
@@ -556,7 +685,13 @@ def test_tma_and_widget_return_canonical_user_id_jwt(auth_env):
     assert tma_body["user"]["telegram_username"] == "messi"
     assert tma_body["user"]["is_super_admin"] is False
     assert tma_body["user"]["role"] == "player"
-    assert tma_body["user"]["providers"] == {"email": False, "google": False, "telegram": True}
+    assert tma_body["user"]["providers"] == {
+        "login": False,
+        "password": False,
+        "email": False,
+        "google": False,
+        "telegram": True,
+    }
 
     tma_payload = decode_access_token(tma_body["access_token"], JWT_SECRET)
     assert tma_payload["sub"] == tma_uid
@@ -602,13 +737,21 @@ def test_account_linking_telegram_token_google_email_and_conflicts(auth_env):
     assert res_a.status_code == 200
     headers_a = {"Authorization": f"Bearer {res_a.json()['access_token']}"}
 
-    # User B registers via Email
+    # User B registers via Login + links email
     res_b = client.post(
         "/auth/register",
-        json={"email": "userb@example.com", "password": "Password123!", "display_name": "User B"},
+        json={"username": "user_b_login", "password": "Password123!", "display_name": "User B"},
     )
     assert res_b.status_code == 200
     headers_b = {"Authorization": f"Bearer {res_b.json()['access_token']}"}
+    assert (
+        client.post(
+            "/auth/link/email",
+            json={"email": "userb@example.com", "password": "Password123!"},
+            headers=headers_b,
+        ).status_code
+        == 200
+    )
 
     # POST /auth/link/telegram-token returns deep_link starting with https://t.me/<bot>?start=link_
     link_tg_tok = client.post("/auth/link/telegram-token", headers=headers_a)
@@ -621,11 +764,9 @@ def test_account_linking_telegram_token_google_email_and_conflicts(auth_env):
     unlink_sole = client.delete("/auth/link/google", headers=headers_a)
     assert unlink_sole.status_code == 400
 
-    # Unsupported provider returns 400 (including 'email' which is not unlinkable via Spec §8)
+    # Unsupported provider returns 400
     unlink_invalid = client.delete("/auth/link/github", headers=headers_a)
     assert unlink_invalid.status_code == 400
-    unlink_email = client.delete("/auth/link/email", headers=headers_a)
-    assert unlink_email.status_code == 400
 
     # POST /auth/link/google on User B with User A's google_id returns 409
     with patch(
@@ -646,7 +787,13 @@ def test_account_linking_telegram_token_google_email_and_conflicts(auth_env):
     link_widget = client.post("/auth/link/telegram-widget", json=widget_a, headers=headers_a)
     assert link_widget.status_code == 200, link_widget.text
     assert link_widget.json()["user"]["telegram_id"] == 5555
-    assert link_widget.json()["user"]["providers"] == {"email": False, "google": True, "telegram": True}
+    assert link_widget.json()["user"]["providers"] == {
+        "login": False,
+        "password": False,
+        "email": True,
+        "google": True,
+        "telegram": True,
+    }
 
     # Linking same Telegram widget to User B returns 409
     link_widget_conflict = client.post("/auth/link/telegram-widget", json=widget_a, headers=headers_b)
@@ -655,7 +802,13 @@ def test_account_linking_telegram_token_google_email_and_conflicts(auth_env):
     # Now User A has Google + Telegram, so unlinking Google succeeds
     unlink_ok = client.delete("/auth/link/google", headers=headers_a)
     assert unlink_ok.status_code == 200
-    assert unlink_ok.json()["user"]["providers"] == {"email": False, "google": False, "telegram": True}
+    assert unlink_ok.json()["user"]["providers"] == {
+        "login": False,
+        "password": False,
+        "email": True,
+        "google": False,
+        "telegram": True,
+    }
 
     # Link email+password to User A (now Telegram-only with existing email)
     link_email = client.post(
@@ -684,7 +837,7 @@ def test_auth_config_returns_google_and_bot_settings(auth_env):
     assert data["bot_username"] == "mini_football_robot"
     assert data["webapp_url"] == "https://football.idev.wtf"
     assert data["google_client_id"] == GOOGLE_CLIENT_ID
-    assert data["providers"] == {"email": True, "google": True, "telegram": True}
+    assert data["providers"] == {"login": True, "email": True, "google": True, "telegram": True}
 
 
 def test_verify_google_id_token_helper():
@@ -738,7 +891,7 @@ def test_dependencies_jwt_and_game_manager_compat(auth_env):
     # Register user then deactivate them -> 401
     reg = auth_env.client.post(
         "/auth/register",
-        json={"email": "deact@example.com", "password": "Password123!", "display_name": "Deact"},
+        json={"username": "deact_user", "password": "Password123!", "display_name": "Deact"},
     )
     assert reg.status_code == 200
     deact_uid = ObjectId(reg.json()["user"]["id"])
@@ -836,19 +989,26 @@ def test_smtp_failure_handled_gracefully_on_register_link_email_and_forgot_passw
             side_effect=RuntimeError("SMTP unavailable"),
         ),
     ):
-        # Register still succeeds with JWT when SMTP fails
+        # Register and link email still succeed when SMTP fails
         reg = client.post(
             "/auth/register",
             json={
-                "email": "smtpfail@example.com",
+                "username": "smtpfail_user",
                 "password": "Password123!",
                 "display_name": "SMTP Test",
             },
         )
         assert reg.status_code == 200, reg.text
         assert "access_token" in reg.json()
-        assert reg.json()["user"]["email"] == "smtpfail@example.com"
-        assert reg.json()["user"]["email_verified"] is False
+        smtp_headers = {"Authorization": f"Bearer {reg.json()['access_token']}"}
+        link_smtp = client.post(
+            "/auth/link/email",
+            json={"email": "smtpfail@example.com", "password": "Password123!"},
+            headers=smtp_headers,
+        )
+        assert link_smtp.status_code == 200, link_smtp.text
+        assert link_smtp.json()["user"]["email"] == "smtpfail@example.com"
+        assert link_smtp.json()["user"]["email_verified"] is False
 
         # Forgot password still returns 200 {"ok": True} even when SMTP fails
         forgot = client.post(
@@ -899,4 +1059,125 @@ def test_get_optional_user_propagates_db_errors_but_ignores_jwt_errors(auth_env)
     ):
         with pytest.raises(RuntimeError, match="MongoDB connection failed"):
             dep_client.get("/opt", headers={"Authorization": f"Bearer {valid_tok}"})
+
+
+def test_forgot_password_dual_channel_shared_token_and_cooldown(auth_env):
+    client = auth_env.client
+    reg = client.post("/auth/register", json={"username": "Alex_Reset", "password": "Password123!"})
+    assert reg.status_code == 200
+
+    auth_env.db.users.docs[0]["email"] = "reset@example.com"
+    auth_env.db.users.docs[0]["email_verified"] = True
+    auth_env.db.users.docs[0]["telegram_id"] = 555001
+    auth_env.db.users.docs[0]["bot_started"] = True
+
+    mock_bot = SimpleNamespace(send_message=AsyncMock())
+    with patch("app.api.routers.auth.get_bot", return_value=mock_bot):
+        res = client.post("/auth/forgot-password", json={"identifier": "ALEX_RESET"})
+        assert res.status_code == 200
+        assert res.json() == {"ok": True}
+
+        # Second request within 60s cooldown is silently suppressed
+        res2 = client.post("/auth/forgot-password", json={"identifier": "reset@example.com"})
+        assert res2.status_code == 200
+        assert res2.json() == {"ok": True}
+
+    assert len(auth_env.sent_reset) == 1
+    email_addr, raw_token = auth_env.sent_reset[0]
+    assert email_addr == "reset@example.com"
+    assert mock_bot.send_message.await_count == 1
+    call_kwargs = mock_bot.send_message.await_args.kwargs
+    assert call_kwargs["chat_id"] == 555001
+    assert f"token={raw_token}" in call_kwargs["text"]
+    assert call_kwargs["reply_markup"].inline_keyboard[0][0].url.endswith(f"token={raw_token}")
+
+    # Consuming token once works, reusing fails
+    reset_ok = client.post(
+        "/auth/reset-password",
+        json={"token": raw_token, "new_password": "NewPassword123!"},
+    )
+    assert reset_ok.status_code == 200
+
+    reset_again = client.post(
+        "/auth/reset-password",
+        json={"token": raw_token, "new_password": "OtherPassword123!"},
+    )
+    assert reset_again.status_code == 400
+
+
+def test_forgot_password_telegram_forbidden_still_sends_email_and_no_enumeration(auth_env):
+    from aiogram.exceptions import TelegramForbiddenError
+
+    client = auth_env.client
+    client.post("/auth/register", json={"username": "NoBotUser", "password": "Password123!"})
+    auth_env.db.users.docs[0]["email"] = "nobot@example.com"
+    auth_env.db.users.docs[0]["email_verified"] = True
+    auth_env.db.users.docs[0]["telegram_id"] = 555002
+    auth_env.db.users.docs[0]["bot_started"] = True
+
+    mock_bot = SimpleNamespace(
+        send_message=AsyncMock(
+            side_effect=TelegramForbiddenError(method=SimpleNamespace(), message="Forbidden: bot was blocked")
+        )
+    )
+    with patch("app.api.routers.auth.get_bot", return_value=mock_bot):
+        res = client.post("/auth/forgot-password", json={"identifier": "nobotuser"})
+        assert res.status_code == 200
+        assert res.json() == {"ok": True}
+
+    assert len(auth_env.sent_reset) == 1
+    assert auth_env.db.users.docs[0]["bot_started"] is False
+
+    # Login-only without contacts and unknown user return the same ok=True
+    client.post("/auth/register", json={"username": "PureLogin", "password": "Password123!"})
+    assert client.post("/auth/forgot-password", json={"identifier": "purelogin"}).json() == {"ok": True}
+    assert client.post("/auth/forgot-password", json={"identifier": "nobody_here"}).json() == {"ok": True}
+
+
+def test_profile_link_login_email_change_password_and_unlink_email(auth_env):
+    client = auth_env.client
+    reg = client.post("/auth/register", json={"username": "PlayerOne", "password": "Password123!"})
+    headers = {"Authorization": f"Bearer {reg.json()['access_token']}"}
+
+    # Add email without password -> preserves existing password_hash
+    link_email = client.post("/auth/link/email", json={"email": "player1@example.com"}, headers=headers)
+    assert link_email.status_code == 200, link_email.text
+    assert link_email.json()["user"]["email"] == "player1@example.com"
+    assert len(auth_env.sent_verify) == 1
+    assert client.post("/auth/login", json={"identifier": "playerone", "password": "Password123!"}).status_code == 200
+
+    # Change password with wrong current_password -> 400; with right -> 200
+    bad_cp = client.post(
+        "/auth/change-password",
+        json={"current_password": "WrongPassword", "new_password": "NewPassword456!"},
+        headers=headers,
+    )
+    assert bad_cp.status_code == 400
+    ok_cp = client.post(
+        "/auth/change-password",
+        json={"current_password": "Password123!", "new_password": "NewPassword456!"},
+        headers=headers,
+    )
+    assert ok_cp.status_code == 200
+    assert client.post("/auth/login", json={"identifier": "playerone", "password": "NewPassword456!"}).status_code == 200
+
+    # Unlink email keeps login+password working
+    unlink_email = client.delete("/auth/link/email", headers=headers)
+    assert unlink_email.status_code == 200, unlink_email.text
+    assert unlink_email.json()["user"]["email"] is None
+    assert client.post("/auth/login", json={"identifier": "playerone", "password": "NewPassword456!"}).status_code == 200
+
+    # TMA user sets username+password via link/login; second call -> 409
+    tma_init = create_valid_init_data({"id": 424242, "first_name": "TMA", "username": "tma_u"})
+    tma_res = client.post("/auth/tma", json={"init_data": tma_init})
+    tma_headers = {"Authorization": f"Bearer {tma_res.json()['access_token']}"}
+    assert client.post("/auth/link/login", json={"username": "tma_login"}, headers=tma_headers).status_code == 400
+    ok_ll = client.post(
+        "/auth/link/login",
+        json={"username": "tma_login", "password": "Password789!"},
+        headers=tma_headers,
+    )
+    assert ok_ll.status_code == 200, ok_ll.text
+    assert ok_ll.json()["user"]["username"] == "tma_login"
+    assert client.post("/auth/link/login", json={"username": "tma_login2"}, headers=tma_headers).status_code == 409
 

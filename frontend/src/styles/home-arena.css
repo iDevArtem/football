@@ -828,6 +828,12 @@ body:has(.isArena) #sheet .primary {
   gap: 8%;
 }
 
+.dk-face-wrap {
+  position: relative;
+  display: inline-flex;
+  flex-shrink: 0;
+}
+
 .dk-face {
   width: clamp(44px, 3.6vw, 64px);
   aspect-ratio: 1;
@@ -840,6 +846,19 @@ body:has(.isArena) #sheet .primary {
   flex-shrink: 0;
   color: var(--gm-gold-light);
   font: 700 clamp(14px, 1.15vw, 21px) / 1 var(--gm-display);
+}
+
+.dk-face-dot {
+  position: absolute;
+  top: -1px;
+  right: -1px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--gm-gold);
+  border: 2px solid #190e2c;
+  box-shadow: 0 0 8px rgba(255, 206, 72, 0.75);
+  pointer-events: none;
 }
 
 .dk-face img {

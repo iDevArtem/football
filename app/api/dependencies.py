@@ -105,12 +105,17 @@ async def get_optional_user(
 
 
 async def require_verified_user(user: dict = Depends(get_current_user)) -> dict:
-    has_unverified_email = bool(user.get("email")) and not bool(user.get("email_verified"))
-    has_other_provider = bool(user.get("google_id")) or (user.get("telegram_id") is not None)
-    if has_unverified_email and not has_other_provider:
+    is_verified = (
+        bool(user.get("is_super_admin"))
+        or bool(user.get("email_verified"))
+        or (user.get("telegram_id") is not None)
+        or bool(user.get("google_id"))
+    )
+    if not is_verified:
+        detail = "EMAIL_NOT_VERIFIED" if user.get("email") else "CONTACT_VERIFICATION_REQUIRED"
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="EMAIL_NOT_VERIFIED",
+            detail=detail,
         )
     return user
 

@@ -8,6 +8,8 @@ interface AppConfigState extends AppPublicConfig {
 }
 
 const DEFAULT_PROVIDERS: AuthProviders = {
+  login: true,
+  password: true,
   email: true,
   google: false,
   telegram: true,
@@ -34,11 +36,21 @@ export function useAppConfig() {
             bot_username: data.bot_username || DEFAULT_CONFIG.bot_username,
             webapp_url: data.webapp_url || DEFAULT_CONFIG.webapp_url,
             google_client_id: data.google_client_id || "",
-            providers: data.providers || {
-              email: true,
-              google: Boolean((data.google_client_id || "").trim()),
-              telegram: Boolean((data.bot_username || "").trim()),
-            },
+            providers: data.providers
+              ? {
+                  login: data.providers.login ?? true,
+                  password: data.providers.password ?? true,
+                  email: data.providers.email ?? true,
+                  google: Boolean(data.providers.google),
+                  telegram: Boolean(data.providers.telegram),
+                }
+              : {
+                  login: true,
+                  password: true,
+                  email: true,
+                  google: Boolean((data.google_client_id || "").trim()),
+                  telegram: Boolean((data.bot_username || "").trim()),
+                },
             loaded: true,
           });
         } else {

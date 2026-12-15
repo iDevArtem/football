@@ -51,6 +51,11 @@ async def close_mongo() -> None:
 async def create_indexes(db) -> None:
     # users
     await db.users.create_index(
+        "username",
+        unique=True,
+        partialFilterExpression={"username": {"$type": "string"}},
+    )
+    await db.users.create_index(
         "email",
         unique=True,
         partialFilterExpression={"email": {"$type": "string"}},

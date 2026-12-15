@@ -16,8 +16,8 @@ interface AuthContextType {
   user: User | null;
   loading: boolean;
   isAdmin: boolean;
-  loginWithEmail: (email: string, password: string) => Promise<User>;
-  registerWithEmail: (email: string, password: string, displayName: string) => Promise<User>;
+  loginWithCredentials: (identifier: string, password: string) => Promise<User>;
+  registerWithLogin: (username: string, password: string) => Promise<User>;
   loginWithGoogle: (idToken: string) => Promise<User>;
   loginWithWidget: (data: any) => Promise<User>;
   completeAuthSession: (res: AuthResponse) => User;
@@ -108,12 +108,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     [hapticNotification]
   );
 
-  const loginWithEmail = useCallback(
-    async (email: string, password: string): Promise<User> => {
+  const loginWithCredentials = useCallback(
+    async (identifier: string, password: string): Promise<User> => {
       try {
         const res = await apiRequest<AuthResponse>("/auth/login", {
           method: "POST",
-          body: JSON.stringify({ email, password }),
+          body: JSON.stringify({ identifier, password }),
         });
         return applyAuthSuccess(res);
       } catch (err) {
@@ -124,12 +124,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     [applyAuthSuccess, hapticNotification]
   );
 
-  const registerWithEmail = useCallback(
-    async (email: string, password: string, displayName: string): Promise<User> => {
+  const registerWithLogin = useCallback(
+    async (username: string, password: string): Promise<User> => {
       try {
         const res = await apiRequest<AuthResponse>("/auth/register", {
           method: "POST",
-          body: JSON.stringify({ email, password, display_name: displayName }),
+          body: JSON.stringify({ username, password }),
         });
         return applyAuthSuccess(res);
       } catch (err) {
@@ -185,8 +185,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         user,
         loading,
         isAdmin,
-        loginWithEmail,
-        registerWithEmail,
+        loginWithCredentials,
+        registerWithLogin,
         loginWithGoogle,
         loginWithWidget,
         completeAuthSession: applyAuthSuccess,
