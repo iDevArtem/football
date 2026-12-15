@@ -28,6 +28,7 @@ import { ApiError, apiRequest } from "../api/client";
 import { CoachCard } from "../components/CoachCard";
 import { EmailVerifyTrigger } from "../components/EmailVerifyTrigger";
 import { PlayerShieldCard } from "../components/PlayerShieldCard";
+import { ProfileEditorModal } from "../components/ProfileEditorModal";
 import { TacticalPitchSvg } from "../components/TacticalPitchSvg";
 import { PlayerRatingTeaser } from "../components/teasers/PlayerRatingTeaser";
 import {
@@ -2047,195 +2048,39 @@ export function MyProfilePage() {
         />
       ) : null}
 
-      {/* Edit Player / Position Modal */}
-      <ModalSheet
-        open={editModalMode !== null}
-        onClose={() => {
-          if (!savingEdit) setEditModalMode(null);
-        }}
-        title={
-          editModalMode === "edit" ? "Изменить профиль" : "Игровое амплуа"
+      {/* Game-Styled Edit Player / Position Modal */}
+      <ProfileEditorModal
+        mode={editModalMode}
+        saving={savingEdit}
+        error={editError}
+        fallbackDisplayName={displayName}
+        displayName={editDisplayName}
+        city={editCity}
+        bio={editBio}
+        avatarUrl={editAvatarUrl}
+        primaryPosition={editPrimaryPosition}
+        secondaryPositions={editSecondaryPositions}
+        preferredFoot={editPreferredFoot}
+        club={
+          primaryClub
+            ? {
+                id: primaryClub.id,
+                name: primaryClub.name,
+                logoUrl: primaryClub.logo_url,
+              }
+            : null
         }
-      >
-        <form id="pl-editor" className="stack" onSubmit={handleSaveProfileModal}>
-          {editModalMode === "edit" ? (
-            <>
-              <div className="stack">
-                <ImageUploadField
-                  label="Аватар"
-                  scope="avatar"
-                  currentUrl={editAvatarUrl || null}
-                  previewNode={
-                    <PlayerAvatar
-                      name={editDisplayName || displayName}
-                      avatarUrl={editAvatarUrl || null}
-                      size={58}
-                    />
-                  }
-                  onUploaded={(url) => setEditAvatarUrl(url)}
-                />
-                {editAvatarUrl ? (
-                  <div>
-                    <button
-                      type="button"
-                      className="btn ghost"
-                      onClick={() => setEditAvatarUrl("")}
-                      disabled={savingEdit}
-                    >
-                      <Trash2
-                        size={16}
-                        strokeWidth={1.85}
-                        className="i"
-                        aria-hidden="true"
-                      />
-                      Удалить фото
-                    </button>
-                  </div>
-                ) : null}
-              </div>
-
-              <div className="grid2">
-                <label className="field">
-                  Имя игрока
-                  <input
-                    type="text"
-                    name="name"
-                    value={editDisplayName}
-                    onChange={(e) => setEditDisplayName(e.target.value)}
-                    maxLength={80}
-                    required
-                    disabled={savingEdit}
-                  />
-                </label>
-                <label className="field">
-                  Город
-                  <input
-                    type="text"
-                    name="city"
-                    value={editCity}
-                    onChange={(e) => setEditCity(e.target.value)}
-                    maxLength={100}
-                    placeholder="Киев"
-                    disabled={savingEdit}
-                  />
-                </label>
-              </div>
-            </>
-          ) : null}
-
-          <label className="field">
-            Основная позиция
-            <select
-              name="pos"
-              value={editPrimaryPosition}
-              onChange={(e) =>
-                handleSelectEditPrimary(e.target.value as PositionCode | "")
-              }
-              disabled={savingEdit}
-            >
-              <option value="">Выберите позицию</option>
-              {ALL_POSITIONS.map((pos) => (
-                <option key={pos} value={pos}>
-                  {`${pos} · ${POSITION_LABELS[pos]}`}
-                </option>
-              ))}
-            </select>
-          </label>
-
-          <div>
-            <div className="row between wrap">
-              <span>Дополнительные позиции</span>
-              <small className="muted">
-                {editSecondaryPositions.length}/3
-              </small>
-            </div>
-            <div className="pl-selectors">
-              {ALL_POSITIONS.map((pos) => {
-                const isPrimary = pos === editPrimaryPosition;
-                const isChecked = editSecondaryPositions.includes(pos);
-                const limitReached =
-                  !isChecked && editSecondaryPositions.length >= 3;
-                return (
-                  <label key={pos}>
-                    <input
-                      type="checkbox"
-                      name="secondary"
-                      value={pos}
-                      checked={isChecked}
-                      disabled={savingEdit || isPrimary || limitReached}
-                      onChange={() => handleToggleEditSecondary(pos)}
-                    />
-                    <span>{pos}</span>
-                  </label>
-                );
-              })}
-            </div>
-          </div>
-
-          <label className="field">
-            Рабочая нога
-            <select
-              name="foot"
-              value={editPreferredFoot}
-              onChange={(e) =>
-                setEditPreferredFoot(e.target.value as PreferredFoot | "")
-              }
-              disabled={savingEdit}
-            >
-              {FOOT_OPTIONS.map((opt) => (
-                <option key={opt.value || "none"} value={opt.value}>
-                  {opt.label}
-                </option>
-              ))}
-            </select>
-          </label>
-
-          {editModalMode === "edit" ? (
-            <label className="field">
-              О себе
-              <textarea
-                name="bio"
-                rows={3}
-                maxLength={1000}
-                value={editBio}
-                onChange={(e) => setEditBio(e.target.value)}
-                placeholder="Расскажите о своей игре"
-                disabled={savingEdit}
-              />
-            </label>
-          ) : null}
-
-          {editError ? (
-            <small className="red" role="alert">
-              {editError}
-            </small>
-          ) : null}
-
-          <div className="row wrap">
-            <button
-              type="submit"
-              className="btn primary"
-              disabled={savingEdit}
-            >
-              <Check
-                size={17}
-                strokeWidth={1.85}
-                className="i"
-                aria-hidden="true"
-              />
-              {savingEdit ? "Сохранение..." : "Сохранить"}
-            </button>
-            <button
-              type="button"
-              className="btn ghost"
-              onClick={() => setEditModalMode(null)}
-              disabled={savingEdit}
-            >
-              Отмена
-            </button>
-          </div>
-        </form>
-      </ModalSheet>
+        roles={primaryClubRoles}
+        onDisplayNameChange={setEditDisplayName}
+        onCityChange={setEditCity}
+        onBioChange={setEditBio}
+        onAvatarUrlChange={setEditAvatarUrl}
+        onPrimaryPositionChange={handleSelectEditPrimary}
+        onToggleSecondaryPosition={handleToggleEditSecondary}
+        onPreferredFootChange={setEditPreferredFoot}
+        onSubmit={handleSaveProfileModal}
+        onClose={() => setEditModalMode(null)}
+      />
 
       {/* Remove Coach Block Confirm Modal */}
       <ModalSheet

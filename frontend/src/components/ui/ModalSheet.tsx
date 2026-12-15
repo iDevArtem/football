@@ -5,6 +5,7 @@ export interface ModalSheetProps {
   open: boolean;
   onClose: () => void;
   wide?: boolean;
+  className?: string;
   title?: string;
   ariaLabel?: string;
   children: ReactNode;
@@ -28,6 +29,7 @@ export function ModalSheet({
   open,
   onClose,
   wide = false,
+  className,
   title,
   ariaLabel,
   children,
@@ -105,7 +107,7 @@ export function ModalSheet({
     <dialog
       id={open ? "sheet" : undefined}
       ref={dialogRef}
-      className={wide ? "wide" : undefined}
+      className={[wide ? "wide" : "", className || ""].filter(Boolean).join(" ") || undefined}
       aria-labelledby={title ? titleId : undefined}
       aria-label={!title ? ariaLabel : undefined}
       {...({ closedby: "any" } as Record<string, string>)}

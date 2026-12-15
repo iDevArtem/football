@@ -134,6 +134,8 @@ export function GameBottomNavigation({
           <span>Матчи</span>
         </button>
 
+        <HexagonActionButton onClick={onCreateGame} />
+
         <Link
           to={user ? "/cabinet/clubs" : "/clubs"}
           className={`dk-link dk-clubs${isClubs ? " dk-active" : ""}`}
@@ -142,8 +144,6 @@ export function GameBottomNavigation({
           <Shield size={34} strokeWidth={1.85} className="i" aria-hidden="true" />
           <span>Клубы</span>
         </Link>
-
-        <HexagonActionButton onClick={onCreateGame} />
 
         <Link
           to={user ? "/cabinet/profile" : "/login"}
