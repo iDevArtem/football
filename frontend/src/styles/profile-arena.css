@@ -82,10 +82,15 @@
 }
 
 /* Unified 2-column grid, shield size & title scale across Profile & Edit */
+.pa-layer .pl-arena {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-width: none;
+}
+
 @media (min-width: 960px) {
   .pa-layer .pl-arena {
-    width: 100%;
-    max-width: none;
     flex: 1;
     min-height: 0;
     justify-content: center;
