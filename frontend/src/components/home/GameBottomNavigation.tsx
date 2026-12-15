@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
-import { CalendarDays, LogIn, Shield } from "lucide-react";
+import { LogIn, Shield } from "lucide-react";
 import { resolveMediaUrl } from "../../api/client";
 import type { User } from "../../types/domain";
 import { getInitials } from "../ui/PlayerAvatar";
@@ -70,11 +70,10 @@ export function GameBottomNavigation({
 
   const { pathname } = location;
   const isHome = pathname === "/";
+  const isMatches = isHome || pathname.startsWith("/cabinet/games");
   const isClubs =
     pathname.startsWith("/clubs") || pathname.startsWith("/cabinet/clubs");
-  const isGames = pathname.startsWith("/cabinet/games");
-  const isUserSection =
-    pathname === "/cabinet" ||
+  const isProfile =
     pathname.startsWith("/cabinet/profile") ||
     pathname.startsWith("/cabinet/players") ||
     pathname === "/login" ||
@@ -93,7 +92,7 @@ export function GameBottomNavigation({
     }
   };
 
-  const handleFeedClick = () => {
+  const handleMatchesClick = () => {
     if (isHome) {
       const listEl = document.getElementById("list");
       if (listEl) {
@@ -125,20 +124,18 @@ export function GameBottomNavigation({
           </button>
         </div>
 
-        <HexagonActionButton onClick={onCreateGame} />
-
         <button
           type="button"
-          className={`dk-link dk-home${isHome ? " dk-active" : ""}`}
-          aria-current={isHome ? "page" : undefined}
-          onClick={handleFeedClick}
+          className={`dk-link dk-home${isMatches ? " dk-active" : ""}`}
+          aria-current={isMatches ? "page" : undefined}
+          onClick={handleMatchesClick}
         >
           <SoccerBallGlyph size={34} />
-          <span>Афиша</span>
+          <span>Матчи</span>
         </button>
 
         <Link
-          to="/clubs"
+          to={user ? "/cabinet/clubs" : "/clubs"}
           className={`dk-link dk-clubs${isClubs ? " dk-active" : ""}`}
           aria-current={isClubs ? "page" : undefined}
         >
@@ -146,27 +143,15 @@ export function GameBottomNavigation({
           <span>Клубы</span>
         </Link>
 
-        <Link
-          to={user ? "/cabinet/games" : "/login?next=/cabinet/games"}
-          className={`dk-link dk-games${isGames ? " dk-active" : ""}`}
-          aria-current={isGames ? "page" : undefined}
-        >
-          <CalendarDays
-            size={34}
-            strokeWidth={1.85}
-            className="i"
-            aria-hidden="true"
-          />
-          <span>Игры</span>
-        </Link>
+        <HexagonActionButton onClick={onCreateGame} />
 
         <Link
-          to={user ? "/cabinet" : "/login"}
-          className={`dk-link dk-user${isUserSection ? " dk-active" : ""}`}
-          aria-current={isUserSection ? "page" : undefined}
+          to={user ? "/cabinet/profile" : "/login"}
+          className={`dk-link dk-user${isProfile ? " dk-active" : ""}`}
+          aria-current={isProfile ? "page" : undefined}
           aria-label={
             user && hasUnverifiedEmail
-              ? "Кабинет — почта не подтверждена"
+              ? "Профиль — почта не подтверждена"
               : undefined
           }
         >
@@ -194,7 +179,7 @@ export function GameBottomNavigation({
               aria-hidden="true"
             />
           )}
-          <span>{user ? "Кабинет" : "Войти"}</span>
+          <span>{user ? "Профиль" : "Войти"}</span>
         </Link>
       </nav>
     </header>

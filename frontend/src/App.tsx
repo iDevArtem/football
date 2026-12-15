@@ -20,7 +20,6 @@ import { ToastProvider } from "./components/ui/ToastContext";
 import { AuthProvider, useAuth } from "./hooks/useAuth";
 import { CityFilterProvider } from "./hooks/useCityFilter";
 import { useTelegram } from "./hooks/useTelegram";
-import { CabinetDashboardPage } from "./pages/CabinetDashboardPage";
 import { CabinetPage } from "./pages/CabinetPage";
 import { ClubWorkspacePage } from "./pages/ClubWorkspacePage";
 import { CreateGamePage } from "./pages/CreateGamePage";
@@ -73,7 +72,7 @@ function parseStartParamDeepLink(startParam: string | null): {
 }
 
 function resolvePageTitle(pathname: string): string {
-  if (pathname === "/") return "Афиша";
+  if (pathname === "/") return "Матчи";
   if (pathname === "/games/new") return "Создать игру";
   if (pathname.startsWith("/clubs/")) return "Страница клуба";
   if (pathname.startsWith("/clubs")) return "Каталог клубов";
@@ -82,16 +81,16 @@ function resolvePageTitle(pathname: string): string {
   if (pathname === "/register") return "Регистрация";
   if (pathname === "/verify-email") return "Проверка почты";
   if (pathname === "/reset-password") return "Сброс пароля";
-  if (pathname === "/cabinet") return "Обзор";
+  if (pathname === "/cabinet") return "Матчи";
   if (pathname.startsWith("/cabinet/clubs/")) return "Клуб";
   if (pathname.startsWith("/cabinet/clubs")) return "Мои клубы";
   if (pathname === "/cabinet/games/history") return "История игр";
   if (pathname === "/cabinet/games/pitch") return "Расстановка";
-  if (pathname.startsWith("/cabinet/games")) return "Игры";
+  if (pathname.startsWith("/cabinet/games")) return "Матч";
   if (pathname.startsWith("/cabinet/players/")) return "Карточка игрока";
   if (pathname === "/cabinet/profile/votes") return "Голосование";
-  if (pathname.startsWith("/cabinet/profile")) return "Мой профиль";
-  return "Афиша";
+  if (pathname.startsWith("/cabinet/profile")) return "Профиль";
+  return "Матчи";
 }
 
 function PublicLayout() {
@@ -113,7 +112,7 @@ function HomeRoute({ onCreateGame }: { onCreateGame: () => void }) {
         if (gameId) {
           navigate(`/cabinet/games/${gameId}`);
         } else {
-          navigate("/cabinet");
+          navigate("/");
         }
       }}
     />
@@ -218,7 +217,6 @@ function AppShell() {
   const location = useLocation();
   const navigate = useNavigate();
   const handledStartParamRef = useRef<string | null>(null);
-  const tmaInitialRedirectDoneRef = useRef(false);
 
   const handleCreateGame = useCallback(() => {
     if (user) {
@@ -265,7 +263,6 @@ function AppShell() {
     const { gameId, inviteToken } = parseQueryDeepLink(location.search);
     if (!gameId) return;
 
-    tmaInitialRedirectDoneRef.current = true;
     const targetPath = `/cabinet/games/${gameId}`;
     const targetSearch = inviteToken
       ? `?invite=${encodeURIComponent(inviteToken)}`
@@ -280,7 +277,6 @@ function AppShell() {
 
     const { gameId, inviteToken } = parseStartParamDeepLink(startParam);
     if (gameId) {
-      tmaInitialRedirectDoneRef.current = true;
       const targetPath = `/cabinet/games/${gameId}`;
       const targetSearch = inviteToken
         ? `?invite=${encodeURIComponent(inviteToken)}`
@@ -288,16 +284,6 @@ function AppShell() {
       navigate(`${targetPath}${targetSearch}`, { replace: true });
     }
   }, [startParam, navigate]);
-
-  // Initial TMA redirect from / to /cabinet (runs at most once per session)
-  useEffect(() => {
-    if (!isTma || tmaInitialRedirectDoneRef.current) return;
-    tmaInitialRedirectDoneRef.current = true;
-
-    if (location.pathname === "/" || location.pathname === "/app") {
-      navigate("/cabinet", { replace: true });
-    }
-  }, [isTma, location.pathname, navigate]);
 
   return (
     <>
@@ -319,7 +305,7 @@ function AppShell() {
           <Route path="/verify-email" element={<VerifyEmailPage />} />
           <Route path="/reset-password" element={<ResetPasswordPage />} />
           <Route path="/invite/:token" element={<InviteAcceptPage />} />
-          <Route path="/app" element={<Navigate to="/cabinet" replace />} />
+          <Route path="/app" element={<Navigate to="/" replace />} />
         </Route>
 
         {/* Dedicated Full-Screen Create Game Route */}
@@ -334,7 +320,7 @@ function AppShell() {
 
         {/* Protected Cabinet Routes */}
         <Route path="/cabinet" element={<RequireCabinetAuth />}>
-          <Route index element={<CabinetDashboardPage />} />
+          <Route index element={<Navigate to="/" replace />} />
           <Route path="clubs" element={<MyClubsPage />} />
           <Route path="clubs/:clubId" element={<ClubWorkspacePage />} />
           <Route path="games" element={<CabinetGameRoute />} />

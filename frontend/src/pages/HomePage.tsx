@@ -4,7 +4,7 @@ import { CalendarSearch } from "lucide-react";
 import { apiRequest } from "../api/client";
 import { HomeHero } from "../components/home/HomeHero";
 import { MatchEventCard } from "../components/home/MatchEventCard";
-import { MatchFilters } from "../components/home/MatchFilters";
+import { MatchFilters, type HomeMatchScope } from "../components/home/MatchFilters";
 import {
   getKyivDayDiff,
   isKyivWeekend,
@@ -31,7 +31,9 @@ export function HomePage({ onCreateGame, onGoToCabinet }: HomePageProps) {
     useCityFilter();
   const { toast } = useToast();
 
-  const [games, setGames] = useState<GameSummary[]>([]);
+  const [publicGames, setPublicGames] = useState<GameSummary[]>([]);
+  const [myGames, setMyGames] = useState<GameSummary[]>([]);
+  const [scope, setScope] = useState<HomeMatchScope>("all");
   const [detailsById, setDetailsById] = useState<Record<string, GameSummary>>(
     {}
   );
@@ -69,7 +71,15 @@ export function HomePage({ onCreateGame, onGoToCabinet }: HomePageProps) {
     };
   }, []);
 
-  // Fetch public games
+  // Reset scope to "all" when logged out
+  useEffect(() => {
+    if (!user) {
+      setScope("all");
+      setMyGames([]);
+    }
+  }, [user]);
+
+  // Fetch public games (+ user's games when authenticated)
   useEffect(() => {
     let cancelled = false;
     setLoading(true);
@@ -77,12 +87,21 @@ export function HomePage({ onCreateGame, onGoToCabinet }: HomePageProps) {
     setDetailsById({});
     setExpandedIds({});
 
-    apiRequest<GameSummary[]>("/games/public")
-      .then((data) => {
+    const publicReq = apiRequest<GameSummary[]>("/games/public");
+    const myReq = user
+      ? apiRequest<GameSummary[]>("/games/my").catch(() => [] as GameSummary[])
+      : Promise.resolve([] as GameSummary[]);
+
+    Promise.all([publicReq, myReq])
+      .then(([publicData, myData]) => {
         if (cancelled) return;
-        const list = sortGamesByStartAt(Array.isArray(data) ? data : []);
-        setGames(list);
-        registerCities(list.map((g) => g.city));
+        const publicList = sortGamesByStartAt(
+          Array.isArray(publicData) ? publicData : []
+        );
+        const myList = sortGamesByStartAt(Array.isArray(myData) ? myData : []);
+        setPublicGames(publicList);
+        setMyGames(myList);
+        registerCities([...publicList, ...myList].map((g) => g.city));
       })
       .catch((err: unknown) => {
         if (cancelled) return;
@@ -100,7 +119,20 @@ export function HomePage({ onCreateGame, onGoToCabinet }: HomePageProps) {
     return () => {
       cancelled = true;
     };
-  }, [user?.id, registerCities]);
+  }, [user, registerCities]);
+
+  const games = useMemo(() => {
+    if (scope === "my" && user) {
+      return myGames;
+    }
+    if (!user || myGames.length === 0) {
+      return publicGames;
+    }
+    const byId = new Map<string, GameSummary>();
+    for (const g of publicGames) byId.set(g.id, g);
+    for (const g of myGames) byId.set(g.id, g);
+    return sortGamesByStartAt(Array.from(byId.values()));
+  }, [scope, user, publicGames, myGames]);
 
   const handleToggleExpand = async (game: GameSummary) => {
     const id = game.id;
@@ -255,6 +287,10 @@ export function HomePage({ onCreateGame, onGoToCabinet }: HomePageProps) {
                 onDayFilterChange={setDayFilter}
                 hasActiveFilters={hasActiveModalFilters}
                 onOpenFilters={openFiltersModal}
+                showScopeBar={Boolean(user)}
+                scope={scope}
+                onScopeChange={setScope}
+                myGamesCount={myGames.length}
               />
 
               {loadError ? (
@@ -264,29 +300,46 @@ export function HomePage({ onCreateGame, onGoToCabinet }: HomePageProps) {
               ) : loading ? (
                 <div className="panel quiet">Загружаем актуальные матчи...</div>
               ) : games.length === 0 ? (
-                <EmptyState
-                  icon={CalendarSearch}
-                  title="Активных сборов пока нет"
-                  description="Организатор опубликует следующий матч в ближайшее время."
-                  action={
-                    user ? (
+                scope === "my" ? (
+                  <EmptyState
+                    icon={CalendarSearch}
+                    title="Вы пока не записаны на матчи"
+                    description="Выберите ближайшую игру в общем списке или создайте свою."
+                    action={
                       <button
                         type="button"
                         className="btn primary"
-                        onClick={onCreateGame}
+                        onClick={() => setScope("all")}
                       >
-                        Создать игру
+                        Смотреть все матчи
                       </button>
-                    ) : (
-                      <Link
-                        to="/login?next=%2Fgames%2Fnew"
-                        className="btn primary"
-                      >
-                        Создать игру
-                      </Link>
-                    )
-                  }
-                />
+                    }
+                  />
+                ) : (
+                  <EmptyState
+                    icon={CalendarSearch}
+                    title="Активных сборов пока нет"
+                    description="Организатор опубликует следующий матч в ближайшее время."
+                    action={
+                      user ? (
+                        <button
+                          type="button"
+                          className="btn primary"
+                          onClick={onCreateGame}
+                        >
+                          Создать игру
+                        </button>
+                      ) : (
+                        <Link
+                          to="/login?next=%2Fgames%2Fnew"
+                          className="btn primary"
+                        >
+                          Создать игру
+                        </Link>
+                      )
+                    }
+                  />
+                )
               ) : filteredGames.length === 0 ? (
                 <EmptyState
                   icon={CalendarSearch}

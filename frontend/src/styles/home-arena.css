@@ -449,6 +449,59 @@ body:has(.isArena) #sheet .primary {
   border-left: 1px solid #b1a4c33d;
 }
 
+.gm-scope-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 18px;
+}
+
+.gm-scope-pills {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.gm-scope-pill {
+  min-height: 36px;
+  padding: 0 14px;
+  border-radius: 999px;
+  border: 1px solid #6b528466;
+  background: #231438b8;
+  color: var(--gm-soft);
+  font-size: 14px;
+  font-weight: 700;
+  transition: color 0.16s ease, border-color 0.16s ease, background-color 0.16s ease;
+}
+
+.gm-scope-pill:hover {
+  color: #fff;
+  border-color: #d6a95388;
+}
+
+.gm-scope-pill.is-active {
+  color: #180a21;
+  border-color: var(--gm-gold);
+  background: linear-gradient(135deg, #fff08a, #ffca33 58%, #e78618);
+}
+
+.gm-history-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 0 10px;
+  color: var(--gm-soft);
+  font-size: 14px;
+  font-weight: 600;
+  transition: color 0.16s ease;
+}
+
+.gm-history-link:hover {
+  color: var(--gm-gold);
+}
+
 .gm-board {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -722,7 +775,7 @@ body:has(.isArena) #sheet .primary {
   );
   isolation: isolate;
   display: grid;
-  grid-template-columns: minmax(120px, 15%) minmax(76px, 11%) 1fr 1fr 1fr minmax(140px, 19%);
+  grid-template-columns: minmax(120px, 16%) 1fr 1fr minmax(76px, 12%) minmax(140px, 20%);
   align-items: center;
   height: var(--gm-dock);
   position: relative;
@@ -813,7 +866,7 @@ body:has(.isArena) #sheet .primary {
   clip-path: polygon(0 0, 100% 0, 84% 100%, 16% 100%);
 }
 
-.dk-link:is(.dk-home, .dk-clubs, .dk-games, .dk-user):after {
+.dk-link:is(.dk-home, .dk-clubs, .dk-user):after {
   content: "";
   position: absolute;
   left: 0;
@@ -992,7 +1045,7 @@ body:has(.isArena) #sheet .primary {
     gap: 16px;
   }
   .dk-track {
-    grid-template-columns: minmax(112px, 16%) minmax(68px, 12%) 1fr 1fr 1fr minmax(120px, 19%);
+    grid-template-columns: minmax(112px, 16%) 1fr 1fr minmax(68px, 12%) minmax(120px, 20%);
   }
   .dk-user {
     gap: 6px;
@@ -1024,7 +1077,10 @@ body:has(.isArena) #sheet .primary {
     display: none;
   }
   .dk-track {
-    grid-template-columns: repeat(5, minmax(0, 1fr));
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+  .dk-home:after {
+    display: none;
   }
   .dk-create {
     height: min(13.5vw, 58px);
@@ -1145,7 +1201,7 @@ body:has(.isArena) #sheet .primary {
   }
   .dk-track {
     --dip: 12px;
-    grid-template-columns: repeat(5, minmax(0, 1fr));
+    grid-template-columns: repeat(4, minmax(0, 1fr));
   }
   .dk-track:after {
     inset: 2px 1px 0;
