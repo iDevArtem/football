@@ -250,7 +250,7 @@ export function PlayerProfilePage() {
 
           {isMe ? (
             <div className="pl-arena-actions" style={{ gridTemplateColumns: "1fr" }}>
-              <Link to="/cabinet/profile" className="pl-skew-btn is-gold">
+              <Link to="/cabinet/profile/edit" className="pl-skew-btn is-gold">
                 <span>
                   <Pencil size={15} strokeWidth={2.2} aria-hidden="true" />
                   <span>РЕДАКТИРОВАТЬ</span>
