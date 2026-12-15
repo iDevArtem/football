@@ -1043,8 +1043,14 @@ body:has(dialog[open]) {
   --angle: polygon(0 0, calc(100% - 26px) 0, 100% 26px, 100% 100%, 0 100%);
   position: relative;
   background:
-    linear-gradient(95deg, rgba(16, 11, 31, 0.94) 4%, rgba(34, 16, 58, 0.8) 52%, rgba(72, 28, 120, 0.36)),
-    var(--pic) center / cover;
+    linear-gradient(
+      95deg,
+      rgba(16, 11, 31, 0.94) 6%,
+      rgba(24, 12, 46, 0.78) 46%,
+      rgba(38, 16, 68, 0.24) 78%,
+      rgba(16, 11, 31, 0.34) 100%
+    ),
+    var(--pic) 78% center / cover no-repeat;
   border: 1px solid #5e3f7e;
   clip-path: var(--angle);
   border-radius: 10px 0 10px 10px;
@@ -1271,8 +1277,8 @@ body:has(dialog[open]) {
   display: grid;
   place-items: center;
   background:
-    linear-gradient(105deg, rgba(16, 11, 31, 0.84), rgba(26, 16, 48, 0.9)),
-    url(/assets/gold/pitch.webp) center / cover;
+    linear-gradient(105deg, rgba(16, 11, 31, 0.84) 14%, rgba(24, 12, 46, 0.62) 56%, rgba(16, 11, 31, 0.45) 100%),
+    url(/assets/gold/hero-matches.webp) 74% center / cover no-repeat;
   min-height: calc(100dvh - var(--gm-dock) - var(--gm-safe) - 80px);
   border-radius: 12px;
   border: 1px solid var(--line);
@@ -1314,8 +1320,14 @@ body:has(dialog[open]) {
   justify-items: start;
   padding: 40px 6%;
   background:
-    linear-gradient(90deg, rgba(16, 11, 31, 0.88), rgba(45, 19, 77, 0.56)),
-    url(/assets/gold/pitch.webp) center / cover;
+    linear-gradient(
+      90deg,
+      rgba(16, 11, 31, 0.92) 8%,
+      rgba(24, 12, 46, 0.72) 44%,
+      rgba(32, 14, 58, 0.22) 82%,
+      rgba(16, 11, 31, 0.3) 100%
+    ),
+    url(/assets/gold/hero-matches.webp) 76% center / cover no-repeat;
 }
 
 .auth .panel {

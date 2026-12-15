@@ -30,10 +30,6 @@ export function HomeHero({
       <div className="gm-sky" aria-hidden="true" />
       <div className="gm-art" aria-hidden="true" />
 
-      <div className="gm-ball gm-ball-ambient" aria-hidden="true">
-        <img src="/assets/gold/ball.webp" alt="" draggable={false} />
-      </div>
-
       <div className="gm-copy gm-slide-enter">
         <div className="gm-kicker">Футбол</div>
         <h1>

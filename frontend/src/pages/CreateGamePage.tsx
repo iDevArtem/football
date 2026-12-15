@@ -345,9 +345,6 @@ export function CreateGamePage() {
             <em>ИГРУ</em>
           </h1>
         </div>
-        <div className="cg-m-ball-wrap" aria-hidden="true">
-          <img src="/assets/gold/ball.webp" alt="" draggable={false} />
-        </div>
       </header>
 
       <main className="cg-shell">

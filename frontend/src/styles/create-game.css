@@ -859,13 +859,13 @@
     height: clamp(50px, 7.6svh, 66px);
     padding: 0 14px;
     background:
-      radial-gradient(
-        68% 120% at 74% 35%,
-        rgba(155, 72, 240, 0.42) 0%,
-        rgba(24, 12, 46, 0.65) 68%,
-        transparent 100%
+      linear-gradient(
+        90deg,
+        rgba(16, 11, 31, 0.86) 0%,
+        rgba(20, 11, 38, 0.52) 46%,
+        rgba(20, 11, 38, 0.14) 100%
       ),
-      url("/assets/gold/pitch.webp") center 35% / cover no-repeat;
+      url("/assets/gold/hero-matches.webp") 82% 48% / cover no-repeat;
     border-bottom: 1px solid rgba(110, 74, 148, 0.32);
     overflow: hidden;
     flex-shrink: 0;
@@ -875,7 +875,7 @@
     content: "";
     position: absolute;
     inset: 0;
-    background: linear-gradient(90deg, rgba(16, 11, 31, 0.82) 0%, rgba(16, 11, 31, 0.35) 55%, rgba(16, 11, 31, 0.25) 100%);
+    background: linear-gradient(90deg, rgba(16, 11, 31, 0.45) 0%, transparent 55%);
     pointer-events: none;
   }
 
