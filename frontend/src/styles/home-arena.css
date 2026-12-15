@@ -140,7 +140,7 @@ body:has(.isArena) #sheet .primary {
       rgba(16, 11, 31, 0.08) 82%,
       rgba(16, 11, 31, 0.22) 100%
     ),
-    url(/assets/gold/hero-matches.webp) 74% center / cover no-repeat;
+    url(/assets/gold/hero-matches.webp) 74% 18% / cover no-repeat;
 }
 
 .gm-art {
@@ -1191,7 +1191,7 @@ body:has(.isArena) #sheet .primary {
         rgba(16, 10, 34, 0.54) 46%,
         rgba(16, 11, 31, 0.9) 100%
       ),
-      url(/assets/gold/hero-matches.webp) 76% 42% / cover no-repeat;
+      url(/assets/gold/hero-matches.webp) 76% 18% / cover no-repeat;
   }
   .gm-art:after {
     background: linear-gradient(

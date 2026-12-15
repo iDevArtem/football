@@ -1,10 +1,7 @@
 // frontend/src/components/create-game/MatchPreviewTicket.tsx
-import { Clock, MapPin, UserRound, Users } from "lucide-react";
-import {
-  calculateMatchCost,
-  formatPreviewDate,
-  pluralizeRu,
-} from "../../utils/createGame";
+import type { GameSummary } from "../../types/domain";
+import { calculateMatchCost } from "../../utils/createGame";
+import { MatchEventCard } from "../home/MatchEventCard";
 
 export interface MatchPreviewTicketProps {
   title: string;
@@ -12,12 +9,14 @@ export interface MatchPreviewTicketProps {
   time: string;
   venue: string;
   city: string;
+  clubId?: string | null;
   clubName: string | null;
   playersPerTeam: string;
   teamsCount: string;
   maxPlayers: string;
   durationMinutes: string;
   hourlyRate: string;
+  isPublic?: boolean;
 }
 
 function parseSafeInt(raw: string, fallback: number, min: number): number {
@@ -26,24 +25,35 @@ function parseSafeInt(raw: string, fallback: number, min: number): number {
   return Math.max(min, Math.trunc(n));
 }
 
+function buildPreviewStartAt(date: string, time: string): string {
+  if (!date || !time) return "";
+  const dt = new Date(`${date}T${time}:00`);
+  return Number.isNaN(dt.getTime()) ? "" : dt.toISOString();
+}
+
+const noop = () => {};
+
 export function MatchPreviewTicket({
   title,
   date,
   time,
   venue,
   city,
+  clubId = null,
   clubName,
   playersPerTeam,
   teamsCount,
   maxPlayers,
   durationMinutes,
   hourlyRate,
+  isPublic = false,
 }: MatchPreviewTicketProps) {
   const displayTitle = title.trim() || "Футбол";
   const parsedPlayers = parseSafeInt(playersPerTeam, 5, 2);
   const parsedTeams = parseSafeInt(teamsCount, 2, 2);
   const parsedMax = parseSafeInt(maxPlayers, parsedPlayers * parsedTeams, 2);
-  const parsedDuration = parseSafeInt(durationMinutes, 0, 0);
+  const parsedDuration = parseSafeInt(durationMinutes, 90, 0);
+  const parsedRate = parseSafeInt(hourlyRate, 0, 0);
 
   const { totalRent, perPlayer } = calculateMatchCost(
     hourlyRate,
@@ -51,81 +61,54 @@ export function MatchPreviewTicket({
     maxPlayers
   );
 
-  const locationParts = [venue.trim(), clubName ? null : city.trim()].filter(
-    Boolean
-  );
-  const locationText =
-    locationParts.length > 0
-      ? locationParts.join(" · ")
-      : clubName || "Площадка не указана";
+  const trimmedVenue = venue.trim();
+  const previewGame: GameSummary = {
+    id: "preview-match",
+    club_id: clubId || null,
+    club_name: clubName || null,
+    city: clubId ? null : city.trim() || null,
+    title: displayTitle,
+    start_at: buildPreviewStartAt(date, time),
+    status: "registration_open",
+    status_label: "Идёт набор",
+    max_players: parsedMax,
+    teams_count: parsedTeams,
+    players_per_team: parsedPlayers,
+    confirmed_count: 0,
+    reserve_count: 0,
+    format_description: `${parsedTeams} команды · ${parsedPlayers}×${parsedPlayers}`,
+    friends_allowed: false,
+    duration_minutes: parsedDuration,
+    hourly_rate: parsedRate,
+    price: 0,
+    location: trimmedVenue ? { title: trimmedVenue, address: "" } : null,
+    co_organizers: [],
+    is_public: isPublic,
+    can_manage: true,
+    is_owner: true,
+    linked_chats: [],
+    participants: [],
+  };
 
   return (
-    <aside className="cg-ticket" aria-label="Превью матча">
-      <div className="cg-ticket-hero">
-        <div className="cg-ticket-badge">
-          <span>ПРЕВЬЮ МАТЧА</span>
-        </div>
-
-        <div className="cg-ticket-ball-wrap" aria-hidden="true">
-          <div className="cg-ticket-ball-ring" />
-          <img
-            src="/assets/gold/ball.webp"
-            alt=""
-            className="cg-ticket-ball"
-            draggable={false}
-          />
-          <span className="cg-ticket-ball-format">
-            {parsedPlayers}×{parsedPlayers}
-          </span>
-        </div>
+    <aside className="cg-preview-panel" aria-label="Превью матча">
+      <div className="cg-divider cg-preview-head" aria-hidden="true">
+        <span className="cg-divider-slashes">//</span>
+        <span className="cg-divider-label">ПРЕВЬЮ МАТЧА</span>
+        <span className="cg-divider-line" />
       </div>
 
-      <div className="cg-ticket-body">
-        <div className="cg-ticket-title">
-          <span>{displayTitle}</span>{" "}
-          <em>
-            {parsedPlayers}×{parsedPlayers}
-          </em>
-        </div>
-
-        <div className="cg-ticket-schedule">
-          <strong className="cg-ticket-time">{time || "19:00"}</strong>
-          <div className="cg-ticket-where">
-            <span className="cg-ticket-date">{formatPreviewDate(date)}</span>
-            <span className="cg-ticket-place">
-              <MapPin size={12} strokeWidth={2.2} aria-hidden="true" />
-              <span>{locationText}</span>
-            </span>
-          </div>
-        </div>
-
-        <div className="cg-ticket-telemetry">
-          <span>
-            <Users size={13} strokeWidth={2} aria-hidden="true" />
-            {parsedTeams}{" "}
-            {pluralizeRu(parsedTeams, "команда", "команды", "команд")}
-          </span>
-          <i aria-hidden="true" />
-          <span>
-            <UserRound size={13} strokeWidth={2} aria-hidden="true" />
-            {parsedMax}{" "}
-            {pluralizeRu(parsedMax, "игрок", "игрока", "игроков")}
-          </span>
-          <i aria-hidden="true" />
-          <span>
-            <Clock size={13} strokeWidth={2} aria-hidden="true" />
-            {parsedDuration} мин
-          </span>
-        </div>
+      <div className="cg-preview-card-wrap">
+        <MatchEventCard
+          game={previewGame}
+          currentUserId={null}
+          expanded={false}
+          onToggleExpand={noop}
+          onOpen={noop}
+        />
       </div>
 
-      <div className="cg-ticket-cut" aria-hidden="true">
-        <span className="cg-notch cg-notch-l" />
-        <span className="cg-dashed" />
-        <span className="cg-notch cg-notch-r" />
-      </div>
-
-      <div className="cg-ticket-costs">
+      <div className="cg-preview-costs">
         <div className="cg-cost-row">
           <span className="cg-cost-label">Аренда поля</span>
           <strong className="cg-cost-val">{totalRent} ₴</strong>

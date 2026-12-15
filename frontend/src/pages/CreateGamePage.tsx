@@ -733,12 +733,14 @@ export function CreateGamePage() {
               time={time}
               venue={venue}
               city={city}
+              clubId={selectedClubId || null}
               clubName={activeClubName}
               playersPerTeam={playersPerTeam}
               teamsCount={teamsCount}
               maxPlayers={maxPlayers}
               durationMinutes={durationMinutes}
               hourlyRate={hourlyRate}
+              isPublic={isPublic}
             />
 
             <button type="submit" className="cg-cta-btn" disabled={loading}>

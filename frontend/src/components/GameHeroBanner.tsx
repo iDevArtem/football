@@ -10,7 +10,7 @@ import {
 } from "lucide-react";
 import type { GameSummary } from "../types/domain";
 import { isStandalonePwa, openMapsLocation } from "../utils/pwa";
-import { formatMatchWhen } from "./MatchCard";
+import { formatMatchWhen, getPitchAsset } from "./MatchCard";
 import { GameStateBadge } from "./ui/Badges";
 import { ClubCrest } from "./ui/ClubCrest";
 
@@ -60,7 +60,7 @@ export function GameHeroBanner({
   return (
     <section
       className="gamehero"
-      style={{ "--pic": "url(/assets/gold/hero-matches.webp)" } as CSSProperties}
+      style={{ "--pic": `url(${getPitchAsset(game.id)})` } as CSSProperties}
     >
       <div className="row wrap">
         <GameStateBadge status={game.status} label={game.status_label} />
