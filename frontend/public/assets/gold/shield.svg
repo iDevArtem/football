@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 404" preserveAspectRatio="none">
+  <defs>
+    <linearGradient id="edge" x1=".16" y1="0" x2=".78" y2="1">
+      <stop stop-color="#fff3a6"/><stop offset=".06" stop-color="#ffbd48"/><stop offset=".21" stop-color="#945026"/><stop offset=".27" stop-color="#ffdf78"/><stop offset=".32" stop-color="#fffcde"/><stop offset=".43" stop-color="#c77038"/><stop offset=".6" stop-color="#b275ff"/><stop offset=".73" stop-color="#d97820"/><stop offset=".83" stop-color="#fff4ad"/><stop offset="1" stop-color="#b76328"/>
+    </linearGradient>
+    <linearGradient id="face" x2=".75" y2="1"><stop stop-color="#914813"/><stop offset=".25" stop-color="#301646"/><stop offset=".55" stop-color="#150d25"/><stop offset=".78" stop-color="#421171"/><stop offset="1" stop-color="#9b3df1"/></linearGradient>
+    <linearGradient id="facet"><stop stop-color="#ffd74a" stop-opacity=".65"/><stop offset=".4" stop-color="#fdc970" stop-opacity="0"/><stop offset=".9" stop-color="#bc65ff" stop-opacity=".5"/></linearGradient>
+    <clipPath id="c"><path d="M41 51L84 15 204 2 351 20 398 56 361 323 150 402 2 319Z"/></clipPath>
+  </defs>
+  <path fill="#6f3c21" d="M41 51L84 15 204 2 351 20 398 56 361 328 150 404 2 325Z"/>
+  <g clip-path="url(#c)">
+    <rect width="400" height="404" fill="url(#edge)"/>
+    <path d="M48 54L88 23 204 9 349 27 390 58 353 318 151 393 10 315Z" stroke="#fff2b2" stroke-width="2" fill="url(#face)"/>
+    <path fill="url(#facet)" d="M0 60L400 20 375 109 145 344 375 191 360 316 150 395 10 315 115 129Z"/>
+    <path fill="#f1a2ff" opacity=".2" d="M0 228L219 25 376 72 133 272 400 143 264 333 150 392 257 282 5 317Z"/>
+    <path fill="#220e40" opacity=".56" d="M60 330L298 37 375 60 140 349 360 213 359 310 150 395Z"/>
+    <path fill="#fffae4" opacity=".47" d="M41 50L84 15 106 22ZM351 20L398 56 363 48ZM2 319L27 299 10 315 150 401ZM361 323L345 311 375 216Z"/>
+  </g>
+</svg>

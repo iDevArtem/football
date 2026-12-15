@@ -1,0 +1,104 @@
+/* Design tokens & keyframes scoped to the console-game Home experience (.isArena / .arena-home / .gm-theme).
+   Keep completely isolated from other routes so base.css, clubs.css, and players.css stay unchanged. */
+
+html.arena-home,
+html:has(.isArena),
+.gm-theme {
+  /* Core Palette */
+  --gm-ground: #100b1f;
+  --gm-purple-deep: #1a1030;
+  --gm-purple-rich: #481c78;
+  --gm-gold: #ffce48;
+  --gm-gold-light: #ffe17a;
+  --gm-ink: #faf8ff;
+  --gm-soft: #d1c8dc;
+  --gm-edge: #4a315f;
+  --gm-gold-fill: linear-gradient(114deg, #ffbc31, #ffe17a 54%, #ffc139);
+
+  /* Local overrides for shared dialog/toast primitives while on Home */
+  --lime: var(--gm-gold);
+  --line: #462957;
+  --panel: #221535;
+  --muted: #c6b9d7;
+
+  /* Typography */
+  --gm-display: Oswald, Impact, "Arial Narrow", sans-serif;
+  --gm-body: Inter, Arial, sans-serif;
+
+  /* Layout Geometry */
+  --gm-max: min(87.2%, 1600px);
+  --gm-safe: env(safe-area-inset-bottom, 0px);
+  --gm-dock: clamp(87px, 12.4svh, 120px);
+  --gm-bar: clamp(66px, 4.55vw, 82px);
+  --gm-tile: clamp(190px, 12.3vw, 223px);
+  --gm-space: clamp(30px, 4.8svh, 48px);
+  --gm-hero: clamp(
+    345px,
+    100svh - var(--gm-dock) - var(--gm-bar) - var(--gm-tile) - var(--gm-space) - var(--gm-safe),
+    665px
+  );
+
+  /* Elevation & Glow */
+  --gm-glow-gold: 0 0 18px rgba(255, 206, 72, 0.36);
+  --gm-shadow-card: 0 14px 32px rgba(9, 4, 18, 0.52);
+  --gm-shadow-dock: 0 -10px 28px rgba(8, 4, 16, 0.65);
+
+  scroll-padding-bottom: calc(var(--gm-dock) + var(--gm-safe) + 16px);
+}
+
+/* Smooth GPU-composited animations (transform & opacity only) */
+@keyframes gm-ball-float {
+  0%,
+  100% {
+    transform: translate(-50%, -50%) translateY(0);
+  }
+  50% {
+    transform: translate(-50%, -50%) translateY(-6px);
+  }
+}
+
+@keyframes gm-ring-pulse {
+  0%,
+  100% {
+    opacity: 0.92;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.68;
+    transform: scale(1.04);
+  }
+}
+
+@keyframes gm-orbit-glow {
+  0%,
+  100% {
+    opacity: 0.88;
+    transform: rotate(0deg) scale(1);
+  }
+  50% {
+    opacity: 1;
+    transform: rotate(0.6deg) scale(1.02);
+  }
+}
+
+@keyframes gm-hero-enter {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes gm-segment-in {
+  from {
+    opacity: 0.35;
+    transform: scaleX(0.72);
+  }
+  to {
+    opacity: 1;
+    transform: scaleX(1);
+  }
+}

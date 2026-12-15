@@ -31,7 +31,7 @@ import { PitchPreviewPage } from "./pages/PitchPreviewPage";
 import { PlayerProfilePage } from "./pages/PlayerProfilePage";
 import { PublicClubDetailPage } from "./pages/PublicClubDetailPage";
 import { PublicClubsPage } from "./pages/PublicClubsPage";
-import { PublicSchedule } from "./pages/PublicSchedule";
+import { HomePage } from "./pages/HomePage";
 import { RegisterPage } from "./pages/RegisterPage";
 import { ResetPasswordPage } from "./pages/ResetPasswordPage";
 import { VerifyEmailPage } from "./pages/VerifyEmailPage";
@@ -100,10 +100,10 @@ function PublicLayout() {
   );
 }
 
-function PublicScheduleRoute() {
+function HomeRoute() {
   const navigate = useNavigate();
   return (
-    <PublicSchedule
+    <HomePage
       onGoToCabinet={(gameId) => {
         if (gameId) {
           navigate(`/cabinet/games/${gameId}`);
@@ -256,14 +256,18 @@ function AppShell() {
     }
   }, [isTma, location.pathname, navigate]);
 
+  const isHomeRoute = location.pathname === "/";
+
   return (
     <>
-      <Navbar />
+      {!isHomeRoute ? <Navbar /> : null}
 
       <Routes>
+        {/* Home Route (owns its own console dock & layout) */}
+        <Route path="/" element={<HomeRoute />} />
+
         {/* Public & Auth Routes */}
         <Route element={<PublicLayout />}>
-          <Route path="/" element={<PublicScheduleRoute />} />
           <Route path="/clubs" element={<PublicClubsPage />} />
           <Route path="/clubs/:slug" element={<PublicClubDetailPage />} />
           <Route path="/login" element={<LoginPage />} />
