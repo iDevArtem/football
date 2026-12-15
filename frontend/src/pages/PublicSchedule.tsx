@@ -222,8 +222,8 @@ export function PublicSchedule({
         <div className="heroCopy">
           <div className="eyebrow">Любительский футбол</div>
           <h1>
-            Выходи <br />
-            <span>на поле</span>
+            Футбольнемо, <br />
+            <span>Бейбі ;)</span>
           </h1>
           <p>Находи матчи рядом и собирай свою команду.</p>
           <div className="row">

@@ -37,7 +37,7 @@ export function HomeHero({
       <div className="gm-copy gm-slide-enter">
         <div className="gm-kicker">Футбол</div>
         <h1>
-          Выходи <em>на поле</em>
+          Футбольнемо, <em>Бейбі ;)</em>
         </h1>
         <p>Матчи, клубы и сборы любого формата</p>
 
