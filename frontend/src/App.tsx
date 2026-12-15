@@ -1,5 +1,5 @@
 // frontend/src/App.tsx
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import {
   BrowserRouter,
   Navigate,
@@ -13,7 +13,6 @@ import {
 } from "react-router-dom";
 import { Shield } from "lucide-react";
 import { CabinetLayout } from "./components/CabinetLayout";
-import { CreateGameModal } from "./components/CreateGameModal";
 import { GameBottomNavigation } from "./components/home/GameBottomNavigation";
 import { OfflineNotice } from "./components/OfflineNotice";
 import { EmptyState } from "./components/ui/EmptyState";
@@ -24,6 +23,7 @@ import { useTelegram } from "./hooks/useTelegram";
 import { CabinetDashboardPage } from "./pages/CabinetDashboardPage";
 import { CabinetPage } from "./pages/CabinetPage";
 import { ClubWorkspacePage } from "./pages/ClubWorkspacePage";
+import { CreateGamePage } from "./pages/CreateGamePage";
 import { GamesHistoryPage } from "./pages/GamesHistoryPage";
 import { HomePage } from "./pages/HomePage";
 import { InviteAcceptPage } from "./pages/InviteAcceptPage";
@@ -74,6 +74,7 @@ function parseStartParamDeepLink(startParam: string | null): {
 
 function resolvePageTitle(pathname: string): string {
   if (pathname === "/") return "Афиша";
+  if (pathname === "/games/new") return "Создать игру";
   if (pathname.startsWith("/clubs/")) return "Страница клуба";
   if (pathname.startsWith("/clubs")) return "Каталог клубов";
   if (pathname.startsWith("/invite/")) return "Приглашение";
@@ -136,7 +137,7 @@ function CabinetGameRoute() {
   );
 }
 
-function RequireCabinetAuth() {
+function RequireAuth({ children }: { children: ReactNode }) {
   const { user, loading, refreshUser } = useAuth();
   const { isTma } = useTelegram();
   const location = useLocation();
@@ -200,7 +201,15 @@ function RequireCabinetAuth() {
     );
   }
 
-  return <CabinetLayout />;
+  return <>{children}</>;
+}
+
+function RequireCabinetAuth() {
+  return (
+    <RequireAuth>
+      <CabinetLayout />
+    </RequireAuth>
+  );
 }
 
 function AppShell() {
@@ -211,15 +220,15 @@ function AppShell() {
   const handledStartParamRef = useRef<string | null>(null);
   const tmaInitialRedirectDoneRef = useRef(false);
 
-  const [createOpen, setCreateOpen] = useState(false);
-
   const handleCreateGame = useCallback(() => {
     if (user) {
-      setCreateOpen(true);
+      if (location.pathname !== "/games/new") {
+        navigate("/games/new");
+      }
     } else {
-      navigate("/login?next=/cabinet/games");
+      navigate("/login?next=%2Fgames%2Fnew");
     }
-  }, [user, navigate]);
+  }, [user, location.pathname, navigate]);
 
   useEffect(() => {
     document.body.classList.toggle("intg", isTma);
@@ -313,6 +322,16 @@ function AppShell() {
           <Route path="/app" element={<Navigate to="/cabinet" replace />} />
         </Route>
 
+        {/* Dedicated Full-Screen Create Game Route */}
+        <Route
+          path="/games/new"
+          element={
+            <RequireAuth>
+              <CreateGamePage />
+            </RequireAuth>
+          }
+        />
+
         {/* Protected Cabinet Routes */}
         <Route path="/cabinet" element={<RequireCabinetAuth />}>
           <Route index element={<CabinetDashboardPage />} />
@@ -332,12 +351,6 @@ function AppShell() {
       </Routes>
 
       <GameBottomNavigation user={user} onCreateGame={handleCreateGame} />
-
-      <CreateGameModal
-        isOpen={createOpen}
-        onClose={() => setCreateOpen(false)}
-        onCreated={(gameId) => navigate(`/cabinet/games/${gameId}`)}
-      />
     </>
   );
 }

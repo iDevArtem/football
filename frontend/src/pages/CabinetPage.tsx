@@ -1,6 +1,6 @@
 // frontend/src/pages/CabinetPage.tsx
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import {
   Archive,
   CalendarPlus,
@@ -16,7 +16,6 @@ import {
 } from "lucide-react";
 import { apiRequest } from "../api/client";
 import { AdminControls } from "../components/AdminControls";
-import { CreateGameModal } from "../components/CreateGameModal";
 import { FriendsModal } from "../components/FriendsModal";
 import { GameHeroBanner } from "../components/GameHeroBanner";
 import { formatMatchWhen } from "../components/MatchCard";
@@ -63,8 +62,8 @@ export function CabinetPage({
   >({});
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
+  const navigate = useNavigate();
   const [showFriendsModal, setShowFriendsModal] = useState(false);
-  const [showCreateModal, setShowCreateModal] = useState(false);
   const [showDeclineModal, setShowDeclineModal] = useState(false);
   const [showShareModal, setShowShareModal] = useState(false);
 
@@ -395,7 +394,7 @@ export function CabinetPage({
         <button
           type="button"
           className="btn primary"
-          onClick={() => setShowCreateModal(true)}
+          onClick={() => navigate("/games/new")}
         >
           <Plus size={18} strokeWidth={1.85} className="i" aria-hidden="true" />
           <span>Создать игру</span>
@@ -739,17 +738,6 @@ export function CabinetPage({
         myFriends={myFriends}
         onAddFriend={handleAddFriend}
         onRemoveFriend={handleRemoveFriend}
-      />
-
-      <CreateGameModal
-        isOpen={showCreateModal}
-        onClose={() => setShowCreateModal(false)}
-        onCreated={async (newGameId) => {
-          setShowCreateModal(false);
-          setSelectedGameId(newGameId);
-          onSelectGame?.(newGameId);
-          await loadGames(newGameId);
-        }}
       />
     </>
   );

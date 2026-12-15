@@ -34,7 +34,6 @@ import {
   X,
 } from "lucide-react";
 import { apiRequest } from "../api/client";
-import { CreateGameModal } from "../components/CreateGameModal";
 import { MatchCard } from "../components/MatchCard";
 import { ClubEconomyTeaser } from "../components/teasers/ClubEconomyTeaser";
 import { ClubLeagueTeaser } from "../components/teasers/ClubLeagueTeaser";
@@ -141,7 +140,6 @@ export function ClubWorkspacePage() {
   >({});
   const [loadingGames, setLoadingGames] = useState(false);
   const [gamesError, setGamesError] = useState<string | null>(null);
-  const [showCreateGameModal, setShowCreateGameModal] = useState(false);
 
   // Members tab state
   const [members, setMembers] = useState<ClubMember[]>([]);
@@ -280,7 +278,6 @@ export function ClubWorkspacePage() {
     setGames([]);
     setGamesError(null);
     setLoadingGames(false);
-    setShowCreateGameModal(false);
     setGameDetailsById({});
     setExpandedGameIds({});
     setMembers([]);
@@ -1144,7 +1141,7 @@ export function ClubWorkspacePage() {
           <button
             type="button"
             className="btn primary"
-            onClick={() => setShowCreateGameModal(true)}
+            onClick={() => navigate(`/games/new?club_id=${encodeURIComponent(club.id)}`)}
           >
             <Plus size={18} strokeWidth={1.85} className="i" aria-hidden="true" />
             <span>Создать игру</span>
@@ -1214,7 +1211,7 @@ export function ClubWorkspacePage() {
                 <button
                   type="button"
                   className="btn primary"
-                  onClick={() => setShowCreateGameModal(true)}
+                  onClick={() => navigate(`/games/new?club_id=${encodeURIComponent(club.id)}`)}
                 >
                   <Plus size={18} strokeWidth={1.85} className="i" aria-hidden="true" />
                   <span>Создать игру</span>
@@ -2539,21 +2536,6 @@ export function ClubWorkspacePage() {
           </div>
         </div>
       </ModalSheet>
-
-      <CreateGameModal
-        isOpen={showCreateGameModal}
-        onClose={() => setShowCreateGameModal(false)}
-        clubId={club.id}
-        clubName={club.name}
-        defaultMaxPlayers={club.default_max_players ?? 15}
-        defaultHourlyRate={club.default_hourly_rate ?? 600}
-        defaultDurationMinutes={club.default_duration_minutes ?? 90}
-        onCreated={async () => {
-          setShowCreateGameModal(false);
-          setActiveTab("games");
-          await loadGames();
-        }}
-      />
     </section>
   );
 }

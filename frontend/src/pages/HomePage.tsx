@@ -279,7 +279,7 @@ export function HomePage({ onCreateGame, onGoToCabinet }: HomePageProps) {
                       </button>
                     ) : (
                       <Link
-                        to="/login?next=/cabinet/games"
+                        to="/login?next=%2Fgames%2Fnew"
                         className="btn primary"
                       >
                         Создать игру

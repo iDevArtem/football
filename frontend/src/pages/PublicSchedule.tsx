@@ -1,6 +1,6 @@
 // frontend/src/pages/PublicSchedule.tsx
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import {
   CalendarSearch,
   Plus,
@@ -9,7 +9,6 @@ import {
   SlidersHorizontal,
 } from "lucide-react";
 import { apiRequest } from "../api/client";
-import { CreateGameModal } from "../components/CreateGameModal";
 import { getLocalDayDiff, MatchCard } from "../components/MatchCard";
 import { EmptyState } from "../components/ui/EmptyState";
 import { ModalSheet } from "../components/ui/ModalSheet";
@@ -53,9 +52,9 @@ export function PublicSchedule({
   const [dayFilter, setDayFilter] = useState<DateFilter>("all");
   const [onlyAvailable, setOnlyAvailable] = useState(false);
   const [filtersOpen, setFiltersOpen] = useState(false);
+  const navigate = useNavigate();
   const [draftCity, setDraftCity] = useState(selectedCity);
   const [draftAvailable, setDraftAvailable] = useState(false);
-  const [createOpen, setCreateOpen] = useState(false);
 
   const listSectionRef = useRef<HTMLElement>(null);
   const detailReqSeqRef = useRef<Record<string, number>>({});
@@ -245,7 +244,7 @@ export function PublicSchedule({
               <button
                 type="button"
                 className="btn secondary"
-                onClick={() => setCreateOpen(true)}
+                onClick={() => navigate("/games/new")}
               >
                 <Plus
                   size={18}
@@ -256,7 +255,7 @@ export function PublicSchedule({
                 <span>Создать игру</span>
               </button>
             ) : (
-              <Link to="/login?next=/cabinet/games" className="btn secondary">
+              <Link to="/login?next=%2Fgames%2Fnew" className="btn secondary">
                 <Plus
                   size={18}
                   strokeWidth={1.85}
@@ -321,12 +320,12 @@ export function PublicSchedule({
                 <button
                   type="button"
                   className="btn primary"
-                  onClick={() => setCreateOpen(true)}
+                  onClick={() => navigate("/games/new")}
                 >
                   Создать игру
                 </button>
               ) : (
-                <Link to="/login?next=/cabinet/games" className="btn primary">
+                <Link to="/login?next=%2Fgames%2Fnew" className="btn primary">
                   Создать игру
                 </Link>
               )
@@ -444,12 +443,6 @@ export function PublicSchedule({
           Сбросить фильтры
         </button>
       </ModalSheet>
-
-      <CreateGameModal
-        isOpen={createOpen}
-        onClose={() => setCreateOpen(false)}
-        onCreated={(gameId) => onGoToCabinet(gameId)}
-      />
     </>
   );
 }
