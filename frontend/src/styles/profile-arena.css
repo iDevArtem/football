@@ -2,6 +2,10 @@
    /cabinet/profile, /cabinet/profile/edit, /cabinet/profile/votes, /cabinet/players/:userId */
 
 .pa-layer {
+  --pa-max: min(1160px, var(--gm-max));
+  --pa-left-col: minmax(310px, 370px);
+  --pa-col-gap: clamp(28px, 3.8vw, 56px);
+  --pa-card-w: 268px;
   position: relative;
   isolation: isolate;
   min-height: 100dvh;
@@ -62,12 +66,43 @@
 }
 
 .pa-main {
-  width: min(1140px, calc(100% - 48px));
+  width: var(--pa-max);
   margin-inline: auto;
   flex: 1;
   display: flex;
   flex-direction: column;
   padding-block: clamp(18px, 3svh, 34px);
+}
+
+.pa-main > * {
+  width: 100%;
+  max-width: none;
+}
+
+/* Unified 2-column grid, shield size & title scale across Profile & Edit */
+@media (min-width: 960px) {
+  .pa-layer .pl-arena {
+    width: 100%;
+    max-width: none;
+    flex: 1;
+    min-height: 0;
+    justify-content: center;
+  }
+
+  .pa-layer .pl-arena-grid {
+    width: 100%;
+    grid-template-columns: var(--pa-left-col) minmax(0, 1fr);
+    gap: var(--pa-col-gap);
+  }
+
+  .pa-layer .pl-arena-card {
+    width: min(var(--pa-card-w), 100%);
+    max-width: var(--pa-card-w);
+  }
+
+  .pa-layer .pl-arena-title {
+    font-size: clamp(24px, 2.2vw, 31px);
+  }
 }
 
 /* Remove boxed double-stadium frame so PlayerShieldCard floats directly on the arena layer */
@@ -104,7 +139,6 @@
   color: #fff;
 }
 
-.pa-layer .pl-pitch-block,
 .pa-layer .pl-club-card,
 .pa-layer .pl-more-row {
   background: rgba(20, 11, 40, 0.74);
@@ -191,13 +225,6 @@
 
 @media (max-width: 860px) {
   .pa-main {
-    width: calc(100% - 28px);
     padding-block: 14px 16px;
-  }
-}
-
-@media (max-width: 390px) {
-  .pa-main {
-    width: calc(100% - 20px);
   }
 }

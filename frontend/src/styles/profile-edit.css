@@ -18,12 +18,12 @@
   width: 100%;
   flex: 1;
   display: grid;
-  grid-template-columns: minmax(290px, 346px) minmax(0, 1fr);
+  grid-template-columns: var(--pa-left-col, minmax(310px, 370px)) minmax(0, 1fr);
   grid-template-rows: auto 1fr;
   grid-template-areas:
     "header form"
     "stage form";
-  column-gap: clamp(28px, 4.2vw, 60px);
+  column-gap: var(--pa-col-gap, clamp(28px, 3.8vw, 56px));
   row-gap: 16px;
   align-items: start;
   align-content: center;
@@ -87,8 +87,8 @@
 }
 
 .pe-card-wrap .pl-arena-card {
-  width: min(264px, 100%);
-  max-width: 264px;
+  width: min(var(--pa-card-w, 268px), 100%);
+  max-width: var(--pa-card-w, 268px);
   margin: 0 auto;
 }
 
