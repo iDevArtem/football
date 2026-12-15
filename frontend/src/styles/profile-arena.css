@@ -2,7 +2,7 @@
    /cabinet/profile, /cabinet/profile/edit, /cabinet/profile/votes, /cabinet/players/:userId */
 
 .pa-layer {
-  --pa-max: min(1160px, var(--gm-max));
+  --pa-max: 1160px;
   --pa-left-col: minmax(310px, 370px);
   --pa-col-gap: clamp(28px, 3.8vw, 56px);
   --pa-card-w: 268px;
@@ -11,6 +11,7 @@
   min-height: 100dvh;
   padding-top: var(--gm-safe-top);
   padding-bottom: calc(var(--gm-dock) + var(--gm-safe) + 18px);
+  padding-inline: 24px;
   background: var(--gm-ground);
   color: var(--gm-ink);
   overflow-x: clip;
@@ -66,7 +67,8 @@
 }
 
 .pa-main {
-  width: var(--pa-max);
+  width: 100%;
+  max-width: var(--pa-max);
   margin-inline: auto;
   flex: 1;
   display: flex;
@@ -224,7 +226,17 @@
 }
 
 @media (max-width: 860px) {
+  .pa-layer {
+    padding-inline: 14px;
+  }
+
   .pa-main {
     padding-block: 14px 16px;
+  }
+}
+
+@media (max-width: 390px) {
+  .pa-layer {
+    padding-inline: 10px;
   }
 }
