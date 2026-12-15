@@ -13,6 +13,7 @@ import {
 } from "react-router-dom";
 import { Shield } from "lucide-react";
 import { CabinetLayout } from "./components/CabinetLayout";
+import { ProfileArenaLayout } from "./components/ProfileArenaLayout";
 import { GameBottomNavigation } from "./components/home/GameBottomNavigation";
 import { OfflineNotice } from "./components/OfflineNotice";
 import { EmptyState } from "./components/ui/EmptyState";
@@ -213,6 +214,14 @@ function RequireCabinetAuth() {
   );
 }
 
+function RequireProfileArenaAuth() {
+  return (
+    <RequireAuth>
+      <ProfileArenaLayout />
+    </RequireAuth>
+  );
+}
+
 function AppShell() {
   const { user } = useAuth();
   const { isTma, startParam } = useTelegram();
@@ -320,15 +329,13 @@ function AppShell() {
           }
         />
 
-        {/* Dedicated Full-Screen Profile Edit Route */}
-        <Route
-          path="/cabinet/profile/edit"
-          element={
-            <RequireAuth>
-              <ProfileEditPage />
-            </RequireAuth>
-          }
-        />
+        {/* Shared Console Arena Layer for all Profile Routes */}
+        <Route element={<RequireProfileArenaAuth />}>
+          <Route path="/cabinet/profile" element={<MyProfilePage />} />
+          <Route path="/cabinet/profile/edit" element={<ProfileEditPage />} />
+          <Route path="/cabinet/profile/votes" element={<VotesPreviewPage />} />
+          <Route path="/cabinet/players/:userId" element={<PlayerProfilePage />} />
+        </Route>
 
         {/* Protected Cabinet Routes */}
         <Route path="/cabinet" element={<RequireCabinetAuth />}>
@@ -339,9 +346,6 @@ function AppShell() {
           <Route path="games/history" element={<GamesHistoryPage />} />
           <Route path="games/pitch" element={<PitchPreviewPage />} />
           <Route path="games/:gameId" element={<CabinetGameRoute />} />
-          <Route path="players/:userId" element={<PlayerProfilePage />} />
-          <Route path="profile" element={<MyProfilePage />} />
-          <Route path="profile/votes" element={<VotesPreviewPage />} />
         </Route>
 
         {/* Fallback */}

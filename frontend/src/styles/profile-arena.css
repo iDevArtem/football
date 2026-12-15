@@ -1,0 +1,203 @@
+/* Shared Console Arena Layer for all Profile routes:
+   /cabinet/profile, /cabinet/profile/edit, /cabinet/profile/votes, /cabinet/players/:userId */
+
+.pa-layer {
+  position: relative;
+  isolation: isolate;
+  min-height: 100dvh;
+  padding-top: var(--gm-safe-top);
+  padding-bottom: calc(var(--gm-dock) + var(--gm-safe) + 18px);
+  background: var(--gm-ground);
+  color: var(--gm-ink);
+  overflow-x: clip;
+  display: flex;
+  flex-direction: column;
+}
+
+/* Full-bleed stadium floodlight atmosphere */
+.pa-bg {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background:
+    radial-gradient(
+      46% 38% at 14% 16%,
+      rgba(182, 86, 255, 0.34) 0%,
+      rgba(92, 32, 168, 0.14) 48%,
+      transparent 78%
+    ),
+    radial-gradient(
+      42% 34% at 86% 14%,
+      rgba(174, 78, 255, 0.28) 0%,
+      rgba(74, 24, 140, 0.12) 48%,
+      transparent 76%
+    ),
+    radial-gradient(
+      52% 40% at 24% 58%,
+      rgba(255, 198, 56, 0.12) 0%,
+      transparent 72%
+    ),
+    linear-gradient(180deg, #16092e 0%, #120824 54%, #0c0618 100%);
+}
+
+.pa-bg::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: url("/assets/gold/pitch.webp") center 22% / cover no-repeat;
+  opacity: 0.3;
+  mask-image: linear-gradient(
+    180deg,
+    rgba(0, 0, 0, 0.92) 0%,
+    rgba(0, 0, 0, 0.52) 55%,
+    rgba(0, 0, 0, 0.12) 100%
+  );
+  -webkit-mask-image: linear-gradient(
+    180deg,
+    rgba(0, 0, 0, 0.92) 0%,
+    rgba(0, 0, 0, 0.52) 55%,
+    rgba(0, 0, 0, 0.12) 100%
+  );
+}
+
+.pa-main {
+  width: min(1140px, calc(100% - 48px));
+  margin-inline: auto;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  padding-block: clamp(18px, 3svh, 34px);
+}
+
+/* Remove boxed double-stadium frame so PlayerShieldCard floats directly on the arena layer */
+.pa-layer .pl-hero-stage {
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  padding: 6px 0 14px;
+  overflow: visible;
+}
+
+.pa-layer .pl-hero-stage::after {
+  display: none;
+}
+
+/* Unified dark-purple glass surfaces for all profile panels & sub-sections */
+.pa-layer .panel {
+  background: rgba(20, 11, 40, 0.78);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  border: 1px solid rgba(168, 126, 218, 0.36);
+  border-radius: 14px;
+  box-shadow:
+    0 14px 36px rgba(6, 2, 16, 0.48),
+    inset 0 1px 0 rgba(255, 255, 255, 0.06);
+}
+
+.pa-layer .panel h2 {
+  font-family: var(--gm-display);
+  font-style: italic;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  color: #fff;
+}
+
+.pa-layer .pl-pitch-block,
+.pa-layer .pl-club-card,
+.pa-layer .pl-more-row {
+  background: rgba(20, 11, 40, 0.74);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  border-color: rgba(168, 126, 218, 0.34);
+}
+
+.pa-layer .pl-club-card:hover,
+.pa-layer .pl-more-row:hover {
+  border-color: rgba(255, 206, 72, 0.56);
+  background: rgba(28, 15, 54, 0.84);
+}
+
+/* Sub-section tabs (Coach / Account / Personal / Rating) */
+.pa-layer .tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 6px;
+  border-radius: 12px;
+  background: rgba(18, 9, 36, 0.74);
+  border: 1px solid rgba(168, 126, 218, 0.3);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}
+
+.pa-layer .tabs .btn {
+  border-radius: 8px;
+  font-weight: 700;
+}
+
+.pa-layer .tabs .btn.active {
+  border: 1px solid var(--gm-gold);
+  background: rgba(255, 206, 72, 0.16);
+  color: var(--gm-gold);
+  box-shadow: 0 0 14px rgba(255, 206, 72, 0.22);
+}
+
+/* Unified form controls inside profile sub-sections */
+.pa-layer .field input,
+.pa-layer .field textarea,
+.pa-layer .field select {
+  border-radius: 10px;
+  border: 1px solid rgba(168, 126, 218, 0.42);
+  background: rgba(16, 8, 33, 0.82);
+  color: #fff;
+  transition:
+    border-color 0.16s ease,
+    box-shadow 0.16s ease;
+}
+
+.pa-layer .field input:focus,
+.pa-layer .field textarea:focus,
+.pa-layer .field select:focus {
+  outline: none;
+  border-color: var(--gm-gold);
+  box-shadow: 0 0 0 2px rgba(255, 206, 72, 0.18);
+}
+
+/* Console-styled buttons inside profile sub-sections */
+.pa-layer .btn.primary {
+  border: 1px solid #ffe686;
+  background: linear-gradient(118deg, #ffba22 0%, #ffe36e 54%, #ffba24 100%);
+  color: #160a28;
+  font-weight: 800;
+  box-shadow: 0 8px 22px rgba(255, 196, 48, 0.28);
+}
+
+.pa-layer .btn.primary:hover:not(:disabled) {
+  box-shadow: 0 12px 26px rgba(255, 196, 48, 0.4);
+}
+
+.pa-layer .btn.secondary {
+  border: 1px solid rgba(168, 126, 218, 0.44);
+  background: rgba(24, 13, 46, 0.8);
+  color: #f6f0ff;
+}
+
+.pa-layer .btn.secondary:hover:not(:disabled) {
+  border-color: rgba(255, 206, 72, 0.6);
+  color: var(--gm-gold);
+}
+
+@media (max-width: 860px) {
+  .pa-main {
+    width: calc(100% - 28px);
+    padding-block: 14px 16px;
+  }
+}
+
+@media (max-width: 390px) {
+  .pa-main {
+    width: calc(100% - 20px);
+  }
+}

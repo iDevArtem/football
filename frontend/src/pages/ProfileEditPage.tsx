@@ -336,9 +336,7 @@ export function ProfileEditPage() {
   );
 
   return (
-    <div className="pe-page">
-      <div className="pe-bg" aria-hidden="true" />
-
+    <>
       <input
         ref={fileInputRef}
         type="file"
@@ -618,6 +616,6 @@ export function ProfileEditPage() {
           </div>
         </form>
       </div>
-    </div>
+    </>
   );
 }
