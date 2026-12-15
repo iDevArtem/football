@@ -95,6 +95,7 @@
   grid-area: header;
   display: flex;
   align-items: center;
+  justify-content: center;
 }
 
 .pe-title {
@@ -105,12 +106,18 @@
   font-family: var(--gm-display);
   font-style: italic;
   font-weight: 700;
-  font-size: clamp(28px, 3vw, 38px);
-  line-height: 1;
+  font-size: clamp(24px, 2.2vw, 31px);
+  line-height: 1.05;
   letter-spacing: 0.02em;
   text-transform: uppercase;
+  white-space: nowrap;
   color: #fff;
   text-shadow: 0 4px 18px rgba(7, 2, 18, 0.72);
+}
+
+.pe-title > * {
+  flex-shrink: 0;
+  white-space: nowrap;
 }
 
 .pe-slashes,
