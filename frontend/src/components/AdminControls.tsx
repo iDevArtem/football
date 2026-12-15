@@ -1,25 +1,34 @@
 // frontend/src/components/AdminControls.tsx
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
 import {
-  AlertCircle,
+  Archive,
   Ban,
-  Check,
-  CheckCircle2,
-  DollarSign,
+  ChevronDown,
+  ChevronUp,
+  Copy,
+  CreditCard,
   Flag,
+  Globe,
+  LockKeyhole,
+  LockOpen,
   Play,
+  Plus,
   Send,
-  Settings,
+  UserCog,
   UserPlus,
   Users,
 } from "lucide-react";
 import { apiRequest } from "../api/client";
 import { useTelegram } from "../hooks/useTelegram";
+import type { GameParticipant } from "../types/domain";
+import { copyToClipboard } from "../utils/clipboard";
 import { OrganizersModal } from "./OrganizersModal";
-import { Participant } from "./RosterList";
+import { ModalSheet } from "./ui/ModalSheet";
+import { useToast } from "./ui/ToastContext";
 
-interface AdminControlsProps {
+export interface AdminControlsProps {
   gameId: string;
+  gameTitle?: string;
   gameStatus: string;
   friendsAllowed: boolean;
   hourlyRate?: number;
@@ -31,12 +40,23 @@ interface AdminControlsProps {
   inviteToken?: string;
   createdBy?: string | null;
   coOrganizers?: string[];
-  participants?: Participant[];
+  participants?: GameParticipant[];
   onRefresh: () => void | Promise<void>;
+}
+
+const PHASE_LABELS = ["Запись", "Игра", "Итоги", "Оплата", "Архив"] as const;
+
+function resolvePhaseStep(status: string): number {
+  if (status === "game_started") return 1;
+  if (status === "finished") return 2;
+  if (status === "payment_collection") return 3;
+  if (status === "closed") return 4;
+  return 0;
 }
 
 export function AdminControls({
   gameId,
+  gameTitle,
   gameStatus,
   friendsAllowed,
   hourlyRate = 600,
@@ -51,16 +71,16 @@ export function AdminControls({
   participants = [],
   onRefresh,
 }: AdminControlsProps) {
-  const { switchInlineQuery, showConfirm, hapticNotification } = useTelegram();
+  const { isTma, switchInlineQuery, hapticNotification } = useTelegram();
+  const { toast } = useToast();
 
+  const [open, setOpen] = useState(false);
   const [loading, setLoading] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
-  const [shareCopied, setShareCopied] = useState(false);
 
-  const [showPaymentModal, setShowPaymentModal] = useState(false);
+  const [stepModalOpen, setStepModalOpen] = useState(false);
   const [showPublishModal, setShowPublishModal] = useState(false);
   const [showCancelModal, setShowCancelModal] = useState(false);
-  const [showFinishModal, setShowFinishModal] = useState(false);
   const [showGuestModal, setShowGuestModal] = useState(false);
   const [showOrganizersModal, setShowOrganizersModal] = useState(false);
 
@@ -68,25 +88,29 @@ export function AdminControls({
   const [guestName, setGuestName] = useState("");
   const [cancelReason, setCancelReason] = useState("");
   const [modalError, setModalError] = useState<string | null>(null);
-  const [friendError, setFriendError] = useState<string | null>(null);
 
+  // Publish modal state
   const [chats, setChats] = useState<{ chat_id: number; title: string }[]>([]);
   const [chatsLoading, setChatsLoading] = useState(false);
   const [chatsError, setChatsError] = useState<string | null>(null);
   const [selectedChats, setSelectedChats] = useState<number[]>([]);
 
-  // Payment modal state
-  const [durationInput, setDurationInput] = useState(String(initialDurationMinutes));
+  // Payment start modal state
+  const [durationInput, setDurationInput] = useState(
+    String(initialDurationMinutes)
+  );
+  const [rateInput, setRateInput] = useState(String(hourlyRate));
   const [cardNumber, setCardNumber] = useState(initialCardNumber);
   const [cardRecipient, setCardRecipient] = useState(initialRecipient);
+  const [excludedIds, setExcludedIds] = useState<string[]>([]);
 
-  const parsedDuration = Number(durationInput);
-  const isValidDuration =
-    durationInput.trim() !== "" &&
-    Number.isInteger(parsedDuration) &&
-    parsedDuration >= 1 &&
-    parsedDuration <= 600;
-  const previewTotalCost = isValidDuration ? Math.round((parsedDuration / 60) * hourlyRate) : 0;
+  const activeParticipants = useMemo(
+    () =>
+      participants.filter(
+        (p) => p.status === "confirmed" || p.status === "reserve"
+      ),
+    [participants]
+  );
 
   useEffect(() => {
     setCardNumber(initialCardNumber || "");
@@ -95,105 +119,127 @@ export function AdminControls({
 
   useEffect(() => {
     setActionError(null);
-    setShareCopied(false);
     setFinishNote("");
     setCancelReason("");
     setGuestName("");
     setModalError(null);
-    setFriendError(null);
+    setStepModalOpen(false);
+    setShowPublishModal(false);
+    setShowCancelModal(false);
+    setShowGuestModal(false);
+    setShowOrganizersModal(false);
   }, [gameId]);
 
-  useEffect(() => {
-    if (showPaymentModal) {
+  const step = resolvePhaseStep(gameStatus);
+  const isTerminal = gameStatus === "cancelled" || gameStatus === "closed";
+
+  const parsedDuration = Number(durationInput);
+  const isValidDuration =
+    durationInput.trim() !== "" &&
+    Number.isInteger(parsedDuration) &&
+    parsedDuration >= 1 &&
+    parsedDuration <= 600;
+
+  const parsedRate = Number(rateInput);
+  const isValidRate =
+    rateInput.trim() !== "" &&
+    Number.isInteger(parsedRate) &&
+    parsedRate >= 0 &&
+    parsedRate <= 100000;
+
+  const excludedSet = useMemo(() => new Set(excludedIds), [excludedIds]);
+  const playingCount = activeParticipants.filter(
+    (p) => !excludedSet.has(p.id)
+  ).length;
+
+  const previewTotalCost =
+    isValidDuration && isValidRate
+      ? Math.round((parsedDuration / 60) * parsedRate)
+      : 0;
+  const previewPerPlayer =
+    playingCount > 0 ? Math.ceil(previewTotalCost / playingCount) : 0;
+
+  const unpaidCount = useMemo(
+    () =>
+      participants.filter(
+        (p) =>
+          p.status === "confirmed" &&
+          p.payment_status !== "paid" &&
+          p.payment_status !== "not_played"
+      ).length,
+    [participants]
+  );
+
+  const openStepModal = () => {
+    setModalError(null);
+    if (step === 2) {
       setDurationInput(String(initialDurationMinutes || 90));
-      setModalError(null);
+      setRateInput(String(hourlyRate ?? 600));
+      setExcludedIds(
+        activeParticipants
+          .filter(
+            (p) => p.status === "reserve" || p.payment_status === "not_played"
+          )
+          .map((p) => p.id)
+      );
     }
-  }, [showPaymentModal, initialDurationMinutes]);
+    setStepModalOpen(true);
+  };
 
   useEffect(() => {
-    if (showPublishModal) {
-      setChatsLoading(true);
-      setChatsError(null);
-      setModalError(null);
-      apiRequest<any[]>("/admin/chats")
-        .then((data) => {
-          setChats(data);
-          setSelectedChats(data.map((c) => c.chat_id));
-        })
-        .catch((err: any) => {
-          setChats([]);
-          setSelectedChats([]);
-          setChatsError(err?.message || "Не удалось загрузить список групп");
-        })
-        .finally(() => {
-          setChatsLoading(false);
-        });
-    }
+    if (!showPublishModal) return;
+    let cancelled = false;
+    setChatsLoading(true);
+    setChatsError(null);
+    setModalError(null);
+
+    apiRequest<{ chat_id: number; title: string }[]>("/admin/chats")
+      .then((data) => {
+        if (cancelled) return;
+        const list = Array.isArray(data) ? data : [];
+        setChats(list);
+        setSelectedChats(list.map((c) => c.chat_id));
+      })
+      .catch((err: any) => {
+        if (cancelled) return;
+        setChats([]);
+        setSelectedChats([]);
+        setChatsError(err?.message || "Не удалось загрузить список групп");
+      })
+      .finally(() => {
+        if (!cancelled) setChatsLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
   }, [showPublishModal]);
 
-  const handleStartGame = async () => {
+  const shareUrl = useMemo(() => {
+    const origin =
+      typeof window !== "undefined" ? window.location.origin : "";
+    const inviteSuffix =
+      !isPublic && inviteToken
+        ? `&invite=${encodeURIComponent(inviteToken)}`
+        : "";
+    return `${origin}/app?game_id=${gameId}${inviteSuffix}`;
+  }, [gameId, isPublic, inviteToken]);
+
+  const handleToggleRegistration = async () => {
     setLoading(true);
     setActionError(null);
+    const shouldClose = gameStatus !== "registration_closed";
     try {
-      await apiRequest(`/admin/games/${gameId}/start`, {
+      await apiRequest(`/admin/games/${gameId}/registration/toggle`, {
         method: "POST",
+        body: JSON.stringify({ closed: shouldClose }),
       });
+      hapticNotification("success");
+      toast(shouldClose ? "Запись закрыта" : "Запись возобновлена");
       await onRefresh();
     } catch (err: any) {
-      setActionError(err?.message || "Не удалось начать игру");
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const handleFinishGame = async () => {
-    setLoading(true);
-    setModalError(null);
-    try {
-      await apiRequest(`/admin/games/${gameId}/finish`, {
-        method: "POST",
-        body: JSON.stringify({ finish_note: finishNote.trim() || undefined }),
-      });
-      setShowFinishModal(false);
-      await onRefresh();
-    } catch (err: any) {
-      setModalError(err?.message || "Не удалось завершить игру");
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const handleClosePayment = async () => {
-    const confirmed = await showConfirm("Завершить сбор оплат и перенести игру в архив?");
-    if (!confirmed) return;
-    setLoading(true);
-    setActionError(null);
-    try {
-      await apiRequest(`/admin/games/${gameId}/close`, {
-        method: "POST",
-      });
-      await onRefresh();
-    } catch (err: any) {
-      setActionError(err?.message || "Не удалось закрыть сбор оплат");
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const handleAddFriend = async () => {
-    if (!guestName.trim()) return;
-    setLoading(true);
-    setFriendError(null);
-    try {
-      await apiRequest(`/games/${gameId}/friends`, {
-        method: "POST",
-        body: JSON.stringify({ friend_name: guestName.trim() }),
-      });
-      setGuestName("");
-      setShowGuestModal(false);
-      await onRefresh();
-    } catch (err: any) {
-      setFriendError(err?.message || "Не удалось добавить друга");
+      hapticNotification("error");
+      setActionError(err?.message || "Не удалось переключить запись");
     } finally {
       setLoading(false);
     }
@@ -202,13 +248,17 @@ export function AdminControls({
   const handleToggleFriends = async () => {
     setLoading(true);
     setActionError(null);
+    const nextAllowed = !friendsAllowed;
     try {
       await apiRequest(`/admin/games/${gameId}/friends/toggle`, {
         method: "POST",
-        body: JSON.stringify({ allowed: !friendsAllowed }),
+        body: JSON.stringify({ allowed: nextAllowed }),
       });
+      hapticNotification("success");
+      toast(nextAllowed ? "Друзья разрешены" : "Друзья запрещены");
       await onRefresh();
     } catch (err: any) {
+      hapticNotification("error");
       setActionError(err?.message || "Не удалось изменить доступ для друзей");
     } finally {
       setLoading(false);
@@ -217,80 +267,150 @@ export function AdminControls({
 
   const handleTogglePublic = async () => {
     setLoading(true);
-    setActionError(null);
+    setModalError(null);
     try {
       await apiRequest(`/admin/games/${gameId}`, {
         method: "PATCH",
         body: JSON.stringify({ is_public: !isPublic }),
       });
       hapticNotification("success");
+      toast(!isPublic ? "Матч открыт в афише" : "Матч скрыт из афиши");
       await onRefresh();
     } catch (err: any) {
       hapticNotification("error");
-      setActionError(err?.message || "Не удалось изменить видимость игры");
+      setModalError(err?.message || "Не удалось изменить видимость игры");
     } finally {
       setLoading(false);
     }
   };
 
-  const handleShareToChat = async () => {
-    setActionError(null);
-    const invoked = switchInlineQuery(`game_${gameId}`, ["groups", "users"]);
-    if (invoked) return;
+  const handleStepSubmit = async (e?: FormEvent) => {
+    e?.preventDefault();
+    setLoading(true);
+    setModalError(null);
 
-    const inviteSuffix = !isPublic && inviteToken ? `&invite=${encodeURIComponent(inviteToken)}` : "";
-    const shareUrl = `${window.location.origin}/app?game_id=${gameId}${inviteSuffix}`;
     try {
-      await navigator.clipboard.writeText(shareUrl);
-      setShareCopied(true);
+      if (step === 0) {
+        await apiRequest(`/admin/games/${gameId}/start`, { method: "POST" });
+        toast("Матч начался");
+      } else if (step === 1) {
+        await apiRequest(`/admin/games/${gameId}/finish`, {
+          method: "POST",
+          body: JSON.stringify({
+            finish_note: finishNote.trim() || undefined,
+          }),
+        });
+        toast("Игра завершена");
+      } else if (step === 2) {
+        if (!isValidDuration || !isValidRate) {
+          setModalError("Проверьте длительность и ставку аренды");
+          setLoading(false);
+          return;
+        }
+        if (activeParticipants.length > 0 && playingCount <= 0) {
+          setModalError("Должен остаться хотя бы один играющий участник");
+          setLoading(false);
+          return;
+        }
+
+        let ratePatched = false;
+        if (parsedRate !== hourlyRate) {
+          await apiRequest(`/admin/games/${gameId}`, {
+            method: "PATCH",
+            body: JSON.stringify({ hourly_rate: parsedRate }),
+          });
+          ratePatched = true;
+        }
+
+        try {
+          await apiRequest(`/admin/games/${gameId}/payment/start`, {
+            method: "POST",
+            body: JSON.stringify({
+              duration_minutes: parsedDuration,
+              card_number: cardNumber.trim(),
+              card_recipient: cardRecipient.trim(),
+              ...(activeParticipants.length > 0
+                ? { excluded_participant_ids: excludedIds }
+                : {}),
+            }),
+          });
+        } catch (paymentErr) {
+          if (ratePatched) {
+            await onRefresh();
+          }
+          throw paymentErr;
+        }
+        toast("Сбор оплат запущен");
+      } else if (step === 3) {
+        await apiRequest(`/admin/games/${gameId}/close`, { method: "POST" });
+        toast("Матч закрыт в архив");
+      }
+
       hapticNotification("success");
-      setTimeout(() => setShareCopied(false), 2500);
-    } catch {
+      setStepModalOpen(false);
+      await onRefresh();
+    } catch (err: any) {
       hapticNotification("error");
-      setActionError(`Скопируйте ссылку вручную: ${shareUrl}`);
+      setModalError(err?.message || "Не удалось выполнить действие");
+    } finally {
+      setLoading(false);
     }
   };
 
-  const handleStartPayment = async () => {
-    if (!isValidDuration) return;
+  const handleAddGuest = async (e: FormEvent) => {
+    e.preventDefault();
+    const trimmed = guestName.trim();
+    if (!trimmed) {
+      setModalError("Укажите имя гостя");
+      return;
+    }
     setLoading(true);
     setModalError(null);
     try {
-      await apiRequest(`/admin/games/${gameId}/payment/start`, {
+      await apiRequest(`/admin/games/${gameId}/participants/guest`, {
         method: "POST",
-        body: JSON.stringify({
-          duration_minutes: parsedDuration,
-          card_number: cardNumber.trim(),
-          card_recipient: cardRecipient.trim(),
-        }),
+        body: JSON.stringify({ display_name: trimmed, status: "confirmed" }),
       });
-      setShowPaymentModal(false);
+      hapticNotification("success");
+      toast("Гость добавлен в состав");
+      setGuestName("");
+      setShowGuestModal(false);
       await onRefresh();
     } catch (err: any) {
-      setModalError(err?.message || "Не удалось запустить сбор оплат");
+      hapticNotification("error");
+      setModalError(err?.message || "Не удалось добавить гостя");
     } finally {
       setLoading(false);
     }
   };
 
-  const handleCancelGame = async () => {
+  const handleCancelGame = async (e: FormEvent) => {
+    e.preventDefault();
+    const trimmed = cancelReason.trim();
+    if (!trimmed) {
+      setModalError("Укажите причину отмены");
+      return;
+    }
     setLoading(true);
     setModalError(null);
     try {
       await apiRequest(`/admin/games/${gameId}/cancel`, {
         method: "POST",
-        body: JSON.stringify({ reason: cancelReason || "Игра отменена организатором" }),
+        body: JSON.stringify({ reason: trimmed }),
       });
+      hapticNotification("success");
+      toast("Матч отменён");
       setShowCancelModal(false);
       await onRefresh();
     } catch (err: any) {
+      hapticNotification("error");
       setModalError(err?.message || "Не удалось отменить игру");
     } finally {
       setLoading(false);
     }
   };
 
-  const handlePublish = async () => {
+  const handlePublishChats = async () => {
     if (selectedChats.length === 0) return;
     setLoading(true);
     setModalError(null);
@@ -299,216 +419,655 @@ export function AdminControls({
         method: "POST",
         body: JSON.stringify({ chat_ids: selectedChats }),
       });
+      hapticNotification("success");
+      toast("Карточка отправлена в Telegram");
       setShowPublishModal(false);
       await onRefresh();
     } catch (err: any) {
-      setModalError(err?.message || "Не удалось опубликовать игру в выбранные группы");
+      hapticNotification("error");
+      setModalError(
+        err?.message || "Не удалось опубликовать игру в выбранные группы"
+      );
     } finally {
       setLoading(false);
     }
   };
 
-  const isTerminal = gameStatus === "cancelled" || gameStatus === "closed";
-  const isRegistrationOpen =
-    gameStatus === "registration_open" || gameStatus === "friends_allowed" || gameStatus === "full";
+  const handleCopyShareLink = async () => {
+    const ok = await copyToClipboard(shareUrl);
+    if (ok) {
+      hapticNotification("success");
+      toast("Ссылка скопирована");
+    } else {
+      hapticNotification("error");
+      setModalError(`Скопируйте ссылку вручную: ${shareUrl}`);
+    }
+  };
 
-  const canStartGame =
-    gameStatus !== "game_started" &&
-    gameStatus !== "finished" &&
-    gameStatus !== "payment_collection" &&
-    !isTerminal;
+  const handleInlineShare = () => {
+    if (isTma && switchInlineQuery(`game_${gameId}`, ["groups", "users"])) {
+      return;
+    }
+    const text = gameTitle ? `${gameTitle}` : "Приглашение на матч";
+    const tgShareUrl = `https://t.me/share/url?url=${encodeURIComponent(
+      shareUrl
+    )}&text=${encodeURIComponent(text)}`;
+    window.open(tgShareUrl, "_blank", "noopener,noreferrer");
+  };
+
+  const toggleExcluded = (id: string) => {
+    setExcludedIds((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
+    );
+  };
+
+  const primaryPhaseConfig = [
+    { label: "Начать матч", Icon: Play },
+    { label: "Завершить матч", Icon: Flag },
+    { label: "Начать сбор оплат", Icon: CreditCard },
+    { label: "Закрыть в архив", Icon: Archive },
+  ][step];
 
   return (
-    <div className="bg-slate-900 border border-emerald-500/30 rounded-3xl p-5 mb-6 shadow-xl">
-      <div className="flex items-center justify-between mb-4">
-        <h3 className="text-sm font-bold text-white flex items-center gap-2">
-          <Settings className="w-4 h-4 text-emerald-400" />
-          Панель организатора
-        </h3>
-        <span className="text-[10px] px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-400 font-semibold border border-emerald-500/20">
-          {isOwner ? "Владелец" : "Со-организатор"}
-        </span>
-      </div>
-
-      {actionError && (
-        <div className="mb-4 p-2.5 rounded-xl bg-red-500/10 border border-red-500/20 text-red-400 text-xs flex items-center gap-2">
-          <AlertCircle className="w-4 h-4 shrink-0" />
-          <span className="break-all">{actionError}</span>
-        </div>
-      )}
-
-      <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-        {/* Share in Chat (Inline / Link Copy) for non-terminal active statuses */}
-        {!isTerminal && (
-          <button
-            onClick={handleShareToChat}
-            disabled={loading}
-            className={`p-2.5 rounded-xl border text-xs font-semibold flex items-center justify-center gap-1.5 transition ${
-              shareCopied
-                ? "bg-emerald-500/20 border-emerald-500/40 text-emerald-300"
-                : "bg-emerald-500/10 border-emerald-500/30 text-emerald-300 hover:bg-emerald-500/20"
-            }`}
-          >
-            {shareCopied ? (
-              <>
-                <Check className="w-3.5 h-3.5 shrink-0" />
-                Ссылка скопирована
-              </>
-            ) : (
-              "📤 Поделиться в чат"
-            )}
-          </button>
+    <section className="panel stack controls">
+      <button
+        type="button"
+        className="row between"
+        aria-expanded={open}
+        onClick={() => setOpen((prev) => !prev)}
+      >
+        <h3>Организатор</h3>
+        {open ? (
+          <ChevronUp
+            size={20}
+            strokeWidth={1.85}
+            className="i"
+            aria-hidden="true"
+          />
+        ) : (
+          <ChevronDown
+            size={20}
+            strokeWidth={1.85}
+            className="i"
+            aria-hidden="true"
+          />
         )}
+      </button>
 
-        {/* Public / Private Visibility Toggle */}
-        <button
-          onClick={handleTogglePublic}
-          disabled={loading || isTerminal}
-          className={`p-2.5 rounded-xl border text-xs font-semibold flex items-center justify-center gap-1.5 transition ${
-            isPublic
-              ? "bg-sky-500/10 border-sky-500/30 text-sky-300 hover:bg-sky-500/20"
-              : "bg-slate-800 border-slate-700 text-slate-300 hover:bg-slate-700"
-          }`}
-          title={
-            isPublic
-              ? "Игра отображается в общей афише. Нажмите, чтобы сделать приватной"
-              : "Игра скрыта из общей афиши. Нажмите, чтобы открыть для всех"
-          }
-        >
-          {isPublic ? "🌐 Открытый сбор" : "🔒 Приватная"}
-        </button>
+      {open ? (
+        <>
+          {actionError ? (
+            <p className="red" role="alert">
+              {actionError}
+            </p>
+          ) : null}
 
-        {/* Organizers Modal Trigger (Owner / Super-admin only) */}
-        {isOwner && (
-          <button
-            onClick={() => setShowOrganizersModal(true)}
-            disabled={loading}
-            className="p-2.5 rounded-xl bg-slate-800 border border-slate-700 text-slate-200 hover:bg-slate-700 text-xs font-semibold flex items-center justify-center gap-1.5 transition"
-          >
-            👥 Организаторы
-          </button>
-        )}
+          <div className="phase" aria-label="Этапы матча">
+            {PHASE_LABELS.map((label, i) => (
+              <span
+                key={label}
+                className={
+                  gameStatus !== "cancelled" && step >= i ? "lime" : "muted"
+                }
+              >
+                {label}
+              </span>
+            ))}
+          </div>
 
-        {/* Start Game Button (if not started) */}
-        {canStartGame && (
-          <button
-            onClick={handleStartGame}
-            disabled={loading}
-            className="p-2.5 rounded-xl bg-teal-500/20 border border-teal-500/40 text-teal-300 hover:bg-teal-500/30 text-xs font-semibold flex items-center justify-center gap-1.5 transition"
-          >
-            <Play className="w-3.5 h-3.5" />
-            Начать игру
-          </button>
-        )}
-
-        {/* Finish Game Button (when started or registration open) */}
-        {gameStatus !== "finished" && gameStatus !== "payment_collection" && !isTerminal && (
-          <button
-            onClick={() => {
-              setModalError(null);
-              setShowFinishModal(true);
-            }}
-            disabled={loading}
-            className="p-2.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-300 hover:bg-amber-500/20 text-xs font-semibold flex items-center justify-center gap-1.5 transition"
-          >
-            <Flag className="w-3.5 h-3.5" />
-            Завершить
-          </button>
-        )}
-
-        {/* Add Friend Button */}
-        <button
-          onClick={() => {
-            setFriendError(null);
-            setShowGuestModal(true);
-          }}
-          disabled={loading || !friendsAllowed || !isRegistrationOpen}
-          className={`p-2.5 rounded-xl border text-xs font-semibold flex items-center justify-center gap-1.5 transition ${
-            friendsAllowed && isRegistrationOpen
-              ? "bg-slate-800 border-slate-700 text-slate-200 hover:bg-slate-700"
-              : "bg-slate-900 border-slate-800 text-slate-500 cursor-not-allowed"
-          }`}
-          title={!friendsAllowed ? "Сначала откройте друзей" : undefined}
-        >
-          <UserPlus className={`w-3.5 h-3.5 ${friendsAllowed && isRegistrationOpen ? "text-amber-400" : "text-slate-600"}`} />
-          + Друг
-        </button>
-
-        {/* Toggle Friends */}
-        {gameStatus !== "game_started" &&
-          gameStatus !== "finished" &&
-          gameStatus !== "payment_collection" &&
-          gameStatus !== "closed" && (
+          {!isTerminal && primaryPhaseConfig ? (
             <button
-              onClick={handleToggleFriends}
-              disabled={loading || gameStatus === "cancelled"}
-              className={`p-2.5 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 border transition ${
-                friendsAllowed
-                  ? "bg-amber-500/10 border-amber-500/30 text-amber-300 hover:bg-amber-500/20"
-                  : "bg-slate-800 border-slate-700 text-slate-200 hover:bg-slate-700"
-              }`}
+              type="button"
+              className="btn primary"
+              disabled={loading}
+              onClick={openStepModal}
             >
-              <Users className="w-3.5 h-3.5" />
-              {friendsAllowed ? "Закрыть друзей" : "Открыть друзей"}
+              <primaryPhaseConfig.Icon
+                size={18}
+                strokeWidth={1.85}
+                className="i"
+                aria-hidden="true"
+              />
+              <span>{primaryPhaseConfig.label}</span>
             </button>
-          )}
+          ) : null}
 
-        {/* Start Payment (only available when game is finished) */}
-        {gameStatus !== "payment_collection" && gameStatus !== "closed" && (
-          <button
-            onClick={() => setShowPaymentModal(true)}
-            disabled={loading || gameStatus !== "finished"}
-            className={`p-2.5 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 border transition ${
-              gameStatus === "finished"
-                ? "bg-emerald-500/20 border-emerald-500/40 text-emerald-300 hover:bg-emerald-500/30 font-bold"
-                : "bg-slate-900 border-slate-800 text-slate-500 cursor-not-allowed"
-            }`}
-            title={gameStatus !== "finished" ? "Сначала завершите игру" : undefined}
-          >
-            <DollarSign
-              className={`w-3.5 h-3.5 ${gameStatus === "finished" ? "text-emerald-400" : "text-slate-600"}`}
+          {!isTerminal && step === 0 ? (
+            <div className="stack">
+              <button
+                type="button"
+                className="btn secondary"
+                disabled={loading}
+                onClick={handleToggleRegistration}
+              >
+                {gameStatus === "registration_closed" ? (
+                  <LockOpen
+                    size={18}
+                    strokeWidth={1.85}
+                    className="i"
+                    aria-hidden="true"
+                  />
+                ) : (
+                  <LockKeyhole
+                    size={18}
+                    strokeWidth={1.85}
+                    className="i"
+                    aria-hidden="true"
+                  />
+                )}
+                <span>
+                  {gameStatus === "registration_closed"
+                    ? "Возобновить запись"
+                    : "Закрыть запись"}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                className="btn secondary"
+                disabled={
+                  loading ||
+                  (gameStatus === "registration_closed" && !friendsAllowed)
+                }
+                onClick={handleToggleFriends}
+              >
+                <Users
+                  size={18}
+                  strokeWidth={1.85}
+                  className="i"
+                  aria-hidden="true"
+                />
+                <span>
+                  {friendsAllowed ? "Запретить друзей" : "Разрешить друзей"}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                className="btn secondary"
+                disabled={loading}
+                onClick={() => {
+                  setModalError(null);
+                  setGuestName("");
+                  setShowGuestModal(true);
+                }}
+              >
+                <UserPlus
+                  size={18}
+                  strokeWidth={1.85}
+                  className="i"
+                  aria-hidden="true"
+                />
+                <span>Добавить гостя</span>
+              </button>
+            </div>
+          ) : null}
+
+          {!isTerminal ? (
+            <div className="stack">
+              {isOwner ? (
+                <button
+                  type="button"
+                  className="btn secondary"
+                  disabled={loading}
+                  onClick={() => setShowOrganizersModal(true)}
+                >
+                  <UserCog
+                    size={18}
+                    strokeWidth={1.85}
+                    className="i"
+                    aria-hidden="true"
+                  />
+                  <span>Соорганизаторы · {coOrganizers.length}/5</span>
+                </button>
+              ) : null}
+
+              <button
+                type="button"
+                className="btn secondary"
+                disabled={loading}
+                onClick={() => setShowPublishModal(true)}
+              >
+                <Send
+                  size={18}
+                  strokeWidth={1.85}
+                  className="i"
+                  aria-hidden="true"
+                />
+                <span>Отправить в Telegram</span>
+              </button>
+
+              {step <= 1 ? (
+                <button
+                  type="button"
+                  className="btn danger"
+                  disabled={loading}
+                  onClick={() => {
+                    setModalError(null);
+                    setCancelReason("");
+                    setShowCancelModal(true);
+                  }}
+                >
+                  <Ban
+                    size={18}
+                    strokeWidth={1.85}
+                    className="i"
+                    aria-hidden="true"
+                  />
+                  <span>Отменить матч</span>
+                </button>
+              ) : null}
+            </div>
+          ) : null}
+        </>
+      ) : null}
+
+      {/* Phase Transition Modal */}
+      <ModalSheet
+        open={stepModalOpen}
+        onClose={() => {
+          if (!loading) setStepModalOpen(false);
+        }}
+        title={
+          step === 0
+            ? "Начать матч?"
+            : step === 1
+              ? "Финальный свисток"
+              : step === 2
+                ? "Расчёт аренды"
+                : "Закрыть матч?"
+        }
+      >
+        {modalError ? (
+          <p className="red" role="alert">
+            {modalError}
+          </p>
+        ) : null}
+
+        {step === 0 ? (
+          <>
+            <p className="muted">
+              Состав зафиксируется. Запись и отмена участия станут недоступны.
+            </p>
+            <button
+              type="button"
+              className="btn primary"
+              disabled={loading}
+              onClick={() => void handleStepSubmit()}
+            >
+              <Play
+                size={18}
+                strokeWidth={1.85}
+                className="i"
+                aria-hidden="true"
+              />
+              <span>{loading ? "Запускаем..." : "Дать старт"}</span>
+            </button>
+          </>
+        ) : step === 1 ? (
+          <form onSubmit={handleStepSubmit}>
+            <label className="field">
+              Итоги матча
+              <textarea
+                name="finish_note"
+                rows={4}
+                placeholder="Счёт или заметка"
+                maxLength={1000}
+                value={finishNote}
+                onChange={(e) => setFinishNote(e.target.value)}
+                autoFocus
+              />
+            </label>
+            <button type="submit" className="btn primary" disabled={loading}>
+              <Flag
+                size={18}
+                strokeWidth={1.85}
+                className="i"
+                aria-hidden="true"
+              />
+              <span>{loading ? "Завершаем..." : "Завершить матч"}</span>
+            </button>
+          </form>
+        ) : step === 2 ? (
+          <form onSubmit={handleStepSubmit}>
+            <div className="grid2">
+              <label className="field">
+                Длительность, мин
+                <input
+                  type="number"
+                  name="duration_minutes"
+                  min={1}
+                  max={600}
+                  step={1}
+                  value={durationInput}
+                  onChange={(e) => setDurationInput(e.target.value)}
+                  required
+                />
+              </label>
+
+              <label className="field">
+                Аренда, ₴ / час
+                <input
+                  type="number"
+                  name="hourly_rate"
+                  min={0}
+                  max={100000}
+                  step={1}
+                  value={rateInput}
+                  onChange={(e) => setRateInput(e.target.value)}
+                  required
+                />
+              </label>
+            </div>
+
+            <label className="field">
+              Номер карты
+              <input
+                type="text"
+                name="card_number"
+                inputMode="numeric"
+                maxLength={64}
+                placeholder="0000 0000 0000 0000"
+                value={cardNumber}
+                onChange={(e) => setCardNumber(e.target.value)}
+              />
+            </label>
+
+            <label className="field">
+              Получатель
+              <input
+                type="text"
+                name="card_recipient"
+                maxLength={120}
+                placeholder="Имя получателя"
+                value={cardRecipient}
+                onChange={(e) => setCardRecipient(e.target.value)}
+              />
+            </label>
+
+            {activeParticipants.length > 0 ? (
+              <div className="stack">
+                <span className="muted">
+                  Не играли (исключить из расчёта):
+                </span>
+                <div className="brief stack">
+                  {activeParticipants.map((p) => (
+                    <label key={p.id} className="row">
+                      <input
+                        type="checkbox"
+                        checked={excludedSet.has(p.id)}
+                        onChange={() => toggleExcluded(p.id)}
+                      />
+                      <span>
+                        {p.display_name}{" "}
+                        <small className="muted">
+                          ({p.status === "reserve" ? "резерв" : "основа"})
+                        </small>
+                      </span>
+                    </label>
+                  ))}
+                </div>
+              </div>
+            ) : null}
+
+            <p className="muted">
+              {isValidDuration && isValidRate
+                ? `Аренда: ${previewTotalCost} ₴ · ${playingCount} чел. · ~${previewPerPlayer} ₴ / чел.`
+                : "Проверьте длительность и ставку аренды"}
+            </p>
+
+            <button
+              type="submit"
+              className="btn primary"
+              disabled={loading || !isValidDuration || !isValidRate}
+            >
+              <CreditCard
+                size={18}
+                strokeWidth={1.85}
+                className="i"
+                aria-hidden="true"
+              />
+              <span>{loading ? "Запуск..." : "Начать сбор оплат"}</span>
+            </button>
+          </form>
+        ) : (
+          <>
+            <p className="muted">
+              В архиве нельзя менять состав и оплаты. Осталось отметок об
+              оплате — {unpaidCount}.
+            </p>
+            <button
+              type="button"
+              className="btn primary"
+              disabled={loading}
+              onClick={() => void handleStepSubmit()}
+            >
+              <Archive
+                size={18}
+                strokeWidth={1.85}
+                className="i"
+                aria-hidden="true"
+              />
+              <span>{loading ? "Закрываем..." : "Закрыть в архив"}</span>
+            </button>
+          </>
+        )}
+      </ModalSheet>
+
+      {/* Add Guest Modal */}
+      <ModalSheet
+        open={showGuestModal}
+        onClose={() => {
+          if (!loading) setShowGuestModal(false);
+        }}
+        title="Новый гость"
+      >
+        {modalError ? (
+          <p className="red" role="alert">
+            {modalError}
+          </p>
+        ) : null}
+
+        <form onSubmit={handleAddGuest}>
+          <label className="field">
+            Имя гостя
+            <input
+              type="text"
+              name="guest_name"
+              placeholder="Например, Игорь"
+              maxLength={64}
+              value={guestName}
+              onChange={(e) => setGuestName(e.target.value)}
+              required
+              autoFocus
             />
-            Сбор оплат
-          </button>
-        )}
+          </label>
 
-        {/* Close Payment */}
-        {gameStatus === "payment_collection" && (
           <button
-            onClick={handleClosePayment}
-            disabled={loading}
-            className="p-2.5 rounded-xl bg-teal-500/20 border border-teal-500/40 text-teal-300 hover:bg-teal-500/30 text-xs font-bold flex items-center justify-center gap-1.5 transition"
+            type="submit"
+            className="btn primary"
+            disabled={loading || !guestName.trim()}
           >
-            <CheckCircle2 className="w-3.5 h-3.5" />
-            Закрыть сбор
+            <Plus
+              size={18}
+              strokeWidth={1.85}
+              className="i"
+              aria-hidden="true"
+            />
+            <span>{loading ? "Добавляем..." : "Добавить в состав"}</span>
           </button>
-        )}
+        </form>
+      </ModalSheet>
 
-        {/* Publish */}
-        <button
-          onClick={() => setShowPublishModal(true)}
-          disabled={loading || isTerminal}
-          className="p-2.5 rounded-xl bg-slate-800 border border-slate-700 text-slate-200 hover:bg-slate-700 disabled:opacity-50 text-xs font-semibold flex items-center justify-center gap-1.5 transition"
-        >
-          <Send className="w-3.5 h-3.5 text-sky-400" />
-          Разослать
-        </button>
+      {/* Cancel Game Modal */}
+      <ModalSheet
+        open={showCancelModal}
+        onClose={() => {
+          if (!loading) setShowCancelModal(false);
+        }}
+        title="Отменить игру?"
+      >
+        {modalError ? (
+          <p className="red" role="alert">
+            {modalError}
+          </p>
+        ) : null}
 
-        {/* Cancel */}
-        <button
-          onClick={() => {
-            setModalError(null);
-            setShowCancelModal(true);
-          }}
-          disabled={loading || isTerminal}
-          className="p-2.5 rounded-xl bg-red-500/10 border border-red-500/20 text-red-400 hover:bg-red-500/20 disabled:opacity-50 text-xs font-semibold flex items-center justify-center gap-1.5 transition"
-        >
-          <Ban className="w-3.5 h-3.5" />
-          Отменить
-        </button>
-      </div>
+        <form onSubmit={handleCancelGame}>
+          <label className="field">
+            Причина отмены
+            <input
+              type="text"
+              name="cancel_reason"
+              placeholder="Например, поле закрыто из-за погоды"
+              maxLength={300}
+              value={cancelReason}
+              onChange={(e) => setCancelReason(e.target.value)}
+              required
+              autoFocus
+            />
+          </label>
 
-      {/* Organizers Modal */}
+          <button type="submit" className="btn danger" disabled={loading}>
+            <Ban
+              size={18}
+              strokeWidth={1.85}
+              className="i"
+              aria-hidden="true"
+            />
+            <span>{loading ? "Отменяем..." : "Отменить игру"}</span>
+          </button>
+
+          <button
+            type="button"
+            className="btn ghost"
+            disabled={loading}
+            onClick={() => setShowCancelModal(false)}
+          >
+            Оставить игру
+          </button>
+        </form>
+      </ModalSheet>
+
+      {/* Telegram Publish & Share Modal */}
+      <ModalSheet
+        open={showPublishModal}
+        onClose={() => {
+          if (!loading) setShowPublishModal(false);
+        }}
+        title="Отправить в Telegram"
+      >
+        {(modalError || chatsError) ? (
+          <p className="red" role="alert">
+            {modalError || chatsError}
+          </p>
+        ) : null}
+
+        <div className="stack">
+          <button
+            type="button"
+            className="btn secondary"
+            disabled={loading}
+            onClick={handleInlineShare}
+          >
+            <Send
+              size={18}
+              strokeWidth={1.85}
+              className="i"
+              aria-hidden="true"
+            />
+            <span>Отправить через Telegram</span>
+          </button>
+
+          <button
+            type="button"
+            className="btn secondary"
+            disabled={loading}
+            onClick={handleCopyShareLink}
+          >
+            <Copy
+              size={18}
+              strokeWidth={1.85}
+              className="i"
+              aria-hidden="true"
+            />
+            <span>Скопировать ссылку-приглашение</span>
+          </button>
+
+          <button
+            type="button"
+            className="btn ghost"
+            disabled={loading}
+            onClick={handleTogglePublic}
+          >
+            <Globe
+              size={18}
+              strokeWidth={1.85}
+              className="i"
+              aria-hidden="true"
+            />
+            <span>
+              {isPublic
+                ? "Открытый сбор (скрыть из афиши)"
+                : "Приватная игра (показать в афише)"}
+            </span>
+          </button>
+        </div>
+
+        <div className="stack">
+          <h3>Группы с ботом</h3>
+          {chatsLoading ? (
+            <div className="quiet">Загружаем доступные чаты...</div>
+          ) : chats.length === 0 ? (
+            <div className="quiet">
+              Нет подключённых групп с ботом. Используйте кнопку «Отправить
+              через Telegram» или ссылку-приглашение.
+            </div>
+          ) : (
+            <>
+              <div className="brief stack">
+                {chats.map((chat) => {
+                  const checked = selectedChats.includes(chat.chat_id);
+                  return (
+                    <label key={chat.chat_id} className="row">
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={() => {
+                          setSelectedChats((prev) =>
+                            checked
+                              ? prev.filter((id) => id !== chat.chat_id)
+                              : [...prev, chat.chat_id]
+                          );
+                        }}
+                      />
+                      <span>{chat.title}</span>
+                    </label>
+                  );
+                })}
+              </div>
+
+              <button
+                type="button"
+                className="btn primary"
+                disabled={loading || selectedChats.length === 0}
+                onClick={handlePublishChats}
+              >
+                <Send
+                  size={18}
+                  strokeWidth={1.85}
+                  className="i"
+                  aria-hidden="true"
+                />
+                <span>
+                  {loading ? "Отправка..." : "Опубликовать в выбранные"}
+                </span>
+              </button>
+            </>
+          )}
+        </div>
+      </ModalSheet>
+
       <OrganizersModal
         isOpen={showOrganizersModal}
         onClose={() => setShowOrganizersModal(false)}
@@ -518,318 +1077,6 @@ export function AdminControls({
         participants={participants}
         onRefresh={onRefresh}
       />
-
-      {/* Friend Modal */}
-      {showGuestModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm">
-          <div className="bg-slate-900 border border-slate-800 rounded-3xl max-w-sm w-full p-6 shadow-2xl">
-            <h4 className="text-base font-bold text-white mb-2">Добавить друга</h4>
-            <p className="text-xs text-slate-400 mb-4">
-              Введите имя друга для добавления в состав:
-            </p>
-            {friendError && (
-              <div className="mb-4 p-2.5 rounded-xl bg-red-500/10 border border-red-500/20 text-red-400 text-xs">
-                {friendError}
-              </div>
-            )}
-            <div className="space-y-3 mb-5">
-              <input
-                type="text"
-                placeholder="Имя друга (например, Игорь)"
-                value={guestName}
-                onChange={(e) => setGuestName(e.target.value)}
-                className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-white text-xs placeholder:text-slate-500 focus:outline-none focus:border-emerald-500"
-                autoFocus
-              />
-            </div>
-            <div className="grid grid-cols-2 gap-2">
-              <button
-                onClick={() => {
-                  setShowGuestModal(false);
-                  setFriendError(null);
-                }}
-                className="py-2.5 rounded-xl bg-slate-800 text-slate-400 text-xs font-semibold hover:text-white"
-              >
-                Отмена
-              </button>
-              <button
-                onClick={handleAddFriend}
-                disabled={loading || !guestName.trim()}
-                className="py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-white text-xs font-bold transition"
-              >
-                {loading ? "Добавляем..." : "Добавить"}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Finish Game Modal */}
-      {showFinishModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm">
-          <div className="bg-slate-900 border border-slate-800 rounded-3xl max-w-sm w-full p-6 shadow-2xl">
-            <h4 className="text-base font-bold text-white mb-2">Завершение игры</h4>
-            <p className="text-xs text-slate-400 mb-4">
-              Укажите итоги матча (счёт, яркие моменты). Фотоотчёт можно отправить боту в Telegram.
-            </p>
-            {modalError && (
-              <div className="mb-4 p-2.5 rounded-xl bg-red-500/10 border border-red-500/20 text-red-400 text-xs">
-                {modalError}
-              </div>
-            )}
-            <textarea
-              placeholder="Счёт матча, победители или комментарий..."
-              value={finishNote}
-              onChange={(e) => setFinishNote(e.target.value)}
-              className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-white text-xs placeholder:text-slate-500 focus:outline-none focus:border-amber-500 mb-4 h-24 resize-none"
-            />
-            <div className="grid grid-cols-2 gap-2">
-              <button
-                onClick={() => {
-                  setShowFinishModal(false);
-                  setModalError(null);
-                }}
-                className="py-2.5 rounded-xl bg-slate-800 text-slate-400 text-xs font-semibold hover:text-white"
-              >
-                Отмена
-              </button>
-              <button
-                onClick={handleFinishGame}
-                disabled={loading}
-                className="py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-bold transition"
-              >
-                {loading ? "Завершаем..." : "Завершить игру"}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Payment Modal with Card Details */}
-      {showPaymentModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm">
-          <div className="bg-slate-900 border border-slate-800 rounded-3xl max-w-sm w-full p-6 shadow-2xl">
-            <h4 className="text-base font-bold text-white mb-2">Запуск сбора оплат</h4>
-            <p className="text-xs text-slate-400 mb-4">
-              Укажите фактическую длительность в минутах и проверьте реквизиты карты:
-            </p>
-            {modalError && (
-              <div className="mb-4 p-2.5 rounded-xl bg-red-500/10 border border-red-500/20 text-red-400 text-xs">
-                {modalError}
-              </div>
-            )}
-
-            {/* Duration Input */}
-            <div className="mb-4">
-              <label className="text-[11px] font-semibold text-slate-300 block mb-1">
-                Длительность игры (в минутах):
-              </label>
-              <input
-                type="number"
-                min={1}
-                max={600}
-                step={1}
-                placeholder="90"
-                value={durationInput}
-                onChange={(e) => setDurationInput(e.target.value)}
-                className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-white text-xs font-mono placeholder:text-slate-500 focus:outline-none focus:border-emerald-500"
-              />
-              {isValidDuration ? (
-                <p className="text-[11px] text-emerald-400 mt-1">
-                  Аренда поля: <strong>{previewTotalCost} грн</strong> ({hourlyRate} грн/час)
-                </p>
-              ) : (
-                <p className="text-[11px] text-red-400 mt-1">
-                  Введите целое число от 1 до 600 минут
-                </p>
-              )}
-            </div>
-
-            {/* Card Inputs */}
-            <div className="space-y-3 mb-5">
-              <div>
-                <label className="text-[11px] font-semibold text-slate-300 block mb-1">
-                  Номер банковской карты:
-                </label>
-                <input
-                  type="text"
-                  placeholder="4441 1111 2222 3333"
-                  value={cardNumber}
-                  onChange={(e) => setCardNumber(e.target.value)}
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-white text-xs font-mono placeholder:text-slate-500 focus:outline-none focus:border-emerald-500"
-                />
-              </div>
-
-              <div>
-                <label className="text-[11px] font-semibold text-slate-300 block mb-1">
-                  Имя получателя (опционально):
-                </label>
-                <input
-                  type="text"
-                  placeholder="Иван И."
-                  value={cardRecipient}
-                  onChange={(e) => setCardRecipient(e.target.value)}
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-white text-xs placeholder:text-slate-500 focus:outline-none focus:border-emerald-500"
-                />
-              </div>
-            </div>
-
-            <div className="grid grid-cols-2 gap-2">
-              <button
-                onClick={() => {
-                  setShowPaymentModal(false);
-                  setModalError(null);
-                }}
-                className="py-2.5 rounded-xl bg-slate-800 text-slate-400 text-xs font-semibold hover:text-white"
-              >
-                Отмена
-              </button>
-              <button
-                onClick={handleStartPayment}
-                disabled={loading || !isValidDuration}
-                className="py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-white text-xs font-bold shadow-lg shadow-emerald-500/20 active:scale-95 transition"
-              >
-                {loading ? "Запуск..." : "Запустить сбор"}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Publish Modal */}
-      {showPublishModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm">
-          <div className="bg-slate-900 border border-slate-800 rounded-3xl max-w-sm w-full p-6 shadow-2xl">
-            <h4 className="text-base font-bold text-white mb-2">Публикация в Telegram-группы</h4>
-            <p className="text-xs text-slate-400 mb-4">
-              Бот отправит или обновит карточку игры с кнопками в выбранных группах:
-            </p>
-            {(modalError || chatsError) && (
-              <div className="mb-4 p-2.5 rounded-xl bg-red-500/10 border border-red-500/20 text-red-400 text-xs">
-                {modalError || chatsError}
-              </div>
-            )}
-
-            {chatsLoading ? (
-              <div className="py-6 text-center text-xs text-slate-400 mb-4">
-                Загружаем доступные чаты...
-              </div>
-            ) : chats.length === 0 ? (
-              <div className="p-3.5 rounded-2xl bg-slate-800/60 border border-slate-700/80 space-y-2 mb-5">
-                <p className="text-xs font-semibold text-slate-200">
-                  Нет доступных групп с ботом
-                </p>
-                <p className="text-[11px] text-slate-400 leading-relaxed">
-                  Используйте кнопку{" "}
-                  <strong className="text-emerald-400">«📤 Поделиться в чат»</strong>, чтобы отправить интерактивную карточку игры в любой чат или личку — добавлять бота в группу для этого не нужно.
-                </p>
-                <p className="text-[11px] text-slate-400 leading-relaxed">
-                  Если нужны автоматические уведомления в чате и приём фотоотчётов — добавьте бота как обычного участника в нужную группу.
-                </p>
-              </div>
-            ) : (
-              <div className="space-y-2 mb-5 max-h-48 overflow-y-auto pr-1">
-                {chats.map((c) => {
-                  const isSelected = selectedChats.includes(c.chat_id);
-                  return (
-                    <div
-                      key={c.chat_id}
-                      onClick={() => {
-                        if (isSelected) {
-                          setSelectedChats(selectedChats.filter((id) => id !== c.chat_id));
-                        } else {
-                          setSelectedChats([...selectedChats, c.chat_id]);
-                        }
-                      }}
-                      className={`p-2.5 rounded-xl border cursor-pointer text-xs flex items-center justify-between transition ${
-                        isSelected
-                          ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-300"
-                          : "bg-slate-800/60 border-slate-700/60 text-slate-300"
-                      }`}
-                    >
-                      <span className="font-medium truncate">{c.title}</span>
-                      {isSelected && <Check className="w-3.5 h-3.5 text-emerald-400" />}
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-
-            <div className="grid grid-cols-2 gap-2">
-              <button
-                onClick={() => {
-                  setShowPublishModal(false);
-                  setModalError(null);
-                }}
-                className="py-2.5 rounded-xl bg-slate-800 text-slate-400 text-xs font-semibold hover:text-white"
-              >
-                Отмена
-              </button>
-              {chats.length === 0 && !isTerminal ? (
-                <button
-                  onClick={() => {
-                    setShowPublishModal(false);
-                    handleShareToChat();
-                  }}
-                  className="py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-white text-xs font-bold shadow-lg shadow-emerald-500/20 active:scale-95 transition"
-                >
-                  📤 Поделиться в чат
-                </button>
-              ) : (
-                <button
-                  onClick={handlePublish}
-                  disabled={loading || selectedChats.length === 0}
-                  className="py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-white text-xs font-bold shadow-lg shadow-emerald-500/20 active:scale-95 transition"
-                >
-                  {loading ? "Отправка..." : "Опубликовать"}
-                </button>
-              )}
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Cancel Modal */}
-      {showCancelModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm">
-          <div className="bg-slate-900 border border-slate-800 rounded-3xl max-w-sm w-full p-6 shadow-2xl">
-            <h4 className="text-base font-bold text-white mb-2">Отмена игры</h4>
-            <p className="text-xs text-slate-400 mb-4">
-              Укажите причину отмены игры (будет видно в сообщении группы):
-            </p>
-            {modalError && (
-              <div className="mb-4 p-2.5 rounded-xl bg-red-500/10 border border-red-500/20 text-red-400 text-xs">
-                {modalError}
-              </div>
-            )}
-            <input
-              type="text"
-              placeholder="Причина (например, плохая погода)"
-              value={cancelReason}
-              onChange={(e) => setCancelReason(e.target.value)}
-              className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-white text-xs placeholder:text-slate-500 focus:outline-none focus:border-red-500 mb-4"
-            />
-            <div className="grid grid-cols-2 gap-2">
-              <button
-                onClick={() => {
-                  setShowCancelModal(false);
-                  setModalError(null);
-                }}
-                className="py-2.5 rounded-xl bg-slate-800 text-slate-400 text-xs font-semibold hover:text-white"
-              >
-                Назад
-              </button>
-              <button
-                onClick={handleCancelGame}
-                disabled={loading}
-                className="py-2.5 rounded-xl bg-red-500 hover:bg-red-400 text-white text-xs font-bold"
-              >
-                {loading ? "Отмена..." : "Подтвердить"}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-    </div>
+    </section>
   );
 }

@@ -1,6 +1,6 @@
 // frontend/src/components/SocialAuthButtons.tsx
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Check, Copy, ExternalLink, Loader2, MessageCircle, X } from "lucide-react";
+import { Check, Copy, ExternalLink, Loader2, Send, X } from "lucide-react";
 import { apiRequest } from "../api/client";
 import { useAppConfig } from "../hooks/useAppConfig";
 import { useAuth } from "../hooks/useAuth";
@@ -30,7 +30,10 @@ type TgAuthState = "idle" | "starting" | "waiting";
 const POLL_INTERVAL_MS = 2000;
 const MAX_CONSECUTIVE_POLL_ERRORS = 5;
 
-export function SocialAuthButtons({ onSuccess, onError }: SocialAuthButtonsProps) {
+export function SocialAuthButtons({
+  onSuccess,
+  onError,
+}: SocialAuthButtonsProps) {
   const { bot_username, google_client_id, providers, loaded } = useAppConfig();
   const { loginWithGoogle, completeAuthSession } = useAuth();
   const { isTma, hapticNotification } = useTelegram();
@@ -70,8 +73,10 @@ export function SocialAuthButtons({ onSuccess, onError }: SocialAuthButtonsProps
   }, [onSuccess, onError]);
 
   const cleanBotUsername = bot_username.trim().replace(/^@+/, "");
-  const showGoogle = loaded && providers.google && Boolean(google_client_id.trim());
-  const showTelegram = loaded && providers.telegram && Boolean(cleanBotUsername) && !isTma;
+  const showGoogle =
+    loaded && providers.google && Boolean(google_client_id.trim());
+  const showTelegram =
+    loaded && providers.telegram && Boolean(cleanBotUsername) && !isTma;
 
   // Google Identity Services setup
   useEffect(() => {
@@ -95,7 +100,9 @@ export function SocialAuthButtons({ onSuccess, onError }: SocialAuthButtonsProps
             await loginWithGoogle(response.credential);
             onSuccessRef.current();
           } catch (err: any) {
-            onErrorRef.current(err?.message || "Не удалось войти через Google");
+            onErrorRef.current(
+              err?.message || "Не удалось войти через Google"
+            );
           } finally {
             setGoogleBusy(false);
           }
@@ -119,7 +126,9 @@ export function SocialAuthButtons({ onSuccess, onError }: SocialAuthButtonsProps
       };
     }
 
-    const existingScript = document.getElementById("google-gsi-script") as HTMLScriptElement | null;
+    const existingScript = document.getElementById(
+      "google-gsi-script"
+    ) as HTMLScriptElement | null;
     if (existingScript) {
       existingScript.addEventListener("load", renderGoogleButton);
       return () => {
@@ -166,9 +175,12 @@ export function SocialAuthButtons({ onSuccess, onError }: SocialAuthButtonsProps
     onErrorRef.current("");
 
     try {
-      const res = await apiRequest<TelegramBotStartResponse>("/auth/telegram-bot/start", {
-        method: "POST",
-      });
+      const res = await apiRequest<TelegramBotStartResponse>(
+        "/auth/telegram-bot/start",
+        {
+          method: "POST",
+        }
+      );
       if (!mountedRef.current || sessionIdRef.current !== mySession) {
         return;
       }
@@ -183,7 +195,9 @@ export function SocialAuthButtons({ onSuccess, onError }: SocialAuthButtonsProps
       }
       setTgState("idle");
       hapticNotification("error");
-      onErrorRef.current(err?.message || "Не удалось начать вход через Telegram");
+      onErrorRef.current(
+        err?.message || "Не удалось начать вход через Telegram"
+      );
     }
   };
 
@@ -200,7 +214,9 @@ export function SocialAuthButtons({ onSuccess, onError }: SocialAuthButtonsProps
         if (mountedRef.current) setCopied(false);
       }, 2000);
     } catch {
-      onErrorRef.current("Не удалось скопировать ссылку. Нажмите «Открыть Telegram».");
+      onErrorRef.current(
+        "Не удалось скопировать ссылку. Нажмите «Открыть Telegram»."
+      );
     }
   };
 
@@ -227,10 +243,13 @@ export function SocialAuthButtons({ onSuccess, onError }: SocialAuthButtonsProps
 
       inFlightSessionRef.current = mySession;
       try {
-        const res = await apiRequest<TelegramBotPollResponse>("/auth/telegram-bot/poll", {
-          method: "POST",
-          body: JSON.stringify({ token: tgToken }),
-        });
+        const res = await apiRequest<TelegramBotPollResponse>(
+          "/auth/telegram-bot/poll",
+          {
+            method: "POST",
+            body: JSON.stringify({ token: tgToken }),
+          }
+        );
         if (!mountedRef.current || sessionIdRef.current !== mySession) {
           return;
         }
@@ -271,7 +290,9 @@ export function SocialAuthButtons({ onSuccess, onError }: SocialAuthButtonsProps
         if (consecutiveErrorsRef.current >= MAX_CONSECUTIVE_POLL_ERRORS) {
           resetTelegramFlow();
           hapticNotification("error");
-          onErrorRef.current(err?.message || "Потеряна связь с сервером. Попробуйте ещё раз");
+          onErrorRef.current(
+            err?.message || "Потеряна связь с сервером. Попробуйте ещё раз"
+          );
         }
       } finally {
         if (inFlightSessionRef.current === mySession) {
@@ -298,86 +319,93 @@ export function SocialAuthButtons({ onSuccess, onError }: SocialAuthButtonsProps
       document.removeEventListener("visibilitychange", handleVisibilityChange);
       window.removeEventListener("focus", handleFocus);
     };
-  }, [tgState, tgToken, tgExpiresAt, completeAuthSession, hapticNotification, resetTelegramFlow]);
+  }, [
+    tgState,
+    tgToken,
+    tgExpiresAt,
+    completeAuthSession,
+    hapticNotification,
+    resetTelegramFlow,
+  ]);
 
   if (!showGoogle && !showTelegram) {
     return null;
   }
 
   return (
-    <div className="space-y-4">
-      <div className="relative flex items-center py-1">
-        <div className="flex-grow border-t border-slate-800" />
-        <span className="flex-shrink mx-3 text-[11px] uppercase tracking-wider text-slate-500">
-          или войти через
-        </span>
-        <div className="flex-grow border-t border-slate-800" />
-      </div>
-
-      {showGoogle && (
-        <div className="flex flex-col items-center gap-2">
-          <div
-            ref={googleBtnRef}
-            className={`min-h-[40px] flex items-center justify-center ${
-              googleBusy ? "opacity-60 pointer-events-none" : ""
-            }`}
-          />
-          {googleBusy && (
-            <p className="text-[11px] text-slate-400">Выполняем вход через Google...</p>
-          )}
-        </div>
-      )}
-
-      {showTelegram && (
-        <div>
-          {tgState === "waiting" && tgDeepLink ? (
-            <div className="p-4 rounded-2xl bg-slate-950/90 border border-sky-500/30 space-y-3">
-              <div className="flex items-start gap-2.5">
-                <Loader2 className="w-4 h-4 text-sky-400 animate-spin shrink-0 mt-0.5" />
-                <div className="space-y-1">
-                  <p className="text-xs font-semibold text-white">
-                    Ожидаем подтверждение в Telegram
-                  </p>
-                  <p className="text-[11px] text-slate-400 leading-relaxed">
-                    Откройте бота @{cleanBotUsername}, нажмите Start и выберите «Подтвердить вход».
-                  </p>
-                </div>
-              </div>
+    <>
+      <div className="stack">
+        {showTelegram ? (
+          tgState === "waiting" && tgDeepLink ? (
+            <div className="callout stack">
+              <span className="blue">
+                <Send
+                  size={34}
+                  strokeWidth={1.85}
+                  className="i"
+                  aria-hidden="true"
+                />
+              </span>
+              <b>Ждём подтверждения в боте</b>
+              <p className="muted">
+                Откройте бота @{cleanBotUsername}, нажмите Start и выберите
+                «Подтвердить вход».
+              </p>
 
               <a
                 href={tgDeepLink}
                 target="_blank"
-                rel="noreferrer"
-                className="w-full py-2.5 px-4 rounded-xl bg-sky-500 hover:bg-sky-400 text-white font-bold text-xs flex items-center justify-center gap-2 transition"
+                rel="noopener noreferrer"
+                className="btn primary"
               >
-                <ExternalLink className="w-3.5 h-3.5" />
+                <ExternalLink
+                  size={18}
+                  strokeWidth={1.85}
+                  className="i"
+                  aria-hidden="true"
+                />
                 <span>Открыть Telegram</span>
               </a>
 
-              <div className="grid grid-cols-2 gap-2">
+              <div className="grid2">
                 <button
                   type="button"
                   onClick={handleCopyDeepLink}
-                  className="py-2 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-[11px] font-semibold flex items-center justify-center gap-1.5 transition"
+                  className="btn secondary"
                 >
                   {copied ? (
                     <>
-                      <Check className="w-3.5 h-3.5 text-emerald-400" />
+                      <Check
+                        size={18}
+                        strokeWidth={1.85}
+                        className="i green"
+                        aria-hidden="true"
+                      />
                       <span>Скопировано</span>
                     </>
                   ) : (
                     <>
-                      <Copy className="w-3.5 h-3.5" />
-                      <span>Скопировать ссылку</span>
+                      <Copy
+                        size={18}
+                        strokeWidth={1.85}
+                        className="i"
+                        aria-hidden="true"
+                      />
+                      <span>Ссылка</span>
                     </>
                   )}
                 </button>
                 <button
                   type="button"
                   onClick={resetTelegramFlow}
-                  className="py-2 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-300 text-[11px] font-semibold flex items-center justify-center gap-1.5 transition"
+                  className="btn ghost"
                 >
-                  <X className="w-3.5 h-3.5" />
+                  <X
+                    size={18}
+                    strokeWidth={1.85}
+                    className="i"
+                    aria-hidden="true"
+                  />
                   <span>Отмена</span>
                 </button>
               </div>
@@ -387,23 +415,54 @@ export function SocialAuthButtons({ onSuccess, onError }: SocialAuthButtonsProps
               type="button"
               onClick={handleStartTelegramLogin}
               disabled={tgState === "starting"}
-              className="w-full py-2.5 px-4 rounded-xl bg-slate-800 hover:bg-slate-700 disabled:opacity-60 border border-slate-700 text-slate-100 font-semibold text-xs flex items-center justify-center gap-2 transition"
+              className="btn secondary"
             >
               {tgState === "starting" ? (
                 <>
-                  <Loader2 className="w-4 h-4 text-sky-400 animate-spin" />
+                  <Loader2
+                    size={18}
+                    strokeWidth={1.85}
+                    className="i"
+                    aria-hidden="true"
+                  />
                   <span>Создаём ссылку входа...</span>
                 </>
               ) : (
                 <>
-                  <MessageCircle className="w-4 h-4 text-sky-400" />
-                  <span>Продолжить через Telegram</span>
+                  <Send
+                    size={18}
+                    strokeWidth={1.85}
+                    className="i"
+                    aria-hidden="true"
+                  />
+                  <span>Войти через Telegram</span>
                 </>
               )}
             </button>
-          )}
-        </div>
-      )}
-    </div>
+          )
+        ) : null}
+
+        {showGoogle ? (
+          <div className="stack" style={{ justifyItems: "center" }}>
+            <div
+              ref={googleBtnRef}
+              style={{
+                minHeight: 44,
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                opacity: googleBusy ? 0.6 : 1,
+                pointerEvents: googleBusy ? "none" : "auto",
+              }}
+            />
+            {googleBusy ? (
+              <small>Выполняем вход через Google...</small>
+            ) : null}
+          </div>
+        ) : null}
+      </div>
+
+      <div className="or">или по почте</div>
+    </>
   );
 }

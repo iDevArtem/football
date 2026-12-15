@@ -23,6 +23,7 @@ from app.api.routers.clubs import router as clubs_router
 from app.api.routers.games import router as games_router
 from app.api.routers.admin import router as admin_router
 from app.api.routers.users import router as users_router
+from app.api.routers.media import router as media_router
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
@@ -184,6 +185,7 @@ app.include_router(users_router, prefix="/users")
 app.include_router(clubs_router, prefix="/clubs")
 app.include_router(games_router, prefix="/games")
 app.include_router(admin_router, prefix="/admin")
+app.include_router(media_router, prefix="/media")
 
 
 def main() -> None:

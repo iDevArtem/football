@@ -1,23 +1,51 @@
 // frontend/src/pages/CabinetDashboardPage.tsx
-import { useEffect, useState } from "react";
-import { Link } from "react-router-dom";
+import { useEffect, useState, type FormEvent } from "react";
+import { Link, useNavigate } from "react-router-dom";
 import {
-  AlertCircle,
-  ArrowRight,
   Calendar,
-  Clock,
-  MapPin,
-  MessageCircle,
+  Check,
+  Crosshair,
+  Search,
+  Send,
   Shield,
-  UserCheck,
-  Users,
   X,
 } from "lucide-react";
 import { apiRequest } from "../api/client";
+import { GameHeroBanner } from "../components/GameHeroBanner";
+import { MatchCard } from "../components/MatchCard";
+import {
+  Badge,
+  FOOT_LABELS,
+  POSITION_LABELS,
+  RoleBadge,
+} from "../components/ui/Badges";
+import { ClubCrest } from "../components/ui/ClubCrest";
+import { EmptyState } from "../components/ui/EmptyState";
+import { ModalSheet } from "../components/ui/ModalSheet";
+import { SectionHeading } from "../components/ui/SectionHeading";
+import { useToast } from "../components/ui/ToastContext";
+import { useAppConfig } from "../hooks/useAppConfig";
 import { useAuth } from "../hooks/useAuth";
-import type { ClubSummary, GameSummary } from "../types/domain";
-import { CLUB_ROLE_BADGE_CLASSES, CLUB_ROLE_LABELS } from "../utils/clubRoles";
+import { useTelegram } from "../hooks/useTelegram";
+import type {
+  ClubRole,
+  ClubSummary,
+  GameSummary,
+  PositionCode,
+  PreferredFoot,
+} from "../types/domain";
 import { parseUtcDate } from "../utils/dates";
+
+const ALL_POSITIONS: PositionCode[] = ["GK", "DEF", "MID", "FWD"];
+const ROLE_PRIORITY: ClubRole[] = ["owner", "manager", "coach", "player"];
+
+const PHASE_WEIGHT_ORDER = new Set([
+  "registration_open",
+  "friends_allowed",
+  "full",
+  "registration_closed",
+  "game_started",
+]);
 
 function readDismissedFlag(key: string): boolean {
   try {
@@ -35,39 +63,53 @@ function writeDismissedFlag(key: string) {
   }
 }
 
-function formatGameWhen(isoString: string): string {
-  const d = parseUtcDate(isoString);
-  if (!d) return "";
-  const datePart = d.toLocaleDateString("ru-RU", {
-    weekday: "short",
-    day: "numeric",
-    month: "short",
-  });
-  const timePart = d.toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" });
-  return `${datePart}, ${timePart}`;
+function getPrimaryClubRole(roles?: ClubRole[]): ClubRole {
+  if (!roles || roles.length === 0) return "player";
+  for (const role of ROLE_PRIORITY) {
+    if (roles.includes(role)) return role;
+  }
+  return roles[0];
 }
 
 export function CabinetDashboardPage() {
-  const { user } = useAuth();
+  const { user, refreshUser } = useAuth();
+  const { bot_username } = useAppConfig();
+  const { hapticNotification } = useTelegram();
+  const { toast } = useToast();
+  const navigate = useNavigate();
+
   const [games, setGames] = useState<GameSummary[]>([]);
   const [clubs, setClubs] = useState<ClubSummary[]>([]);
+  const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({});
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  const posDismissKey = user ? `dismiss_onboard_position_${user.id}` : "";
-  const botDismissKey = user ? `dismiss_onboard_bot_${user.id}` : "";
+  const dismissKey = user ? `dismiss_onboard_quest_${user.id}` : "";
+  const [dismissedQuest, setDismissedQuest] = useState(() =>
+    dismissKey ? readDismissedFlag(dismissKey) : false
+  );
 
-  const [dismissedPosition, setDismissedPosition] = useState(() =>
-    posDismissKey ? readDismissedFlag(posDismissKey) : false
+  // Quick position modal state
+  const [positionModalOpen, setPositionModalOpen] = useState(false);
+  const [primaryPosition, setPrimaryPosition] = useState<PositionCode | "">(
+    user?.player_profile?.primary_position || ""
   );
-  const [dismissedBot, setDismissedBot] = useState(() =>
-    botDismissKey ? readDismissedFlag(botDismissKey) : false
+  const [secondaryPositions, setSecondaryPositions] = useState<PositionCode[]>(
+    user?.player_profile?.secondary_positions || []
   );
+  const [preferredFoot, setPreferredFoot] = useState<PreferredFoot | "">(
+    user?.player_profile?.preferred_foot || ""
+  );
+  const [savingPosition, setSavingPosition] = useState(false);
+  const [positionError, setPositionError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!user) return;
-    setDismissedPosition(readDismissedFlag(`dismiss_onboard_position_${user.id}`));
-    setDismissedBot(readDismissedFlag(`dismiss_onboard_bot_${user.id}`));
+    const questDismissed = readDismissedFlag(`dismiss_onboard_quest_${user.id}`);
+    const legacyBothDismissed =
+      readDismissedFlag(`dismiss_onboard_position_${user.id}`) &&
+      readDismissedFlag(`dismiss_onboard_bot_${user.id}`);
+    setDismissedQuest(questDismissed || legacyBothDismissed);
   }, [user]);
 
   useEffect(() => {
@@ -81,13 +123,17 @@ export function CabinetDashboardPage() {
     ])
       .then(([gamesData, clubsData]) => {
         if (cancelled) return;
-        const sortedGames = [...gamesData].sort((a, b) => {
+        const list = Array.isArray(gamesData) ? [...gamesData] : [];
+        list.sort((a, b) => {
+          const aPhase = PHASE_WEIGHT_ORDER.has(a.status) ? 0 : 1;
+          const bPhase = PHASE_WEIGHT_ORDER.has(b.status) ? 0 : 1;
+          if (aPhase !== bPhase) return aPhase - bPhase;
           const da = parseUtcDate(a.start_at)?.getTime() ?? 0;
           const db = parseUtcDate(b.start_at)?.getTime() ?? 0;
           return da - db;
         });
-        setGames(sortedGames);
-        setClubs(clubsData);
+        setGames(list);
+        setClubs(Array.isArray(clubsData) ? clubsData : []);
       })
       .catch((err: any) => {
         if (!cancelled) {
@@ -103,325 +149,390 @@ export function CabinetDashboardPage() {
     };
   }, [user?.id]);
 
-  const showPositionCallout = Boolean(
-    user && !user.player_profile?.primary_position && !dismissedPosition
+  const openPositionModal = () => {
+    const currentPrimary = user?.player_profile?.primary_position || "";
+    setPrimaryPosition(currentPrimary);
+    setSecondaryPositions(
+      (user?.player_profile?.secondary_positions || []).filter(
+        (p) => p !== currentPrimary
+      )
+    );
+    setPreferredFoot(user?.player_profile?.preferred_foot || "");
+    setPositionError(null);
+    setPositionModalOpen(true);
+  };
+
+  const handleSavePosition = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!primaryPosition) {
+      setPositionError("Выберите основную позицию");
+      return;
+    }
+
+    setSavingPosition(true);
+    setPositionError(null);
+    try {
+      await apiRequest("/users/me/profile", {
+        method: "PATCH",
+        body: JSON.stringify({
+          player_profile: {
+            primary_position: primaryPosition,
+            secondary_positions: secondaryPositions
+              .filter((p) => p !== primaryPosition)
+              .slice(0, 3),
+            preferred_foot: preferredFoot || null,
+          },
+        }),
+      });
+      await refreshUser();
+      hapticNotification("success");
+      toast("Амплуа сохранено");
+      setPositionModalOpen(false);
+    } catch (err: any) {
+      hapticNotification("error");
+      setPositionError(err?.message || "Не удалось сохранить амплуа");
+    } finally {
+      setSavingPosition(false);
+    }
+  };
+
+  const handleDismissQuest = () => {
+    setDismissedQuest(true);
+    if (dismissKey) {
+      writeDismissedFlag(dismissKey);
+    }
+  };
+
+  const toggleExpand = (gameId: string) => {
+    setExpandedIds((prev) => ({
+      ...prev,
+      [gameId]: !prev[gameId],
+    }));
+  };
+
+  const firstName = (user?.first_name || user?.display_name || "Игрок")
+    .trim()
+    .split(/\s+/)[0];
+
+  const hasPosition = Boolean(user?.player_profile?.primary_position);
+  const hasBot = Boolean(user?.bot_started);
+  const completedCount = Number(hasPosition) + Number(hasBot);
+  const showQuest = Boolean(
+    user && (!hasPosition || !hasBot) && !dismissedQuest
   );
-  const showBotCallout = Boolean(user && !user.bot_started && !dismissedBot);
+
+  const cleanBotUsername = (bot_username || "mini_football_robot")
+    .trim()
+    .replace(/^@+/, "");
+
+  const primaryGame = games[0] ?? null;
+  const upcomingRest = games.slice(1, 6);
 
   return (
-    <div className="space-y-6">
-      {/* Greeting header */}
-      <div className="bg-slate-900 border border-slate-800 rounded-3xl p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <h2 className="text-xl font-extrabold text-white">
-            Привет, {user?.display_name || user?.first_name || "Игрок"}!
-          </h2>
-          <p className="text-xs text-slate-400 mt-1">
-            Ближайшие матчи ваших клубов и быстрый доступ к составам.
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          <Link
-            to="/clubs"
-            className="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold transition"
-          >
-            Каталог клубов
-          </Link>
-          <Link
-            to="/cabinet/clubs"
-            className="px-3.5 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-white text-xs font-bold transition shadow-sm"
-          >
-            Мои клубы
-          </Link>
-        </div>
+    <>
+      <div className="row between wrap">
+        <SectionHeading as="h1">Привет, {firstName}!</SectionHeading>
+        <Link to="/clubs" className="btn secondary">
+          <Search
+            size={18}
+            strokeWidth={1.85}
+            className="i"
+            aria-hidden="true"
+          />
+          <span>Каталог клубов</span>
+        </Link>
       </div>
 
-      {/* Onboarding Callout Cards */}
-      {(showPositionCallout || showBotCallout) && (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-          {showPositionCallout && (
-            <div className="relative rounded-2xl bg-emerald-500/10 border border-emerald-500/25 p-4 pr-10 space-y-2.5">
+      {showQuest ? (
+        <section className="onboard">
+          <div className="row between">
+            <span className="kicker">
+              Стартовые задания · {completedCount}/2
+            </span>
+            <button
+              type="button"
+              className="ib"
+              aria-label="Скрыть задания"
+              title="Скрыть задания"
+              onClick={handleDismissQuest}
+            >
+              <X size={20} strokeWidth={1.85} className="i" aria-hidden="true" />
+            </button>
+          </div>
+
+          {!hasPosition ? (
+            <div className="row between wrap">
+              <b>Укажите игровое амплуа</b>
               <button
                 type="button"
-                aria-label="Скрыть подсказку"
-                onClick={() => {
-                  setDismissedPosition(true);
-                  if (posDismissKey) writeDismissedFlag(posDismissKey);
-                }}
-                className="absolute top-3 right-3 p-1 rounded-lg text-emerald-300/70 hover:text-white hover:bg-emerald-500/20 transition"
+                className="btn secondary"
+                onClick={openPositionModal}
               >
-                <X className="w-4 h-4" />
+                <Crosshair
+                  size={18}
+                  strokeWidth={1.85}
+                  className="i"
+                  aria-hidden="true"
+                />
+                <span>Выбрать позицию</span>
               </button>
-              <div className="flex items-start gap-2.5">
-                <UserCheck className="w-5 h-5 text-emerald-400 shrink-0 mt-0.5" />
-                <div>
-                  <p className="text-xs font-bold text-white">Укажите игровое амплуа</p>
-                  <p className="text-xs text-slate-300 mt-0.5 leading-relaxed">
-                    Выберите основную позицию (Вратарь, Защита, Полузащита или Нападение), чтобы одноклубники видели вашу роль.
-                  </p>
-                </div>
-              </div>
-              <div className="pl-7">
-                <Link
-                  to="/cabinet/profile"
-                  className="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-300 hover:text-emerald-200 transition"
-                >
-                  Заполнить профиль
-                  <ArrowRight className="w-3.5 h-3.5" />
-                </Link>
-              </div>
             </div>
-          )}
+          ) : null}
 
-          {showBotCallout && (
-            <div className="relative rounded-2xl bg-sky-500/10 border border-sky-500/25 p-4 pr-10 space-y-2.5">
-              <button
-                type="button"
-                aria-label="Скрыть подсказку"
-                onClick={() => {
-                  setDismissedBot(true);
-                  if (botDismissKey) writeDismissedFlag(botDismissKey);
-                }}
-                className="absolute top-3 right-3 p-1 rounded-lg text-sky-300/70 hover:text-white hover:bg-sky-500/20 transition"
-              >
-                <X className="w-4 h-4" />
-              </button>
-              <div className="flex items-start gap-2.5">
-                <MessageCircle className="w-5 h-5 text-sky-400 shrink-0 mt-0.5" />
-                <div>
-                  <p className="text-xs font-bold text-white">
-                    Подключи Telegram, чтобы получать карточки игр клуба в ЛС
-                  </p>
-                  <p className="text-xs text-slate-300 mt-0.5 leading-relaxed">
-                    Откройте диалог с ботом, чтобы мгновенно записываться на матчи и получать уведомления о резерве и оплатах.
-                  </p>
-                </div>
-              </div>
-              <div className="pl-7">
-                <Link
-                  to="/cabinet/profile"
-                  className="inline-flex items-center gap-1.5 text-xs font-bold text-sky-300 hover:text-sky-200 transition"
+          {!hasBot ? (
+            <div className="row between wrap">
+              <span>Получайте карточки игр в Telegram</span>
+              {user?.providers?.telegram ? (
+                <a
+                  href={`https://t.me/${cleanBotUsername}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="btn secondary"
                 >
-                  Подключить в профиле
-                  <ArrowRight className="w-3.5 h-3.5" />
+                  <Send
+                    size={18}
+                    strokeWidth={1.85}
+                    className="i"
+                    aria-hidden="true"
+                  />
+                  <span>Подключить бота</span>
+                </a>
+              ) : (
+                <Link to="/cabinet/profile" className="btn secondary">
+                  <Send
+                    size={18}
+                    strokeWidth={1.85}
+                    className="i"
+                    aria-hidden="true"
+                  />
+                  <span>Подключить бота</span>
                 </Link>
-              </div>
+              )}
             </div>
-          )}
-        </div>
-      )}
+          ) : null}
+        </section>
+      ) : null}
 
-      {error && (
-        <div className="p-3.5 rounded-2xl bg-red-500/10 border border-red-500/20 text-red-400 text-xs flex items-center gap-2">
-          <AlertCircle className="w-4 h-4 shrink-0" />
-          <span>{error}</span>
+      {error ? (
+        <div className="panel stack" role="alert">
+          <p className="red">{error}</p>
         </div>
-      )}
-
-      {loading ? (
-        <div className="flex items-center justify-center p-12 text-slate-400 text-xs gap-2">
-          <div className="w-5 h-5 border-2 border-emerald-500 border-t-transparent rounded-full animate-spin" />
-          Загружаем матчи и клубы...
-        </div>
+      ) : loading ? (
+        <div className="panel quiet">Загружаем матчи и клубы...</div>
       ) : (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-          {/* Upcoming Games */}
-          <section className="lg:col-span-7 space-y-3">
-            <div className="flex items-center justify-between">
-              <h3 className="text-sm font-bold text-white flex items-center gap-2">
-                <Calendar className="w-4 h-4 text-emerald-400" />
-                Ближайшие игры ({games.length})
-              </h3>
-              <Link
-                to="/cabinet/games"
-                className="text-xs font-semibold text-emerald-400 hover:text-emerald-300 transition"
-              >
-                Все игры →
-              </Link>
-            </div>
+        <>
+          {!primaryGame ? (
+            <EmptyState
+              icon={Calendar}
+              title="Нет ближайших игр"
+              description="Найдите матч в афише или создайте свою первую игру."
+              action={
+                <Link to="/" className="btn primary">
+                  Перейти к афише
+                </Link>
+              }
+            />
+          ) : (
+            <section className="stack">
+              <SectionHeading>Следующий матч</SectionHeading>
+              <GameHeroBanner
+                game={primaryGame}
+                hubCta
+                onOpenGame={() => navigate(`/cabinet/games/${primaryGame.id}`)}
+              />
+            </section>
+          )}
 
-            {games.length === 0 ? (
-              <div className="bg-slate-900 border border-slate-800 rounded-3xl p-6 text-center space-y-3">
-                <p className="text-sm font-semibold text-slate-300">Нет предстоящих матчей</p>
-                <p className="text-xs text-slate-500">
-                  Вступите в клуб или создайте собственную игру во вкладке «Игры».
-                </p>
-                <div className="flex items-center justify-center gap-2 pt-1">
-                  <Link
-                    to="/cabinet/games"
-                    className="px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-white text-xs font-bold transition"
-                  >
-                    Перейти к играм
-                  </Link>
-                  <Link
-                    to="/clubs"
-                    className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold transition"
-                  >
-                    Найти клуб
-                  </Link>
-                </div>
+          {upcomingRest.length > 0 ? (
+            <section className="stack">
+              <div className="row between">
+                <SectionHeading>Ближайшие игры</SectionHeading>
+                <Link to="/cabinet/games" className="btn ghost">
+                  Все игры
+                </Link>
               </div>
-            ) : (
-              <div className="space-y-3">
-                {games.slice(0, 6).map((g) => (
-                  <Link
-                    key={g.id}
-                    to={`/cabinet/games/${g.id}`}
-                    className="block bg-slate-900 hover:bg-slate-900/90 border border-slate-800 hover:border-emerald-500/40 rounded-2xl p-4 transition space-y-2.5"
-                  >
-                    <div className="flex items-start justify-between gap-3">
-                      <div className="min-w-0 space-y-1">
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <span className="text-[10px] px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 font-bold uppercase tracking-wider">
-                            {g.status_label}
-                          </span>
-                          {g.club_name && (
-                            <span className="inline-flex items-center gap-1 text-[10px] px-2 py-0.5 rounded-full bg-indigo-500/10 text-indigo-300 border border-indigo-500/20 font-semibold">
-                              <Shield className="w-2.5 h-2.5" />
-                              {g.club_name}
-                            </span>
-                          )}
-                        </div>
-                        <h4 className="text-sm font-bold text-white truncate">{g.title}</h4>
-                      </div>
-
-                      <span className="shrink-0 text-xs font-mono font-bold text-slate-300 bg-slate-950 px-2.5 py-1 rounded-xl border border-slate-800">
-                        {g.confirmed_count}/{g.max_players}
-                      </span>
-                    </div>
-
-                    <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-400">
-                      <span className="inline-flex items-center gap-1">
-                        <Clock className="w-3.5 h-3.5 text-slate-500" />
-                        {formatGameWhen(g.start_at)}
-                      </span>
-                      {g.location?.title && (
-                        <span className="inline-flex items-center gap-1 truncate">
-                          <MapPin className="w-3.5 h-3.5 text-emerald-400" />
-                          {g.location.title}
-                        </span>
-                      )}
-                      {g.reserve_count > 0 && (
-                        <span className="text-amber-400 font-medium">
-                          Резерв: {g.reserve_count}
-                        </span>
-                      )}
-                    </div>
-                  </Link>
+              <div className="grid2">
+                {upcomingRest.map((game) => (
+                  <MatchCard
+                    key={game.id}
+                    game={game}
+                    currentUserId={user?.id ?? null}
+                    expanded={Boolean(expandedIds[game.id])}
+                    onToggleExpand={() => toggleExpand(game.id)}
+                    onOpen={() => navigate(`/cabinet/games/${game.id}`)}
+                  />
                 ))}
               </div>
-            )}
-          </section>
+            </section>
+          ) : null}
 
-          {/* My Clubs Quick List */}
-          <section className="lg:col-span-5 space-y-3">
-            <div className="flex items-center justify-between">
-              <h3 className="text-sm font-bold text-white flex items-center gap-2">
-                <Shield className="w-4 h-4 text-emerald-400" />
-                Мои клубы ({clubs.length})
-              </h3>
-              <Link
-                to="/cabinet/clubs"
-                className="text-xs font-semibold text-emerald-400 hover:text-emerald-300 transition"
-              >
-                Управлять →
+          <section className="stack">
+            <div className="row between">
+              <SectionHeading>Мои клубы</SectionHeading>
+              <Link to="/cabinet/clubs" className="btn ghost">
+                Все клубы
               </Link>
             </div>
 
             {clubs.length === 0 ? (
-              <div className="bg-slate-900 border border-slate-800 rounded-3xl p-6 text-center space-y-3">
-                <p className="text-sm font-semibold text-slate-300">Вы ещё не в клубах</p>
-                <p className="text-xs text-slate-500">
-                  Найдите публичный клуб в каталоге или создайте свой.
-                </p>
-                <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
-                  <Link
-                    to="/cabinet/clubs"
-                    className="px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-white text-xs font-bold transition"
-                  >
-                    Создать клуб
+              <EmptyState
+                icon={Shield}
+                title="Пока нет клубов"
+                description="Вступите в команду или создайте собственную."
+                action={
+                  <Link to="/clubs" className="btn primary">
+                    Найти клуб
                   </Link>
-                  <Link
-                    to="/clubs"
-                    className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold transition"
-                  >
-                    Каталог
-                  </Link>
-                </div>
-              </div>
+                }
+              />
             ) : (
-              <div className="space-y-3">
+              <div className="grid2">
                 {clubs.map((club) => {
                   const isPending = club.my_status === "pending";
                   const targetUrl = isPending
                     ? `/clubs/${club.slug || club.id}`
                     : `/cabinet/clubs/${club.id}`;
-                  const initials = (club.name || "FC").slice(0, 2).toUpperCase();
 
                   return (
-                    <Link
-                      key={club.id}
-                      to={targetUrl}
-                      className="block bg-slate-900 hover:bg-slate-900/90 border border-slate-800 hover:border-emerald-500/40 rounded-2xl p-4 transition"
-                    >
-                      <div className="flex items-start gap-3">
-                        {club.logo_url ? (
-                          <img
-                            src={club.logo_url}
-                            alt={club.name}
-                            className="w-10 h-10 rounded-xl object-cover border border-slate-700 shrink-0"
-                          />
+                    <Link key={club.id} to={targetUrl} className="row panel">
+                      <ClubCrest
+                        clubId={club.id}
+                        name={club.name}
+                        logoUrl={club.logo_url}
+                        size={48}
+                      />
+                      <span>{club.name}</span>
+                      <span className="right">
+                        {isPending ? (
+                          <Badge color="gold">Заявка</Badge>
                         ) : (
-                          <div className="w-10 h-10 rounded-xl bg-gradient-to-tr from-emerald-600/80 to-teal-500/80 flex items-center justify-center text-white font-extrabold text-xs shrink-0">
-                            {initials}
-                          </div>
+                          <RoleBadge role={getPrimaryClubRole(club.my_roles)} />
                         )}
-
-                        <div className="min-w-0 flex-1 space-y-1.5">
-                          <div className="flex items-center justify-between gap-2">
-                            <h4 className="text-sm font-bold text-white truncate">{club.name}</h4>
-                            {typeof club.members_count === "number" && (
-                              <span className="text-[11px] text-slate-400 inline-flex items-center gap-1 shrink-0">
-                                <Users className="w-3 h-3" />
-                                {club.members_count}
-                              </span>
-                            )}
-                          </div>
-
-                          {club.city && (
-                            <p className="text-[11px] text-slate-400 flex items-center gap-1">
-                              <MapPin className="w-3 h-3 text-emerald-400" />
-                              {club.city}
-                            </p>
-                          )}
-
-                          <div className="flex flex-wrap gap-1 pt-0.5">
-                            {isPending ? (
-                              <span className="text-[10px] px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-300 border border-amber-500/30 font-semibold">
-                                Заявка на рассмотрении
-                              </span>
-                            ) : (
-                              club.my_roles.map((role) => (
-                                <span
-                                  key={role}
-                                  className={`text-[10px] px-2 py-0.5 rounded-full font-semibold ${CLUB_ROLE_BADGE_CLASSES[role]}`}
-                                >
-                                  {CLUB_ROLE_LABELS[role] || role}
-                                </span>
-                              ))
-                            )}
-                          </div>
-                        </div>
-                      </div>
+                      </span>
                     </Link>
                   );
                 })}
               </div>
             )}
           </section>
-        </div>
+        </>
       )}
-    </div>
+
+      <ModalSheet
+        open={positionModalOpen}
+        onClose={() => {
+          if (!savingPosition) setPositionModalOpen(false);
+        }}
+        title="Игровое амплуа"
+      >
+        {positionError ? (
+          <p className="red" role="alert">
+            {positionError}
+          </p>
+        ) : null}
+
+        <form onSubmit={handleSavePosition}>
+          <label className="field">
+            Основная позиция
+            <select
+              name="primary_position"
+              value={primaryPosition}
+              onChange={(e) => {
+                const nextPos = e.target.value as PositionCode | "";
+                setPrimaryPosition(nextPos);
+                if (nextPos) {
+                  setSecondaryPositions((prev) =>
+                    prev.filter((item) => item !== nextPos)
+                  );
+                }
+              }}
+              required
+            >
+              <option value="">Выберите позицию</option>
+              {ALL_POSITIONS.map((code) => (
+                <option key={code} value={code}>
+                  {code} · {POSITION_LABELS[code]}
+                </option>
+              ))}
+            </select>
+          </label>
+
+          <div>
+            <div>Дополнительные позиции</div>
+            <div className="pl-selectors">
+              {ALL_POSITIONS.map((pos) => {
+                const isPrimary = primaryPosition === pos;
+                const checked = !isPrimary && secondaryPositions.includes(pos);
+                return (
+                  <label key={pos}>
+                    <input
+                      type="checkbox"
+                      name="secondary_positions"
+                      value={pos}
+                      checked={checked}
+                      disabled={isPrimary}
+                      onChange={() => {
+                        if (isPrimary) return;
+                        setSecondaryPositions((prev) => {
+                          if (prev.includes(pos)) {
+                            return prev.filter((item) => item !== pos);
+                          }
+                          if (prev.length >= 3) return prev;
+                          return [...prev, pos];
+                        });
+                      }}
+                    />
+                    <span>{pos}</span>
+                  </label>
+                );
+              })}
+            </div>
+          </div>
+
+          <label className="field">
+            Рабочая нога
+            <select
+              name="preferred_foot"
+              value={preferredFoot}
+              onChange={(e) =>
+                setPreferredFoot(e.target.value as PreferredFoot | "")
+              }
+            >
+              <option value="">Не указана</option>
+              {(Object.keys(FOOT_LABELS) as PreferredFoot[]).map((foot) => (
+                <option key={foot} value={foot}>
+                  {FOOT_LABELS[foot]}
+                </option>
+              ))}
+            </select>
+          </label>
+
+          <div className="row wrap">
+            <button
+              type="submit"
+              className="btn primary"
+              disabled={savingPosition}
+            >
+              <Check
+                size={18}
+                strokeWidth={1.85}
+                className="i"
+                aria-hidden="true"
+              />
+              <span>{savingPosition ? "Сохраняем..." : "Сохранить"}</span>
+            </button>
+
+            <button
+              type="button"
+              className="btn ghost"
+              disabled={savingPosition}
+              onClick={() => setPositionModalOpen(false)}
+            >
+              Отмена
+            </button>
+          </div>
+        </form>
+      </ModalSheet>
+    </>
   );
 }

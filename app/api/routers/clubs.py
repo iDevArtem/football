@@ -760,6 +760,26 @@ async def create_join_request(
     )
 
 
+@router.delete("/{club_id}/join-request")
+async def withdraw_join_request(
+    club_id: str,
+    user: dict = Depends(get_current_user),
+):
+    """Withdraw the caller's pending join request for an active club."""
+    db = _get_db()
+    club = await _resolve_active_club(db, club_id)
+    mem_repo = ClubMembershipRepository(db)
+    existing = await mem_repo.get(club["_id"], user["_id"])
+    if existing is None or existing.get("status") != "pending":
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Pending join request not found",
+        )
+
+    await mem_repo.set_status(existing["_id"], "left", roles=[])
+    return {"status": "withdrawn", "club_id": str(club["_id"])}
+
+
 @router.get("/{club_id}/requests")
 async def list_join_requests(
     club_id: str,
@@ -866,20 +886,29 @@ async def reject_join_request(
 @router.get("/{club_id}/members")
 async def list_club_members(
     club_id: str,
+    member_status: Literal["active", "banned"] = Query(default="active", alias="status"),
     user: dict = Depends(get_current_user),
 ):
     db = _get_db()
     club = await _resolve_active_club(db, club_id)
     mem_repo = ClubMembershipRepository(db)
     viewer_membership = await mem_repo.get(club["_id"], user["_id"])
-    is_active_member = bool(viewer_membership and viewer_membership.get("status") == "active")
-    if not is_active_member and not bool(user.get("is_super_admin")):
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Only active club members can view the member list",
-        )
+    is_super_admin = bool(user.get("is_super_admin"))
+    if member_status == "banned":
+        if not can_manage_requests(viewer_membership, is_super_admin):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Only club managers and owners can view banned members",
+            )
+    else:
+        is_active_member = bool(viewer_membership and viewer_membership.get("status") == "active")
+        if not is_active_member and not is_super_admin:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Only active club members can view the member list",
+            )
 
-    members = await mem_repo.list_by_club(club["_id"], status="active")
+    members = await mem_repo.list_by_club(club["_id"], status=member_status)
     return await _serialize_memberships_with_users(db, members)
 
 
@@ -974,6 +1003,40 @@ async def remove_club_member(
     except MembershipNotFoundError as exc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
 
+    return {
+        "status": updated["status"],
+        "user_id": str(target_oid),
+        "club_id": str(club["_id"]),
+    }
+
+
+@router.post("/{club_id}/members/{user_id}/unban")
+async def unban_club_member(
+    club_id: str,
+    user_id: str,
+    user: dict = Depends(get_current_user),
+):
+    """Transition a banned club member back to ``left`` so they may re-apply."""
+    db = _get_db()
+    club = await _resolve_active_club(db, club_id)
+    target_oid = _validate_object_id(user_id, "user_id")
+
+    mem_repo = ClubMembershipRepository(db)
+    actor_membership = await mem_repo.get(club["_id"], user["_id"])
+    if not can_manage_requests(actor_membership, bool(user.get("is_super_admin"))):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Not authorized to unban club members",
+        )
+
+    target_membership = await mem_repo.get(club["_id"], target_oid)
+    if target_membership is None or target_membership.get("status") != "banned":
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Banned member not found",
+        )
+
+    updated = await mem_repo.set_status(target_membership["_id"], "left", roles=[])
     return {
         "status": updated["status"],
         "user_id": str(target_oid),

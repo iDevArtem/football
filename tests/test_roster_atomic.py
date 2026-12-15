@@ -71,6 +71,7 @@ class TestRosterAtomic(unittest.IsolatedAsyncioTestCase):
         db.games = MagicMock()
         db.participants = MagicMock()
         db.payments = MagicMock()
+        db.media = MagicMock()
 
         db.users.create_index = AsyncMock()
         db.auth_tokens.create_index = AsyncMock()
@@ -81,6 +82,7 @@ class TestRosterAtomic(unittest.IsolatedAsyncioTestCase):
         db.games.create_index = AsyncMock()
         db.participants.create_index = AsyncMock()
         db.payments.create_index = AsyncMock()
+        db.media.create_index = AsyncMock()
 
         await create_indexes(db)
 

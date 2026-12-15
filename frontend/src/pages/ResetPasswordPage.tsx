@@ -1,7 +1,7 @@
 // frontend/src/pages/ResetPasswordPage.tsx
 import React, { useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { AlertCircle, CheckCircle2, KeyRound, Lock, Mail } from "lucide-react";
+import { CheckCircle2, Eye, EyeOff } from "lucide-react";
 import { apiRequest } from "../api/client";
 
 const MIN_PASSWORD_LENGTH = 8;
@@ -17,6 +17,8 @@ export function ResetPasswordPage() {
   // Mode 2: Set new password with token
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
+  const [showNewPassword, setShowNewPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [resetDone, setResetDone] = useState(false);
 
   const [submitting, setSubmitting] = useState(false);
@@ -38,7 +40,9 @@ export function ResetPasswordPage() {
       });
       setRequestSent(true);
     } catch (err: any) {
-      setError(err?.message || "Не удалось отправить письмо для сброса пароля");
+      setError(
+        err?.message || "Не удалось отправить письмо для сброса пароля"
+      );
     } finally {
       setSubmitting(false);
     }
@@ -49,7 +53,9 @@ export function ResetPasswordPage() {
     setError(null);
 
     if (newPassword.length < MIN_PASSWORD_LENGTH) {
-      setError(`Пароль должен содержать минимум ${MIN_PASSWORD_LENGTH} символов`);
+      setError(
+        `Пароль должен содержать минимум ${MIN_PASSWORD_LENGTH} символов`
+      );
       return;
     }
     if (newPassword !== confirmPassword) {
@@ -65,152 +71,237 @@ export function ResetPasswordPage() {
       });
       setResetDone(true);
     } catch (err: any) {
-      setError(err?.message || "Не удалось обновить пароль. Возможно, ссылка устарела.");
+      setError(
+        err?.message ||
+          "Не удалось обновить пароль. Возможно, ссылка устарела."
+      );
     } finally {
       setSubmitting(false);
     }
   };
 
   return (
-    <div className="max-w-md mx-auto px-4 py-10 sm:py-14">
-      <div className="bg-slate-900 border border-slate-800 rounded-3xl p-6 sm:p-8 shadow-2xl space-y-6">
-        <div className="text-center space-y-2">
-          <div className="w-12 h-12 rounded-2xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 flex items-center justify-center mx-auto">
-            <KeyRound className="w-6 h-6" />
-          </div>
-          <h2 className="text-xl font-extrabold text-white">
-            {token ? "Установка нового пароля" : "Восстановление пароля"}
-          </h2>
-          <p className="text-xs text-slate-400">
-            {token
-              ? "Придумайте надёжный новый пароль для вашего аккаунта"
-              : "Укажите email — мы отправим ссылку для сброса пароля"}
-          </p>
-        </div>
+    <div className="auth">
+      <section className="panel stack">
+        <span className="eyebrow">Футбол 5×5</span>
+        <h1>{token ? "Новый пароль" : "Сброс пароля"}</h1>
 
-        {error && (
-          <div className="p-3 rounded-2xl bg-red-500/10 border border-red-500/20 text-red-400 text-xs flex items-start gap-2">
-            <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-            <span>{error}</span>
-          </div>
-        )}
+        {error ? (
+          <p role="alert" className="red" aria-live="polite">
+            {error}
+          </p>
+        ) : null}
 
         {!token ? (
           requestSent ? (
-            <div className="space-y-4 text-center">
-              <div className="p-4 rounded-2xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-300 text-xs space-y-2">
-                <CheckCircle2 className="w-6 h-6 text-emerald-400 mx-auto" />
-                <p className="font-semibold">Письмо отправлено!</p>
-                <p className="text-slate-300 leading-relaxed">
-                  Если аккаунт с адресом <strong>{email}</strong> зарегистрирован, на него придёт инструкция по смене пароля.
+            <>
+              <div className="callout stack">
+                <span className="green">
+                  <CheckCircle2
+                    size={28}
+                    strokeWidth={1.85}
+                    className="i"
+                    aria-hidden="true"
+                  />
+                </span>
+                <b>Письмо отправлено</b>
+                <p className="muted">
+                  Если аккаунт с адресом <strong>{email}</strong>{" "}
+                  зарегистрирован, на него придёт инструкция по смене пароля.
                 </p>
               </div>
-              <Link
-                to="/login"
-                className="inline-flex w-full justify-center py-2.5 px-4 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-semibold text-xs transition"
-              >
+              <Link to="/login" className="btn primary">
                 Вернуться ко входу
               </Link>
-            </div>
+            </>
           ) : (
-            <form onSubmit={handleRequestReset} className="space-y-4">
-              <div>
-                <label className="text-[11px] font-semibold text-slate-300 block mb-1.5">
-                  Email
-                </label>
-                <div className="relative">
-                  <Mail className="w-4 h-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2" />
+            <>
+              <p className="muted">
+                Укажите email — мы отправим ссылку для сброса пароля.
+              </p>
+              <form onSubmit={handleRequestReset} className="stack">
+                <div className="field">
+                  <label htmlFor="reset-email">Электронная почта</label>
                   <input
+                    id="reset-email"
+                    name="email"
                     type="email"
-                    autoComplete="email"
+                    autoComplete="username"
+                    spellCheck={false}
+                    autoCapitalize="none"
+                    enterKeyHint="done"
                     required
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
                     placeholder="player@example.com"
-                    className="w-full pl-10 pr-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-white text-xs placeholder:text-slate-500 focus:outline-none focus:border-emerald-500 transition"
                   />
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={submitting}
+                  className="btn primary"
+                >
+                  {submitting ? "Отправляем..." : "Получить ссылку"}
+                </button>
+              </form>
+              <Link to="/login" className="btn ghost">
+                Вернуться ко входу
+              </Link>
+            </>
+          )
+        ) : resetDone ? (
+          <>
+            <div className="callout stack">
+              <span className="green">
+                <CheckCircle2
+                  size={28}
+                  strokeWidth={1.85}
+                  className="i"
+                  aria-hidden="true"
+                />
+              </span>
+              <b>Пароль успешно изменён</b>
+              <p className="muted">Теперь вы можете войти с новым паролем.</p>
+            </div>
+            <Link to="/login" className="btn primary">
+              Перейти ко входу
+            </Link>
+          </>
+        ) : (
+          <>
+            <p className="muted">
+              Придумайте надёжный новый пароль для вашего аккаунта.
+            </p>
+            <form onSubmit={handleConfirmReset} className="stack">
+              <div className="field">
+                <label htmlFor="reset-new-password">Новый пароль</label>
+                <div
+                  style={{
+                    position: "relative",
+                    display: "flex",
+                    alignItems: "center",
+                  }}
+                >
+                  <input
+                    id="reset-new-password"
+                    name="new-password"
+                    type={showNewPassword ? "text" : "password"}
+                    autoComplete="new-password"
+                    enterKeyHint="next"
+                    required
+                    minLength={MIN_PASSWORD_LENGTH}
+                    aria-describedby="reset-password-hint"
+                    value={newPassword}
+                    onChange={(e) => setNewPassword(e.target.value)}
+                    placeholder="Минимум 8 символов"
+                    style={{ paddingRight: 46 }}
+                  />
+                  <button
+                    type="button"
+                    className="ib"
+                    style={{ position: "absolute", right: 1 }}
+                    aria-pressed={showNewPassword}
+                    aria-label={
+                      showNewPassword ? "Скрыть пароль" : "Показать пароль"
+                    }
+                    title={
+                      showNewPassword ? "Скрыть пароль" : "Показать пароль"
+                    }
+                    onClick={() => setShowNewPassword((prev) => !prev)}
+                  >
+                    {showNewPassword ? (
+                      <EyeOff
+                        size={18}
+                        strokeWidth={1.85}
+                        className="i"
+                        aria-hidden="true"
+                      />
+                    ) : (
+                      <Eye
+                        size={18}
+                        strokeWidth={1.85}
+                        className="i"
+                        aria-hidden="true"
+                      />
+                    )}
+                  </button>
+                </div>
+                <small id="reset-password-hint">
+                  Минимум {MIN_PASSWORD_LENGTH} символов
+                </small>
+              </div>
+
+              <div className="field">
+                <label htmlFor="reset-confirm-password">
+                  Повторите пароль
+                </label>
+                <div
+                  style={{
+                    position: "relative",
+                    display: "flex",
+                    alignItems: "center",
+                  }}
+                >
+                  <input
+                    id="reset-confirm-password"
+                    name="confirm-password"
+                    type={showConfirmPassword ? "text" : "password"}
+                    autoComplete="new-password"
+                    enterKeyHint="done"
+                    required
+                    minLength={MIN_PASSWORD_LENGTH}
+                    value={confirmPassword}
+                    onChange={(e) => setConfirmPassword(e.target.value)}
+                    placeholder="Повторите пароль"
+                    style={{ paddingRight: 46 }}
+                  />
+                  <button
+                    type="button"
+                    className="ib"
+                    style={{ position: "absolute", right: 1 }}
+                    aria-pressed={showConfirmPassword}
+                    aria-label={
+                      showConfirmPassword ? "Скрыть пароль" : "Показать пароль"
+                    }
+                    title={
+                      showConfirmPassword ? "Скрыть пароль" : "Показать пароль"
+                    }
+                    onClick={() => setShowConfirmPassword((prev) => !prev)}
+                  >
+                    {showConfirmPassword ? (
+                      <EyeOff
+                        size={18}
+                        strokeWidth={1.85}
+                        className="i"
+                        aria-hidden="true"
+                      />
+                    ) : (
+                      <Eye
+                        size={18}
+                        strokeWidth={1.85}
+                        className="i"
+                        aria-hidden="true"
+                      />
+                    )}
+                  </button>
                 </div>
               </div>
 
               <button
                 type="submit"
                 disabled={submitting}
-                className="w-full py-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-white font-bold text-xs shadow-lg shadow-emerald-500/20 transition"
+                className="btn primary"
               >
-                {submitting ? "Отправляем..." : "Отправить ссылку"}
+                {submitting ? "Сохраняем..." : "Сохранить пароль"}
               </button>
             </form>
-          )
-        ) : resetDone ? (
-          <div className="space-y-4 text-center">
-            <div className="p-4 rounded-2xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-300 text-xs space-y-2">
-              <CheckCircle2 className="w-6 h-6 text-emerald-400 mx-auto" />
-              <p className="font-semibold">Пароль успешно изменён!</p>
-              <p className="text-slate-300">Теперь вы можете войти с новым паролем.</p>
-            </div>
-            <Link
-              to="/login"
-              className="inline-flex w-full justify-center py-3 px-4 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-white font-bold text-xs shadow-lg shadow-emerald-500/20 transition"
-            >
-              Перейти ко входу
+            <Link to="/login" className="btn ghost">
+              Вернуться ко входу
             </Link>
-          </div>
-        ) : (
-          <form onSubmit={handleConfirmReset} className="space-y-4">
-            <div>
-              <label className="text-[11px] font-semibold text-slate-300 block mb-1.5">
-                Новый пароль (минимум {MIN_PASSWORD_LENGTH} символов)
-              </label>
-              <div className="relative">
-                <Lock className="w-4 h-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2" />
-                <input
-                  type="password"
-                  autoComplete="new-password"
-                  required
-                  minLength={MIN_PASSWORD_LENGTH}
-                  value={newPassword}
-                  onChange={(e) => setNewPassword(e.target.value)}
-                  placeholder="••••••••"
-                  className="w-full pl-10 pr-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-white text-xs placeholder:text-slate-500 focus:outline-none focus:border-emerald-500 transition"
-                />
-              </div>
-            </div>
-
-            <div>
-              <label className="text-[11px] font-semibold text-slate-300 block mb-1.5">
-                Повторите пароль
-              </label>
-              <div className="relative">
-                <Lock className="w-4 h-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2" />
-                <input
-                  type="password"
-                  autoComplete="new-password"
-                  required
-                  minLength={MIN_PASSWORD_LENGTH}
-                  value={confirmPassword}
-                  onChange={(e) => setConfirmPassword(e.target.value)}
-                  placeholder="••••••••"
-                  className="w-full pl-10 pr-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-white text-xs placeholder:text-slate-500 focus:outline-none focus:border-emerald-500 transition"
-                />
-              </div>
-            </div>
-
-            <button
-              type="submit"
-              disabled={submitting}
-              className="w-full py-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-white font-bold text-xs shadow-lg shadow-emerald-500/20 transition"
-            >
-              {submitting ? "Сохраняем..." : "Сохранить новый пароль"}
-            </button>
-          </form>
+          </>
         )}
-
-        <p className="text-center text-xs text-slate-400 pt-2 border-t border-slate-800">
-          <Link to="/login" className="text-emerald-400 hover:text-emerald-300 font-semibold">
-            Назад ко входу
-          </Link>
-        </p>
-      </div>
+      </section>
     </div>
   );
 }

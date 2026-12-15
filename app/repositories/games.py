@@ -24,6 +24,8 @@ EDITABLE_REGISTRATION_STATUSES = [
     "registration_closed",
 ]
 
+HISTORY_STATUSES = ["closed", "cancelled"]
+
 
 def _sanitize_location(location: dict | None) -> dict | None:
     if location is None:
@@ -89,6 +91,7 @@ class GameRepository:
         max_players: int | None = None,
         chat_id: int | None = None,
         location: dict | None = None,
+        city: str | None = None,
         is_public: bool = False,
     ) -> dict:
         created_by_oid = _to_object_id(created_by)
@@ -114,6 +117,7 @@ class GameRepository:
             "title": title,
             "start_at": normalized_start,
             "location": safe_location,
+            "city": city.strip() if isinstance(city, str) and city.strip() else None,
             "teams_count": teams_count,
             "players_per_team": players_per_team,
             "max_players": calculated_max,
@@ -638,13 +642,18 @@ class GameRepository:
         )
         return bool(getattr(res, "matched_count", 1) > 0)
 
-    async def open_registration(self, game_id: str) -> bool:
+    async def open_registration(self, game_id: str, *, confirmed_count: int | None = None) -> bool:
         if not ObjectId.is_valid(game_id):
             return False
         game = await self.get(game_id)
         if not game or game.get("status") in {"payment_collection", "finished", "closed", "game_started"}:
             return False
-        status = "friends_allowed" if game.get("friends_allowed") else "registration_open"
+        raw_max_players = game.get("max_players")
+        max_players = int(raw_max_players) if raw_max_players is not None else 15
+        if confirmed_count is not None and confirmed_count >= max_players:
+            status = "full"
+        else:
+            status = "friends_allowed" if game.get("friends_allowed") else "registration_open"
         res = await self.db.games.update_one(
             {
                 "_id": ObjectId(game_id),
@@ -852,6 +861,22 @@ class GameRepository:
             club_ids=club_ids,
             participant_game_ids=participant_game_ids,
             statuses=ACTIVE_STATUSES,
+            limit=limit,
+        )
+
+    async def list_history_by_user(
+        self,
+        user_id: ObjectId | str,
+        participant_game_ids: list[ObjectId | str],
+        limit: int = 50,
+        *,
+        club_ids: list[ObjectId | str] | set[ObjectId | str] | None = None,
+    ) -> list[dict]:
+        return await self.list_for_user(
+            user_id,
+            club_ids=club_ids,
+            participant_game_ids=participant_game_ids,
+            statuses=HISTORY_STATUSES,
             limit=limit,
         )
 

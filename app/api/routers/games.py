@@ -94,6 +94,7 @@ class CreateGameRequest(BaseModel):
     friends_open_after_hours: int = Field(default=6, ge=0, le=168)
     is_public: bool = False
     club_id: Optional[str] = None
+    city: Optional[str] = Field(default=None, max_length=100)
     location: Optional[dict] = None
 
     @field_validator("title")
@@ -210,6 +211,7 @@ def serialize_game(
     user: dict | None = None,
     club_membership: dict | None = None,
     club_name: str | None = None,
+    club_city: str | None = None,
     participants: list[dict] | None = None,
     visible_organizer_ids: set[ObjectId] | None = None,
 ) -> dict:
@@ -245,6 +247,7 @@ def serialize_game(
         "id": g_id,
         "club_id": str(club_oid) if club_oid is not None else None,
         "club_name": club_name,
+        "city": club_city or game.get("city"),
         "title": game.get("title", "⚽ Футбол 5х5"),
         "start_at": format_iso_utc(game.get("start_at")),
         "status": game.get("status", "registration_open"),
@@ -337,6 +340,7 @@ async def _serialize_games_for_viewer(
         cid = _to_object_id(g.get("club_id"))
         club_doc = clubs_by_id.get(cid) if cid is not None else None
         club_name = club_doc.get("name") if club_doc else None
+        club_city = club_doc.get("city") if club_doc else None
         club_membership = active_memberships_by_club.get(cid) if cid is not None else None
 
         result.append(
@@ -347,6 +351,7 @@ async def _serialize_games_for_viewer(
                 user=user,
                 club_membership=club_membership,
                 club_name=club_name,
+                club_city=club_city,
                 participants=masked_roster,
                 visible_organizer_ids=visible_organizer_ids,
             )
@@ -467,6 +472,12 @@ async def create_game_for_user(
         teams_count = max(2, max_players // 5)
         players_per_team = max(1, max_players // teams_count)
 
+    city = (
+        club.get("city")
+        if club is not None
+        else ((req.city or "").strip() or (user.get("city") or "").strip() or None)
+    )
+
     try:
         game = await game_repo.create_game(
             title=req.title,
@@ -480,6 +491,7 @@ async def create_game_for_user(
             friends_open_after_hours=req.friends_open_after_hours,
             hourly_rate=hourly_rate,
             location=location,
+            city=city,
             is_public=req.is_public,
         )
     except ValueError as exc:
@@ -525,6 +537,22 @@ async def list_my_games(
             participant_game_ids,
             club_ids=active_club_ids,
         )
+    return await _serialize_games_for_viewer(db, games, user)
+
+
+@router.get("/history")
+async def list_history_games(
+    user: dict = Depends(get_current_user),
+):
+    db = _get_db()
+    part_repo = ParticipantRepository(db)
+    participant_game_ids = await part_repo.list_game_ids_for_user(user["_id"])
+    active_club_ids = await _get_active_club_ids_for_user(db, user["_id"])
+    games = await GameRepository(db).list_history_by_user(
+        user["_id"],
+        participant_game_ids,
+        club_ids=active_club_ids,
+    )
     return await _serialize_games_for_viewer(db, games, user)
 
 
@@ -614,6 +642,7 @@ async def create_game(
         user=user,
         club_membership=membership,
         club_name=club.get("name") if club else None,
+        club_city=club.get("city") if club else None,
         participants=[],
     )
 
@@ -665,6 +694,7 @@ async def get_game_detail(
     club_oid = _to_object_id(game.get("club_id"))
     club_doc = await ClubRepository(db).get_by_id(club_oid) if club_oid is not None else None
     club_name = club_doc.get("name") if club_doc else None
+    club_city = club_doc.get("city") if club_doc else None
     club_membership = (
         await load_active_club_membership_for_game(db, game, user)
         if user is not None and club_oid is not None
@@ -673,7 +703,7 @@ async def get_game_detail(
 
     payments = (
         await pay_repo.list_by_game(game_id)
-        if game.get("status") in ("payment_collection", "closed")
+        if game.get("status") in ("finished", "payment_collection", "closed")
         else []
     )
     pay_map = {str(p["participant_id"]): p for p in payments}
@@ -706,6 +736,7 @@ async def get_game_detail(
         user=user,
         club_membership=club_membership,
         club_name=club_name,
+        club_city=club_city,
         participants=roster_with_payments,
         visible_organizer_ids=visible_organizer_ids,
     )

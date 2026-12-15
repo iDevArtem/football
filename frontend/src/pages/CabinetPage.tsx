@@ -1,88 +1,85 @@
 // frontend/src/pages/CabinetPage.tsx
-import React, { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import {
-  AlertCircle,
-  Calendar,
-  CheckCircle2,
-  Clock,
-  ExternalLink,
-  LogIn,
-  MapPin,
-  RefreshCw,
-  Shield,
-  UserPlus,
-  XCircle,
+  Archive,
+  CalendarPlus,
+  Check,
+  Copy,
+  LayoutGrid,
+  LockKeyhole,
+  Plus,
+  Send,
+  Share2,
+  Users,
+  X,
 } from "lucide-react";
 import { apiRequest } from "../api/client";
 import { AdminControls } from "../components/AdminControls";
 import { CreateGameModal } from "../components/CreateGameModal";
 import { FriendsModal } from "../components/FriendsModal";
+import { GameHeroBanner } from "../components/GameHeroBanner";
+import { formatMatchWhen } from "../components/MatchCard";
 import { PaymentBox } from "../components/PaymentBox";
-import { Participant, RosterList } from "../components/RosterList";
+import { RosterList } from "../components/RosterList";
+import { GAME_STATE_MAP } from "../components/ui/Badges";
+import { EmptyState } from "../components/ui/EmptyState";
+import { MatchProgress } from "../components/ui/MatchMeter";
+import { ModalSheet } from "../components/ui/ModalSheet";
+import { SectionHeading } from "../components/ui/SectionHeading";
+import { useToast } from "../components/ui/ToastContext";
 import { useAuth } from "../hooks/useAuth";
 import { useTelegram } from "../hooks/useTelegram";
-import { parseUtcDate } from "../utils/dates";
+import type { GameParticipant, GameSummary } from "../types/domain";
+import { copyToClipboard } from "../utils/clipboard";
 
-interface CabinetPageProps {
+export interface CabinetPageProps {
   initialGameId?: string | null;
   inviteToken?: string | null;
   onSelectGame?: (gameId: string) => void;
 }
 
-const REGISTRATION_OPEN_STATUSES = new Set(["registration_open", "friends_allowed", "full"]);
+export function CabinetPage({
+  initialGameId,
+  inviteToken,
+  onSelectGame,
+}: CabinetPageProps) {
+  const { user, loading: authLoading } = useAuth();
+  const { isTma, switchInlineQuery, hapticImpact, hapticNotification } =
+    useTelegram();
+  const { toast } = useToast();
 
-function formatChipLabel(g: any): string {
-  const title = g.title || "Матч";
-  const d = parseUtcDate(g.start_at);
-  if (!d) return title;
-  const dateStr = d.toLocaleDateString("ru-RU", { day: "numeric", month: "short" });
-  const timeStr = d.toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" });
-  return `${dateStr}, ${timeStr} · ${title}`;
-}
-
-function formatGameDateTime(isoString?: string): string {
-  const d = parseUtcDate(isoString);
-  if (!d) return "";
-  const datePart = d.toLocaleDateString("ru-RU", {
-    weekday: "short",
-    day: "numeric",
-    month: "long",
-  });
-  const timePart = d.toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" });
-  return `${datePart}, ${timePart}`;
-}
-
-export function CabinetPage({ initialGameId, inviteToken, onSelectGame }: CabinetPageProps) {
-  const { user, loading: authLoading, isAdmin } = useAuth();
-  const { hapticImpact, hapticNotification } = useTelegram();
-
-  const [games, setGames] = useState<any[]>([]);
+  const [games, setGames] = useState<GameSummary[]>([]);
   const [gamesLoading, setGamesLoading] = useState(true);
-  const [selectedGameId, setSelectedGameId] = useState<string | null>(initialGameId || null);
-  const [game, setGame] = useState<any | null>(null);
+  const [selectedGameId, setSelectedGameId] = useState<string | null>(
+    initialGameId || null
+  );
+  const [game, setGame] = useState<GameSummary | null>(null);
   const [loading, setLoading] = useState(true);
   const [actionLoading, setActionLoading] = useState(false);
-  const [rosterActionBusy, setRosterActionBusy] = useState(false);
-  const [showFriendsModal, setShowFriendsModal] = useState(false);
-  const [showCreateModal, setShowCreateModal] = useState(false);
+  const [declinedByGameId, setDeclinedByGameId] = useState<
+    Record<string, boolean>
+  >({});
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  const detailReqSeqRef = React.useRef(0);
+  const [showFriendsModal, setShowFriendsModal] = useState(false);
+  const [showCreateModal, setShowCreateModal] = useState(false);
+  const [showDeclineModal, setShowDeclineModal] = useState(false);
+  const [showShareModal, setShowShareModal] = useState(false);
+
+  const detailReqSeqRef = useRef(0);
 
   const activeInviteFor = useCallback(
     (id: string) => (inviteToken && id === initialGameId ? inviteToken : null),
     [inviteToken, initialGameId]
   );
 
-  // Sync selectedGameId whenever initialGameId prop changes (deep-link or schedule click)
   useEffect(() => {
     if (initialGameId) {
       setSelectedGameId(initialGameId);
     }
   }, [initialGameId]);
 
-  // Reset state when logged out
   useEffect(() => {
     if (!user) {
       setGames([]);
@@ -94,26 +91,26 @@ export function CabinetPage({ initialGameId, inviteToken, onSelectGame }: Cabine
     }
   }, [user, initialGameId]);
 
-  // Load authenticated user's games list
   const loadGames = useCallback(
     async (overrideGameId?: string | null) => {
       if (!user) return [];
       setGamesLoading(true);
       try {
-        const data = await apiRequest<any[]>("/games?scope=my");
-        setGames(data);
+        const data = await apiRequest<GameSummary[]>("/games?scope=my");
+        const list = Array.isArray(data) ? data : [];
+        setGames(list);
         if (overrideGameId) {
           setSelectedGameId(overrideGameId);
         } else {
           setSelectedGameId((prev) => {
             if (prev) return prev;
-            if (data.length > 0) return data[0].id;
+            if (list.length > 0) return list[0].id;
             setGame(null);
             setLoading(false);
             return null;
           });
         }
-        return data;
+        return list;
       } catch (e: any) {
         console.error(e);
         setErrorMsg((prev) => prev || e?.message || "Ошибка загрузки списка игр");
@@ -126,7 +123,6 @@ export function CabinetPage({ initialGameId, inviteToken, onSelectGame }: Cabine
     [user]
   );
 
-  // Load game detail with out-of-order response protection
   const loadGameDetail = useCallback(
     async (id: string) => {
       const seq = ++detailReqSeqRef.current;
@@ -135,13 +131,13 @@ export function CabinetPage({ initialGameId, inviteToken, onSelectGame }: Cabine
       try {
         const token = activeInviteFor(id);
         const query = token ? `?invite=${encodeURIComponent(token)}` : "";
-        const detail = await apiRequest<any>(`/games/${id}${query}`);
+        const detail = await apiRequest<GameSummary>(`/games/${id}${query}`);
         if (seq !== detailReqSeqRef.current) return;
         setGame(detail);
       } catch (e: any) {
         if (seq !== detailReqSeqRef.current) return;
         setGame(null);
-        setErrorMsg(e.message || "Ошибка загрузки матча");
+        setErrorMsg(e?.message || "Ошибка загрузки матча");
       } finally {
         if (seq === detailReqSeqRef.current) {
           setLoading(false);
@@ -164,55 +160,41 @@ export function CabinetPage({ initialGameId, inviteToken, onSelectGame }: Cabine
     }
   }, [user, selectedGameId, loadGameDetail]);
 
-  if (authLoading) {
-    return (
-      <div className="flex flex-col items-center justify-center min-h-[60vh] gap-3">
-        <div className="w-8 h-8 rounded-full border-2 border-emerald-500 border-t-transparent animate-spin" />
-        <p className="text-xs text-slate-400">Загрузка профиля...</p>
-      </div>
-    );
-  }
+  const refreshCurrentGame = useCallback(async () => {
+    if (!game) return;
+    await Promise.all([loadGameDetail(game.id), loadGames()]);
+  }, [game, loadGameDetail, loadGames]);
 
-  // Guest / Unauthenticated screen
-  if (!user) {
-    return (
-      <div className="max-w-md mx-auto px-4 py-12">
-        <div className="bg-slate-900 border border-slate-800 rounded-3xl p-6 sm:p-8 text-center shadow-2xl space-y-5">
-          <div className="w-14 h-14 rounded-2xl bg-emerald-500/10 text-emerald-400 flex items-center justify-center text-2xl mx-auto border border-emerald-500/20">
-            🔐
-          </div>
-          <div className="space-y-2">
-            <h2 className="text-lg font-bold text-white">Вход в Личный Кабинет</h2>
-            <p className="text-xs text-slate-400 leading-relaxed">
-              Войдите или создайте аккаунт, чтобы записываться на матчи, управлять клубами и отмечать оплаты.
-            </p>
-          </div>
-          <Link
-            to="/login"
-            className="w-full py-3 px-4 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-500 text-white font-bold text-xs flex items-center justify-center gap-2 shadow-lg shadow-emerald-500/20 hover:brightness-110 active:scale-95 transition"
-          >
-            <LogIn className="w-4 h-4" />
-            Войти или зарегистрироваться
-          </Link>
-        </div>
-      </div>
-    );
-  }
+  const tabGames = useMemo(() => {
+    if (game && !games.some((m) => m.id === game.id)) {
+      return [...games, game];
+    }
+    return games;
+  }, [games, game]);
 
-  const canManage = Boolean(game?.can_manage);
-  const isOwner = Boolean(game?.is_owner);
-
-  // Find current user's participant entry
-  const myParticipant: Participant | undefined = game?.participants?.find(
-    (p: Participant) => !p.is_masked && p.user_id === user.id && p.type === "player"
+  const participants = game?.participants ?? [];
+  const confirmedRoster = useMemo(
+    () => participants.filter((p) => p.status === "confirmed"),
+    [participants]
+  );
+  const reserveRoster = useMemo(
+    () => participants.filter((p) => p.status === "reserve"),
+    [participants]
   );
 
-  // Find user's friends
-  const myFriends: Participant[] = (game?.participants || []).filter(
-    (p: Participant) => !p.is_masked && p.type === "friend" && p.added_by_user_id === user.id
-  );
+  const myParticipant: GameParticipant | undefined = user
+    ? participants.find(
+        (p) => !p.is_masked && p.user_id === user.id && p.type === "player"
+      )
+    : undefined;
 
-  // Handlers
+  const myFriends: GameParticipant[] = user
+    ? participants.filter(
+        (p) =>
+          !p.is_masked && p.type === "friend" && p.added_by_user_id === user.id
+      )
+    : [];
+
   const handleJoin = async () => {
     if (!game) return;
     setActionLoading(true);
@@ -221,12 +203,23 @@ export function CabinetPage({ initialGameId, inviteToken, onSelectGame }: Cabine
     try {
       const token = activeInviteFor(game.id);
       const query = token ? `?invite=${encodeURIComponent(token)}` : "";
-      await apiRequest(`/games/${game.id}/join${query}`, { method: "POST" });
+      const res = await apiRequest<{ status?: string }>(
+        `/games/${game.id}/join${query}`,
+        { method: "POST" }
+      );
+      setDeclinedByGameId((prev) => ({ ...prev, [game.id]: false }));
       hapticNotification("success");
-      await Promise.all([loadGameDetail(game.id), loadGames()]);
+      toast(
+        res?.status === "reserve"
+          ? "Вы в резерве"
+          : "Вы в основном составе"
+      );
+      await refreshCurrentGame();
     } catch (err: any) {
-      setErrorMsg(err.message || "Ошибка записи");
       hapticNotification("error");
+      const msg = err?.message || "Ошибка записи";
+      setErrorMsg(msg);
+      toast(msg);
     } finally {
       setActionLoading(false);
     }
@@ -239,11 +232,16 @@ export function CabinetPage({ initialGameId, inviteToken, onSelectGame }: Cabine
     hapticImpact("medium");
     try {
       await apiRequest(`/games/${game.id}/leave`, { method: "POST" });
+      setDeclinedByGameId((prev) => ({ ...prev, [game.id]: true }));
+      setShowDeclineModal(false);
       hapticNotification("success");
-      await Promise.all([loadGameDetail(game.id), loadGames()]);
+      toast(myParticipant ? "Запись отменена" : "Отказ отмечен");
+      await refreshCurrentGame();
     } catch (err: any) {
-      setErrorMsg(err.message || "Ошибка отмены записи");
       hapticNotification("error");
+      const msg = err?.message || "Ошибка отмены записи";
+      setErrorMsg(msg);
+      toast(msg);
     } finally {
       setActionLoading(false);
     }
@@ -258,7 +256,6 @@ export function CabinetPage({ initialGameId, inviteToken, onSelectGame }: Cabine
       method: "POST",
       body: JSON.stringify({ friend_name: friendName }),
     });
-    hapticNotification("success");
     await loadGameDetail(game.id);
   };
 
@@ -268,7 +265,6 @@ export function CabinetPage({ initialGameId, inviteToken, onSelectGame }: Cabine
     await apiRequest(`/games/${game.id}/friends/${participantId}`, {
       method: "DELETE",
     });
-    hapticNotification("success");
     await loadGameDetail(game.id);
   };
 
@@ -281,353 +277,449 @@ export function CabinetPage({ initialGameId, inviteToken, onSelectGame }: Cabine
     await loadGameDetail(game.id);
   };
 
-  const handleFriendTogglePayment = async (participantId: string, paymentMethod: "card" | "cash") => {
+  const handleFriendTogglePayment = async (
+    participantId: string,
+    paymentMethod: "card" | "cash"
+  ) => {
     if (!game) return;
     hapticImpact("light");
     await apiRequest(`/games/${game.id}/payment/status`, {
       method: "POST",
-      body: JSON.stringify({ participant_id: participantId, payment_method: paymentMethod }),
+      body: JSON.stringify({
+        participant_id: participantId,
+        payment_method: paymentMethod,
+      }),
     });
     await loadGameDetail(game.id);
   };
 
-  const handleAdminParticipantAction = async (p: Participant, action: string) => {
-    if (!game || !canManage || rosterActionBusy) return;
-    const newStatus = action === "toggle_reserve" ? "reserve" : "confirmed";
-    setRosterActionBusy(true);
-    try {
-      await apiRequest(`/admin/games/${game.id}/participants/${p.id}`, {
-        method: "PATCH",
-        body: JSON.stringify({ status: newStatus }),
-      });
-      await loadGameDetail(game.id);
-    } catch (err: any) {
-      setErrorMsg(err.message || "Не удалось обновить статус участника");
-    } finally {
-      setRosterActionBusy(false);
+  const shareUrl = useMemo(() => {
+    if (!game) return "";
+    const origin =
+      typeof window !== "undefined" ? window.location.origin : "";
+    const inviteSuffix =
+      !game.is_public && game.invite_token
+        ? `&invite=${encodeURIComponent(game.invite_token)}`
+        : "";
+    return `${origin}/app?game_id=${game.id}${inviteSuffix}`;
+  }, [game]);
+
+  const handleCopyShareUrl = async () => {
+    if (!shareUrl) return;
+    const ok = await copyToClipboard(shareUrl);
+    if (ok) {
+      hapticNotification("success");
+      toast("Ссылка скопирована");
+    } else {
+      hapticNotification("error");
+      toast("Не удалось скопировать ссылку");
     }
   };
 
-  const showGameSwitcher =
-    games.length > 1 || (games.length === 1 && Boolean(selectedGameId) && games[0].id !== selectedGameId);
+  const handleTelegramShare = () => {
+    if (!game) return;
+    if (isTma && switchInlineQuery(`game_${game.id}`, ["groups", "users"])) {
+      return;
+    }
+    const tgShareUrl = `https://t.me/share/url?url=${encodeURIComponent(
+      shareUrl
+    )}&text=${encodeURIComponent(game.title)}`;
+    window.open(tgShareUrl, "_blank", "noopener,noreferrer");
+  };
 
-  const formattedStartAt = formatGameDateTime(game?.start_at);
+  if (authLoading) {
+    return <div className="panel quiet">Загрузка профиля...</div>;
+  }
+
+  if (!user) {
+    return (
+      <EmptyState
+        icon={LockKeyhole}
+        title="Вход в личный кабинет"
+        description="Войдите или создайте аккаунт, чтобы записываться на матчи, управлять клубами и отмечать оплаты."
+        action={
+          <Link to="/login" className="btn primary">
+            Войти или зарегистрироваться
+          </Link>
+        }
+      />
+    );
+  }
+
+  const canManage = Boolean(game?.can_manage);
+  const isOwner = Boolean(game?.is_owner);
+  const statusIndex = game ? (GAME_STATE_MAP[game.status]?.index ?? 0) : 0;
+
+  const isConfirmed = myParticipant?.status === "confirmed";
+  const isReserve = myParticipant?.status === "reserve";
+  const isJoined = isConfirmed || isReserve;
+  const isFull = Boolean(
+    game &&
+      (game.status === "full" || game.confirmed_count >= game.max_players)
+  );
+  const userDeclined = Boolean(game && !isJoined && declinedByGameId[game.id]);
+
+  const myConfirmedPos = isConfirmed
+    ? confirmedRoster.findIndex((p) => p.id === myParticipant?.id) + 1
+    : 0;
+  const myReservePos = isReserve
+    ? reserveRoster.findIndex((p) => p.id === myParticipant?.id) + 1
+    : 0;
+
+  const dockHeadingText = isReserve
+    ? `Вы в резерве · № ${myReservePos}`
+    : isConfirmed
+      ? `Вы в основе · № ${myConfirmedPos}`
+      : userDeclined
+        ? "Вы отказались"
+        : isFull
+          ? "Можно встать в очередь"
+          : "Сможете сыграть?";
 
   return (
-    <div className="max-w-4xl mx-auto px-4 py-6 space-y-6">
-      {/* Header bar */}
-      <div className="flex items-center justify-between gap-3">
-        <div className="min-w-0">
-          <h2 className="text-lg font-bold text-white flex items-center gap-2 truncate">
-            Привет, {user.display_name || user.first_name || "Игрок"}!
-          </h2>
-          <p className="text-xs text-slate-400">
-            {isAdmin
-              ? "Супер-администратор"
-              : canManage
-              ? "Организатор матча"
-              : "Личный кабинет игрока"}
-          </p>
-        </div>
-
-        <div className="flex items-center gap-2 shrink-0">
-          <button
-            onClick={() => setShowCreateModal(true)}
-            className="px-3.5 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-white text-xs font-bold shadow-lg shadow-emerald-500/20 active:scale-95 transition flex items-center gap-1.5"
-          >
-            ➕ Создать игру
-          </button>
-
-          {game && (
-            <button
-              onClick={() => {
-                void Promise.all([loadGameDetail(game.id), loadGames()]);
-              }}
-              disabled={loading || gamesLoading}
-              className="p-2 rounded-xl bg-slate-800 text-slate-400 hover:text-white transition active:rotate-180"
-              title="Обновить данные"
-            >
-              <RefreshCw className={`w-4 h-4 ${loading || gamesLoading ? "animate-spin" : ""}`} />
-            </button>
-          )}
-        </div>
+    <>
+      <div className="row between wrap gamesHeading">
+        <SectionHeading as="h1">Мои игры</SectionHeading>
+        <button
+          type="button"
+          className="btn primary"
+          onClick={() => setShowCreateModal(true)}
+        >
+          <Plus size={18} strokeWidth={1.85} className="i" aria-hidden="true" />
+          <span>Создать игру</span>
+        </button>
       </div>
 
-      {/* Compact Horizontal Game Switcher Chips */}
-      {showGameSwitcher && (
-        <div className="flex items-center gap-2 overflow-x-auto pb-1">
-          {games.map((g) => {
-            const isSelected = g.id === selectedGameId;
-            return (
-              <button
-                key={g.id}
-                onClick={() => {
-                  setSelectedGameId(g.id);
-                  onSelectGame?.(g.id);
-                }}
-                className={`shrink-0 px-3 py-1.5 rounded-xl border text-xs transition whitespace-nowrap flex items-center gap-1.5 ${
-                  isSelected
-                    ? "bg-emerald-500/20 border-emerald-500/40 text-emerald-300 font-bold"
-                    : "bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200 hover:border-slate-700"
-                }`}
-              >
-                <span>{formatChipLabel(g)}</span>
-              </button>
-            );
-          })}
+      <div className="tabs gametabs" aria-label="Выбор матча">
+        {tabGames.map((m) => {
+          const when = formatMatchWhen(m.start_at, m.duration_minutes);
+          const isSelected = m.id === selectedGameId;
+          return (
+            <button
+              key={m.id}
+              type="button"
+              title={m.title}
+              className={`btn ${isSelected ? "active" : "secondary"}`}
+              onClick={() => {
+                setSelectedGameId(m.id);
+                onSelectGame?.(m.id);
+              }}
+            >
+              {when.dayLabel} · {when.time}
+            </button>
+          );
+        })}
+
+        <Link to="/cabinet/games/history" className="btn ghost">
+          <Archive
+            size={18}
+            strokeWidth={1.85}
+            className="i"
+            aria-hidden="true"
+          />
+          <span>История</span>
+        </Link>
+
+        <Link to="/cabinet/games/pitch" className="btn ghost">
+          <LayoutGrid
+            size={18}
+            strokeWidth={1.85}
+            className="i"
+            aria-hidden="true"
+          />
+          <span>Расстановка · Этап 3</span>
+        </Link>
+      </div>
+
+      {errorMsg ? (
+        <div className="panel stack" role="alert">
+          <p className="red">{errorMsg}</p>
         </div>
-      )}
+      ) : null}
 
-      {errorMsg && (
-        <div className="p-3 rounded-2xl bg-red-500/10 border border-red-500/20 text-red-400 text-xs flex items-center gap-2">
-          <AlertCircle className="w-4 h-4 shrink-0" />
-          <span>{errorMsg}</span>
-        </div>
-      )}
-
-      {/* Organizer Controls Panel */}
-      {canManage && game && (
-        <AdminControls
-          gameId={game.id}
-          gameStatus={game.status}
-          friendsAllowed={game.friends_allowed}
-          hourlyRate={game.hourly_rate}
-          initialDurationMinutes={game.duration_minutes}
-          initialCardNumber={game.payment_details?.card_number}
-          initialRecipient={game.payment_details?.recipient}
-          isPublic={Boolean(game.is_public)}
-          isOwner={isOwner}
-          inviteToken={game.invite_token}
-          createdBy={game.created_by}
-          coOrganizers={game.co_organizers || []}
-          participants={game.participants || []}
-          onRefresh={async () => {
-            await Promise.all([loadGameDetail(game.id), loadGames()]);
-          }}
-        />
-      )}
-
-      {/* Main Game Detail Card */}
       {(loading || (!selectedGameId && gamesLoading)) && !game ? (
-        <div className="flex items-center justify-center p-12 text-slate-400 text-xs gap-2">
-          <div className="w-5 h-5 border-2 border-emerald-500 border-t-transparent rounded-full animate-spin" />
-          Загрузка матча...
-        </div>
+        <div className="panel quiet">Загружаем матч...</div>
       ) : !game ? (
-        <div className="p-8 rounded-3xl bg-slate-900 border border-slate-800 text-center space-y-4">
-          <div className="space-y-1">
-            <p className="text-sm font-semibold text-slate-200">У вас пока нет активных игр</p>
-            <p className="text-xs text-slate-400">
-              Создайте свой первый матч или перейдите по приглашению организатора.
-            </p>
-          </div>
-          <button
-            onClick={() => setShowCreateModal(true)}
-            className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-white font-bold text-xs shadow-lg shadow-emerald-500/20 active:scale-95 transition"
-          >
-            ➕ Создать игру
-          </button>
-        </div>
+        <EmptyState
+          icon={CalendarPlus}
+          title="Активных игр пока нет"
+          description="Выберите открытый матч поблизости или организуйте свой."
+          action={
+            <Link to="/" className="btn primary">
+              Найти игру
+            </Link>
+          }
+        />
       ) : (
-        <div className="space-y-6">
-          {/* My Status Card */}
-          <div className="rounded-3xl p-6 bg-slate-900 border border-slate-800 shadow-xl">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-5">
-              <div>
-                <div className="flex flex-wrap items-center gap-1.5 mb-2">
-                  <span className="text-[10px] px-2.5 py-0.5 rounded-full bg-emerald-500/10 text-emerald-400 font-bold uppercase tracking-wider border border-emerald-500/20 inline-block">
-                    {game.status_label}
-                  </span>
-                  {game.club_name && (
-                    game.club_id ? (
-                      <Link
-                        to={`/cabinet/clubs/${game.club_id}`}
-                        className="inline-flex items-center gap-1 text-[10px] px-2.5 py-0.5 rounded-full bg-indigo-500/10 hover:bg-indigo-500/20 text-indigo-300 border border-indigo-500/20 font-semibold transition"
-                      >
-                        <Shield className="w-3 h-3" />
-                        {game.club_name}
-                      </Link>
-                    ) : (
-                      <span className="inline-flex items-center gap-1 text-[10px] px-2.5 py-0.5 rounded-full bg-indigo-500/10 text-indigo-300 border border-indigo-500/20 font-semibold">
-                        <Shield className="w-3 h-3" />
-                        {game.club_name}
-                      </span>
-                    )
+        <>
+          <GameHeroBanner game={game} />
+
+          <div className={`gameCols s${statusIndex}`}>
+            <div className="stack mainCol">
+              {game.status === "payment_collection" ||
+              game.status === "closed" ? (
+                <PaymentBox
+                  gameStatus={game.status}
+                  pricePerPlayer={game.price}
+                  totalCost={game.total_cost}
+                  cardNumber={game.payment_details?.card_number}
+                  recipient={game.payment_details?.recipient}
+                  myStatus={myParticipant?.payment_status || "pending"}
+                  myPaymentMethod={myParticipant?.payment_method}
+                  canPaySelf={isJoined}
+                  participants={participants}
+                  onTogglePayment={handleTogglePayment}
+                  myFriends={myFriends.filter(
+                    (f) => f.status === "confirmed" || f.status === "reserve"
+                  )}
+                  onFriendTogglePayment={handleFriendTogglePayment}
+                />
+              ) : null}
+
+              {statusIndex > 2 ? (
+                <div className="panel stack summaryPass">
+                  {game.status === "cancelled" ? (
+                    <>
+                      <h3 className="red">Причина отмены</h3>
+                      <p>
+                        {game.cancel_reason || "Матч отменён организатором."}
+                      </p>
+                    </>
+                  ) : game.status === "registration_closed" ? (
+                    <p>Организатор остановил запись. Состав зафиксирован.</p>
+                  ) : game.status === "game_started" ? (
+                    <>
+                      <b className="red">Идёт игра</b>
+                      <p>
+                        Изменить участие можно будет после финального свистка.
+                      </p>
+                    </>
+                  ) : (
+                    <>
+                      <h3>Итоги матча</h3>
+                      <p>{game.finish_note || "Игра завершена"}</p>
+                    </>
                   )}
                 </div>
-                <h3 className="text-xl font-extrabold text-white">{game.title}</h3>
-                <p className="text-xs text-emerald-400 font-medium mt-0.5">{game.format_description}</p>
-                {formattedStartAt && (
-                  <p className="text-xs text-slate-400 mt-1 flex items-center gap-1.5">
-                    <Calendar className="w-3.5 h-3.5 text-slate-500 shrink-0" />
-                    <span>{formattedStartAt}</span>
-                  </p>
-                )}
-                {game.location && (game.location.title || game.location.address) && (
-                  <div className="flex items-center gap-1.5 text-xs text-slate-300 mt-2">
-                    <MapPin className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                    <span>
-                      <strong className="text-white">{game.location.title || "Стадион"}</strong>
-                      {game.location.address ? ` (${game.location.address})` : ""}
-                    </span>
-                    {game.location.latitude && game.location.longitude && (
-                      <a
-                        href={`https://maps.google.com/?q=${game.location.latitude},${game.location.longitude}`}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="ml-1.5 inline-flex items-center gap-1 text-[11px] text-emerald-400 hover:text-emerald-300 underline"
-                      >
-                        На карте
-                        <ExternalLink className="w-2.5 h-2.5" />
-                      </a>
-                    )}
+              ) : (
+                <div className="dock panel stack">
+                  <div className="row between wrap">
+                    <b>{dockHeadingText}</b>
+                    {!game.friends_allowed ? (
+                      <small className="row tiny">
+                        <LockKeyhole
+                          size={14}
+                          strokeWidth={1.85}
+                          className="i"
+                          aria-hidden="true"
+                        />
+                        <span>Друзья пока недоступны</span>
+                      </small>
+                    ) : null}
                   </div>
-                )}
-              </div>
 
-              {/* Status Badge */}
-              <div className="flex items-center gap-2">
-                {myParticipant?.status === "confirmed" ? (
-                  <div className="px-3.5 py-2 rounded-2xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 text-xs font-bold flex items-center gap-1.5">
-                    <CheckCircle2 className="w-4 h-4" />
-                    Вы в основе (№{" "}
-                    {(game.participants || [])
-                      .filter((p: Participant) => p.status === "confirmed")
-                      .findIndex((p: Participant) => p.id === myParticipant.id) + 1}
-                    )
+                  <div className="dockbuttons">
+                    <button
+                      type="button"
+                      className={`btn ${isJoined ? "active" : "primary"}`}
+                      disabled={actionLoading}
+                      aria-pressed={isJoined}
+                      onClick={() => {
+                        if (!isJoined) {
+                          void handleJoin();
+                        }
+                      }}
+                    >
+                      <Check
+                        size={18}
+                        strokeWidth={1.85}
+                        className="i"
+                        aria-hidden="true"
+                      />
+                      <span>
+                        {isReserve
+                          ? "В резерве"
+                          : !isJoined && isFull
+                            ? "В резерв"
+                            : "Буду"}
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      className={`btn ${userDeclined ? "danger" : "secondary"}`}
+                      disabled={actionLoading}
+                      onClick={() => {
+                        if (isJoined) {
+                          setShowDeclineModal(true);
+                        } else {
+                          void handleLeave();
+                        }
+                      }}
+                    >
+                      <X
+                        size={18}
+                        strokeWidth={1.85}
+                        className="i"
+                        aria-hidden="true"
+                      />
+                      <span>Не буду</span>
+                    </button>
+
+                    {game.friends_allowed ? (
+                      <button
+                        type="button"
+                        className="btn secondary"
+                        disabled={actionLoading}
+                        onClick={() => setShowFriendsModal(true)}
+                      >
+                        <Users
+                          size={18}
+                          strokeWidth={1.85}
+                          className="i"
+                          aria-hidden="true"
+                        />
+                        <span>Друзья ({myFriends.length}/3)</span>
+                      </button>
+                    ) : null}
                   </div>
-                ) : myParticipant?.status === "reserve" ? (
-                  <div className="px-3.5 py-2 rounded-2xl bg-amber-500/10 border border-amber-500/30 text-amber-400 text-xs font-bold flex items-center gap-1.5">
-                    <Clock className="w-4 h-4" />
-                    Вы в резерве (№{" "}
-                    {(game.participants || [])
-                      .filter((p: Participant) => p.status === "reserve")
-                      .findIndex((p: Participant) => p.id === myParticipant.id) + 1}
-                    )
-                  </div>
-                ) : (
-                  <div className="px-3.5 py-2 rounded-2xl bg-slate-800 text-slate-400 text-xs font-medium">
-                    Вы ещё не записаны
-                  </div>
-                )}
-              </div>
+                </div>
+              )}
+
+              <RosterList
+                game={game}
+                canManage={canManage}
+                canLinkPlayers={Boolean(user)}
+                onRefresh={refreshCurrentGame}
+              />
             </div>
 
-            {/* Action Buttons */}
-            {game.status === "game_started" ? (
-              <div className="pt-4 border-t border-slate-800 text-center py-2.5 bg-teal-500/10 rounded-2xl border border-teal-500/20">
-                <p className="text-xs font-bold text-teal-300 flex items-center justify-center gap-2">
-                  <span>⚽</span> Матч начался! Запись и отмены заблокированы.
-                </p>
+            <aside className="stack">
+              <div className="panel stack">
+                <MatchProgress
+                  confirmed={game.confirmed_count}
+                  reserve={game.reserve_count}
+                  maxPlayers={game.max_players}
+                  status={game.status}
+                  formatDescription={game.format_description}
+                />
+                <button
+                  type="button"
+                  className="btn secondary"
+                  onClick={() => setShowShareModal(true)}
+                >
+                  <Share2
+                    size={18}
+                    strokeWidth={1.85}
+                    className="i"
+                    aria-hidden="true"
+                  />
+                  <span>Поделиться</span>
+                </button>
               </div>
-            ) : game.status === "finished" ? (
-              <div className="pt-4 border-t border-slate-800 text-center py-2.5 bg-amber-500/10 rounded-2xl border border-amber-500/20">
-                <p className="text-xs font-bold text-amber-300 flex items-center justify-center gap-2">
-                  <span>🏁</span> Матч завершён. Ожидайте запуск сбора оплат.
-                </p>
-                {game.finish_note && (
-                  <p className="text-xs text-slate-300 mt-1 italic">
-                    "{game.finish_note}"
-                  </p>
-                )}
-              </div>
-            ) : game.status === "payment_collection" ? (
-              <div className="pt-4 border-t border-slate-800 text-center py-2.5 bg-sky-500/10 rounded-2xl border border-sky-500/20">
-                <p className="text-xs font-bold text-sky-300 flex items-center justify-center gap-2">
-                  <span>💳</span> Идёт сбор оплат. Отметьте оплату ниже.
-                </p>
-              </div>
-            ) : game.status === "registration_closed" ? (
-              <div className="pt-4 border-t border-slate-800 text-center py-2.5 bg-slate-800/60 rounded-2xl border border-slate-700/60">
-                <p className="text-xs font-bold text-slate-300 flex items-center justify-center gap-2">
-                  <span>🔒</span> Запись закрыта организатором.
-                </p>
-              </div>
-            ) : game.status === "cancelled" ? (
-              <div className="pt-4 border-t border-slate-800 text-center py-2.5 bg-red-500/10 rounded-2xl border border-red-500/20">
-                <p className="text-xs font-bold text-red-300 flex items-center justify-center gap-2">
-                  <span>❌</span> Игра отменена{game.cancel_reason ? `: ${game.cancel_reason}` : "."}
-                </p>
-              </div>
-            ) : game.status === "closed" ? (
-              <div className="pt-4 border-t border-slate-800 text-center py-2.5 bg-slate-800/40 rounded-2xl border border-slate-700/40">
-                <p className="text-xs font-bold text-slate-300 flex items-center justify-center gap-2">
-                  <span>✅</span> Сбор оплат завершён. Игра в архиве.
-                </p>
-                {game.finish_note && (
-                  <p className="text-xs text-slate-400 mt-1 italic">
-                    "{game.finish_note}"
-                  </p>
-                )}
-              </div>
-            ) : REGISTRATION_OPEN_STATUSES.has(game.status) ? (
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-4 border-t border-slate-800">
-                {myParticipant?.status === "confirmed" || myParticipant?.status === "reserve" ? (
-                  <button
-                    onClick={handleLeave}
-                    disabled={actionLoading}
-                    className="w-full py-3 rounded-2xl bg-slate-800 hover:bg-red-500/10 hover:border-red-500/30 hover:text-red-400 text-slate-300 border border-slate-700 font-bold text-xs transition flex items-center justify-center gap-2"
-                  >
-                    <XCircle className="w-4 h-4" />
-                    {actionLoading ? "Отменяем..." : "Отказаться от участия"}
-                  </button>
-                ) : (
-                  <button
-                    onClick={handleJoin}
-                    disabled={actionLoading}
-                    className="w-full py-3 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-white font-extrabold text-xs shadow-lg shadow-emerald-500/20 active:scale-95 transition flex items-center justify-center gap-2"
-                  >
-                    ⚽ {actionLoading ? "Записываем..." : "Буду играть (Записаться)"}
-                  </button>
-                )}
 
-                {/* Friends Button (when allowed) */}
-                {game.friends_allowed && (
-                  <button
-                    onClick={() => setShowFriendsModal(true)}
-                    className="w-full py-3 rounded-2xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 font-bold text-xs transition flex items-center justify-center gap-2"
-                  >
-                    <UserPlus className="w-4 h-4 text-emerald-400" />
-                    Добавить друга {myFriends.length > 0 && `(${myFriends.length}/3)`}
-                  </button>
-                )}
-              </div>
-            ) : null}
+              {canManage ? (
+                <AdminControls
+                  gameId={game.id}
+                  gameTitle={game.title}
+                  gameStatus={game.status}
+                  friendsAllowed={game.friends_allowed}
+                  hourlyRate={game.hourly_rate}
+                  initialDurationMinutes={game.duration_minutes}
+                  initialCardNumber={game.payment_details?.card_number}
+                  initialRecipient={game.payment_details?.recipient}
+                  isPublic={Boolean(game.is_public)}
+                  isOwner={isOwner}
+                  inviteToken={game.invite_token}
+                  createdBy={game.created_by}
+                  coOrganizers={game.co_organizers || []}
+                  participants={participants}
+                  onRefresh={refreshCurrentGame}
+                />
+              ) : null}
+            </aside>
           </div>
-
-          {/* Payment Box (if open) */}
-          {game.status === "payment_collection" && (
-            <PaymentBox
-              pricePerPlayer={game.price}
-              totalCost={game.total_cost}
-              cardNumber={game.payment_details?.card_number}
-              recipient={game.payment_details?.recipient}
-              myStatus={myParticipant?.payment_status || "pending"}
-              myPaymentMethod={myParticipant?.payment_method}
-              canPaySelf={myParticipant?.status === "confirmed" || myParticipant?.status === "reserve"}
-              participants={game.participants || []}
-              onTogglePayment={handleTogglePayment}
-              myFriends={myFriends.filter((f) => f.status === "confirmed" || f.status === "reserve")}
-              onFriendTogglePayment={handleFriendTogglePayment}
-            />
-          )}
-
-          {/* Roster Breakdown */}
-          <div className="rounded-3xl p-6 bg-slate-900 border border-slate-800 shadow-xl">
-            <h4 className="text-base font-bold text-white mb-4">Текущий состав матча</h4>
-            <RosterList
-              participants={game.participants || []}
-              maxPlayers={game.max_players}
-              showPayments={game.status === "payment_collection" || game.status === "closed"}
-              isAdmin={canManage && REGISTRATION_OPEN_STATUSES.has(game.status)}
-              canLinkPlayers={Boolean(user)}
-              onParticipantAction={handleAdminParticipantAction}
-            />
-          </div>
-        </div>
+        </>
       )}
 
-      {/* Friends Modal */}
+      {/* Decline Confirmation Modal */}
+      <ModalSheet
+        open={showDeclineModal}
+        onClose={() => {
+          if (!actionLoading) setShowDeclineModal(false);
+        }}
+        title="Отменить участие?"
+      >
+        <p className="muted">
+          Ваше место освободится, и первый игрок из резерва перейдёт в основу.
+          Приглашённых друзей при необходимости отмените отдельно в разделе
+          «Друзья».
+        </p>
+
+        <button
+          type="button"
+          className="btn danger"
+          disabled={actionLoading}
+          onClick={() => void handleLeave()}
+        >
+          {actionLoading ? "Отменяем..." : "Не буду играть"}
+        </button>
+
+        <button
+          type="button"
+          className="btn secondary"
+          disabled={actionLoading}
+          onClick={() => setShowDeclineModal(false)}
+        >
+          Остаться
+        </button>
+      </ModalSheet>
+
+      {/* Share Modal */}
+      <ModalSheet
+        open={showShareModal}
+        onClose={() => setShowShareModal(false)}
+        title="Поделиться игрой"
+      >
+        {game ? (
+          <>
+            <p className="muted">
+              {game.title} ·{" "}
+              {formatMatchWhen(game.start_at, game.duration_minutes).dayLabel} ·{" "}
+              {formatMatchWhen(game.start_at, game.duration_minutes).time}
+            </p>
+
+            <button
+              type="button"
+              className="btn secondary"
+              onClick={() => void handleCopyShareUrl()}
+            >
+              <Copy
+                size={18}
+                strokeWidth={1.85}
+                className="i"
+                aria-hidden="true"
+              />
+              <span>Скопировать ссылку</span>
+            </button>
+
+            <button
+              type="button"
+              className="btn primary"
+              onClick={handleTelegramShare}
+            >
+              <Send
+                size={18}
+                strokeWidth={1.85}
+                className="i"
+                aria-hidden="true"
+              />
+              <span>Отправить в Telegram</span>
+            </button>
+          </>
+        ) : null}
+      </ModalSheet>
+
       <FriendsModal
         isOpen={showFriendsModal}
         onClose={() => setShowFriendsModal(false)}
@@ -636,15 +728,16 @@ export function CabinetPage({ initialGameId, inviteToken, onSelectGame }: Cabine
         onRemoveFriend={handleRemoveFriend}
       />
 
-      {/* Create Game Modal */}
       <CreateGameModal
         isOpen={showCreateModal}
         onClose={() => setShowCreateModal(false)}
         onCreated={async (newGameId) => {
           setShowCreateModal(false);
+          setSelectedGameId(newGameId);
+          onSelectGame?.(newGameId);
           await loadGames(newGameId);
         }}
       />
-    </div>
+    </>
   );
 }

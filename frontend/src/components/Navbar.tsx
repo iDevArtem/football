@@ -1,133 +1,227 @@
 // frontend/src/components/Navbar.tsx
-import { Link, NavLink, useNavigate } from "react-router-dom";
-import { AppWindow, Calendar, LogIn, LogOut, Shield, Users } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
+import { ChevronDown, Home, LogIn, MapPin, Menu } from "lucide-react";
 import { useAuth } from "../hooks/useAuth";
+import { ALL_CITIES, useCityFilter } from "../hooks/useCityFilter";
 import { useTelegram } from "../hooks/useTelegram";
+import { BrandLogo } from "./ui/BrandLogo";
+import { ModalSheet } from "./ui/ModalSheet";
+import { PlayerAvatar } from "./ui/PlayerAvatar";
+
+type NavModalMode = "city" | "nav" | null;
+
+function navLinkClass({ isActive }: { isActive: boolean }): string {
+  return isActive ? "navit on" : "navit";
+}
 
 export function Navbar() {
-  const { user, loading, isAdmin, logout } = useAuth();
+  const { user, loading } = useAuth();
   const { isTma } = useTelegram();
+  const { selectedCity, setSelectedCity, availableCities } = useCityFilter();
   const navigate = useNavigate();
+  const location = useLocation();
+  const [activeModal, setActiveModal] = useState<NavModalMode>(null);
+
+  useEffect(() => {
+    setActiveModal(null);
+  }, [location.pathname]);
 
   const displayName =
     user?.display_name || user?.first_name || user?.email || "Игрок";
+  const firstName =
+    displayName.trim().split(/\s+/)[0] || user?.first_name || "Игрок";
 
-  const handleLogout = () => {
-    logout();
-    navigate("/");
+  const cityOptions = useMemo(() => {
+    const unique = new Set<string>([ALL_CITIES, ...availableCities]);
+    if (selectedCity && selectedCity !== ALL_CITIES) {
+      unique.add(selectedCity);
+    }
+    return Array.from(unique);
+  }, [availableCities, selectedCity]);
+
+  const goTo = (path: string) => {
+    setActiveModal(null);
+    navigate(path);
   };
 
-  return (
-    <header className="sticky top-0 z-50 bg-slate-900/90 backdrop-blur-md border-b border-slate-800">
-      <div className="max-w-6xl mx-auto px-4 h-16 flex items-center justify-between gap-3">
-        <Link to="/" className="flex items-center gap-3 shrink-0">
-          <div className="w-10 h-10 rounded-xl bg-gradient-to-tr from-emerald-600 to-teal-400 flex items-center justify-center text-xl shadow-lg shadow-emerald-500/20">
-            ⚽
-          </div>
-          <div className="hidden sm:block">
-            <h1 className="font-bold text-base leading-tight tracking-tight text-white">
-              Футбол 5х5
-            </h1>
-            <p className="text-xs text-slate-400">Платформа клубов</p>
-          </div>
+  if (isTma) {
+    return (
+      <header className="miniheader">
+        <b>Футбол 5×5</b>
+        <Link to="/" className="ib" aria-label="На главную" title="На главную">
+          <Home size={20} strokeWidth={1.85} className="i" aria-hidden="true" />
         </Link>
+      </header>
+    );
+  }
 
-        {/* Primary Navigation */}
-        <nav className="flex items-center bg-slate-800/80 p-1 rounded-xl border border-slate-700/60 text-xs font-medium">
-          <NavLink
-            to="/"
-            end
-            className={({ isActive }) =>
-              `px-3 py-1.5 rounded-lg flex items-center gap-1.5 transition-all ${
-                isActive
-                  ? "bg-emerald-500 text-white shadow-sm"
-                  : "text-slate-400 hover:text-slate-200"
-              }`
-            }
-          >
-            <Calendar className="w-3.5 h-3.5" />
-            <span>Афиша</span>
-          </NavLink>
+  return (
+    <>
+      <header className="top">
+        <div className="layout">
+          <BrandLogo onClick={() => navigate("/")} />
 
-          <NavLink
-            to="/clubs"
-            className={({ isActive }) =>
-              `px-3 py-1.5 rounded-lg flex items-center gap-1.5 transition-all ${
-                isActive
-                  ? "bg-emerald-500 text-white shadow-sm"
-                  : "text-slate-400 hover:text-slate-200"
-              }`
-            }
-          >
-            <Users className="w-3.5 h-3.5" />
-            <span>Клубы</span>
-          </NavLink>
-
-          {user && (
-            <NavLink
-              to="/cabinet"
-              className={({ isActive }) =>
-                `px-3 py-1.5 rounded-lg flex items-center gap-1.5 transition-all ${
-                  isActive
-                    ? "bg-emerald-500 text-white shadow-sm"
-                    : "text-slate-400 hover:text-slate-200"
-                }`
-              }
-            >
-              <AppWindow className="w-3.5 h-3.5" />
-              <span>Кабинет</span>
+          <nav aria-label="Основная навигация">
+            <NavLink to="/" end className={navLinkClass}>
+              <span>Афиша</span>
             </NavLink>
-          )}
-        </nav>
+            <NavLink to="/clubs" className={navLinkClass}>
+              <span>Клубы</span>
+            </NavLink>
+            {user ? (
+              <NavLink to="/cabinet" className={navLinkClass}>
+                <span>Кабинет</span>
+              </NavLink>
+            ) : null}
+          </nav>
 
-        {/* User profile / Login */}
-        <div className="shrink-0">
-          {loading ? (
-            <div className="w-8 h-8 rounded-full border-2 border-emerald-500/20 border-t-emerald-500 animate-spin" />
-          ) : user ? (
-            <div className="flex items-center gap-2">
-              <Link
-                to="/cabinet/profile"
-                className="text-right hidden sm:block hover:opacity-80 transition"
+          <div className="row right">
+            <button
+              type="button"
+              className="row city"
+              onClick={() => setActiveModal("city")}
+              aria-label={`Выбрать город: ${selectedCity}`}
+            >
+              <MapPin
+                size={18}
+                strokeWidth={1.85}
+                className="i"
+                aria-hidden="true"
+              />
+              <span>{selectedCity}</span>
+              <ChevronDown
+                size={15}
+                strokeWidth={1.85}
+                className="i"
+                aria-hidden="true"
+              />
+            </button>
+
+            {user ? (
+              <button
+                type="button"
+                className="row who"
+                aria-label={`Личный кабинет: ${firstName}`}
+                onClick={() => navigate("/cabinet")}
               >
-                <p className="text-xs font-semibold text-slate-200 flex items-center justify-end gap-1">
-                  {isAdmin && <Shield className="w-3 h-3 text-emerald-400" />}
-                  <span className="max-w-[140px] truncate">{displayName}</span>
-                </p>
-                <p className="text-[10px] text-slate-400 uppercase tracking-wider">
-                  {isAdmin ? "admin" : "player"}
-                </p>
-              </Link>
-              {!isTma && (
-                <button
-                  type="button"
-                  onClick={handleLogout}
-                  title="Выйти"
-                  className="p-2 rounded-xl bg-slate-800 text-slate-400 hover:text-red-400 hover:bg-slate-700/60 transition"
-                >
-                  <LogOut className="w-4 h-4" />
-                </button>
-              )}
-            </div>
-          ) : !isTma ? (
-            <div className="flex items-center gap-2">
-              <Link
-                to="/register"
-                className="hidden sm:inline-flex px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs font-semibold transition"
-              >
-                Регистрация
-              </Link>
-              <Link
-                to="/login"
-                className="px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-500 text-white text-xs font-semibold hover:brightness-110 active:scale-95 transition shadow-sm flex items-center gap-1.5"
-              >
-                <LogIn className="w-3.5 h-3.5" />
+                <PlayerAvatar
+                  name={displayName}
+                  avatarUrl={user.avatar_url}
+                  size={34}
+                />
+                <span>{firstName}</span>
+              </button>
+            ) : !loading ? (
+              <Link to="/login" className="btn primary">
+                <LogIn
+                  size={18}
+                  strokeWidth={1.85}
+                  className="i"
+                  aria-hidden="true"
+                />
                 <span>Войти</span>
               </Link>
-            </div>
-          ) : null}
+            ) : null}
+
+            <button
+              type="button"
+              className="ib"
+              aria-label="Навигация"
+              title="Навигация"
+              onClick={() => setActiveModal("nav")}
+            >
+              <Menu
+                size={20}
+                strokeWidth={1.85}
+                className="i"
+                aria-hidden="true"
+              />
+            </button>
+          </div>
         </div>
-      </div>
-    </header>
+      </header>
+
+      <ModalSheet
+        open={activeModal !== null}
+        onClose={() => setActiveModal(null)}
+        title={activeModal === "city" ? "Город" : "Меню"}
+      >
+        {activeModal === "city" ? (
+          cityOptions.map((city) => (
+            <button
+              key={city}
+              type="button"
+              className={`btn ${selectedCity === city ? "active" : "secondary"}`}
+              onClick={() => {
+                setSelectedCity(city);
+                setActiveModal(null);
+              }}
+            >
+              <MapPin
+                size={18}
+                strokeWidth={1.85}
+                className="i"
+                aria-hidden="true"
+              />
+              <span>{city}</span>
+            </button>
+          ))
+        ) : activeModal === "nav" ? (
+          <>
+            <button
+              type="button"
+              className={`btn ${location.pathname === "/" ? "active" : "secondary"}`}
+              onClick={() => goTo("/")}
+            >
+              <span>Афиша</span>
+            </button>
+            <button
+              type="button"
+              className={`btn ${location.pathname.startsWith("/clubs") ? "active" : "secondary"}`}
+              onClick={() => goTo("/clubs")}
+            >
+              <span>Каталог клубов</span>
+            </button>
+            {user ? (
+              <button
+                type="button"
+                className={`btn ${location.pathname.startsWith("/cabinet") ? "active" : "secondary"}`}
+                onClick={() => goTo("/cabinet")}
+              >
+                <span>Личный кабинет</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="btn primary"
+                onClick={() => goTo("/login")}
+              >
+                <LogIn
+                  size={18}
+                  strokeWidth={1.85}
+                  className="i"
+                  aria-hidden="true"
+                />
+                <span>Войти</span>
+              </button>
+            )}
+            <button
+              type="button"
+              className="btn secondary"
+              onClick={() => setActiveModal("city")}
+            >
+              <MapPin
+                size={18}
+                strokeWidth={1.85}
+                className="i"
+                aria-hidden="true"
+              />
+              <span>{selectedCity}</span>
+            </button>
+          </>
+        ) : null}
+      </ModalSheet>
+    </>
   );
 }

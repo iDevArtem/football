@@ -1,7 +1,7 @@
 // frontend/src/pages/VerifyEmailPage.tsx
 import { useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { AlertCircle, CheckCircle2, Loader2 } from "lucide-react";
+import { CheckCircle2, Loader2 } from "lucide-react";
 import { apiRequest, getToken } from "../api/client";
 import { useAuth } from "../hooks/useAuth";
 
@@ -58,7 +58,9 @@ export function VerifyEmailPage() {
       .catch((err: any) => {
         if (!cancelled) {
           setStatus("error");
-          setErrorMsg(err?.message || "Ссылка подтверждения недействительна или устарела");
+          setErrorMsg(
+            err?.message || "Ссылка подтверждения недействительна или устарела"
+          );
         }
       });
 
@@ -68,66 +70,68 @@ export function VerifyEmailPage() {
   }, [token, refreshUser]);
 
   return (
-    <div className="max-w-md mx-auto px-4 py-12">
-      <div className="bg-slate-900 border border-slate-800 rounded-3xl p-6 sm:p-8 text-center shadow-2xl space-y-5">
-        {status === "loading" && (
-          <>
-            <div className="w-12 h-12 rounded-2xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 flex items-center justify-center mx-auto">
-              <Loader2 className="w-6 h-6 animate-spin" />
-            </div>
-            <h2 className="text-lg font-bold text-white">Подтверждаем email...</h2>
-            <p className="text-xs text-slate-400">
-              Проверяем ссылку подтверждения, пожалуйста подождите.
-            </p>
-          </>
-        )}
+    <div className="auth">
+      <section className="panel stack">
+        <span className="eyebrow">Футбол 5×5</span>
 
-        {status === "success" && (
+        {status === "loading" ? (
           <>
-            <div className="w-12 h-12 rounded-2xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 flex items-center justify-center mx-auto">
-              <CheckCircle2 className="w-6 h-6" />
-            </div>
-            <div className="space-y-1.5">
-              <h2 className="text-lg font-bold text-white">Email подтверждён!</h2>
-              <p className="text-xs text-slate-400 leading-relaxed">
-                Ваш адрес электронной почты успешно подтверждён. Теперь вы можете создавать клубы и управлять профилем.
+            <h1>Проверьте почту</h1>
+            <div className="callout stack">
+              <span className="blue">
+                <Loader2
+                  size={28}
+                  strokeWidth={1.85}
+                  className="i"
+                  aria-hidden="true"
+                />
+              </span>
+              <b>Подтверждаем email...</b>
+              <p className="muted">
+                Проверяем ссылку подтверждения, пожалуйста подождите.
               </p>
             </div>
-            <Link
-              to={user ? "/cabinet" : "/login"}
-              className="inline-flex w-full justify-center py-3 px-4 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-white font-bold text-xs shadow-lg shadow-emerald-500/20 transition"
-            >
+          </>
+        ) : null}
+
+        {status === "success" ? (
+          <>
+            <h1>Email подтверждён</h1>
+            <div className="callout stack">
+              <span className="green">
+                <CheckCircle2
+                  size={28}
+                  strokeWidth={1.85}
+                  className="i"
+                  aria-hidden="true"
+                />
+              </span>
+              <p>
+                Ваш адрес электронной почты успешно подтверждён. Теперь вы
+                можете создавать клубы и управлять профилем.
+              </p>
+            </div>
+            <Link to={user ? "/cabinet" : "/login"} className="btn primary">
               {user ? "Перейти в кабинет" : "Войти в аккаунт"}
             </Link>
           </>
-        )}
+        ) : null}
 
-        {status === "error" && (
+        {status === "error" ? (
           <>
-            <div className="w-12 h-12 rounded-2xl bg-red-500/10 border border-red-500/20 text-red-400 flex items-center justify-center mx-auto">
-              <AlertCircle className="w-6 h-6" />
-            </div>
-            <div className="space-y-1.5">
-              <h2 className="text-lg font-bold text-white">Не удалось подтвердить email</h2>
-              <p className="text-xs text-red-400 leading-relaxed">{errorMsg}</p>
-            </div>
-            <div className="flex flex-col gap-2">
-              <Link
-                to="/cabinet"
-                className="inline-flex w-full justify-center py-2.5 px-4 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-semibold text-xs transition"
-              >
-                Перейти в кабинет
-              </Link>
-              <Link
-                to="/login"
-                className="text-xs text-emerald-400 hover:text-emerald-300 font-medium"
-              >
-                На страницу входа
-              </Link>
-            </div>
+            <h1>Ошибка проверки</h1>
+            <p role="alert" className="red">
+              {errorMsg}
+            </p>
+            <Link to="/cabinet" className="btn secondary">
+              Перейти в кабинет
+            </Link>
+            <Link to="/login" className="btn ghost">
+              Вернуться ко входу
+            </Link>
           </>
-        )}
-      </div>
+        ) : null}
+      </section>
     </div>
   );
 }

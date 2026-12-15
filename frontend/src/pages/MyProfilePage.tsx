@@ -1,104 +1,211 @@
-// frontend/src/pages/MyProfilePage.tsx
-import React, { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import {
-  AlertCircle,
-  Award,
-  Bell,
   Check,
-  CheckCircle2,
+  ClipboardList,
   Copy,
   ExternalLink,
-  Link2,
+  Footprints,
+  Globe,
+  KeyRound,
+  LogOut,
   Mail,
-  MessageCircle,
+  MapPin,
+  Pencil,
+  Plus,
   RefreshCw,
-  Save,
-  Shield,
-  Unlink,
-  UserCheck,
+  Search,
+  Send,
+  Trash2,
 } from "lucide-react";
-import { apiRequest } from "../api/client";
-import { POSITION_LABELS } from "../components/PositionBadges";
+import { ApiError, apiRequest } from "../api/client";
+import { CoachCard } from "../components/CoachCard";
+import { PlayerShieldCard } from "../components/PlayerShieldCard";
+import { TacticalPitchSvg } from "../components/TacticalPitchSvg";
+import { PlayerRatingTeaser } from "../components/teasers/PlayerRatingTeaser";
+import {
+  Badge,
+  FOOT_LABELS,
+  POSITION_LABELS,
+  PositionBadge,
+  RoleBadge,
+} from "../components/ui/Badges";
+import { ClubCrest } from "../components/ui/ClubCrest";
+import { ImageUploadField } from "../components/ui/ImageUploadField";
+import { ModalSheet } from "../components/ui/ModalSheet";
+import { PlayerAvatar } from "../components/ui/PlayerAvatar";
+import { useToast } from "../components/ui/ToastContext";
 import { useAppConfig } from "../hooks/useAppConfig";
 import { useAuth } from "../hooks/useAuth";
 import { useTelegram } from "../hooks/useTelegram";
-import type { PositionCode, PreferredFoot, User } from "../types/domain";
+import type {
+  ClubSummary,
+  PositionCode,
+  PreferredFoot,
+  User,
+} from "../types/domain";
+import { copyToClipboard } from "../utils/clipboard";
+
+type ProfileTab = "player" | "coach" | "account" | "personal" | "rating";
+type EditModalMode = "edit" | "position" | null;
+type UnlinkProvider = "telegram" | "google" | null;
+
+const PROFILE_TABS: ReadonlyArray<{ key: ProfileTab; label: string }> = [
+  { key: "player", label: "Игрок" },
+  { key: "coach", label: "Тренер" },
+  { key: "account", label: "Доступ и уведомления" },
+  { key: "personal", label: "Реквизиты и поле" },
+  { key: "rating", label: "Рейтинг · Этап 2" },
+];
+
+function isProfileTab(value: string | null): value is ProfileTab {
+  return (
+    value === "player" ||
+    value === "coach" ||
+    value === "account" ||
+    value === "personal" ||
+    value === "rating"
+  );
+}
 
 const ALL_POSITIONS: PositionCode[] = ["GK", "DEF", "MID", "FWD"];
 
-const FOOT_OPTIONS: { value: PreferredFoot | ""; label: string }[] = [
-  { value: "", label: "Не указана" },
-  { value: "right", label: "Правая" },
-  { value: "left", label: "Левая" },
-  { value: "both", label: "Обе" },
-];
+const FOOT_OPTIONS: ReadonlyArray<{ value: PreferredFoot | ""; label: string }> =
+  [
+    { value: "", label: "Не указана" },
+    { value: "right", label: "Правая" },
+    { value: "left", label: "Левая" },
+    { value: "both", label: "Обе" },
+  ];
+
+function formatCardInput(raw: string): string {
+  const digits = raw.replace(/\D/g, "").slice(0, 19);
+  return (digits.match(/.{1,4}/g) || []).join(" ");
+}
+
+function getErrorMessage(err: unknown, fallback: string): string {
+  if (err instanceof Error && err.message) {
+    return err.message;
+  }
+  return fallback;
+}
 
 export function MyProfilePage() {
-  const { user, refreshUser } = useAuth();
-  const { bot_username, google_client_id, providers: appProviders, loaded: configLoaded } =
-    useAppConfig();
-  const { hapticNotification } = useTelegram();
+  const { user, refreshUser, logout } = useAuth();
+  const {
+    bot_username,
+    google_client_id,
+    providers: appProviders,
+    loaded: configLoaded,
+  } = useAppConfig();
+  const { isTma, hapticNotification } = useTelegram();
+  const { toast } = useToast();
+  const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
 
-  // Section 1: Player & Coach profile form state
-  const [profileLoaded, setProfileLoaded] = useState(false);
-  const [displayName, setDisplayName] = useState(user?.display_name || "");
-  const [city, setCity] = useState(user?.city || "");
-  const [bio, setBio] = useState(user?.bio || "");
-  const [primaryPosition, setPrimaryPosition] = useState<PositionCode | "">(
-    user?.player_profile?.primary_position || ""
+  const tabParam = searchParams.get("tab");
+  const [activeTab, setActiveTab] = useState<ProfileTab>(() =>
+    isProfileTab(tabParam) ? tabParam : "player"
   );
-  const [secondaryPositions, setSecondaryPositions] = useState<PositionCode[]>(
-    user?.player_profile?.secondary_positions || []
-  );
-  const [preferredFoot, setPreferredFoot] = useState<PreferredFoot | "">(
-    user?.player_profile?.preferred_foot || ""
-  );
-  const [coachSpecialization, setCoachSpecialization] = useState(
-    user?.coach_profile?.specialization || ""
-  );
-  const [coachExperienceYears, setCoachExperienceYears] = useState(
-    user?.coach_profile?.experience_years !== null &&
-      user?.coach_profile?.experience_years !== undefined
-      ? String(user.coach_profile.experience_years)
-      : ""
-  );
-  const [coachBio, setCoachBio] = useState(user?.coach_profile?.bio || "");
-  const [notifyDmGames, setNotifyDmGames] = useState(user?.notify_dm_games ?? true);
 
-  const [savingProfile, setSavingProfile] = useState(false);
-  const [profileError, setProfileError] = useState<string | null>(null);
-  const [profileSuccess, setProfileSuccess] = useState<string | null>(null);
+  useEffect(() => {
+    setActiveTab(isProfileTab(tabParam) ? tabParam : "player");
+  }, [tabParam]);
 
-  // Section 2: Account linking state
+  const handleSelectTab = (nextTab: ProfileTab) => {
+    setActiveTab(nextTab);
+    if (searchParams.has("tab")) {
+      const nextParams = new URLSearchParams(searchParams);
+      if (nextTab === "player") {
+        nextParams.delete("tab");
+      } else {
+        nextParams.set("tab", nextTab);
+      }
+      setSearchParams(nextParams, { replace: true });
+    }
+  };
+  const [myProfile, setMyProfile] = useState<User | null>(user);
+  const [clubs, setClubs] = useState<ClubSummary[]>([]);
+
+  // Player Edit Modal state
+  const [editModalMode, setEditModalMode] = useState<EditModalMode>(null);
+  const [editDisplayName, setEditDisplayName] = useState("");
+  const [editCity, setEditCity] = useState("");
+  const [editBio, setEditBio] = useState("");
+  const [editAvatarUrl, setEditAvatarUrl] = useState("");
+  const [editPrimaryPosition, setEditPrimaryPosition] = useState<
+    PositionCode | ""
+  >("");
+  const [editSecondaryPositions, setEditSecondaryPositions] = useState<
+    PositionCode[]
+  >([]);
+  const [editPreferredFoot, setEditPreferredFoot] = useState<
+    PreferredFoot | ""
+  >("");
+  const [editError, setEditError] = useState<string | null>(null);
+  const [savingEdit, setSavingEdit] = useState(false);
+
+  // Coach Tab state
+  const [coachSpecialization, setCoachSpecialization] = useState("");
+  const [coachExperienceYears, setCoachExperienceYears] = useState("");
+  const [coachBio, setCoachBio] = useState("");
+  const [coachError, setCoachError] = useState<string | null>(null);
+  const [savingCoach, setSavingCoach] = useState(false);
+  const [removeCoachModalOpen, setRemoveCoachModalOpen] = useState(false);
+
+  // Account & Notifications Tab state
+  const [notifyDmGames, setNotifyDmGames] = useState(
+    user?.notify_dm_games ?? true
+  );
+  const [savingNotify, setSavingNotify] = useState(false);
   const [linkError, setLinkError] = useState<string | null>(null);
-  const [linkNotice, setLinkNotice] = useState<string | null>(null);
+  const [providerBusy, setProviderBusy] = useState(false);
+  const [resendBusy, setResendBusy] = useState(false);
+  const [checkingRefresh, setCheckingRefresh] = useState(false);
 
-  // Telegram linking
+  // Telegram link modal
+  const [tgLinkModalOpen, setTgLinkModalOpen] = useState(false);
   const [tgBusy, setTgBusy] = useState(false);
   const [tgDeepLink, setTgDeepLink] = useState<string | null>(null);
   const [tgCopied, setTgCopied] = useState(false);
-  const [checkingRefresh, setCheckingRefresh] = useState(false);
+  const [tgModalError, setTgModalError] = useState<string | null>(null);
+  const tgWidgetRef = useRef<HTMLDivElement>(null);
 
-  // Email linking / verification
-  const [linkEmailValue, setLinkEmailValue] = useState(user?.email || "");
+  // Google link modal
+  const [googleLinkModalOpen, setGoogleLinkModalOpen] = useState(false);
+  const [googleBusy, setGoogleBusy] = useState(false);
+  const [googleModalError, setGoogleModalError] = useState<string | null>(null);
+  const googleLinkBtnRef = useRef<HTMLDivElement>(null);
+
+  // Email link modal
+  const [emailLinkModalOpen, setEmailLinkModalOpen] = useState(false);
+  const [linkEmailValue, setLinkEmailValue] = useState("");
   const [linkPasswordValue, setLinkPasswordValue] = useState("");
   const [emailBusy, setEmailBusy] = useState(false);
-  const [resendBusy, setResendBusy] = useState(false);
+  const [emailModalError, setEmailModalError] = useState<string | null>(null);
 
-  // Google linking
-  const googleLinkBtnRef = useRef<HTMLDivElement>(null);
-  const [googleBusy, setGoogleBusy] = useState(false);
+  // Confirm modals for Account tab
+  const [unlinkProviderTarget, setUnlinkProviderTarget] =
+    useState<UnlinkProvider>(null);
+  const [passwordResetModalOpen, setPasswordResetModalOpen] = useState(false);
+  const [passwordResetBusy, setPasswordResetBusy] = useState(false);
+  const [logoutModalOpen, setLogoutModalOpen] = useState(false);
 
-  const applyProfileToForm = (data: User) => {
-    setDisplayName(data.display_name || "");
-    setCity(data.city || "");
-    setBio(data.bio || "");
-    const primary = data.player_profile?.primary_position || "";
-    setPrimaryPosition(primary);
-    setSecondaryPositions(
-      (data.player_profile?.secondary_positions || []).filter((p) => p !== primary).slice(0, 3)
-    );
-    setPreferredFoot(data.player_profile?.preferred_foot || "");
+  // Personal (Payment & Home Field) Tab state
+  const [paymentCard, setPaymentCard] = useState("");
+  const [paymentRecipient, setPaymentRecipient] = useState("");
+  const [paymentError, setPaymentError] = useState<string | null>(null);
+  const [savingPayment, setSavingPayment] = useState(false);
+
+  const [locTitle, setLocTitle] = useState("");
+  const [locAddress, setLocAddress] = useState("");
+  const [locLat, setLocLat] = useState("");
+  const [locLng, setLocLng] = useState("");
+  const [locationError, setLocationError] = useState<string | null>(null);
+  const [savingLocation, setSavingLocation] = useState(false);
+
+  const applyProfileToForms = (data: User) => {
+    setMyProfile(data);
     setCoachSpecialization(data.coach_profile?.specialization || "");
     setCoachExperienceYears(
       data.coach_profile?.experience_years !== null &&
@@ -108,6 +215,24 @@ export function MyProfilePage() {
     );
     setCoachBio(data.coach_profile?.bio || "");
     setNotifyDmGames(Boolean(data.notify_dm_games));
+    setPaymentCard(
+      data.default_payment_details?.card_number
+        ? formatCardInput(data.default_payment_details.card_number)
+        : ""
+    );
+    setPaymentRecipient(data.default_payment_details?.recipient || "");
+    setLocTitle(data.default_location?.title || "");
+    setLocAddress(data.default_location?.address || "");
+    setLocLat(
+      data.default_location?.latitude != null
+        ? String(data.default_location.latitude)
+        : ""
+    );
+    setLocLng(
+      data.default_location?.longitude != null
+        ? String(data.default_location.longitude)
+        : ""
+    );
     if (data.email && !linkEmailValue) {
       setLinkEmailValue(data.email);
     }
@@ -115,45 +240,54 @@ export function MyProfilePage() {
 
   useEffect(() => {
     let cancelled = false;
-    apiRequest<User>("/users/me/profile")
-      .then((data) => {
-        if (!cancelled) {
-          applyProfileToForm(data);
-          setProfileLoaded(true);
-        }
-      })
-      .catch(() => {
-        if (!cancelled && user) {
-          applyProfileToForm(user);
-          setProfileLoaded(true);
-        }
-      });
+    Promise.allSettled([
+      apiRequest<User>("/users/me/profile"),
+      apiRequest<ClubSummary[]>("/clubs/my"),
+    ]).then(([profileRes, clubsRes]) => {
+      if (cancelled) return;
+      if (profileRes.status === "fulfilled") {
+        applyProfileToForms(profileRes.value);
+      } else if (user) {
+        applyProfileToForms(user);
+      }
+      if (clubsRes.status === "fulfilled" && Array.isArray(clubsRes.value)) {
+        setClubs(clubsRes.value);
+      }
+    });
+
     return () => {
       cancelled = true;
     };
   }, []);
 
   useEffect(() => {
-    if (user?.providers.telegram && tgDeepLink) {
-      setTgDeepLink(null);
-      setLinkNotice("Telegram успешно подключён!");
-    }
-  }, [user?.providers.telegram, tgDeepLink]);
+    if (!user) return;
+    setMyProfile((prev) => (prev ? { ...prev, ...user } : user));
+    setNotifyDmGames(Boolean(user.notify_dm_games));
+  }, [user]);
 
   useEffect(() => {
-    if (user?.email && !user.providers.email && !linkEmailValue) {
-      setLinkEmailValue(user.email);
+    if (user?.providers.telegram && tgLinkModalOpen) {
+      setTgLinkModalOpen(false);
+      setTgDeepLink(null);
+      setTgModalError(null);
+      hapticNotification("success");
+      toast("Telegram успешно подключён");
     }
-  }, [user?.email, user?.providers.email, linkEmailValue]);
+  }, [user?.providers.telegram, tgLinkModalOpen, hapticNotification, toast]);
 
-  const showGoogleLink =
+  const cleanBotUsername = bot_username.trim().replace(/^@+/, "");
+  const canLinkGoogle =
     Boolean(user && !user.providers.google) &&
     configLoaded &&
     appProviders.google &&
     Boolean(google_client_id.trim());
 
+  // Google GSI setup inside Google Link Modal
   useEffect(() => {
-    if (!showGoogleLink || !googleLinkBtnRef.current) return;
+    if (!googleLinkModalOpen || !canLinkGoogle || !googleLinkBtnRef.current) {
+      return;
+    }
     let cancelled = false;
 
     const renderButton = () => {
@@ -165,12 +299,12 @@ export function MyProfilePage() {
         client_id: google_client_id,
         callback: async (response: { credential?: string }) => {
           if (!response?.credential) {
-            setLinkError("Google не вернул токен авторизации");
+            setGoogleModalError("Google не вернул токен авторизации");
             return;
           }
           setGoogleBusy(true);
+          setGoogleModalError(null);
           setLinkError(null);
-          setLinkNotice(null);
           try {
             await apiRequest("/auth/link/google", {
               method: "POST",
@@ -178,10 +312,13 @@ export function MyProfilePage() {
             });
             await refreshUser();
             hapticNotification("success");
-            setLinkNotice("Аккаунт Google успешно привязан");
-          } catch (err: any) {
+            setGoogleLinkModalOpen(false);
+            toast("Аккаунт Google успешно привязан");
+          } catch (err: unknown) {
             hapticNotification("error");
-            setLinkError(err?.message || "Не удалось привязать Google");
+            setGoogleModalError(
+              getErrorMessage(err, "Не удалось привязать Google")
+            );
           } finally {
             setGoogleBusy(false);
           }
@@ -190,11 +327,11 @@ export function MyProfilePage() {
 
       gsi.renderButton(googleLinkBtnRef.current, {
         theme: "filled_black",
-        size: "medium",
+        size: "large",
         shape: "pill",
         text: "continue_with",
         locale: "ru",
-        width: 260,
+        width: 280,
       });
     };
 
@@ -205,7 +342,9 @@ export function MyProfilePage() {
       };
     }
 
-    const existingScript = document.getElementById("google-gsi-script") as HTMLScriptElement | null;
+    const existingScript = document.getElementById(
+      "google-gsi-script"
+    ) as HTMLScriptElement | null;
     if (existingScript) {
       existingScript.addEventListener("load", renderButton);
       return () => {
@@ -226,20 +365,140 @@ export function MyProfilePage() {
       cancelled = true;
       script.removeEventListener("load", renderButton);
     };
-  }, [showGoogleLink, google_client_id, refreshUser, hapticNotification]);
+  }, [
+    googleLinkModalOpen,
+    canLinkGoogle,
+    google_client_id,
+    refreshUser,
+    hapticNotification,
+    toast,
+  ]);
+
+  // Telegram Login Widget fallback inside Telegram Link Modal
+  useEffect(() => {
+    if (
+      !tgLinkModalOpen ||
+      !cleanBotUsername ||
+      isTma ||
+      !tgWidgetRef.current
+    ) {
+      return;
+    }
+
+    const container = tgWidgetRef.current;
+    container.innerHTML = "";
+
+    const callbackName = "__onTelegramLinkWidgetAuth";
+    (window as any)[callbackName] = async (authData: Record<string, unknown>) => {
+      setTgBusy(true);
+      setTgModalError(null);
+      try {
+        await apiRequest("/auth/link/telegram-widget", {
+          method: "POST",
+          body: JSON.stringify(authData),
+        });
+        await refreshUser();
+        hapticNotification("success");
+        setTgLinkModalOpen(false);
+        setTgDeepLink(null);
+        toast("Telegram успешно подключён");
+      } catch (err: unknown) {
+        hapticNotification("error");
+        setTgModalError(
+          getErrorMessage(err, "Не удалось подключить Telegram через виджет")
+        );
+      } finally {
+        setTgBusy(false);
+      }
+    };
+
+    const script = document.createElement("script");
+    script.src = "https://telegram.org/js/telegram-widget.js?22";
+    script.async = true;
+    script.setAttribute("data-telegram-login", cleanBotUsername);
+    script.setAttribute("data-size", "medium");
+    script.setAttribute("data-request-access", "write");
+    script.setAttribute("data-onauth", `${callbackName}(user)`);
+    container.appendChild(script);
+
+    return () => {
+      container.innerHTML = "";
+      delete (window as any)[callbackName];
+    };
+  }, [
+    tgLinkModalOpen,
+    cleanBotUsername,
+    isTma,
+    refreshUser,
+    hapticNotification,
+    toast,
+  ]);
 
   if (!user) return null;
 
-  const handleSelectPrimary = (pos: PositionCode | "") => {
-    setPrimaryPosition(pos);
+  const profile = myProfile ?? user;
+  const displayName =
+    profile.display_name ||
+    [profile.first_name, profile.last_name].filter(Boolean).join(" ") ||
+    "Игрок";
+  const primaryPosition = profile.player_profile?.primary_position || null;
+  const secondaryPositions = (
+    profile.player_profile?.secondary_positions || []
+  ).filter((pos) => pos !== primaryPosition);
+  const foot = profile.player_profile?.preferred_foot || null;
+
+  const activeClubs = clubs.filter(
+    (c) => (c.my_status ?? c.status) === "active"
+  );
+  const primaryClub = activeClubs[0] ?? null;
+  const primaryClubRoles = primaryClub
+    ? primaryClub.my_roles?.length
+      ? primaryClub.my_roles
+      : primaryClub.roles
+    : null;
+
+  const linkedMethodsCount = [
+    user.providers.email,
+    user.providers.google,
+    user.providers.telegram,
+  ].filter(Boolean).length;
+  const isSoleLoginMethod = linkedMethodsCount <= 1;
+
+  const hasSavedCoach = Boolean(
+    profile.coach_profile?.specialization ||
+      (profile.coach_profile?.experience_years !== null &&
+        profile.coach_profile?.experience_years !== undefined) ||
+      profile.coach_profile?.bio
+  );
+
+  // Handlers: Player edit modal
+  const openProfileModal = (mode: Exclude<EditModalMode, null>) => {
+    const curPrimary = profile.player_profile?.primary_position || "";
+    setEditDisplayName(profile.display_name || displayName);
+    setEditCity(profile.city || "");
+    setEditBio(profile.bio || "");
+    setEditAvatarUrl(profile.avatar_url || "");
+    setEditPrimaryPosition(curPrimary);
+    setEditSecondaryPositions(
+      (profile.player_profile?.secondary_positions || [])
+        .filter((p) => p !== curPrimary)
+        .slice(0, 3)
+    );
+    setEditPreferredFoot(profile.player_profile?.preferred_foot || "");
+    setEditError(null);
+    setEditModalMode(mode);
+  };
+
+  const handleSelectEditPrimary = (pos: PositionCode | "") => {
+    setEditPrimaryPosition(pos);
     if (pos) {
-      setSecondaryPositions((prev) => prev.filter((item) => item !== pos));
+      setEditSecondaryPositions((prev) => prev.filter((item) => item !== pos));
     }
   };
 
-  const handleToggleSecondary = (pos: PositionCode) => {
-    if (pos === primaryPosition) return;
-    setSecondaryPositions((prev) => {
+  const handleToggleEditSecondary = (pos: PositionCode) => {
+    if (pos === editPrimaryPosition) return;
+    setEditSecondaryPositions((prev) => {
       if (prev.includes(pos)) {
         return prev.filter((item) => item !== pos);
       }
@@ -250,83 +509,156 @@ export function MyProfilePage() {
     });
   };
 
-  const handleSaveProfile = async (e: React.FormEvent) => {
+  const handleSaveProfileModal = async (e: FormEvent) => {
     e.preventDefault();
-    setProfileError(null);
-    setProfileSuccess(null);
+    setEditError(null);
 
-    const trimmedName = displayName.trim();
-    if (!trimmedName) {
-      setProfileError("Укажите отображаемое имя");
+    if (editModalMode === "edit" && !editDisplayName.trim()) {
+      setEditError("Введите имя игрока");
+      toast("Введите имя игрока");
       return;
     }
 
-    let parsedExp: number | null = null;
-    if (coachExperienceYears.trim() !== "") {
-      const n = Number(coachExperienceYears);
-      if (!Number.isInteger(n) || n < 0 || n > 80) {
-        setProfileError("Опыт тренера должен быть целым числом от 0 до 80 лет");
-        return;
-      }
-      parsedExp = n;
+    if (editModalMode === "position" && !editPrimaryPosition) {
+      setEditError("Выберите основную позицию");
+      toast("Выберите основную позицию");
+      return;
     }
 
-    setSavingProfile(true);
+    const payload: Record<string, unknown> = {
+      player_profile: {
+        primary_position: editPrimaryPosition || null,
+        secondary_positions: editSecondaryPositions
+          .filter((p) => p !== editPrimaryPosition)
+          .slice(0, 3),
+        preferred_foot: editPreferredFoot || null,
+      },
+    };
+
+    if (editModalMode === "edit") {
+      payload.display_name = editDisplayName.trim();
+      payload.city = editCity.trim() || null;
+      payload.bio = editBio.trim() || null;
+      payload.avatar_url = editAvatarUrl.trim() || null;
+    }
+
+    setSavingEdit(true);
+    try {
+      const updated = await apiRequest<User>("/users/me/profile", {
+        method: "PATCH",
+        body: JSON.stringify(payload),
+      });
+      applyProfileToForms(updated);
+      await refreshUser();
+      hapticNotification("success");
+      setEditModalMode(null);
+      toast("Профиль сохранён");
+    } catch (err: unknown) {
+      hapticNotification("error");
+      const msg = getErrorMessage(err, "Не удалось сохранить профиль");
+      setEditError(msg);
+      toast(msg);
+    } finally {
+      setSavingEdit(false);
+    }
+  };
+
+  // Handlers: Coach tab
+  const parsedCoachYearsLive = (() => {
+    const trimmed = coachExperienceYears.trim();
+    if (!trimmed) return null;
+    const n = Number(trimmed);
+    if (!Number.isInteger(n) || n < 0 || n > 80) return null;
+    return n;
+  })();
+
+  const handleSaveCoach = async (e: FormEvent) => {
+    e.preventDefault();
+    setCoachError(null);
+
+    const spec = coachSpecialization.trim();
+    if (!spec) {
+      setCoachError("Укажите специализацию тренера");
+      return;
+    }
+
+    const yearsRaw = coachExperienceYears.trim();
+    const parsedExp = Number(yearsRaw);
+    if (!yearsRaw || !Number.isInteger(parsedExp) || parsedExp < 0 || parsedExp > 80) {
+      setCoachError("Стаж должен быть целым числом от 0 до 80 лет");
+      return;
+    }
+
+    setSavingCoach(true);
     try {
       const updated = await apiRequest<User>("/users/me/profile", {
         method: "PATCH",
         body: JSON.stringify({
-          display_name: trimmedName,
-          city: city.trim() || null,
-          bio: bio.trim() || null,
-          player_profile: {
-            primary_position: primaryPosition || null,
-            secondary_positions: secondaryPositions.filter((p) => p !== primaryPosition).slice(0, 3),
-            preferred_foot: preferredFoot || null,
-          },
           coach_profile: {
-            specialization: coachSpecialization.trim() || null,
+            specialization: spec,
             experience_years: parsedExp,
             bio: coachBio.trim() || null,
           },
-          notify_dm_games: notifyDmGames,
         }),
       });
-      applyProfileToForm(updated);
+      applyProfileToForms(updated);
       await refreshUser();
       hapticNotification("success");
-      setProfileSuccess("Профиль успешно сохранён");
-    } catch (err: any) {
+      toast("Данные тренера сохранены");
+    } catch (err: unknown) {
       hapticNotification("error");
-      setProfileError(err?.message || "Не удалось сохранить профиль");
+      const msg = getErrorMessage(err, "Не удалось сохранить данные тренера");
+      setCoachError(msg);
+      toast(msg);
     } finally {
-      setSavingProfile(false);
+      setSavingCoach(false);
     }
   };
 
-  const linkedMethodsCount = [
-    user.providers.email,
-    user.providers.google,
-    user.providers.telegram,
-  ].filter(Boolean).length;
-  const isSoleLoginMethod = linkedMethodsCount <= 1;
+  const handleRemoveCoach = async () => {
+    setSavingCoach(true);
+    setCoachError(null);
+    try {
+      const updated = await apiRequest<User>("/users/me/profile", {
+        method: "PATCH",
+        body: JSON.stringify({
+          coach_profile: {
+            specialization: null,
+            experience_years: null,
+            bio: null,
+          },
+        }),
+      });
+      applyProfileToForms(updated);
+      await refreshUser();
+      hapticNotification("success");
+      setRemoveCoachModalOpen(false);
+      toast("Блок тренера удалён");
+    } catch (err: unknown) {
+      hapticNotification("error");
+      toast(getErrorMessage(err, "Не удалось удалить блок тренера"));
+    } finally {
+      setSavingCoach(false);
+    }
+  };
 
-  const handleStartTelegramLink = async () => {
-    setTgBusy(true);
-    setLinkError(null);
-    setLinkNotice(null);
+  // Handlers: Account & Notifications tab
+  const openTelegramLinkModal = async () => {
+    setTgLinkModalOpen(true);
+    setTgDeepLink(null);
+    setTgModalError(null);
     setTgCopied(false);
+    setTgBusy(true);
     try {
       const res = await apiRequest<{ deep_link: string; expires_in: number }>(
         "/auth/link/telegram-token",
         { method: "POST" }
       );
       setTgDeepLink(res.deep_link);
-      window.open(res.deep_link, "_blank", "noopener,noreferrer");
-      hapticNotification("success");
-    } catch (err: any) {
-      hapticNotification("error");
-      setLinkError(err?.message || "Не удалось создать ссылку для подключения Telegram");
+    } catch (err: unknown) {
+      setTgModalError(
+        getErrorMessage(err, "Не удалось создать ссылку для подключения Telegram")
+      );
     } finally {
       setTgBusy(false);
     }
@@ -334,17 +666,19 @@ export function MyProfilePage() {
 
   const handleCopyDeepLink = async () => {
     if (!tgDeepLink) return;
-    try {
-      await navigator.clipboard.writeText(tgDeepLink);
+    const ok = await copyToClipboard(tgDeepLink);
+    if (ok) {
       setTgCopied(true);
-      setTimeout(() => setTgCopied(false), 2000);
-    } catch {
-      setLinkError("Не удалось скопировать ссылку. Скопируйте её вручную.");
+      toast("Ссылка скопирована");
+      window.setTimeout(() => setTgCopied(false), 2000);
+    } else {
+      setTgModalError("Не удалось скопировать ссылку. Скопируйте её вручную.");
     }
   };
 
   const handleRefreshLinkStatus = async () => {
     setCheckingRefresh(true);
+    setTgModalError(null);
     setLinkError(null);
     try {
       await refreshUser();
@@ -353,56 +687,16 @@ export function MyProfilePage() {
     }
   };
 
-  const handleUnlinkProvider = async (provider: "telegram" | "google") => {
-    if (isSoleLoginMethod) return;
-    setLinkError(null);
-    setLinkNotice(null);
-    if (provider === "telegram") setTgBusy(true);
-    if (provider === "google") setGoogleBusy(true);
-    try {
-      await apiRequest(`/auth/link/${provider}`, { method: "DELETE" });
-      await refreshUser();
-      hapticNotification("success");
-      setLinkNotice(
-        provider === "telegram" ? "Telegram отвязан от аккаунта" : "Google отвязан от аккаунта"
-      );
-    } catch (err: any) {
-      hapticNotification("error");
-      setLinkError(err?.message || "Не удалось отвязать способ входа");
-    } finally {
-      setTgBusy(false);
-      setGoogleBusy(false);
-    }
-  };
-
-  const handleResendVerification = async () => {
-    setResendBusy(true);
-    setLinkError(null);
-    setLinkNotice(null);
-    try {
-      await apiRequest("/auth/resend-verification", { method: "POST" });
-      hapticNotification("success");
-      setLinkNotice("Письмо для подтверждения отправлено на вашу почту");
-    } catch (err: any) {
-      hapticNotification("error");
-      setLinkError(err?.message || "Не удалось отправить письмо повторно");
-    } finally {
-      setResendBusy(false);
-    }
-  };
-
-  const handleLinkEmail = async (e: React.FormEvent) => {
+  const handleLinkEmailSubmit = async (e: FormEvent) => {
     e.preventDefault();
-    setLinkError(null);
-    setLinkNotice(null);
-
+    setEmailModalError(null);
     const trimmedEmail = linkEmailValue.trim();
     if (!trimmedEmail) {
-      setLinkError("Введите email");
+      setEmailModalError("Введите email");
       return;
     }
     if (linkPasswordValue.length < 8) {
-      setLinkError("Пароль должен содержать минимум 8 символов");
+      setEmailModalError("Пароль должен содержать минимум 8 символов");
       return;
     }
 
@@ -418,183 +712,1115 @@ export function MyProfilePage() {
       setLinkPasswordValue("");
       await refreshUser();
       hapticNotification("success");
-      setLinkNotice("Email и пароль привязаны к аккаунту");
-    } catch (err: any) {
+      setEmailLinkModalOpen(false);
+      toast("Email и пароль привязаны к аккаунту");
+    } catch (err: unknown) {
       hapticNotification("error");
-      setLinkError(err?.message || "Не удалось привязать Email и пароль");
+      setEmailModalError(
+        getErrorMessage(err, "Не удалось привязать Email и пароль")
+      );
     } finally {
       setEmailBusy(false);
     }
   };
 
+  const handleConfirmUnlink = async () => {
+    if (!unlinkProviderTarget || isSoleLoginMethod) return;
+    setProviderBusy(true);
+    setLinkError(null);
+    try {
+      await apiRequest(`/auth/link/${unlinkProviderTarget}`, {
+        method: "DELETE",
+      });
+      await refreshUser();
+      hapticNotification("success");
+      const label = unlinkProviderTarget === "telegram" ? "Telegram" : "Google";
+      setUnlinkProviderTarget(null);
+      toast(`${label} отвязан от аккаунта`);
+    } catch (err: unknown) {
+      hapticNotification("error");
+      const msg = getErrorMessage(err, "Не удалось отвязать способ входа");
+      setLinkError(msg);
+      toast(msg);
+      setUnlinkProviderTarget(null);
+    } finally {
+      setProviderBusy(false);
+    }
+  };
+
+  const handleResendVerification = async () => {
+    setResendBusy(true);
+    setLinkError(null);
+    try {
+      await apiRequest("/auth/resend-verification", { method: "POST" });
+      hapticNotification("success");
+      toast("Письмо для подтверждения отправлено на вашу почту");
+    } catch (err: unknown) {
+      hapticNotification("error");
+      if (err instanceof ApiError && err.status === 429) {
+        const secondsMatch = err.message.match(/(\d+)/);
+        const msg = secondsMatch
+          ? `Подождите ${secondsMatch[1]} сек. перед повторной отправкой`
+          : "Слишком частые запросы. Подождите немного и попробуйте снова";
+        setLinkError(msg);
+        toast(msg);
+      } else {
+        const msg = getErrorMessage(
+          err,
+          "Не удалось отправить письмо повторно"
+        );
+        setLinkError(msg);
+        toast(msg);
+      }
+    } finally {
+      setResendBusy(false);
+    }
+  };
+
+  const handleConfirmPasswordReset = async () => {
+    if (!user.email) {
+      toast("Укажите и привяжите почту");
+      setPasswordResetModalOpen(false);
+      return;
+    }
+    setPasswordResetBusy(true);
+    try {
+      await apiRequest("/auth/forgot-password", {
+        method: "POST",
+        body: JSON.stringify({ email: user.email }),
+      });
+      hapticNotification("success");
+      setPasswordResetModalOpen(false);
+      toast("Письмо со ссылкой для смены пароля отправлено");
+    } catch (err: unknown) {
+      hapticNotification("error");
+      toast(getErrorMessage(err, "Не удалось отправить письмо для смены пароля"));
+    } finally {
+      setPasswordResetBusy(false);
+    }
+  };
+
+  const handleToggleNotify = async () => {
+    const nextValue = !notifyDmGames;
+    setNotifyDmGames(nextValue);
+    setSavingNotify(true);
+    try {
+      const updated = await apiRequest<User>("/users/me/profile", {
+        method: "PATCH",
+        body: JSON.stringify({ notify_dm_games: nextValue }),
+      });
+      applyProfileToForms(updated);
+      await refreshUser();
+      hapticNotification("success");
+      toast(nextValue ? "Уведомления включены" : "Уведомления выключены");
+    } catch (err: unknown) {
+      setNotifyDmGames(!nextValue);
+      hapticNotification("error");
+      toast(getErrorMessage(err, "Не удалось обновить настройки уведомлений"));
+    } finally {
+      setSavingNotify(false);
+    }
+  };
+
+  const handleConfirmLogout = () => {
+    setLogoutModalOpen(false);
+    logout();
+    navigate("/login");
+  };
+
+  // Handlers: Personal (Payment & Home Field) tab
+  const handleSavePayment = async (e: FormEvent) => {
+    e.preventDefault();
+    setPaymentError(null);
+
+    const cleanCard = paymentCard.replace(/[\s-]/g, "");
+    const trimmedRecipient = paymentRecipient.trim();
+
+    if (cleanCard && !/^\d{13,19}$/.test(cleanCard)) {
+      setPaymentError("Введите от 13 до 19 цифр номера карты");
+      return;
+    }
+    if (Boolean(cleanCard) !== Boolean(trimmedRecipient)) {
+      setPaymentError("Укажите и номер карты, и получателя");
+      return;
+    }
+
+    const formattedCard = cleanCard ? formatCardInput(cleanCard) : "";
+    setSavingPayment(true);
+    try {
+      const updated = await apiRequest<User>("/users/me/profile", {
+        method: "PATCH",
+        body: JSON.stringify({
+          default_payment_details: {
+            card_number: formattedCard,
+            recipient: trimmedRecipient,
+          },
+        }),
+      });
+      applyProfileToForms(updated);
+      await refreshUser();
+      hapticNotification("success");
+      toast(formattedCard ? "Реквизиты сохранены" : "Реквизиты удалены");
+    } catch (err: unknown) {
+      hapticNotification("error");
+      const msg = getErrorMessage(err, "Не удалось сохранить реквизиты");
+      setPaymentError(msg);
+      toast(msg);
+    } finally {
+      setSavingPayment(false);
+    }
+  };
+
+  const saveLocationPayload = async (
+    payload: {
+      title: string;
+      address: string;
+      latitude: number;
+      longitude: number;
+    } | null
+  ) => {
+    setSavingLocation(true);
+    try {
+      const updated = await apiRequest<User>("/users/me/profile", {
+        method: "PATCH",
+        body: JSON.stringify({ default_location: payload }),
+      });
+      applyProfileToForms(updated);
+      await refreshUser();
+      hapticNotification("success");
+      toast(payload ? "Локация сохранена" : "Локация удалена");
+    } catch (err: unknown) {
+      hapticNotification("error");
+      const msg = getErrorMessage(err, "Не удалось сохранить локацию");
+      setLocationError(msg);
+      toast(msg);
+    } finally {
+      setSavingLocation(false);
+    }
+  };
+
+  const handleSaveLocation = async (e: FormEvent) => {
+    e.preventDefault();
+    setLocationError(null);
+
+    const title = locTitle.trim();
+    const address = locAddress.trim();
+    const latRaw = locLat.trim();
+    const lngRaw = locLng.trim();
+    const hasAny = Boolean(title || address || latRaw || lngRaw);
+
+    if (!hasAny) {
+      await saveLocationPayload(null);
+      return;
+    }
+
+    if (!latRaw || !lngRaw) {
+      setLocationError(
+        "Укажите широту и долготу поля или очистите все поля локации"
+      );
+      return;
+    }
+
+    const lat = Number(latRaw);
+    const lng = Number(lngRaw);
+    if (
+      !Number.isFinite(lat) ||
+      !Number.isFinite(lng) ||
+      lat < -90 ||
+      lat > 90 ||
+      lng < -180 ||
+      lng > 180
+    ) {
+      setLocationError(
+        "Некорректные координаты поля (широта -90..90, долгота -180..180)"
+      );
+      return;
+    }
+
+    await saveLocationPayload({
+      title,
+      address,
+      latitude: lat,
+      longitude: lng,
+    });
+  };
+
+  const handleClearLocation = async () => {
+    setLocationError(null);
+    await saveLocationPayload(null);
+  };
+
+  const hasAnyLocField = Boolean(
+    locTitle.trim() || locAddress.trim() || locLat.trim() || locLng.trim()
+  );
+
   return (
-    <div className="max-w-3xl mx-auto space-y-6">
-      <div>
-        <h2 className="text-xl font-extrabold text-white">Мой профиль</h2>
-        <p className="text-xs text-slate-400 mt-1">
-          Настройте игровое амплуа, профиль тренера и способы входа в аккаунт.
-        </p>
+    <div className="stack pl-page">
+      <div className="row between wrap">
+        <h1>{activeTab === "rating" ? "Рейтинг игрока" : "Мой профиль"}</h1>
+        {activeTab === "player" ? (
+          <button
+            type="button"
+            className="btn secondary"
+            onClick={() => openProfileModal("edit")}
+          >
+            <Pencil
+              size={17}
+              strokeWidth={1.85}
+              className="i"
+              aria-hidden="true"
+            />
+            Редактировать
+          </button>
+        ) : null}
       </div>
 
-      {/* Section 1: Player & Coach Profile */}
-      <form
-        onSubmit={handleSaveProfile}
-        className="bg-slate-900 border border-slate-800 rounded-3xl p-6 shadow-xl space-y-6"
-      >
-        <div className="flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2">
-            <UserCheck className="w-5 h-5 text-emerald-400" />
-            <h3 className="text-base font-bold text-white">Профиль игрока и тренера</h3>
-          </div>
-          {!profileLoaded && (
-            <span className="text-[11px] text-slate-500">Загрузка...</span>
-          )}
-        </div>
+      <nav className="tabs" aria-label="Разделы профиля">
+        {PROFILE_TABS.map((tab) => (
+          <button
+            key={tab.key}
+            type="button"
+            className={`btn ${activeTab === tab.key ? "active" : "ghost"}`}
+            onClick={() => handleSelectTab(tab.key)}
+          >
+            {tab.label}
+          </button>
+        ))}
+      </nav>
 
-        {profileError && (
-          <div className="p-3 rounded-2xl bg-red-500/10 border border-red-500/20 text-red-400 text-xs flex items-center gap-2">
-            <AlertCircle className="w-4 h-4 shrink-0" />
-            <span>{profileError}</span>
-          </div>
-        )}
-
-        {profileSuccess && (
-          <div className="p-3 rounded-2xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-300 text-xs flex items-center gap-2">
-            <CheckCircle2 className="w-4 h-4 shrink-0" />
-            <span>{profileSuccess}</span>
-          </div>
-        )}
-
-        {/* Basic Info */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          <div>
-            <label className="text-xs font-semibold text-slate-300 block mb-1.5">
-              Отображаемое имя *
-            </label>
-            <input
-              type="text"
-              value={displayName}
-              onChange={(e) => setDisplayName(e.target.value)}
-              maxLength={80}
-              required
-              placeholder="Александр К."
-              className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-white text-xs placeholder:text-slate-500 focus:outline-none focus:border-emerald-500 transition"
+      {activeTab === "player" ? (
+        <div className="pl-layout">
+          <div className="pl-left">
+            <PlayerShieldCard
+              name={displayName}
+              avatarUrl={profile.avatar_url}
+              primaryPosition={primaryPosition}
+              secondaryPositions={secondaryPositions}
+              preferredFoot={foot}
+              city={profile.city}
+              club={
+                primaryClub
+                  ? {
+                      id: primaryClub.id,
+                      name: primaryClub.name,
+                      logoUrl: primaryClub.logo_url,
+                    }
+                  : null
+              }
+              roles={primaryClubRoles}
             />
           </div>
 
-          <div>
-            <label className="text-xs font-semibold text-slate-300 block mb-1.5">
-              Город
-            </label>
-            <input
-              type="text"
-              value={city}
-              onChange={(e) => setCity(e.target.value)}
-              maxLength={100}
-              placeholder="Киев"
-              className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-white text-xs placeholder:text-slate-500 focus:outline-none focus:border-emerald-500 transition"
+          <section className="stack pl-overview">
+            <div className="panel stack">
+              <div className="row between wrap">
+                <h2>На поле</h2>
+                {!primaryPosition ? (
+                  <button
+                    type="button"
+                    className="btn secondary"
+                    onClick={() => openProfileModal("position")}
+                  >
+                    <Plus
+                      size={17}
+                      strokeWidth={1.85}
+                      className="i"
+                      aria-hidden="true"
+                    />
+                    Выбрать амплуа
+                  </button>
+                ) : null}
+              </div>
+
+              <div className="pl-field-info">
+                <TacticalPitchSvg
+                  primaryPosition={primaryPosition}
+                  secondaryPositions={secondaryPositions}
+                />
+                <dl>
+                  <dt>Основная позиция</dt>
+                  <dd>
+                    {primaryPosition ? (
+                      <>
+                        <PositionBadge code={primaryPosition} />{" "}
+                        <span>{POSITION_LABELS[primaryPosition]}</span>
+                      </>
+                    ) : (
+                      "Не указана"
+                    )}
+                  </dd>
+                  <dt>Другие позиции</dt>
+                  <dd>
+                    {secondaryPositions.length > 0
+                      ? secondaryPositions.map((pos) => (
+                          <PositionBadge key={pos} code={pos} />
+                        ))
+                      : "Не указаны"}
+                  </dd>
+                  <dt>Рабочая нога</dt>
+                  <dd>
+                    <Footprints
+                      size={18}
+                      strokeWidth={1.85}
+                      className="i"
+                      aria-hidden="true"
+                    />{" "}
+                    {foot ? FOOT_LABELS[foot] || foot : "Не указана"}
+                  </dd>
+                </dl>
+              </div>
+
+              <div className="pl-bio">
+                <h3>О себе</h3>
+                <p className="pl-text">
+                  {profile.bio?.trim() || "Пока нет описания."}
+                </p>
+              </div>
+            </div>
+
+            <CoachCard
+              specialization={profile.coach_profile?.specialization}
+              experienceYears={profile.coach_profile?.experience_years}
+              bio={profile.coach_profile?.bio}
             />
-          </div>
-        </div>
 
-        <div>
-          <label className="text-xs font-semibold text-slate-300 block mb-1.5">
-            О себе
-          </label>
-          <textarea
-            value={bio}
-            onChange={(e) => setBio(e.target.value)}
-            maxLength={1000}
-            rows={3}
-            placeholder="Любимый стиль игры, удобное время и опыт..."
-            className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-white text-xs placeholder:text-slate-500 focus:outline-none focus:border-emerald-500 transition resize-y"
-          />
+            <div className="panel stack">
+              <h2>Мои клубы</h2>
+              {activeClubs.length > 0 ? (
+                activeClubs.map((club) => {
+                  const roles = club.my_roles?.length
+                    ? club.my_roles
+                    : club.roles || [];
+                  return (
+                    <Link
+                      key={club.id}
+                      to={`/cabinet/clubs/${club.id}`}
+                      className="pl-club"
+                    >
+                      <ClubCrest
+                        clubId={club.id}
+                        name={club.name}
+                        logoUrl={club.logo_url}
+                        size={45}
+                      />
+                      <span>
+                        <b>{club.name}</b>
+                        <span>{club.city?.trim() || "Город не указан"}</span>
+                      </span>
+                      <span className="row wrap pl-clubroles">
+                        {roles.map((role) => (
+                          <RoleBadge key={role} role={role} />
+                        ))}
+                      </span>
+                    </Link>
+                  );
+                })
+              ) : (
+                <>
+                  <p className="muted">Вы ещё не состоите в клубе.</p>
+                  <div>
+                    <Link to="/clubs" className="btn secondary">
+                      <Search
+                        size={17}
+                        strokeWidth={1.85}
+                        className="i"
+                        aria-hidden="true"
+                      />
+                      Найти клуб
+                    </Link>
+                  </div>
+                </>
+              )}
+            </div>
+          </section>
         </div>
+      ) : null}
 
-        {/* Positions & Foot */}
-        <div className="pt-4 border-t border-slate-800 space-y-4">
-          <div>
-            <label className="text-xs font-semibold text-slate-300 block mb-2">
-              Основная позиция
+      {activeTab === "coach" ? (
+        <div className="pl-split">
+          <form
+            id="pl-coaching"
+            className="panel stack"
+            onSubmit={handleSaveCoach}
+          >
+            <h2>Данные тренера</h2>
+            <label className="field">
+              Специализация
+              <input
+                type="text"
+                name="specialty"
+                value={coachSpecialization}
+                onChange={(e) => setCoachSpecialization(e.target.value)}
+                maxLength={120}
+                required
+                placeholder="Футзал, тактика"
+                disabled={savingCoach}
+              />
             </label>
-            <div className="flex flex-wrap gap-2">
+            <label className="field">
+              Стаж в годах
+              <input
+                type="number"
+                name="years"
+                value={coachExperienceYears}
+                onChange={(e) => setCoachExperienceYears(e.target.value)}
+                min={0}
+                max={80}
+                step={1}
+                required
+                placeholder="5"
+                disabled={savingCoach}
+              />
+            </label>
+            <label className="field">
+              О тренировках
+              <textarea
+                name="bio"
+                rows={3}
+                value={coachBio}
+                onChange={(e) => setCoachBio(e.target.value)}
+                maxLength={1000}
+                placeholder="С кем вы работаете и как проходят занятия?"
+                disabled={savingCoach}
+              />
+            </label>
+            {coachError ? (
+              <small className="red" role="alert">
+                {coachError}
+              </small>
+            ) : null}
+            <div className="row wrap">
               <button
-                type="button"
-                onClick={() => handleSelectPrimary("")}
-                className={`px-3 py-1.5 rounded-xl text-xs font-semibold border transition ${
-                  primaryPosition === ""
-                    ? "bg-slate-700 text-white border-slate-500"
-                    : "bg-slate-950 text-slate-400 border-slate-800 hover:border-slate-700"
-                }`}
+                type="submit"
+                className="btn primary"
+                disabled={savingCoach}
               >
-                Не указана
+                <Check
+                  size={17}
+                  strokeWidth={1.85}
+                  className="i"
+                  aria-hidden="true"
+                />
+                {savingCoach ? "Сохранение..." : "Сохранить"}
               </button>
-              {ALL_POSITIONS.map((pos) => {
-                const active = primaryPosition === pos;
-                return (
-                  <button
-                    key={pos}
-                    type="button"
-                    onClick={() => handleSelectPrimary(pos)}
-                    className={`px-3 py-1.5 rounded-xl text-xs font-semibold border transition ${
-                      active
-                        ? "bg-emerald-500/20 text-emerald-300 border-emerald-500/50"
-                        : "bg-slate-950 text-slate-300 border-slate-800 hover:border-slate-700"
-                    }`}
-                  >
-                    {POSITION_LABELS[pos]} ({pos})
-                  </button>
-                );
-              })}
+              {hasSavedCoach ? (
+                <button
+                  type="button"
+                  className="btn ghost"
+                  onClick={() => setRemoveCoachModalOpen(true)}
+                  disabled={savingCoach}
+                >
+                  <Trash2
+                    size={17}
+                    strokeWidth={1.85}
+                    className="i"
+                    aria-hidden="true"
+                  />
+                  Удалить блок
+                </button>
+              ) : null}
             </div>
-          </div>
+          </form>
 
-          <div>
-            <div className="flex items-center justify-between gap-2 mb-2">
-              <label className="text-xs font-semibold text-slate-300">
-                Дополнительные позиции (до 3)
-              </label>
-              <span className="text-[11px] text-slate-500">
-                Выбрано: {secondaryPositions.length}/3
-              </span>
-            </div>
-            <div className="flex flex-wrap gap-2">
-              {ALL_POSITIONS.map((pos) => {
-                const isPrimary = pos === primaryPosition;
-                const isSelected = secondaryPositions.includes(pos);
-                const limitReached = !isSelected && secondaryPositions.length >= 3;
-                const disabled = isPrimary || limitReached;
-                return (
-                  <button
-                    key={pos}
-                    type="button"
-                    disabled={disabled}
-                    onClick={() => handleToggleSecondary(pos)}
-                    className={`px-3 py-1.5 rounded-xl text-xs font-semibold border transition ${
-                      isPrimary
-                        ? "bg-slate-950/50 text-slate-600 border-slate-800/70 cursor-not-allowed line-through"
-                        : isSelected
-                        ? "bg-sky-500/20 text-sky-300 border-sky-500/40"
-                        : limitReached
-                        ? "bg-slate-950/50 text-slate-600 border-slate-800/70 cursor-not-allowed"
-                        : "bg-slate-950 text-slate-300 border-slate-800 hover:border-slate-700"
-                    }`}
-                  >
-                    {POSITION_LABELS[pos]} ({pos})
-                  </button>
-                );
-              })}
-            </div>
+          <div className="stack">
+            {coachSpecialization.trim() ||
+            parsedCoachYearsLive !== null ||
+            coachBio.trim() ? (
+              <CoachCard
+                specialization={coachSpecialization.trim() || null}
+                experienceYears={parsedCoachYearsLive}
+                bio={coachBio.trim() || null}
+              />
+            ) : (
+              <section className="panel pl-coach">
+                <ClipboardList
+                  size={33}
+                  strokeWidth={1.85}
+                  className="i"
+                  aria-hidden="true"
+                />
+                <h2>Профиль тренера</h2>
+                <p className="pl-text">
+                  Укажите специализацию и стаж, чтобы одноклубники видели ваш
+                  опыт в карточке игрока.
+                </p>
+              </section>
+            )}
           </div>
+        </div>
+      ) : null}
 
-          <div>
-            <label className="text-xs font-semibold text-slate-300 block mb-1.5">
-              Рабочая нога
+      {activeTab === "account" ? (
+        <div className="pl-split">
+          <section className="panel stack">
+            <div className="row between wrap">
+              <h2>Способы входа</h2>
+              {user.is_super_admin ? (
+                <Badge color="gold">Суперадмин</Badge>
+              ) : null}
+            </div>
+            <p className="muted">
+              Оставьте хотя бы один способ входа в аккаунт.
+            </p>
+            {linkError ? (
+              <small className="red" role="alert">
+                {linkError}
+              </small>
+            ) : null}
+
+            {/* Telegram */}
+            <div className="pl-provider">
+              <div className="row">
+                <div className="pl-icon">
+                  <Send
+                    size={21}
+                    strokeWidth={1.85}
+                    className="i"
+                    aria-hidden="true"
+                  />
+                </div>
+                <div>
+                  <b>Telegram</b>
+                  <span className="pl-hint">
+                    {user.providers.telegram
+                      ? user.telegram_username
+                        ? `@${user.telegram_username}`
+                        : "Подключено"
+                      : "Не подключено"}
+                  </span>
+                </div>
+              </div>
+              {user.providers.telegram && isSoleLoginMethod ? (
+                <Badge color="gray">Единственный вход</Badge>
+              ) : user.providers.telegram ? (
+                <button
+                  type="button"
+                  className="btn ghost"
+                  disabled={providerBusy}
+                  onClick={() => setUnlinkProviderTarget("telegram")}
+                >
+                  Отвязать
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className="btn secondary"
+                  disabled={providerBusy}
+                  onClick={openTelegramLinkModal}
+                >
+                  Привязать
+                </button>
+              )}
+            </div>
+
+            {/* Google */}
+            <div className="pl-provider">
+              <div className="row">
+                <div className="pl-icon">
+                  <Globe
+                    size={21}
+                    strokeWidth={1.85}
+                    className="i"
+                    aria-hidden="true"
+                  />
+                </div>
+                <div>
+                  <b>Google</b>
+                  <span className="pl-hint">
+                    {user.providers.google
+                      ? "Подключено"
+                      : configLoaded && !canLinkGoogle
+                      ? "OAuth не настроен"
+                      : "Не подключено"}
+                  </span>
+                </div>
+              </div>
+              {user.providers.google && isSoleLoginMethod ? (
+                <Badge color="gray">Единственный вход</Badge>
+              ) : user.providers.google ? (
+                <button
+                  type="button"
+                  className="btn ghost"
+                  disabled={providerBusy}
+                  onClick={() => setUnlinkProviderTarget("google")}
+                >
+                  Отвязать
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className="btn secondary"
+                  disabled={providerBusy || !canLinkGoogle}
+                  onClick={() => {
+                    setGoogleModalError(null);
+                    setGoogleLinkModalOpen(true);
+                  }}
+                >
+                  Привязать
+                </button>
+              )}
+            </div>
+
+            {/* Email & Password */}
+            <div className="pl-provider">
+              <div className="row">
+                <div className="pl-icon">
+                  <Mail
+                    size={21}
+                    strokeWidth={1.85}
+                    className="i"
+                    aria-hidden="true"
+                  />
+                </div>
+                <div>
+                  <b>Эл. почта и пароль</b>
+                  <span className="pl-hint">
+                    {user.providers.email
+                      ? !user.email_verified
+                        ? `${user.email || "Почта"} · Ожидает подтверждения`
+                        : user.email || "Подключено"
+                      : "Не подключено"}
+                  </span>
+                </div>
+              </div>
+              {user.providers.email && isSoleLoginMethod ? (
+                <Badge color="gray">Единственный вход</Badge>
+              ) : user.providers.email ? (
+                <Badge color="green">Подключено</Badge>
+              ) : (
+                <button
+                  type="button"
+                  className="btn secondary"
+                  disabled={providerBusy}
+                  onClick={() => {
+                    setEmailModalError(null);
+                    setEmailLinkModalOpen(true);
+                  }}
+                >
+                  Привязать
+                </button>
+              )}
+            </div>
+
+            {user.providers.email ? (
+              <div className="row wrap">
+                {!user.email_verified ? (
+                  <button
+                    type="button"
+                    className="btn secondary"
+                    disabled={resendBusy}
+                    onClick={handleResendVerification}
+                  >
+                    <Mail
+                      size={17}
+                      strokeWidth={1.85}
+                      className="i"
+                      aria-hidden="true"
+                    />
+                    {resendBusy ? "Отправка..." : "Подтвердить почту"}
+                  </button>
+                ) : null}
+                <button
+                  type="button"
+                  className="btn ghost"
+                  onClick={() => setPasswordResetModalOpen(true)}
+                >
+                  <KeyRound
+                    size={17}
+                    strokeWidth={1.85}
+                    className="i"
+                    aria-hidden="true"
+                  />
+                  Сменить пароль
+                </button>
+              </div>
+            ) : null}
+          </section>
+
+          <div className="stack">
+            <section className="panel stack">
+              <h2>Уведомления</h2>
+              <p className="muted">
+                Карточки игр клуба будут приходить в личные сообщения Telegram.
+              </p>
+
+              {user.providers.telegram && user.bot_started ? (
+                <button
+                  type="button"
+                  className="pl-switch"
+                  role="switch"
+                  aria-checked={notifyDmGames}
+                  disabled={savingNotify}
+                  onClick={handleToggleNotify}
+                >
+                  Сообщения об играх
+                  <span />
+                </button>
+              ) : user.providers.telegram ? (
+                <div className="row wrap">
+                  {cleanBotUsername ? (
+                    <a
+                      href={`https://t.me/${cleanBotUsername}`}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="btn primary"
+                    >
+                      <Send
+                        size={17}
+                        strokeWidth={1.85}
+                        className="i"
+                        aria-hidden="true"
+                      />
+                      Запустить бота
+                    </a>
+                  ) : null}
+                  <button
+                    type="button"
+                    className="btn secondary"
+                    disabled={checkingRefresh}
+                    onClick={handleRefreshLinkStatus}
+                  >
+                    <RefreshCw
+                      size={17}
+                      strokeWidth={1.85}
+                      className="i"
+                      aria-hidden="true"
+                    />
+                    {checkingRefresh ? "Проверяем..." : "Проверить"}
+                  </button>
+                </div>
+              ) : (
+                <div>
+                  <button
+                    type="button"
+                    className="btn primary"
+                    onClick={openTelegramLinkModal}
+                  >
+                    <Send
+                      size={17}
+                      strokeWidth={1.85}
+                      className="i"
+                      aria-hidden="true"
+                    />
+                    Привязать Telegram
+                  </button>
+                </div>
+              )}
+            </section>
+
+            {!isTma ? (
+              <div>
+                <button
+                  type="button"
+                  className="btn ghost"
+                  onClick={() => setLogoutModalOpen(true)}
+                >
+                  <LogOut
+                    size={17}
+                    strokeWidth={1.85}
+                    className="i"
+                    aria-hidden="true"
+                  />
+                  Выйти из аккаунта
+                </button>
+              </div>
+            ) : null}
+          </div>
+        </div>
+      ) : null}
+
+      {activeTab === "personal" ? (
+        <div id="pl-personal" className="pl-split">
+          <form className="panel stack" onSubmit={handleSavePayment}>
+            <h2>Для сбора оплат</h2>
+            <p className="muted">
+              Реквизиты для ваших игр. Участники увидят их только на этапе сбора
+              оплат.
+            </p>
+            <label className="field">
+              Номер карты
+              <input
+                type="text"
+                name="card"
+                inputMode="numeric"
+                autoComplete="off"
+                maxLength={23}
+                placeholder="0000 0000 0000 0000"
+                value={paymentCard}
+                onChange={(e) => setPaymentCard(formatCardInput(e.target.value))}
+                disabled={savingPayment}
+              />
             </label>
+            <label className="field">
+              Получатель
+              <input
+                type="text"
+                name="receiver"
+                maxLength={120}
+                autoComplete="off"
+                placeholder="Имя и фамилия"
+                value={paymentRecipient}
+                onChange={(e) => setPaymentRecipient(e.target.value)}
+                disabled={savingPayment}
+              />
+            </label>
+            {paymentError ? (
+              <small className="red" role="alert">
+                {paymentError}
+              </small>
+            ) : null}
+            <div>
+              <button
+                type="submit"
+                className="btn primary"
+                disabled={savingPayment}
+              >
+                <Check
+                  size={17}
+                  strokeWidth={1.85}
+                  className="i"
+                  aria-hidden="true"
+                />
+                {savingPayment ? "Сохранение..." : "Сохранить реквизиты"}
+              </button>
+            </div>
+          </form>
+
+          <form className="panel stack" onSubmit={handleSaveLocation}>
+            <h2>Домашнее поле</h2>
+            <p className="muted">
+              Сможете использовать этот адрес при создании игры.
+            </p>
+            <label className="field">
+              Название поля
+              <input
+                type="text"
+                name="location_title"
+                maxLength={120}
+                placeholder="Арена Спорт"
+                value={locTitle}
+                onChange={(e) => setLocTitle(e.target.value)}
+                disabled={savingLocation}
+              />
+            </label>
+            <label className="field">
+              Адрес
+              <input
+                type="text"
+                name="location_address"
+                maxLength={240}
+                placeholder="ул. Спортивная, 1"
+                value={locAddress}
+                onChange={(e) => setLocAddress(e.target.value)}
+                disabled={savingLocation}
+              />
+            </label>
+            <div className="grid2">
+              <label className="field">
+                Широта
+                <input
+                  type="number"
+                  name="location_latitude"
+                  step="any"
+                  min={-90}
+                  max={90}
+                  placeholder="48.5079"
+                  value={locLat}
+                  onChange={(e) => setLocLat(e.target.value)}
+                  disabled={savingLocation}
+                />
+              </label>
+              <label className="field">
+                Долгота
+                <input
+                  type="number"
+                  name="location_longitude"
+                  step="any"
+                  min={-180}
+                  max={180}
+                  placeholder="32.2623"
+                  value={locLng}
+                  onChange={(e) => setLocLng(e.target.value)}
+                  disabled={savingLocation}
+                />
+              </label>
+            </div>
+            {locationError ? (
+              <small className="red" role="alert">
+                {locationError}
+              </small>
+            ) : null}
+            <div className="row wrap">
+              <button
+                type="submit"
+                className="btn secondary"
+                disabled={savingLocation}
+              >
+                <MapPin
+                  size={17}
+                  strokeWidth={1.85}
+                  className="i"
+                  aria-hidden="true"
+                />
+                {savingLocation ? "Сохранение..." : "Сохранить локацию"}
+              </button>
+              {hasAnyLocField ? (
+                <button
+                  type="button"
+                  className="btn ghost"
+                  disabled={savingLocation}
+                  onClick={handleClearLocation}
+                >
+                  Очистить
+                </button>
+              ) : null}
+            </div>
+          </form>
+        </div>
+      ) : null}
+
+      {activeTab === "rating" ? (
+        <PlayerRatingTeaser
+          user={profile}
+          primaryClub={primaryClub}
+          primaryClubRoles={primaryClubRoles}
+        />
+      ) : null}
+
+      {/* Edit Player / Position Modal */}
+      <ModalSheet
+        open={editModalMode !== null}
+        onClose={() => {
+          if (!savingEdit) setEditModalMode(null);
+        }}
+        title={
+          editModalMode === "edit" ? "Изменить профиль" : "Игровое амплуа"
+        }
+      >
+        <form id="pl-editor" className="stack" onSubmit={handleSaveProfileModal}>
+          {editModalMode === "edit" ? (
+            <>
+              <div className="stack">
+                <ImageUploadField
+                  label="Аватар"
+                  scope="avatar"
+                  currentUrl={editAvatarUrl || null}
+                  previewNode={
+                    <PlayerAvatar
+                      name={editDisplayName || displayName}
+                      avatarUrl={editAvatarUrl || null}
+                      size={58}
+                    />
+                  }
+                  onUploaded={(url) => setEditAvatarUrl(url)}
+                />
+                {editAvatarUrl ? (
+                  <div>
+                    <button
+                      type="button"
+                      className="btn ghost"
+                      onClick={() => setEditAvatarUrl("")}
+                      disabled={savingEdit}
+                    >
+                      <Trash2
+                        size={16}
+                        strokeWidth={1.85}
+                        className="i"
+                        aria-hidden="true"
+                      />
+                      Удалить фото
+                    </button>
+                  </div>
+                ) : null}
+              </div>
+
+              <div className="grid2">
+                <label className="field">
+                  Имя игрока
+                  <input
+                    type="text"
+                    name="name"
+                    value={editDisplayName}
+                    onChange={(e) => setEditDisplayName(e.target.value)}
+                    maxLength={80}
+                    required
+                    disabled={savingEdit}
+                  />
+                </label>
+                <label className="field">
+                  Город
+                  <input
+                    type="text"
+                    name="city"
+                    value={editCity}
+                    onChange={(e) => setEditCity(e.target.value)}
+                    maxLength={100}
+                    placeholder="Киев"
+                    disabled={savingEdit}
+                  />
+                </label>
+              </div>
+            </>
+          ) : null}
+
+          <label className="field">
+            Основная позиция
             <select
-              value={preferredFoot}
-              onChange={(e) => setPreferredFoot(e.target.value as PreferredFoot | "")}
-              className="w-full sm:w-64 px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-white text-xs focus:outline-none focus:border-emerald-500 transition"
+              name="pos"
+              value={editPrimaryPosition}
+              onChange={(e) =>
+                handleSelectEditPrimary(e.target.value as PositionCode | "")
+              }
+              disabled={savingEdit}
+            >
+              <option value="">Выберите позицию</option>
+              {ALL_POSITIONS.map((pos) => (
+                <option key={pos} value={pos}>
+                  {`${pos} · ${POSITION_LABELS[pos]}`}
+                </option>
+              ))}
+            </select>
+          </label>
+
+          <div>
+            <div className="row between wrap">
+              <span>Дополнительные позиции</span>
+              <small className="muted">
+                {editSecondaryPositions.length}/3
+              </small>
+            </div>
+            <div className="pl-selectors">
+              {ALL_POSITIONS.map((pos) => {
+                const isPrimary = pos === editPrimaryPosition;
+                const isChecked = editSecondaryPositions.includes(pos);
+                const limitReached =
+                  !isChecked && editSecondaryPositions.length >= 3;
+                return (
+                  <label key={pos}>
+                    <input
+                      type="checkbox"
+                      name="secondary"
+                      value={pos}
+                      checked={isChecked}
+                      disabled={savingEdit || isPrimary || limitReached}
+                      onChange={() => handleToggleEditSecondary(pos)}
+                    />
+                    <span>{pos}</span>
+                  </label>
+                );
+              })}
+            </div>
+          </div>
+
+          <label className="field">
+            Рабочая нога
+            <select
+              name="foot"
+              value={editPreferredFoot}
+              onChange={(e) =>
+                setEditPreferredFoot(e.target.value as PreferredFoot | "")
+              }
+              disabled={savingEdit}
             >
               {FOOT_OPTIONS.map((opt) => (
                 <option key={opt.value || "none"} value={opt.value}>
@@ -602,431 +1828,392 @@ export function MyProfilePage() {
                 </option>
               ))}
             </select>
-          </div>
-        </div>
+          </label>
 
-        {/* Coach Profile */}
-        <div className="pt-4 border-t border-slate-800 space-y-4">
-          <div className="flex items-center gap-2">
-            <Award className="w-4 h-4 text-purple-400" />
-            <h4 className="text-sm font-bold text-white">Профиль тренера (опционально)</h4>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div>
-              <label className="text-xs font-semibold text-slate-300 block mb-1.5">
-                Специализация
-              </label>
-              <input
-                type="text"
-                value={coachSpecialization}
-                onChange={(e) => setCoachSpecialization(e.target.value)}
-                maxLength={120}
-                placeholder="Например, тактика 5х5 или вратари"
-                className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-white text-xs placeholder:text-slate-500 focus:outline-none focus:border-emerald-500 transition"
+          {editModalMode === "edit" ? (
+            <label className="field">
+              О себе
+              <textarea
+                name="bio"
+                rows={3}
+                maxLength={1000}
+                value={editBio}
+                onChange={(e) => setEditBio(e.target.value)}
+                placeholder="Расскажите о своей игре"
+                disabled={savingEdit}
               />
-            </div>
-
-            <div>
-              <label className="text-xs font-semibold text-slate-300 block mb-1.5">
-                Опыт (лет)
-              </label>
-              <input
-                type="number"
-                min={0}
-                max={80}
-                step={1}
-                value={coachExperienceYears}
-                onChange={(e) => setCoachExperienceYears(e.target.value)}
-                placeholder="0"
-                className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-white text-xs font-mono placeholder:text-slate-500 focus:outline-none focus:border-emerald-500 transition"
-              />
-            </div>
-          </div>
-
-          <div>
-            <label className="text-xs font-semibold text-slate-300 block mb-1.5">
-              О тренерском опыте
             </label>
-            <textarea
-              value={coachBio}
-              onChange={(e) => setCoachBio(e.target.value)}
-              maxLength={1000}
-              rows={2}
-              placeholder="Достижения, лицензии или формат тренировок..."
-              className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-white text-xs placeholder:text-slate-500 focus:outline-none focus:border-emerald-500 transition resize-y"
-            />
-          </div>
-        </div>
+          ) : null}
 
-        {/* DM Notifications Toggle */}
-        <div className="pt-4 border-t border-slate-800">
-          <button
-            type="button"
-            onClick={() => setNotifyDmGames((prev) => !prev)}
-            className={`w-full p-3.5 rounded-2xl border text-left transition flex items-center justify-between gap-3 ${
-              notifyDmGames
-                ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-100"
-                : "bg-slate-950/70 border-slate-800 text-slate-300 hover:border-slate-700"
-            }`}
-          >
-            <div className="flex items-start gap-2.5">
-              <Bell
-                className={`w-4 h-4 mt-0.5 shrink-0 ${
-                  notifyDmGames ? "text-emerald-400" : "text-slate-500"
-                }`}
-              />
-              <div>
-                <p className="text-xs font-semibold">
-                  Получать карточки игр клубов и уведомления в ЛС бота
-                </p>
-                <p className="text-[11px] text-slate-400 mt-0.5">
-                  Бот будет присылать новые игры ваших клубов и обновления статуса в личные сообщения Telegram.
-                </p>
-              </div>
-            </div>
-            <span
-              className={`w-10 h-5 rounded-full p-0.5 transition shrink-0 flex items-center ${
-                notifyDmGames ? "bg-emerald-500 justify-end" : "bg-slate-700 justify-start"
-              }`}
+          {editError ? (
+            <small className="red" role="alert">
+              {editError}
+            </small>
+          ) : null}
+
+          <div className="row wrap">
+            <button
+              type="submit"
+              className="btn primary"
+              disabled={savingEdit}
             >
-              <span className="w-4 h-4 rounded-full bg-white shadow-sm" />
-            </span>
-          </button>
-        </div>
-
-        <div className="flex justify-end">
-          <button
-            type="submit"
-            disabled={savingProfile}
-            className="px-5 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-white text-xs font-bold shadow-lg shadow-emerald-500/20 active:scale-95 transition inline-flex items-center gap-2"
-          >
-            <Save className="w-4 h-4" />
-            {savingProfile ? "Сохранение..." : "Сохранить профиль"}
-          </button>
-        </div>
-      </form>
-
-      {/* Section 2: Auth Providers & Account Linking */}
-      <div className="bg-slate-900 border border-slate-800 rounded-3xl p-6 shadow-xl space-y-5">
-        <div className="flex items-center gap-2">
-          <Link2 className="w-5 h-5 text-sky-400" />
-          <h3 className="text-base font-bold text-white">Способы входа и привязка аккаунтов</h3>
-        </div>
-
-        {linkError && (
-          <div className="p-3 rounded-2xl bg-red-500/10 border border-red-500/20 text-red-400 text-xs flex items-center gap-2">
-            <AlertCircle className="w-4 h-4 shrink-0" />
-            <span>{linkError}</span>
+              <Check
+                size={17}
+                strokeWidth={1.85}
+                className="i"
+                aria-hidden="true"
+              />
+              {savingEdit ? "Сохранение..." : "Сохранить"}
+            </button>
+            <button
+              type="button"
+              className="btn ghost"
+              onClick={() => setEditModalMode(null)}
+              disabled={savingEdit}
+            >
+              Отмена
+            </button>
           </div>
-        )}
+        </form>
+      </ModalSheet>
 
-        {linkNotice && (
-          <div className="p-3 rounded-2xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-300 text-xs flex items-center gap-2">
-            <CheckCircle2 className="w-4 h-4 shrink-0" />
-            <span>{linkNotice}</span>
+      {/* Remove Coach Block Confirm Modal */}
+      <ModalSheet
+        open={removeCoachModalOpen}
+        onClose={() => {
+          if (!savingCoach) setRemoveCoachModalOpen(false);
+        }}
+        title="Удалить блок тренера?"
+      >
+        <div className="stack">
+          <p className="muted">
+            Специализация, стаж и описание исчезнут из карточки. Роли в клубах
+            сохранятся.
+          </p>
+          <div className="row wrap">
+            <button
+              type="button"
+              className="btn danger"
+              disabled={savingCoach}
+              onClick={handleRemoveCoach}
+            >
+              {savingCoach ? "Удаление..." : "Удалить"}
+            </button>
+            <button
+              type="button"
+              className="btn ghost"
+              disabled={savingCoach}
+              onClick={() => setRemoveCoachModalOpen(false)}
+            >
+              Отмена
+            </button>
           </div>
-        )}
+        </div>
+      </ModalSheet>
 
-        {/* 1. Telegram */}
-        <div className="p-4 rounded-2xl bg-slate-950/60 border border-slate-800 space-y-3">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="flex items-start gap-2.5">
-              <MessageCircle className="w-5 h-5 text-sky-400 shrink-0 mt-0.5" />
-              <div>
-                <div className="flex flex-wrap items-center gap-2">
-                  <p className="text-xs font-bold text-white">Telegram</p>
-                  {user.providers.telegram ? (
-                    <span className="text-[10px] px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 font-semibold">
-                      Подключён
-                    </span>
-                  ) : (
-                    <span className="text-[10px] px-2 py-0.5 rounded-full bg-slate-800 text-slate-400 border border-slate-700 font-semibold">
-                      Не подключён
-                    </span>
-                  )}
-                </div>
-                {user.providers.telegram && (
-                  <p className="text-[11px] text-slate-400 mt-0.5">
-                    {user.telegram_username
-                      ? `@${user.telegram_username}`
-                      : `Telegram ID: ${user.telegram_id}`}
-                  </p>
-                )}
-              </div>
-            </div>
+      {/* Telegram Link Modal */}
+      <ModalSheet
+        open={tgLinkModalOpen}
+        onClose={() => setTgLinkModalOpen(false)}
+        title="Привязать Telegram"
+      >
+        <div className="stack">
+          <p className="muted">
+            Перейдите по ссылке в Telegram и нажмите <strong>Start</strong> в
+            боте, затем нажмите «Я подключил — обновить».
+          </p>
 
-            {user.providers.telegram ? (
-              <button
-                type="button"
-                onClick={() => handleUnlinkProvider("telegram")}
-                disabled={tgBusy || isSoleLoginMethod}
-                title={
-                  isSoleLoginMethod
-                    ? "Нельзя отвязать единственный способ входа"
-                    : "Отвязать Telegram"
-                }
-                className="px-3 py-1.5 rounded-xl bg-red-500/10 hover:bg-red-500/20 disabled:opacity-40 disabled:cursor-not-allowed border border-red-500/20 text-red-300 text-xs font-semibold inline-flex items-center gap-1.5 transition self-start sm:self-auto"
-              >
-                <Unlink className="w-3.5 h-3.5" />
-                {tgBusy ? "Отвязываем..." : "Отвязать Telegram"}
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={handleStartTelegramLink}
-                disabled={tgBusy}
-                className="px-3.5 py-2 rounded-xl bg-sky-500 hover:bg-sky-400 disabled:opacity-50 text-white text-xs font-bold inline-flex items-center gap-1.5 transition self-start sm:self-auto"
-              >
-                <MessageCircle className="w-3.5 h-3.5" />
-                {tgBusy ? "Генерация ссылки..." : "Подключить Telegram"}
-              </button>
-            )}
-          </div>
+          {tgBusy && !tgDeepLink ? (
+            <p className="muted">Генерируем ссылку...</p>
+          ) : null}
 
-          {user.providers.telegram && (
-            <div className="pt-2 border-t border-slate-800/80 flex flex-wrap items-center justify-between gap-2">
-              {user.bot_started ? (
-                <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-emerald-400">
-                  <CheckCircle2 className="w-3.5 h-3.5" />
-                  Бот активен — ЛС-уведомления работают
-                </span>
-              ) : (
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-amber-300">
-                    <AlertCircle className="w-3.5 h-3.5" />
-                    Нажмите Start в боте для ЛС-уведомлений
-                  </span>
-                  {bot_username && (
-                    <a
-                      href={`https://t.me/${bot_username}`}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/30 text-sky-300 text-[11px] font-semibold transition"
-                    >
-                      Открыть @{bot_username}
-                      <ExternalLink className="w-3 h-3" />
-                    </a>
-                  )}
-                  <button
-                    type="button"
-                    onClick={handleRefreshLinkStatus}
-                    disabled={checkingRefresh}
-                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-[11px] font-semibold transition"
-                  >
-                    <RefreshCw className={`w-3 h-3 ${checkingRefresh ? "animate-spin" : ""}`} />
-                    Проверить
-                  </button>
-                </div>
-              )}
-            </div>
-          )}
-
-          {!user.providers.telegram && tgDeepLink && (
-            <div className="p-3.5 rounded-xl bg-sky-500/10 border border-sky-500/25 space-y-2.5">
-              <p className="text-xs text-sky-200 leading-relaxed">
-                Перейдите по ссылке в Telegram и нажмите <strong>Start</strong> в боте, затем нажмите «Я подключил — обновить».
-              </p>
-              <div className="flex items-center gap-2">
-                <input
-                  type="text"
-                  readOnly
-                  value={tgDeepLink}
-                  className="flex-1 min-w-0 px-3 py-2 rounded-lg bg-slate-950 border border-slate-800 text-[11px] font-mono text-slate-200"
-                />
+          {tgDeepLink ? (
+            <div className="stack">
+              <div className="row">
+                <input type="text" readOnly value={tgDeepLink} />
                 <button
                   type="button"
+                  className="btn secondary"
                   onClick={handleCopyDeepLink}
-                  className="px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold inline-flex items-center gap-1 shrink-0 transition"
                 >
                   {tgCopied ? (
-                    <>
-                      <Check className="w-3.5 h-3.5 text-emerald-400" />
-                      Скопировано
-                    </>
+                    <Check
+                      size={17}
+                      strokeWidth={1.85}
+                      className="i"
+                      aria-hidden="true"
+                    />
                   ) : (
-                    <>
-                      <Copy className="w-3.5 h-3.5" />
-                      Копия
-                    </>
+                    <Copy
+                      size={17}
+                      strokeWidth={1.85}
+                      className="i"
+                      aria-hidden="true"
+                    />
                   )}
+                  {tgCopied ? "Скопировано" : "Копия"}
                 </button>
               </div>
-              <div className="flex flex-wrap items-center gap-2">
+
+              <div className="row wrap">
                 <a
                   href={tgDeepLink}
                   target="_blank"
                   rel="noreferrer"
-                  className="px-3 py-1.5 rounded-lg bg-sky-500 hover:bg-sky-400 text-white text-xs font-bold inline-flex items-center gap-1.5 transition"
+                  className="btn primary"
                 >
+                  <ExternalLink
+                    size={17}
+                    strokeWidth={1.85}
+                    className="i"
+                    aria-hidden="true"
+                  />
                   Открыть в Telegram
-                  <ExternalLink className="w-3.5 h-3.5" />
                 </a>
                 <button
                   type="button"
-                  onClick={handleRefreshLinkStatus}
+                  className="btn secondary"
                   disabled={checkingRefresh}
-                  className="px-3 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-white text-xs font-bold inline-flex items-center gap-1.5 transition"
+                  onClick={handleRefreshLinkStatus}
                 >
-                  <RefreshCw className={`w-3.5 h-3.5 ${checkingRefresh ? "animate-spin" : ""}`} />
-                  Я подключил — обновить
+                  <RefreshCw
+                    size={17}
+                    strokeWidth={1.85}
+                    className="i"
+                    aria-hidden="true"
+                  />
+                  {checkingRefresh ? "Проверяем..." : "Я подключил — обновить"}
                 </button>
               </div>
             </div>
-          )}
-        </div>
+          ) : null}
 
-        {/* 2. Email & Password */}
-        <div className="p-4 rounded-2xl bg-slate-950/60 border border-slate-800 space-y-3">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="flex items-start gap-2.5">
-              <Mail className="w-5 h-5 text-emerald-400 shrink-0 mt-0.5" />
-              <div>
-                <div className="flex flex-wrap items-center gap-2">
-                  <p className="text-xs font-bold text-white">Email и пароль</p>
-                  {user.email ? (
-                    user.email_verified ? (
-                      <span className="text-[10px] px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 font-semibold">
-                        Подтверждён
-                      </span>
-                    ) : (
-                      <span className="text-[10px] px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-300 border border-amber-500/30 font-semibold">
-                        Не подтверждён
-                      </span>
-                    )
-                  ) : (
-                    <span className="text-[10px] px-2 py-0.5 rounded-full bg-slate-800 text-slate-400 border border-slate-700 font-semibold">
-                      Не привязан
-                    </span>
-                  )}
-                </div>
-                {user.email && (
-                  <p className="text-[11px] text-slate-400 mt-0.5">{user.email}</p>
-                )}
-              </div>
+          {cleanBotUsername && !isTma ? (
+            <div className="stack">
+              <div className="or">или виджет Telegram</div>
+              <div ref={tgWidgetRef} />
             </div>
+          ) : null}
 
-            {user.email && !user.email_verified && (
+          {tgModalError ? (
+            <small className="red" role="alert">
+              {tgModalError}
+            </small>
+          ) : null}
+
+          <div className="row wrap">
+            {!tgDeepLink && !tgBusy ? (
               <button
                 type="button"
-                onClick={handleResendVerification}
-                disabled={resendBusy}
-                className="px-3 py-1.5 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 disabled:opacity-50 border border-amber-500/30 text-amber-300 text-xs font-semibold transition self-start sm:self-auto"
+                className="btn secondary"
+                onClick={openTelegramLinkModal}
               >
-                {resendBusy ? "Отправка..." : "Отправить письмо повторно"}
+                Повторить
               </button>
-            )}
-          </div>
-
-          {!user.providers.email && (
-            <form
-              onSubmit={handleLinkEmail}
-              className="pt-3 border-t border-slate-800/80 space-y-3"
+            ) : null}
+            <button
+              type="button"
+              className="btn ghost"
+              onClick={() => setTgLinkModalOpen(false)}
             >
-              <p className="text-[11px] font-semibold text-slate-300">
-                Привязать Email и пароль
-              </p>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                <input
-                  type="email"
-                  value={linkEmailValue}
-                  onChange={(e) => setLinkEmailValue(e.target.value)}
-                  placeholder="name@example.com"
-                  required
-                  className="w-full px-3 py-2 rounded-xl bg-slate-900 border border-slate-800 text-white text-xs placeholder:text-slate-500 focus:outline-none focus:border-emerald-500 transition"
-                />
-                <input
-                  type="password"
-                  value={linkPasswordValue}
-                  onChange={(e) => setLinkPasswordValue(e.target.value)}
-                  placeholder="Пароль (мин. 8 символов)"
-                  minLength={8}
-                  required
-                  className="w-full px-3 py-2 rounded-xl bg-slate-900 border border-slate-800 text-white text-xs placeholder:text-slate-500 focus:outline-none focus:border-emerald-500 transition"
-                />
-              </div>
-              <button
-                type="submit"
-                disabled={emailBusy}
-                className="px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-white text-xs font-bold transition"
-              >
-                {emailBusy ? "Привязываем..." : "Привязать Email"}
-              </button>
-            </form>
-          )}
-        </div>
-
-        {/* 3. Google */}
-        <div className="p-4 rounded-2xl bg-slate-950/60 border border-slate-800 space-y-3">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="flex items-start gap-2.5">
-              <Shield className="w-5 h-5 text-indigo-400 shrink-0 mt-0.5" />
-              <div>
-                <div className="flex flex-wrap items-center gap-2">
-                  <p className="text-xs font-bold text-white">Google</p>
-                  {user.providers.google ? (
-                    <span className="text-[10px] px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 font-semibold">
-                      Подключён
-                    </span>
-                  ) : (
-                    <span className="text-[10px] px-2 py-0.5 rounded-full bg-slate-800 text-slate-400 border border-slate-700 font-semibold">
-                      Не подключён
-                    </span>
-                  )}
-                </div>
-                <p className="text-[11px] text-slate-400 mt-0.5">
-                  Быстрый вход в личный кабинет в один клик через Google-аккаунт.
-                </p>
-              </div>
-            </div>
-
-            {user.providers.google && (
-              <button
-                type="button"
-                onClick={() => handleUnlinkProvider("google")}
-                disabled={googleBusy || isSoleLoginMethod}
-                title={
-                  isSoleLoginMethod
-                    ? "Нельзя отвязать единственный способ входа"
-                    : "Отвязать Google"
-                }
-                className="px-3 py-1.5 rounded-xl bg-red-500/10 hover:bg-red-500/20 disabled:opacity-40 disabled:cursor-not-allowed border border-red-500/20 text-red-300 text-xs font-semibold inline-flex items-center gap-1.5 transition self-start sm:self-auto"
-              >
-                <Unlink className="w-3.5 h-3.5" />
-                {googleBusy ? "Отвязываем..." : "Отвязать Google"}
-              </button>
-            )}
+              Закрыть
+            </button>
           </div>
-
-          {!user.providers.google && (
-            <div className="pt-2 border-t border-slate-800/80">
-              {showGoogleLink ? (
-                <div className="flex flex-col items-start gap-2">
-                  <div
-                    ref={googleLinkBtnRef}
-                    className={`min-h-[38px] ${
-                      googleBusy ? "opacity-60 pointer-events-none" : ""
-                    }`}
-                  />
-                  {googleBusy && (
-                    <p className="text-[11px] text-slate-400">Привязываем Google-аккаунт...</p>
-                  )}
-                </div>
-              ) : (
-                <p className="text-[11px] text-slate-500">
-                  Google OAuth не настроен для этого окружения.
-                </p>
-              )}
-            </div>
-          )}
         </div>
+      </ModalSheet>
 
-        {isSoleLoginMethod && (
-          <p className="text-[11px] text-slate-500">
-            Чтобы отвязать текущий способ входа, сначала привяжите хотя бы ещё один (Telegram, Email или Google).
+      {/* Google Link Modal */}
+      <ModalSheet
+        open={googleLinkModalOpen}
+        onClose={() => {
+          if (!googleBusy) setGoogleLinkModalOpen(false);
+        }}
+        title="Привязать Google"
+      >
+        <div className="stack">
+          <p className="muted">
+            Выберите Google-аккаунт для быстрого входа в личный кабинет.
           </p>
-        )}
-      </div>
+          {canLinkGoogle ? (
+            <div ref={googleLinkBtnRef} />
+          ) : (
+            <p className="muted">
+              Google OAuth не настроен для этого окружения.
+            </p>
+          )}
+          {googleBusy ? <p className="muted">Привязываем аккаунт...</p> : null}
+          {googleModalError ? (
+            <small className="red" role="alert">
+              {googleModalError}
+            </small>
+          ) : null}
+          <div>
+            <button
+              type="button"
+              className="btn ghost"
+              disabled={googleBusy}
+              onClick={() => setGoogleLinkModalOpen(false)}
+            >
+              Отмена
+            </button>
+          </div>
+        </div>
+      </ModalSheet>
+
+      {/* Email Link Modal */}
+      <ModalSheet
+        open={emailLinkModalOpen}
+        onClose={() => {
+          if (!emailBusy) setEmailLinkModalOpen(false);
+        }}
+        title="Привязать Email и пароль"
+      >
+        <form className="stack" onSubmit={handleLinkEmailSubmit}>
+          <label className="field">
+            Эл. почта
+            <input
+              type="email"
+              value={linkEmailValue}
+              onChange={(e) => setLinkEmailValue(e.target.value)}
+              placeholder="name@example.com"
+              required
+              disabled={emailBusy}
+            />
+          </label>
+          <label className="field">
+            Пароль
+            <input
+              type="password"
+              value={linkPasswordValue}
+              onChange={(e) => setLinkPasswordValue(e.target.value)}
+              placeholder="Минимум 8 символов"
+              minLength={8}
+              required
+              disabled={emailBusy}
+            />
+          </label>
+          {emailModalError ? (
+            <small className="red" role="alert">
+              {emailModalError}
+            </small>
+          ) : null}
+          <div className="row wrap">
+            <button type="submit" className="btn primary" disabled={emailBusy}>
+              {emailBusy ? "Привязываем..." : "Привязать"}
+            </button>
+            <button
+              type="button"
+              className="btn ghost"
+              disabled={emailBusy}
+              onClick={() => setEmailLinkModalOpen(false)}
+            >
+              Отмена
+            </button>
+          </div>
+        </form>
+      </ModalSheet>
+
+      {/* Unlink Provider Confirm Modal */}
+      <ModalSheet
+        open={unlinkProviderTarget !== null}
+        onClose={() => {
+          if (!providerBusy) setUnlinkProviderTarget(null);
+        }}
+        title={
+          unlinkProviderTarget === "telegram"
+            ? "Отвязать Telegram?"
+            : "Отвязать Google?"
+        }
+      >
+        <div className="stack">
+          <p className="muted">
+            Этот способ входа будет отключён. Для доступа к профилю используйте
+            другой привязанный аккаунт.
+          </p>
+          <div className="row wrap">
+            <button
+              type="button"
+              className="btn danger"
+              disabled={providerBusy}
+              onClick={handleConfirmUnlink}
+            >
+              {providerBusy ? "Отвязываем..." : "Отвязать"}
+            </button>
+            <button
+              type="button"
+              className="btn ghost"
+              disabled={providerBusy}
+              onClick={() => setUnlinkProviderTarget(null)}
+            >
+              Отмена
+            </button>
+          </div>
+        </div>
+      </ModalSheet>
+
+      {/* Password Reset Confirm Modal */}
+      <ModalSheet
+        open={passwordResetModalOpen}
+        onClose={() => {
+          if (!passwordResetBusy) setPasswordResetModalOpen(false);
+        }}
+        title="Смена пароля"
+      >
+        <div className="stack">
+          <p className="muted">
+            На привязанную почту{" "}
+            {user.email ? <strong>{user.email}</strong> : null} придёт письмо со
+            ссылкой для смены пароля.
+          </p>
+          <div className="row wrap">
+            <button
+              type="button"
+              className="btn primary"
+              disabled={passwordResetBusy}
+              onClick={handleConfirmPasswordReset}
+            >
+              {passwordResetBusy ? "Отправка..." : "Продолжить"}
+            </button>
+            <button
+              type="button"
+              className="btn ghost"
+              disabled={passwordResetBusy}
+              onClick={() => setPasswordResetModalOpen(false)}
+            >
+              Отмена
+            </button>
+          </div>
+        </div>
+      </ModalSheet>
+
+      {/* Logout Confirm Modal */}
+      <ModalSheet
+        open={logoutModalOpen}
+        onClose={() => setLogoutModalOpen(false)}
+        title="Выйти из аккаунта?"
+      >
+        <div className="stack">
+          <p className="muted">
+            Для возвращения в кабинет потребуется войти снова.
+          </p>
+          <div className="row wrap">
+            <button
+              type="button"
+              className="btn danger"
+              onClick={handleConfirmLogout}
+            >
+              Выйти
+            </button>
+            <button
+              type="button"
+              className="btn ghost"
+              onClick={() => setLogoutModalOpen(false)}
+            >
+              Отмена
+            </button>
+          </div>
+        </div>
+      </ModalSheet>
     </div>
   );
 }

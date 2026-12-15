@@ -1,12 +1,15 @@
 // frontend/src/components/FriendsModal.tsx
-import React, { useEffect, useState } from "react";
-import { X, UserPlus, Trash2 } from "lucide-react";
-import { Participant } from "./RosterList";
+import { useEffect, useState, type FormEvent } from "react";
+import { Trash2, UserPlus } from "lucide-react";
+import { useTelegram } from "../hooks/useTelegram";
+import type { GameParticipant } from "../types/domain";
+import { ModalSheet } from "./ui/ModalSheet";
+import { useToast } from "./ui/ToastContext";
 
-interface FriendsModalProps {
+export interface FriendsModalProps {
   isOpen: boolean;
   onClose: () => void;
-  myFriends: Participant[];
+  myFriends: GameParticipant[];
   onAddFriend: (name: string) => Promise<void>;
   onRemoveFriend: (participantId: string) => Promise<void>;
 }
@@ -18,6 +21,9 @@ export function FriendsModal({
   onAddFriend,
   onRemoveFriend,
 }: FriendsModalProps) {
+  const { hapticNotification } = useTelegram();
+  const { toast } = useToast();
+
   const [friendName, setFriendName] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -29,18 +35,24 @@ export function FriendsModal({
     }
   }, [isOpen]);
 
-  if (!isOpen) return null;
-
-  const handleSubmit = async (e: React.FormEvent) => {
+  const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
-    if (!friendName.trim()) return;
+    const trimmed = friendName.trim();
+    if (trimmed.length < 2) {
+      setError("Имя друга должно содержать минимум 2 символа");
+      return;
+    }
+
     setLoading(true);
     setError(null);
     try {
-      await onAddFriend(friendName.trim());
+      await onAddFriend(trimmed);
       setFriendName("");
+      hapticNotification("success");
+      toast("Друг добавлен в состав");
     } catch (err: any) {
-      setError(err.message || "Не удалось добавить друга");
+      hapticNotification("error");
+      setError(err?.message || "Не удалось добавить друга");
     } finally {
       setLoading(false);
     }
@@ -52,94 +64,110 @@ export function FriendsModal({
     setError(null);
     try {
       await onRemoveFriend(id);
+      hapticNotification("success");
+      toast("Запись друга отменена");
     } catch (err: any) {
-      setError(err.message || "Не удалось удалить друга");
+      hapticNotification("error");
+      setError(err?.message || "Не удалось удалить друга");
     } finally {
       setLoading(false);
     }
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm animate-fade-in">
-      <div className="bg-slate-900 border border-slate-800 rounded-3xl max-w-sm w-full p-6 shadow-2xl relative">
-        <button
-          onClick={onClose}
-          className="absolute top-5 right-5 p-1.5 rounded-full bg-slate-800 text-slate-400 hover:text-white transition"
-        >
-          <X className="w-4 h-4" />
-        </button>
+    <ModalSheet
+      open={isOpen}
+      onClose={() => {
+        if (!loading) onClose();
+      }}
+      title={`Мои друзья · ${myFriends.length}/3`}
+    >
+      <p className="muted">
+        Друг займёт место в составе или встанет в резерв вместе с остальными
+        участниками.
+      </p>
 
-        <h3 className="text-base font-bold text-white mb-1 flex items-center gap-2">
-          <UserPlus className="w-5 h-5 text-emerald-400" />
-          Управление друзьями
-        </h3>
-        <p className="text-xs text-slate-400 mb-4">
-          Вы можете записать до 3 друзей. Они займут места в общей очереди.
+      {error ? (
+        <p className="red" role="alert">
+          {error}
         </p>
+      ) : null}
 
-        {error && (
-          <div className="mb-4 p-2.5 rounded-xl bg-red-500/10 border border-red-500/20 text-red-400 text-xs">
-            {error}
-          </div>
-        )}
-
-        {/* Existing friends */}
-        {myFriends.length > 0 && (
-          <div className="mb-5 space-y-2">
-            <p className="text-xs font-semibold text-slate-300">Ваши добавленные друзья ({myFriends.length}/3):</p>
-            {myFriends.map((f) => (
-              <div
-                key={f.id}
-                className="flex items-center justify-between p-2.5 rounded-xl bg-slate-800/60 border border-slate-700/60"
+      {myFriends.length > 0 ? (
+        <div className="stack">
+          {myFriends.map((friend) => (
+            <div key={friend.id} className="row between">
+              <span>
+                <b>{friend.display_name}</b>{" "}
+                <small className="muted">
+                  ({friend.status === "confirmed" ? "в основе" : "в резерве"})
+                </small>
+              </span>
+              <button
+                type="button"
+                className="ib"
+                aria-label={`Отменить запись друга ${friend.display_name}`}
+                title="Отменить запись"
+                disabled={loading}
+                onClick={() => handleRemove(friend.id)}
               >
-                <div className="truncate pr-2">
-                  <span className="text-xs font-medium text-slate-200">{f.display_name}</span>
-                  <span className="text-[10px] ml-2 text-slate-400 font-mono">
-                    ({f.status === "confirmed" ? "в основе" : "в резерве"})
-                  </span>
-                </div>
-                <button
-                  onClick={() => handleRemove(f.id)}
-                  disabled={loading}
-                  className="p-1 text-slate-400 hover:text-red-400 disabled:opacity-40 transition"
-                  title="Убрать друга"
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                </button>
-              </div>
-            ))}
-          </div>
-        )}
-
-        {/* Add Friend Form */}
-        {myFriends.length < 3 ? (
-          <form onSubmit={handleSubmit} className="space-y-3">
-            <div>
-              <label className="text-xs text-slate-400 block mb-1">Имя друга:</label>
-              <input
-                type="text"
-                value={friendName}
-                onChange={(e) => setFriendName(e.target.value)}
-                placeholder="Например, Андрей (вратарь)"
-                maxLength={40}
-                required
-                className="w-full bg-slate-800 border border-slate-700 rounded-xl px-3.5 py-2.5 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500 transition"
-              />
+                <Trash2
+                  size={20}
+                  strokeWidth={1.85}
+                  className="i"
+                  aria-hidden="true"
+                />
+              </button>
             </div>
-            <button
-              type="submit"
-              disabled={loading || !friendName.trim()}
-              className="w-full py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-white text-xs font-semibold transition disabled:opacity-50 shadow-md shadow-emerald-500/10"
-            >
-              {loading ? "Добавляем..." : "+ Добавить друга"}
-            </button>
-          </form>
-        ) : (
-          <p className="text-xs text-amber-400/90 bg-amber-500/10 border border-amber-500/20 p-2.5 rounded-xl text-center">
-            Достигнут лимит (максимум 3 друга).
-          </p>
-        )}
-      </div>
-    </div>
+          ))}
+        </div>
+      ) : null}
+
+      {myFriends.length < 3 ? (
+        <form onSubmit={handleSubmit}>
+          <label className="field">
+            Имя друга
+            <input
+              type="text"
+              name="friend_name"
+              value={friendName}
+              onChange={(e) => {
+                setFriendName(e.target.value);
+                if (error) setError(null);
+              }}
+              placeholder="Например, Олег"
+              minLength={2}
+              maxLength={64}
+              required
+              autoFocus
+            />
+          </label>
+          <button
+            type="submit"
+            className="btn primary"
+            disabled={loading || friendName.trim().length < 2}
+          >
+            <UserPlus
+              size={18}
+              strokeWidth={1.85}
+              className="i"
+              aria-hidden="true"
+            />
+            <span>{loading ? "Добавляем..." : "Добавить друга"}</span>
+          </button>
+        </form>
+      ) : (
+        <div className="quiet">Достигнут лимит (максимум 3 друга).</div>
+      )}
+
+      <button
+        type="button"
+        className="btn secondary"
+        disabled={loading}
+        onClick={onClose}
+      >
+        Готово
+      </button>
+    </ModalSheet>
   );
 }

@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import {
   BrowserRouter,
   Navigate,
+  Outlet,
   Route,
   Routes,
   useLocation,
@@ -10,17 +11,23 @@ import {
   useParams,
   useSearchParams,
 } from "react-router-dom";
+import { Shield } from "lucide-react";
 import { CabinetLayout } from "./components/CabinetLayout";
 import { Navbar } from "./components/Navbar";
+import { EmptyState } from "./components/ui/EmptyState";
+import { ToastProvider } from "./components/ui/ToastContext";
 import { AuthProvider, useAuth } from "./hooks/useAuth";
+import { CityFilterProvider } from "./hooks/useCityFilter";
 import { useTelegram } from "./hooks/useTelegram";
 import { CabinetDashboardPage } from "./pages/CabinetDashboardPage";
 import { CabinetPage } from "./pages/CabinetPage";
 import { ClubWorkspacePage } from "./pages/ClubWorkspacePage";
+import { GamesHistoryPage } from "./pages/GamesHistoryPage";
 import { InviteAcceptPage } from "./pages/InviteAcceptPage";
 import { LoginPage } from "./pages/LoginPage";
 import { MyClubsPage } from "./pages/MyClubsPage";
 import { MyProfilePage } from "./pages/MyProfilePage";
+import { PitchPreviewPage } from "./pages/PitchPreviewPage";
 import { PlayerProfilePage } from "./pages/PlayerProfilePage";
 import { PublicClubDetailPage } from "./pages/PublicClubDetailPage";
 import { PublicClubsPage } from "./pages/PublicClubsPage";
@@ -28,6 +35,7 @@ import { PublicSchedule } from "./pages/PublicSchedule";
 import { RegisterPage } from "./pages/RegisterPage";
 import { ResetPasswordPage } from "./pages/ResetPasswordPage";
 import { VerifyEmailPage } from "./pages/VerifyEmailPage";
+import { VotesPreviewPage } from "./pages/VotesPreviewPage";
 
 function parseQueryDeepLink(search: string): {
   gameId: string | null;
@@ -59,6 +67,37 @@ function parseStartParamDeepLink(startParam: string | null): {
     return { gameId: idOnly[1], inviteToken: null };
   }
   return { gameId: null, inviteToken: null };
+}
+
+function resolvePageTitle(pathname: string): string {
+  if (pathname === "/") return "Афиша";
+  if (pathname.startsWith("/clubs/")) return "Страница клуба";
+  if (pathname.startsWith("/clubs")) return "Каталог клубов";
+  if (pathname.startsWith("/invite/")) return "Приглашение";
+  if (pathname === "/login") return "Вход";
+  if (pathname === "/register") return "Регистрация";
+  if (pathname === "/verify-email") return "Проверка почты";
+  if (pathname === "/reset-password") return "Сброс пароля";
+  if (pathname === "/cabinet") return "Обзор";
+  if (pathname.startsWith("/cabinet/clubs/")) return "Клуб";
+  if (pathname.startsWith("/cabinet/clubs")) return "Мои клубы";
+  if (pathname === "/cabinet/games/history") return "История игр";
+  if (pathname === "/cabinet/games/pitch") return "Расстановка";
+  if (pathname.startsWith("/cabinet/games")) return "Игры";
+  if (pathname.startsWith("/cabinet/players/")) return "Карточка игрока";
+  if (pathname === "/cabinet/profile/votes") return "Голосование";
+  if (pathname.startsWith("/cabinet/profile")) return "Мой профиль";
+  return "Афиша";
+}
+
+function PublicLayout() {
+  return (
+    <div className="layout content">
+      <main className="public">
+        <Outlet />
+      </main>
+    </div>
+  );
 }
 
 function PublicScheduleRoute() {
@@ -101,11 +140,18 @@ function RequireCabinetAuth() {
 
   if (loading) {
     return (
-      <div className="flex flex-col items-center justify-center min-h-[60vh] gap-3">
-        <div className="w-8 h-8 rounded-full border-2 border-emerald-500 border-t-transparent animate-spin" />
-        <p className="text-xs text-slate-400">
-          {isTma ? "Авторизация через Telegram..." : "Загрузка профиля..."}
-        </p>
+      <div className="layout content">
+        <main className="public">
+          <EmptyState
+            icon={Shield}
+            title={
+              isTma
+                ? "Авторизация через Telegram..."
+                : "Загрузка профиля..."
+            }
+            description="Проверяем текущую сессию."
+          />
+        </main>
       </div>
     );
   }
@@ -113,34 +159,41 @@ function RequireCabinetAuth() {
   if (!user) {
     if (isTma) {
       return (
-        <div className="max-w-md mx-auto px-4 py-12">
-          <div className="bg-slate-900 border border-slate-800 rounded-3xl p-6 text-center space-y-4">
-            <h2 className="text-base font-bold text-white">Ошибка входа в Telegram Mini App</h2>
-            <p className="text-xs text-slate-400">
-              Не удалось автоматически подтвердить сессию Telegram. Попробуйте обновить экран.
-            </p>
-            <button
-              type="button"
-              disabled={retrying}
-              onClick={async () => {
-                setRetrying(true);
-                try {
-                  await refreshUser();
-                } finally {
-                  setRetrying(false);
-                }
-              }}
-              className="px-4 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-white text-xs font-bold transition"
-            >
-              {retrying ? "Повторяем..." : "Повторить"}
-            </button>
-          </div>
+        <div className="layout content">
+          <main className="public">
+            <div className="centerstage">
+              <section className="panel stack ticket">
+                <h2>Ошибка входа в Telegram Mini App</h2>
+                <p className="muted">
+                  Не удалось автоматически подтвердить сессию Telegram.
+                  Попробуйте обновить экран.
+                </p>
+                <button
+                  type="button"
+                  disabled={retrying}
+                  onClick={async () => {
+                    setRetrying(true);
+                    try {
+                      await refreshUser();
+                    } finally {
+                      setRetrying(false);
+                    }
+                  }}
+                  className="btn primary"
+                >
+                  {retrying ? "Повторяем..." : "Повторить"}
+                </button>
+              </section>
+            </div>
+          </main>
         </div>
       );
     }
 
     const nextTarget = `${location.pathname}${location.search}`;
-    return <Navigate to={`/login?next=${encodeURIComponent(nextTarget)}`} replace />;
+    return (
+      <Navigate to={`/login?next=${encodeURIComponent(nextTarget)}`} replace />
+    );
   }
 
   return <CabinetLayout />;
@@ -153,6 +206,17 @@ function AppShell() {
   const handledStartParamRef = useRef<string | null>(null);
   const tmaInitialRedirectDoneRef = useRef(false);
 
+  useEffect(() => {
+    document.body.classList.toggle("intg", isTma);
+    return () => {
+      document.body.classList.remove("intg");
+    };
+  }, [isTma]);
+
+  useEffect(() => {
+    document.title = `${resolvePageTitle(location.pathname)} · Футбол 5×5`;
+  }, [location.pathname]);
+
   // Query-string ?game_id=... deep-link (only fires when location.search actually contains game_id)
   useEffect(() => {
     const { gameId, inviteToken } = parseQueryDeepLink(location.search);
@@ -160,7 +224,9 @@ function AppShell() {
 
     tmaInitialRedirectDoneRef.current = true;
     const targetPath = `/cabinet/games/${gameId}`;
-    const targetSearch = inviteToken ? `?invite=${encodeURIComponent(inviteToken)}` : "";
+    const targetSearch = inviteToken
+      ? `?invite=${encodeURIComponent(inviteToken)}`
+      : "";
     navigate(`${targetPath}${targetSearch}`, { replace: true });
   }, [location.search, navigate]);
 
@@ -173,7 +239,9 @@ function AppShell() {
     if (gameId) {
       tmaInitialRedirectDoneRef.current = true;
       const targetPath = `/cabinet/games/${gameId}`;
-      const targetSearch = inviteToken ? `?invite=${encodeURIComponent(inviteToken)}` : "";
+      const targetSearch = inviteToken
+        ? `?invite=${encodeURIComponent(inviteToken)}`
+        : "";
       navigate(`${targetPath}${targetSearch}`, { replace: true });
     }
   }, [startParam, navigate]);
@@ -189,12 +257,12 @@ function AppShell() {
   }, [isTma, location.pathname, navigate]);
 
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col">
+    <>
       <Navbar />
 
-      <main className="flex-1">
-        <Routes>
-          {/* Public Routes */}
+      <Routes>
+        {/* Public & Auth Routes */}
+        <Route element={<PublicLayout />}>
           <Route path="/" element={<PublicScheduleRoute />} />
           <Route path="/clubs" element={<PublicClubsPage />} />
           <Route path="/clubs/:slug" element={<PublicClubDetailPage />} />
@@ -204,27 +272,26 @@ function AppShell() {
           <Route path="/reset-password" element={<ResetPasswordPage />} />
           <Route path="/invite/:token" element={<InviteAcceptPage />} />
           <Route path="/app" element={<Navigate to="/cabinet" replace />} />
+        </Route>
 
-          {/* Protected Cabinet Routes */}
-          <Route path="/cabinet" element={<RequireCabinetAuth />}>
-            <Route index element={<CabinetDashboardPage />} />
-            <Route path="clubs" element={<MyClubsPage />} />
-            <Route path="clubs/:clubId" element={<ClubWorkspacePage />} />
-            <Route path="games" element={<CabinetGameRoute />} />
-            <Route path="games/:gameId" element={<CabinetGameRoute />} />
-            <Route path="players/:userId" element={<PlayerProfilePage />} />
-            <Route path="profile" element={<MyProfilePage />} />
-          </Route>
+        {/* Protected Cabinet Routes */}
+        <Route path="/cabinet" element={<RequireCabinetAuth />}>
+          <Route index element={<CabinetDashboardPage />} />
+          <Route path="clubs" element={<MyClubsPage />} />
+          <Route path="clubs/:clubId" element={<ClubWorkspacePage />} />
+          <Route path="games" element={<CabinetGameRoute />} />
+          <Route path="games/history" element={<GamesHistoryPage />} />
+          <Route path="games/pitch" element={<PitchPreviewPage />} />
+          <Route path="games/:gameId" element={<CabinetGameRoute />} />
+          <Route path="players/:userId" element={<PlayerProfilePage />} />
+          <Route path="profile" element={<MyProfilePage />} />
+          <Route path="profile/votes" element={<VotesPreviewPage />} />
+        </Route>
 
-          {/* Fallback */}
-          <Route path="*" element={<Navigate to="/" replace />} />
-        </Routes>
-      </main>
-
-      <footer className="py-6 border-t border-slate-900 text-center text-xs text-slate-500">
-        <p>⚽ Football Telegram Bot & Platform</p>
-      </footer>
-    </div>
+        {/* Fallback */}
+        <Route path="*" element={<Navigate to="/" replace />} />
+      </Routes>
+    </>
   );
 }
 
@@ -232,7 +299,11 @@ export function App() {
   return (
     <BrowserRouter>
       <AuthProvider>
-        <AppShell />
+        <ToastProvider>
+          <CityFilterProvider>
+            <AppShell />
+          </CityFilterProvider>
+        </ToastProvider>
       </AuthProvider>
     </BrowserRouter>
   );

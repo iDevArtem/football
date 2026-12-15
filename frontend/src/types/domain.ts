@@ -201,6 +201,7 @@ export interface GameSummary {
   id: string;
   club_id: string | null;
   club_name: string | null;
+  city?: string | null;
   title: string;
   start_at: string;
   status: string;
@@ -225,7 +226,18 @@ export interface GameSummary {
   is_owner: boolean;
   linked_chats: GameLinkedChat[];
   invite_token?: string;
+  payment_details?: {
+    card_number: string;
+    recipient: string;
+  };
   participants?: GameParticipant[];
+}
+
+export interface MediaUploadResponse {
+  id: string;
+  url: string;
+  content_type: string;
+  size: number;
 }
 
 export interface ClubChatsResponse {

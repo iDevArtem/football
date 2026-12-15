@@ -82,6 +82,7 @@ class EditGameRequest(BaseModel):
     duration_minutes: Optional[int] = Field(default=None, ge=15, le=480)
     friends_open_after_hours: Optional[int] = Field(default=None, ge=0, le=168)
     is_public: Optional[bool] = None
+    city: Optional[str] = Field(default=None, max_length=100)
 
     @field_validator("title")
     @classmethod
@@ -122,6 +123,10 @@ class FinishGameRequest(BaseModel):
 
 class ToggleFriendsRequest(BaseModel):
     allowed: bool
+
+
+class ToggleRegistrationRequest(BaseModel):
+    closed: bool
 
 
 class StartPaymentRequest(BaseModel):
@@ -245,6 +250,10 @@ async def edit_game(
         update_fields["players_per_team"] = max(1, req.max_players // teams_count)
     if req.is_public is not None:
         update_fields["is_public"] = req.is_public
+    if "city" in req.model_fields_set:
+        update_fields["city"] = (
+            req.city.strip() if isinstance(req.city, str) and req.city.strip() else None
+        )
 
     if update_fields:
         update_fields["updated_at"] = datetime.now(timezone.utc)
@@ -305,6 +314,46 @@ async def toggle_friends(
 
     trigger_sync(game_id)
     return {"friends_allowed": req.allowed}
+
+
+@router.post("/games/{game_id}/registration/toggle")
+async def toggle_registration(
+    game_id: str,
+    req: ToggleRegistrationRequest,
+    auth: tuple[dict, dict] = Depends(require_game_manager),
+):
+    _, game = auth
+    current_status = game.get("status")
+    db = _get_db()
+    game_repo = GameRepository(db)
+
+    if req.closed:
+        if current_status not in {"registration_open", "friends_allowed", "full"}:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Cannot close registration in status {current_status}",
+            )
+        ok = await game_repo.close_registration(game_id)
+    else:
+        if current_status != "registration_closed":
+            raise HTTPException(
+                status_code=400,
+                detail=f"Cannot open registration in status {current_status}",
+            )
+        confirmed_count = await ParticipantRepository(db).count_confirmed(game_id)
+        ok = await game_repo.open_registration(game_id, confirmed_count=confirmed_count)
+
+    if not ok:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Cannot toggle registration in status {current_status}",
+        )
+
+    updated_game = await game_repo.get(game_id)
+    if not updated_game:
+        raise HTTPException(status_code=404, detail="Game not found")
+    trigger_sync(game_id)
+    return {"status": updated_game["status"]}
 
 
 @router.post("/games/{game_id}/start")

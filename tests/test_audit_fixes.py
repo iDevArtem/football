@@ -394,7 +394,7 @@ async def test_state_machine_blocks_resurrecting_closed_game_and_all_excluded_pa
 @pytest.mark.asyncio
 async def test_create_indexes_adds_all_audit_indexes():
     db = MagicMock()
-    for coll in ("users", "auth_tokens", "clubs", "club_memberships", "club_invites", "chats", "games", "participants", "payments"):
+    for coll in ("users", "auth_tokens", "clubs", "club_memberships", "club_invites", "chats", "games", "participants", "payments", "media"):
         getattr(db, coll).create_index = AsyncMock()
     await create_indexes(db)
 

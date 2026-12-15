@@ -1,4 +1,5 @@
 // frontend/src/api/client.ts
+import type { MediaUploadResponse } from "../types/domain";
 
 export const API_BASE: string = (
   ((import.meta as any).env?.VITE_API_BASE_URL as string) || ""
@@ -63,6 +64,33 @@ const AUTH_LOGIN_ENDPOINTS = new Set([
   "/auth/google",
 ]);
 
+async function handleApiResponse<T>(
+  res: Response,
+  { isLoginEndpoint = false, hasToken = false }: { isLoginEndpoint?: boolean; hasToken?: boolean } = {}
+): Promise<T> {
+  if (res.status === 401 && !isLoginEndpoint && hasToken) {
+    clearToken();
+    if (onAuthExpiredHandler) {
+      onAuthExpiredHandler();
+    }
+  }
+
+  if (!res.ok) {
+    const errorData = await res.json().catch(() => ({ detail: res.statusText }));
+    const message = formatErrorDetail(
+      errorData?.detail,
+      `Request failed with status ${res.status}`
+    );
+    throw new ApiError(message, res.status);
+  }
+
+  if (res.status === 204) {
+    return undefined as T;
+  }
+
+  return res.json();
+}
+
 export async function apiRequest<T = any>(
   endpoint: string,
   options: RequestInit = {}
@@ -84,25 +112,40 @@ export async function apiRequest<T = any>(
   const url = `${API_BASE}${normalizedEndpoint}`;
   const res = await fetch(url, { ...options, headers });
 
-  if (res.status === 401 && !isLoginEndpoint && token) {
-    clearToken();
-    if (onAuthExpiredHandler) {
-      onAuthExpiredHandler();
-    }
+  return handleApiResponse<T>(res, {
+    isLoginEndpoint,
+    hasToken: Boolean(token),
+  });
+}
+
+export function resolveMediaUrl(url?: string | null): string | null {
+  if (!url) return null;
+  if (url.startsWith("/media/")) {
+    return `${API_BASE}${url}`;
+  }
+  return url;
+}
+
+export async function uploadMedia(
+  blob: Blob,
+  scope: "avatar" | "club_logo"
+): Promise<MediaUploadResponse> {
+  const token = getToken();
+  const headers: Record<string, string> = {
+    "Content-Type": blob.type || "image/webp",
+  };
+  if (token) {
+    headers["Authorization"] = `Bearer ${token}`;
   }
 
-  if (!res.ok) {
-    const errorData = await res.json().catch(() => ({ detail: res.statusText }));
-    const message = formatErrorDetail(
-      errorData?.detail,
-      `Request failed with status ${res.status}`
-    );
-    throw new ApiError(message, res.status);
-  }
+  const url = `${API_BASE}/media/upload?scope=${encodeURIComponent(scope)}`;
+  const res = await fetch(url, {
+    method: "POST",
+    headers,
+    body: blob,
+  });
 
-  if (res.status === 204) {
-    return undefined as T;
-  }
-
-  return res.json();
+  return handleApiResponse<MediaUploadResponse>(res, {
+    hasToken: Boolean(token),
+  });
 }

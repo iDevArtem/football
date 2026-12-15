@@ -114,3 +114,6 @@ async def create_indexes(db) -> None:
 
     # payments
     await db.payments.create_index([("game_id", 1), ("participant_id", 1)], unique=True)
+
+    # media
+    await db.media.create_index([("owner_user_id", 1), ("created_at", -1)])

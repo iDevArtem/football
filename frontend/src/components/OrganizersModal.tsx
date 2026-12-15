@@ -1,23 +1,28 @@
 // frontend/src/components/OrganizersModal.tsx
 import { useEffect, useMemo, useState } from "react";
-import { ArrowRightLeft, Crown, ShieldCheck, Trash2, UserPlus, Users, X } from "lucide-react";
+import { ArrowRightLeft, Crown, Plus, Trash2 } from "lucide-react";
 import { apiRequest } from "../api/client";
-import { Participant } from "./RosterList";
 import { useTelegram } from "../hooks/useTelegram";
+import type { GameParticipant } from "../types/domain";
+import { RoleBadge } from "./ui/Badges";
+import { ModalSheet } from "./ui/ModalSheet";
+import { PlayerAvatar } from "./ui/PlayerAvatar";
+import { useToast } from "./ui/ToastContext";
 
-interface OrganizersModalProps {
+export interface OrganizersModalProps {
   isOpen: boolean;
   onClose: () => void;
   gameId: string;
   createdBy: string | null | undefined;
   coOrganizers: string[];
-  participants: Participant[];
+  participants: GameParticipant[];
   onRefresh: () => void | Promise<void>;
 }
 
 interface CandidatePerson {
   userId: string;
   label: string;
+  avatarUrl: string | null;
   isCoOrganizer: boolean;
 }
 
@@ -31,9 +36,12 @@ export function OrganizersModal({
   onRefresh,
 }: OrganizersModalProps) {
   const { hapticNotification } = useTelegram();
+  const { toast } = useToast();
+
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [confirmTransferTarget, setConfirmTransferTarget] = useState<CandidatePerson | null>(null);
+  const [confirmTransferTarget, setConfirmTransferTarget] =
+    useState<CandidatePerson | null>(null);
 
   useEffect(() => {
     if (isOpen) {
@@ -43,7 +51,7 @@ export function OrganizersModal({
   }, [isOpen, gameId]);
 
   const participantByUserId = useMemo(() => {
-    const map = new Map<string, Participant>();
+    const map = new Map<string, GameParticipant>();
     for (const p of participants) {
       if (!p.is_masked && typeof p.user_id === "string" && p.user_id.length > 0) {
         const existing = map.get(p.user_id);
@@ -63,11 +71,16 @@ export function OrganizersModal({
     return matched?.display_name ? matched.display_name : formatShortId(uid);
   };
 
+  const resolveAvatar = (uid: string | null | undefined): string | null => {
+    if (!uid) return null;
+    return participantByUserId.get(uid)?.avatar_url ?? null;
+  };
+
   const coOrganizerSet = useMemo(() => new Set(coOrganizers), [coOrganizers]);
 
   const addCandidates = useMemo(() => {
     const seen = new Set<string>();
-    const list: Participant[] = [];
+    const list: GameParticipant[] = [];
     for (const p of participants) {
       if (
         !p.is_masked &&
@@ -92,6 +105,7 @@ export function OrganizersModal({
         map.set(uid, {
           userId: uid,
           label: resolveLabel(uid),
+          avatarUrl: resolveAvatar(uid),
           isCoOrganizer: true,
         });
       }
@@ -102,14 +116,13 @@ export function OrganizersModal({
         map.set(uid, {
           userId: uid,
           label: p.display_name || formatShortId(uid),
+          avatarUrl: p.avatar_url ?? null,
           isCoOrganizer: false,
         });
       }
     }
     return Array.from(map.values());
   }, [coOrganizers, createdBy, addCandidates, participantByUserId]);
-
-  if (!isOpen) return null;
 
   const isBusy = busyKey !== null;
 
@@ -122,10 +135,11 @@ export function OrganizersModal({
         body: JSON.stringify({ user_id: userId }),
       });
       hapticNotification("success");
+      toast("Соорганизатор назначен");
       await onRefresh();
     } catch (err: any) {
       hapticNotification("error");
-      setError(err?.message || "Не удалось добавить со-организатора");
+      setError(err?.message || "Не удалось добавить соорганизатора");
     } finally {
       setBusyKey(null);
     }
@@ -139,10 +153,11 @@ export function OrganizersModal({
         method: "DELETE",
       });
       hapticNotification("success");
+      toast("Соорганизатор удалён");
       await onRefresh();
     } catch (err: any) {
       hapticNotification("error");
-      setError(err?.message || "Не удалось удалить со-организатора");
+      setError(err?.message || "Не удалось удалить соорганизатора");
     } finally {
       setBusyKey(null);
     }
@@ -155,9 +170,12 @@ export function OrganizersModal({
     try {
       await apiRequest(`/admin/games/${gameId}/transfer-ownership`, {
         method: "POST",
-        body: JSON.stringify({ new_owner_user_id: confirmTransferTarget.userId }),
+        body: JSON.stringify({
+          new_owner_user_id: confirmTransferTarget.userId,
+        }),
       });
       hapticNotification("success");
+      toast("Права владельца переданы");
       setConfirmTransferTarget(null);
       await onRefresh();
       onClose();
@@ -170,207 +188,205 @@ export function OrganizersModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm animate-fade-in">
-      <div className="bg-slate-900 border border-slate-800 rounded-3xl max-w-md w-full p-6 shadow-2xl relative max-h-[90vh] overflow-y-auto">
-        <button
-          type="button"
-          onClick={onClose}
-          disabled={isBusy}
-          className="absolute top-5 right-5 p-1.5 rounded-full bg-slate-800 text-slate-400 hover:text-white transition"
-          aria-label="Закрыть"
-        >
-          <X className="w-4 h-4" />
-        </button>
+    <ModalSheet
+      open={isOpen}
+      onClose={() => {
+        if (!isBusy) onClose();
+      }}
+      title={`Соорганизаторы · ${coOrganizers.length}/5`}
+    >
+      <p className="muted">
+        Могут управлять этой игрой и отмечать оплату. Назначать других
+        организаторов может только владелец.
+      </p>
 
-        <h3 className="text-base font-bold text-white mb-1 flex items-center gap-2 pr-8">
-          <Users className="w-5 h-5 text-emerald-400 shrink-0" />
-          Организаторы матча
-        </h3>
-        <p className="text-xs text-slate-400 mb-4">
-          Со-организаторы могут управлять составом, запуском игры и сбором оплат.
+      {error ? (
+        <p className="red" role="alert">
+          {error}
         </p>
+      ) : null}
 
-        {error && (
-          <div className="mb-4 p-3 rounded-xl bg-red-500/10 border border-red-500/20 text-red-400 text-xs">
-            {error}
+      <div className="panel row between">
+        <div className="row">
+          <Crown
+            size={20}
+            strokeWidth={1.85}
+            className="i gold"
+            aria-hidden="true"
+          />
+          <div>
+            <b>{resolveLabel(createdBy)}</b>
+            {createdBy ? (
+              <small className="muted" style={{ display: "block" }}>
+                {formatShortId(createdBy)}
+              </small>
+            ) : null}
           </div>
-        )}
-
-        {/* Current Owner */}
-        <div className="mb-4 p-3 rounded-2xl bg-slate-950/60 border border-slate-800 flex items-center justify-between">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <div className="p-1.5 rounded-lg bg-amber-500/10 text-amber-400 shrink-0">
-              <Crown className="w-4 h-4" />
-            </div>
-            <div className="truncate">
-              <p className="text-[10px] uppercase tracking-wider text-slate-400 font-semibold">
-                Владелец
-              </p>
-              <p className="text-xs font-bold text-white truncate">
-                {resolveLabel(createdBy)}
-              </p>
-            </div>
-          </div>
-          {createdBy && (
-            <span className="text-[10px] font-mono text-slate-500 shrink-0">
-              {formatShortId(createdBy)}
-            </span>
-          )}
         </div>
+        <RoleBadge role="owner" />
+      </div>
 
-        {/* Current Co-organizers */}
-        <div className="mb-5">
-          <p className="text-xs font-semibold text-slate-300 mb-2 flex items-center gap-1.5">
-            <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
-            Со-организаторы ({coOrganizers.length})
-          </p>
-
-          {coOrganizers.length === 0 ? (
-            <div className="p-3 rounded-xl bg-slate-800/40 border border-slate-800 text-xs text-slate-500 text-center">
-              Со-организаторы ещё не назначены
-            </div>
-          ) : (
-            <div className="space-y-2">
-              {coOrganizers.map((uid) => {
-                const label = resolveLabel(uid);
-                const shortId = formatShortId(uid);
-                return (
-                  <div
-                    key={uid}
-                    className="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-slate-800/60 border border-slate-700/60"
-                  >
-                    <div className="min-w-0">
-                      <p className="text-xs font-semibold text-slate-200 truncate">{label}</p>
-                      {label !== shortId && (
-                        <p className="text-[10px] font-mono text-slate-500">{shortId}</p>
-                      )}
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => handleRemoveCoOrganizer(uid)}
-                      disabled={isBusy}
-                      className="px-2.5 py-1.5 rounded-lg bg-red-500/10 hover:bg-red-500/20 border border-red-500/20 text-red-400 text-[11px] font-semibold flex items-center gap-1 transition disabled:opacity-50 shrink-0"
-                      title="Убрать со-организатора"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                      {busyKey === `remove:${uid}` ? "..." : "Убрать"}
-                    </button>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-        </div>
-
-        {/* Candidate Participants to Add */}
-        <div className="mb-5">
-          <p className="text-xs font-semibold text-slate-300 mb-2 flex items-center gap-1.5">
-            <UserPlus className="w-3.5 h-3.5 text-sky-400" />
-            Добавить из участников
-          </p>
-
-          {addCandidates.length === 0 ? (
-            <div className="p-3 rounded-xl bg-slate-800/40 border border-slate-800 text-xs text-slate-500 text-center">
-              Нет доступных участников для назначения
-            </div>
-          ) : (
-            <div className="space-y-2 max-h-44 overflow-y-auto pr-1">
-              {addCandidates.map((p) => {
-                const uid = p.user_id as string;
-                const shortId = formatShortId(uid);
-                return (
-                  <div
-                    key={uid}
-                    className="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-slate-950/60 border border-slate-800"
-                  >
-                    <div className="min-w-0">
-                      <p className="text-xs font-semibold text-slate-200 truncate">
-                        {p.display_name || shortId}
-                      </p>
-                      <p className="text-[10px] font-mono text-slate-500">{shortId}</p>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => handleAddCoOrganizer(uid)}
-                      disabled={isBusy}
-                      className="px-2.5 py-1.5 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/30 text-emerald-300 text-[11px] font-semibold transition disabled:opacity-50 shrink-0"
-                    >
-                      {busyKey === `add:${uid}` ? "Добавляем..." : "+ Назначить"}
-                    </button>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-        </div>
-
-        {/* Transfer Ownership Flow */}
-        <div className="pt-4 border-t border-slate-800">
-          <p className="text-xs font-semibold text-amber-300 mb-2 flex items-center gap-1.5">
-            <ArrowRightLeft className="w-3.5 h-3.5" />
-            Передать владение
-          </p>
-
-          {confirmTransferTarget ? (
-            <div className="p-3.5 rounded-2xl bg-amber-500/10 border border-amber-500/30 space-y-3">
-              <p className="text-xs text-amber-200 leading-relaxed">
-                Передать права владельца игры пользователю{" "}
-                <strong className="text-white">{confirmTransferTarget.label}</strong>? Вы останетесь со-организатором, но больше не сможете управлять списком организаторов.
-              </p>
-              <div className="grid grid-cols-2 gap-2">
-                <button
-                  type="button"
-                  onClick={() => setConfirmTransferTarget(null)}
-                  disabled={isBusy}
-                  className="py-2 rounded-xl bg-slate-800 text-slate-300 text-xs font-semibold hover:text-white transition"
-                >
-                  Отмена
-                </button>
-                <button
-                  type="button"
-                  onClick={handleConfirmTransfer}
-                  disabled={isBusy}
-                  className="py-2 rounded-xl bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-slate-950 text-xs font-bold transition"
-                >
-                  {busyKey === `transfer:${confirmTransferTarget.userId}`
-                    ? "Передаём..."
-                    : "Подтвердить"}
-                </button>
-              </div>
-            </div>
-          ) : transferCandidates.length === 0 ? (
-            <p className="text-[11px] text-slate-500">
-              Чтобы передать владение, в матче должен быть хотя бы один со-организатор или записанный участник.
-            </p>
-          ) : (
-            <div className="space-y-2 max-h-36 overflow-y-auto pr-1">
-              {transferCandidates.map((candidate) => (
-                <div
-                  key={candidate.userId}
-                  className="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-slate-950/50 border border-slate-800"
-                >
-                  <div className="min-w-0">
-                    <p className="text-xs font-medium text-slate-200 truncate">
-                      {candidate.label}
-                    </p>
-                    <p className="text-[10px] text-slate-500">
-                      {candidate.isCoOrganizer ? "Со-организатор" : "Участник"} · {formatShortId(candidate.userId)}
-                    </p>
-                  </div>
+      <div className="stack">
+        <h3>Назначенные ({coOrganizers.length}/5)</h3>
+        {coOrganizers.length === 0 ? (
+          <div className="quiet">Соорганизаторы ещё не назначены</div>
+        ) : (
+          coOrganizers.map((uid) => {
+            const label = resolveLabel(uid);
+            const shortId = formatShortId(uid);
+            return (
+              <div key={uid} className="row">
+                <PlayerAvatar
+                  name={label}
+                  avatarUrl={resolveAvatar(uid)}
+                  size={33}
+                />
+                <div>
+                  <b>{label}</b>
+                  {label !== shortId ? (
+                    <small className="muted" style={{ display: "block" }}>
+                      {shortId}
+                    </small>
+                  ) : null}
+                </div>
+                <span className="right">
                   <button
                     type="button"
-                    onClick={() => setConfirmTransferTarget(candidate)}
+                    className="ib"
+                    aria-label={`Убрать соорганизатора ${label}`}
+                    title="Убрать"
                     disabled={isBusy}
-                    className="px-2.5 py-1.5 rounded-lg bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/30 text-amber-300 text-[11px] font-semibold transition disabled:opacity-50 shrink-0"
+                    onClick={() => handleRemoveCoOrganizer(uid)}
                   >
-                    Передать владение
+                    <Trash2
+                      size={20}
+                      strokeWidth={1.85}
+                      className="i red"
+                      aria-hidden="true"
+                    />
                   </button>
+                </span>
+              </div>
+            );
+          })
+        )}
+      </div>
+
+      {coOrganizers.length < 5 ? (
+        <div className="stack">
+          <h3>Добавить из участников</h3>
+          {addCandidates.length === 0 ? (
+            <div className="quiet">Нет доступных участников для назначения</div>
+          ) : (
+            addCandidates.map((p) => {
+              const uid = p.user_id as string;
+              const shortId = formatShortId(uid);
+              const label = p.display_name || shortId;
+              return (
+                <div key={uid} className="row">
+                  <PlayerAvatar
+                    name={label}
+                    avatarUrl={p.avatar_url}
+                    size={33}
+                  />
+                  <b>{label}</b>
+                  <span className="right">
+                    <button
+                      type="button"
+                      className="ib"
+                      aria-label={`Назначить ${label} соорганизатором`}
+                      title="Назначить"
+                      disabled={isBusy}
+                      onClick={() => handleAddCoOrganizer(uid)}
+                    >
+                      <Plus
+                        size={20}
+                        strokeWidth={1.85}
+                        className="i"
+                        aria-hidden="true"
+                      />
+                    </button>
+                  </span>
                 </div>
-              ))}
-            </div>
+              );
+            })
           )}
         </div>
+      ) : null}
+
+      <div className="stack">
+        <div className="row tiny">
+          <ArrowRightLeft
+            size={18}
+            strokeWidth={1.85}
+            className="i gold"
+            aria-hidden="true"
+          />
+          <h3>Передать владение</h3>
+        </div>
+
+        {confirmTransferTarget ? (
+          <div className="panel stack">
+            <p>
+              Передать права владельца игры пользователю{" "}
+              <b>{confirmTransferTarget.label}</b>? Вы останетесь
+              соорганизатором, но больше не сможете управлять списком
+              организаторов.
+            </p>
+            <div className="grid2">
+              <button
+                type="button"
+                className="btn ghost"
+                disabled={isBusy}
+                onClick={() => setConfirmTransferTarget(null)}
+              >
+                Отмена
+              </button>
+              <button
+                type="button"
+                className="btn danger"
+                disabled={isBusy}
+                onClick={handleConfirmTransfer}
+              >
+                {busyKey === `transfer:${confirmTransferTarget.userId}`
+                  ? "Передаём..."
+                  : "Подтвердить"}
+              </button>
+            </div>
+          </div>
+        ) : transferCandidates.length === 0 ? (
+          <p className="muted">
+            Чтобы передать владение, в матче должен быть хотя бы один
+            соорганизатор или записанный участник.
+          </p>
+        ) : (
+          transferCandidates.map((candidate) => (
+            <div key={candidate.userId} className="row between wrap">
+              <div className="row">
+                <PlayerAvatar
+                  name={candidate.label}
+                  avatarUrl={candidate.avatarUrl}
+                  size={33}
+                />
+                <div>
+                  <b>{candidate.label}</b>
+                  <small className="muted" style={{ display: "block" }}>
+                    {candidate.isCoOrganizer ? "Соорганизатор" : "Участник"}
+                  </small>
+                </div>
+              </div>
+              <button
+                type="button"
+                className="btn secondary"
+                disabled={isBusy}
+                onClick={() => setConfirmTransferTarget(candidate)}
+              >
+                Передать
+              </button>
+            </div>
+          ))
+        )}
       </div>
-    </div>
+    </ModalSheet>
   );
 }

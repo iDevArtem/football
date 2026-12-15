@@ -47,6 +47,7 @@ async def test_create_indexes_creates_canonical_partial_and_ttl_indexes():
         "games",
         "participants",
         "payments",
+        "media",
     ):
         setattr(db, name, FakeCol(name))
 
@@ -91,6 +92,8 @@ async def test_create_indexes_creates_canonical_partial_and_ttl_indexes():
     assert ("participants", [("user_id", 1), ("type", 1), ("status", 1)], {}) in calls
     # payments
     assert ("payments", [("game_id", 1), ("participant_id", 1)], {"unique": True}) in calls
+    # media
+    assert ("media", [("owner_user_id", 1), ("created_at", -1)], {}) in calls
 
 
 def test_health_at_root_and_no_api_prefix():
