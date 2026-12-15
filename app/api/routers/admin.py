@@ -20,6 +20,7 @@ from app.api.routers.games import (
     _to_object_id,
     _validate_future_datetime,
     create_game_for_user,
+    infer_format_from_max_players,
     trigger_dm_broadcast,
 )
 from app.api.sync import trigger_all_paid_check, trigger_sync
@@ -78,6 +79,8 @@ class EditGameRequest(BaseModel):
     title: Optional[str] = Field(default=None, min_length=1, max_length=120)
     start_at: Optional[datetime] = None
     max_players: Optional[int] = Field(default=None, ge=2, le=60)
+    teams_count: Optional[int] = Field(default=None, ge=2, le=10)
+    players_per_team: Optional[int] = Field(default=None, ge=2, le=15)
     hourly_rate: Optional[int] = Field(default=None, ge=0, le=100000)
     duration_minutes: Optional[int] = Field(default=None, ge=15, le=480)
     friends_open_after_hours: Optional[int] = Field(default=None, ge=0, le=168)
@@ -101,6 +104,8 @@ class EditGameRequest(BaseModel):
 
     @field_validator(
         "max_players",
+        "teams_count",
+        "players_per_team",
         "hourly_rate",
         "duration_minutes",
         "friends_open_after_hours",
@@ -211,14 +216,18 @@ async def edit_game(
     current_status = game.get("status")
     if current_status in {"closed", "cancelled"}:
         raise HTTPException(status_code=400, detail=f"Cannot edit game in status {current_status}")
-    if req.max_players is not None and current_status in {
+    if (
+        req.max_players is not None
+        or req.teams_count is not None
+        or req.players_per_team is not None
+    ) and current_status in {
         "game_started",
         "finished",
         "payment_collection",
     }:
         raise HTTPException(
             status_code=400,
-            detail=f"Cannot change max_players in status {current_status}",
+            detail=f"Cannot change format or max_players in status {current_status}",
         )
     if req.is_public is True and not bool(game.get("is_public", False)):
         await require_verified_user(user)
@@ -243,11 +252,35 @@ async def edit_game(
             hours=req.friends_open_after_hours
         )
         update_fields["friends_auto_open_suppressed"] = False
-    if req.max_players is not None:
+    if req.teams_count is not None or req.players_per_team is not None:
+        new_teams = (
+            req.teams_count
+            if req.teams_count is not None
+            else int(game.get("teams_count") or 2)
+        )
+        new_ppt = (
+            req.players_per_team
+            if req.players_per_team is not None
+            else int(game.get("players_per_team") or 5)
+        )
+        new_max = (
+            req.max_players
+            if req.max_players is not None
+            else (new_teams * new_ppt)
+        )
+        if new_max < 2 or new_max > 60:
+            raise HTTPException(
+                status_code=400,
+                detail="Лимит игроков должен быть от 2 до 60",
+            )
+        update_fields["teams_count"] = new_teams
+        update_fields["players_per_team"] = new_ppt
+        update_fields["max_players"] = new_max
+    elif req.max_players is not None:
         update_fields["max_players"] = req.max_players
-        teams_count = 3 if req.max_players == 15 else max(2, req.max_players // 5)
-        update_fields["teams_count"] = teams_count
-        update_fields["players_per_team"] = max(1, req.max_players // teams_count)
+        inferred_teams, inferred_ppt = infer_format_from_max_players(req.max_players)
+        update_fields["teams_count"] = inferred_teams
+        update_fields["players_per_team"] = inferred_ppt
     if req.is_public is not None:
         update_fields["is_public"] = req.is_public
     if "city" in req.model_fields_set:
@@ -258,9 +291,9 @@ async def edit_game(
     if update_fields:
         update_fields["updated_at"] = datetime.now(timezone.utc)
         await db.games.update_one({"_id": ObjectId(game_id)}, {"$set": update_fields})
-        if req.max_players is not None:
+        if "max_players" in update_fields:
             part_repo = ParticipantRepository(db)
-            await part_repo.normalize_roster(game_id, req.max_players)
+            await part_repo.normalize_roster(game_id, update_fields["max_players"])
         trigger_sync(game_id)
 
     return {"status": "updated"}

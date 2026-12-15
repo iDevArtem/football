@@ -8,24 +8,35 @@ export function BrandLogo({ onClick }: BrandLogoProps) {
       type="button"
       className="brand"
       onClick={onClick}
-      aria-label="Футбол 5 на 5. На главную"
+      aria-label="Футбол. На главную"
     >
       <svg
-        width="90"
-        height="43"
-        viewBox="0 0 108 48"
-        fill="currentColor"
+        className="brandIcon"
+        width="32"
+        height="32"
+        viewBox="0 0 32 32"
+        fill="none"
         aria-hidden="true"
       >
-        <g transform="translate(10 4) skewX(-14)">
-          <path d="M0 0H34V9H11L10 15H28L34 20V33L27 40H0V31H22L24 29V25L22 23H0Z" />
-          <path d="M70 0H104V9H81L80 15H98L104 20V33L97 40H70V31H92L94 29V25L92 23H70Z" />
-          <path
-            fill="var(--lime)"
-            d="M36 7H47L52 14 58 7H68L57 20 68 34H57L52 27 46 34H36L47 20Z"
-          />
-        </g>
+        <circle
+          cx="16"
+          cy="16"
+          r="13.5"
+          stroke="currentColor"
+          strokeWidth="2.4"
+        />
+        <polygon
+          points="16,9.5 21.8,13.7 19.6,20.5 12.4,20.5 10.2,13.7"
+          fill="var(--lime)"
+        />
+        <path
+          d="M16 9.5V2.8M21.8 13.7L28.2 11.4M19.6 20.5L23.8 26.5M12.4 20.5L8.2 26.5M10.2 13.7L3.8 11.4"
+          stroke="currentColor"
+          strokeWidth="2"
+          strokeLinecap="round"
+        />
       </svg>
+      <span className="brandWord">ФУТБОЛ</span>
     </button>
   );
 }

@@ -31,40 +31,95 @@ def _format_dt(value) -> str:
     return local_dt.strftime("%d.%m.%Y %H:%M")
 
 
-def dynamic_format_text(confirmed_count: int, max_players: int = 15, clean: bool = False) -> str:
+def _plural_teams(n: int) -> str:
+    if n % 10 == 1 and n % 100 != 11:
+        return "команда"
+    if 2 <= n % 10 <= 4 and not (12 <= n % 100 <= 14):
+        return "команды"
+    return "команд"
+
+
+def dynamic_format_text(
+    confirmed_count: int,
+    max_players: int = 15,
+    clean: bool = False,
+    teams_count: int | None = None,
+    players_per_team: int | None = None,
+) -> str:
+    has_format = (
+        isinstance(teams_count, int)
+        and not isinstance(teams_count, bool)
+        and isinstance(players_per_team, int)
+        and not isinstance(players_per_team, bool)
+        and teams_count >= 2
+        and players_per_team >= 2
+        and max_players >= 2 * players_per_team
+    )
+
+    if has_format:
+        t = teams_count
+        p = players_per_team
+        fmt = f"{p}×{p}"
+        two_teams = 2 * p
+
+        if confirmed_count < two_teams:
+            if clean:
+                return f"⏳ Сбор состава {confirmed_count}/{max_players} · {fmt}"
+            return f"⏳ Сбор состава (нужно от {two_teams} чел для {fmt})"
+
+        if confirmed_count >= max_players:
+            if max_players == t * p:
+                if clean:
+                    return f"🔥 {t} {_plural_teams(t)} {fmt}"
+                if confirmed_count == max_players:
+                    return f"🔥 {t} {_plural_teams(t)} {fmt} ({max_players} чел, открыт резерв)"
+                return f"🔥 {t} {_plural_teams(t)} {fmt} (основа {max_players}, резерв {confirmed_count - max_players})"
+
+            full_teams = max_players // p
+            extra = max_players % p
+            if extra == 0:
+                if clean:
+                    return f"🔥 {full_teams} {_plural_teams(full_teams)} {fmt}"
+                if confirmed_count == max_players:
+                    return f"🔥 {full_teams} {_plural_teams(full_teams)} {fmt} ({max_players} чел, открыт резерв)"
+                return f"🔥 {full_teams} {_plural_teams(full_teams)} {fmt} (основа {max_players}, резерв {confirmed_count - max_players})"
+
+            if clean:
+                return f"🔥 {full_teams} {_plural_teams(full_teams)} {fmt} с заменами"
+            if confirmed_count == max_players:
+                return f"🔥 {full_teams} {_plural_teams(full_teams)} {fmt} (+{extra} на замену, открыт резерв)"
+            return f"🔥 {full_teams} {_plural_teams(full_teams)} {fmt} (+{extra} на замену, резерв {confirmed_count - max_players})"
+
+        full_teams = confirmed_count // p
+        rem = confirmed_count % p
+        if rem == 0:
+            if clean:
+                return f"⚽ {full_teams} {_plural_teams(full_teams)} {fmt}"
+            return f"⚽ {full_teams} {_plural_teams(full_teams)} {fmt} ({confirmed_count} чел)"
+
+        if (
+            t >= full_teams + 1
+            and (full_teams + 1) * p <= max_players
+            and confirmed_count >= (full_teams + 1) * p - 2
+        ):
+            next_teams = full_teams + 1
+            if clean:
+                return f"⚽ {next_teams} {_plural_teams(next_teams)} с ротацией"
+            return f"⚽ {next_teams} {_plural_teams(next_teams)} ({confirmed_count} чел, с ротацией/заменами)"
+
+        if clean:
+            return f"⚽ {full_teams} {_plural_teams(full_teams)} {fmt} с заменами"
+        return f"⚽ {full_teams} {_plural_teams(full_teams)} {fmt} (+{rem} на замену)"
+
     if clean:
-        if max_players == 15:
-            if confirmed_count < 10:
-                return "⏳ Сбор состава"
-            if confirmed_count == 10:
-                return "⚽ 2 команды 5х5"
-            if confirmed_count in (11, 12):
-                return "⚽ 2 команды 5х5 с заменами"
-            if confirmed_count in (13, 14):
-                return "⚽ 3 команды с ротацией"
-            if confirmed_count >= 15:
-                return "🔥 3 команды 5х5"
         if confirmed_count < max_players:
             return f"⏳ Сбор состава {confirmed_count}/{max_players}"
         return "🔥 Состав набран"
 
-    if max_players == 15:
-        if confirmed_count < 10:
-            return "⏳ Сбор состава (нужно от 10 чел для 5х5)"
-        if confirmed_count == 10:
-            return "⚽ 2 команды 5х5 (10 чел)"
-        if confirmed_count in (11, 12):
-            return f"⚽ 2 команды 5х5 (+{confirmed_count - 10} на замену)"
-        if confirmed_count in (13, 14):
-            return f"⚽ 3 команды ({confirmed_count} чел, с ротацией/заменами)"
-        if confirmed_count == 15:
-            return "🔥 3 команды 5х5 (15 чел — полный сбор!)"
-        return f"🔥 3 команды 5х5 (основа 15, резерв {confirmed_count - 15})"
-
     if confirmed_count < max_players:
         return f"⏳ Сбор состава ({confirmed_count}/{max_players})"
     if confirmed_count == max_players:
-        return f"🔥 Состав набран ({max_players} чел — сбор закрыт)"
+        return f"🔥 Состав набран ({max_players} чел, открыт резерв)"
     return f"🔥 Состав набран ({max_players} чел, резерв {confirmed_count - max_players})"
 
 
@@ -87,7 +142,13 @@ def format_game_header(game: dict, confirmed_count: int) -> str:
     hourly_rate = game.get("hourly_rate", 600)
     duration_min = game.get("duration_minutes", 90)
 
-    clean_format = dynamic_format_text(confirmed_count, max_players, clean=True)
+    clean_format = dynamic_format_text(
+        confirmed_count,
+        max_players,
+        clean=True,
+        teams_count=game.get("teams_count"),
+        players_per_team=game.get("players_per_team"),
+    )
 
     lines += [
         f"📅 Дата: <b>{date_text}</b>",

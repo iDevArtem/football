@@ -207,6 +207,8 @@ export interface GameSummary {
   status: string;
   status_label: string;
   max_players: number;
+  teams_count?: number | null;
+  players_per_team?: number | null;
   confirmed_count: number;
   reserve_count: number;
   format_description: string;

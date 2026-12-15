@@ -214,7 +214,7 @@ function AppShell() {
   }, [isTma]);
 
   useEffect(() => {
-    document.title = `${resolvePageTitle(location.pathname)} · Футбол 5×5`;
+    document.title = `${resolvePageTitle(location.pathname)} · Футбол`;
   }, [location.pathname]);
 
   // Query-string ?game_id=... deep-link (only fires when location.search actually contains game_id)

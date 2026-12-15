@@ -38,7 +38,7 @@ export function LoginPage() {
     return (
       <div className="auth">
         <section className="panel stack">
-          <span className="eyebrow">Футбол 5×5</span>
+          <span className="eyebrow">Футбол</span>
           <h1>Вход в игру</h1>
           <p className="muted">Проверяем авторизацию...</p>
         </section>
@@ -72,7 +72,7 @@ export function LoginPage() {
   return (
     <div className="auth">
       <section className="panel stack">
-        <span className="eyebrow">Футбол 5×5</span>
+        <span className="eyebrow">Футбол</span>
         <h1>Вход в игру</h1>
 
         <SocialAuthButtons

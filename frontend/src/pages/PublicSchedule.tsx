@@ -220,7 +220,7 @@ export function PublicSchedule({
     <>
       <section className="hero">
         <div className="heroCopy">
-          <div className="eyebrow">Любительский футбол 5×5</div>
+          <div className="eyebrow">Любительский футбол</div>
           <h1>
             Выходи <br />
             <span>на поле</span>

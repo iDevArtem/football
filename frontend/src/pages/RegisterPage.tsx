@@ -30,7 +30,7 @@ export function RegisterPage() {
     return (
       <div className="auth">
         <section className="panel stack">
-          <span className="eyebrow">Футбол 5×5</span>
+          <span className="eyebrow">Футбол</span>
           <h1>Регистрация</h1>
           <p className="muted">Проверяем авторизацию...</p>
         </section>
@@ -77,7 +77,7 @@ export function RegisterPage() {
   return (
     <div className="auth">
       <section className="panel stack">
-        <span className="eyebrow">Футбол 5×5</span>
+        <span className="eyebrow">Футбол</span>
         <h1>Регистрация</h1>
 
         <SocialAuthButtons

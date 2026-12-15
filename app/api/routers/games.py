@@ -85,10 +85,23 @@ def _validate_future_datetime(
     return v_utc
 
 
+def infer_format_from_max_players(max_players: int) -> tuple[int, int]:
+    """Infer (teams_count, players_per_team) when only max_players is supplied."""
+    if max_players == 15:
+        return 3, 5
+    if max_players % 2 == 0 and max_players // 2 >= 2:
+        return 2, max_players // 2
+    if max_players % 3 == 0 and max_players // 3 >= 2:
+        return 3, max_players // 3
+    return 2, max(1, max_players // 2)
+
+
 class CreateGameRequest(BaseModel):
-    title: str = Field(default="⚽ Футбол 5х5", min_length=1, max_length=120)
+    title: str = Field(default="Футбол", min_length=1, max_length=120)
     start_at: datetime
     max_players: Optional[int] = Field(default=None, ge=2, le=60)
+    teams_count: Optional[int] = Field(default=None, ge=2, le=10)
+    players_per_team: Optional[int] = Field(default=None, ge=2, le=15)
     hourly_rate: Optional[int] = Field(default=None, ge=0, le=100000)
     duration_minutes: Optional[int] = Field(default=None, ge=15, le=480)
     friends_open_after_hours: int = Field(default=6, ge=0, le=168)
@@ -112,6 +125,8 @@ class CreateGameRequest(BaseModel):
 
     @field_validator(
         "max_players",
+        "teams_count",
+        "players_per_team",
         "hourly_rate",
         "duration_minutes",
         "friends_open_after_hours",
@@ -248,14 +263,21 @@ def serialize_game(
         "club_id": str(club_oid) if club_oid is not None else None,
         "club_name": club_name,
         "city": club_city or game.get("city"),
-        "title": game.get("title", "⚽ Футбол 5х5"),
+        "title": game.get("title", "Футбол"),
         "start_at": format_iso_utc(game.get("start_at")),
         "status": game.get("status", "registration_open"),
         "status_label": status_text(game.get("status", "registration_open")),
         "max_players": game.get("max_players", 15),
+        "teams_count": game.get("teams_count"),
+        "players_per_team": game.get("players_per_team"),
         "confirmed_count": confirmed_count,
         "reserve_count": reserve_count,
-        "format_description": dynamic_format_text(confirmed_count, game.get("max_players", 15)),
+        "format_description": dynamic_format_text(
+            confirmed_count,
+            game.get("max_players", 15),
+            teams_count=game.get("teams_count"),
+            players_per_team=game.get("players_per_team"),
+        ),
         "friends_allowed": bool(game.get("friends_allowed", False)),
         "friends_allowed_after": format_iso_utc(game.get("friends_allowed_after")),
         "duration_minutes": game.get("duration_minutes", 90),
@@ -436,11 +458,7 @@ async def create_game_for_user(
             )
 
     if club is not None:
-        max_players = (
-            req.max_players
-            if req.max_players is not None
-            else int(club.get("default_max_players") or 15)
-        )
+        default_max_players = int(club.get("default_max_players") or 15)
         hourly_rate = (
             req.hourly_rate
             if req.hourly_rate is not None
@@ -457,7 +475,7 @@ async def create_game_for_user(
         )
         location = req.location if req.location is not None else club.get("default_location")
     else:
-        max_players = req.max_players if req.max_players is not None else 15
+        default_max_players = 15
         hourly_rate = req.hourly_rate if req.hourly_rate is not None else 600
         duration_minutes = req.duration_minutes if req.duration_minutes is not None else 90
         location = req.location
@@ -466,11 +484,35 @@ async def create_game_for_user(
         if location is None:
             location = await SettingsRepository(db).get_default_location()
 
-    teams_count = 3
-    players_per_team = 5
-    if max_players != 15:
-        teams_count = max(2, max_players // 5)
-        players_per_team = max(1, max_players // teams_count)
+    if req.teams_count is not None and req.players_per_team is not None:
+        teams_count = req.teams_count
+        players_per_team = req.players_per_team
+        max_players = req.max_players if req.max_players is not None else (teams_count * players_per_team)
+    elif req.players_per_team is not None:
+        players_per_team = req.players_per_team
+        if req.max_players is not None:
+            max_players = req.max_players
+            teams_count = max(2, max_players // players_per_team)
+        else:
+            teams_count = 2
+            max_players = teams_count * players_per_team
+    elif req.teams_count is not None:
+        teams_count = req.teams_count
+        if req.max_players is not None:
+            max_players = req.max_players
+            players_per_team = max(2, max_players // teams_count)
+        else:
+            players_per_team = 5
+            max_players = teams_count * players_per_team
+    else:
+        max_players = req.max_players if req.max_players is not None else default_max_players
+        teams_count, players_per_team = infer_format_from_max_players(max_players)
+
+    if max_players < 2 or max_players > 60:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Лимит игроков должен быть от 2 до 60",
+        )
 
     city = (
         club.get("city")

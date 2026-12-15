@@ -48,7 +48,7 @@ export function Navbar() {
   if (isTma) {
     return (
       <header className="miniheader">
-        <b>Футбол 5×5</b>
+        <b>Футбол</b>
         <Link to="/" className="ib" aria-label="На главную" title="На главную">
           <Home size={20} strokeWidth={1.85} className="i" aria-hidden="true" />
         </Link>

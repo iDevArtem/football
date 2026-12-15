@@ -83,7 +83,7 @@ export function ResetPasswordPage() {
   return (
     <div className="auth">
       <section className="panel stack">
-        <span className="eyebrow">Футбол 5×5</span>
+        <span className="eyebrow">Футбол</span>
         <h1>{token ? "Новый пароль" : "Сброс пароля"}</h1>
 
         {error ? (

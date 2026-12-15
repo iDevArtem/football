@@ -600,6 +600,7 @@ export function CabinetPage({
                   confirmed={game.confirmed_count}
                   reserve={game.reserve_count}
                   maxPlayers={game.max_players}
+                  playersPerTeam={game.players_per_team}
                   status={game.status}
                   formatDescription={game.format_description}
                 />

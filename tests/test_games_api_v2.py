@@ -1157,3 +1157,68 @@ def test_admin_chats_publish_dm_hook_and_club_validation_errors(api_env):
         }
     ]
 
+
+def test_create_and_edit_game_with_custom_format(api_env):
+    client = api_env.client
+    db = api_env.db
+
+    organizer = seed_user(
+        db,
+        display_name="Organizer",
+        email="org-format@example.com",
+        telegram_id=888111,
+    )
+
+    # Default title is neutral "Футбол", explicit 8x8 format
+    res_8x8 = client.post(
+        "/games",
+        json={
+            "start_at": _future_iso(4),
+            "teams_count": 2,
+            "players_per_team": 8,
+        },
+        headers=auth_headers_for(organizer),
+    )
+    assert res_8x8.status_code == 201, res_8x8.text
+    g8 = res_8x8.json()
+    assert g8["title"] == "Футбол"
+    assert g8["teams_count"] == 2
+    assert g8["players_per_team"] == 8
+    assert g8["max_players"] == 16
+    assert "8×8" in g8["format_description"]
+
+    # 2 teams 8x8 with 2 subs (max_players=18)
+    res_subs = client.post(
+        "/games",
+        json={
+            "title": "Матч на большом поле",
+            "start_at": _future_iso(6),
+            "teams_count": 2,
+            "players_per_team": 8,
+            "max_players": 18,
+        },
+        headers=auth_headers_for(organizer),
+    )
+    assert res_subs.status_code == 201, res_subs.text
+    g_subs = res_subs.json()
+    assert g_subs["teams_count"] == 2
+    assert g_subs["players_per_team"] == 8
+    assert g_subs["max_players"] == 18
+
+    # Patch format via admin endpoint
+    patch_res = client.patch(
+        f"/admin/games/{g_subs['id']}",
+        json={"teams_count": 3, "players_per_team": 6},
+        headers=auth_headers_for(organizer),
+    )
+    assert patch_res.status_code == 200, patch_res.text
+
+    detail = client.get(f"/games/{g_subs['id']}", headers=auth_headers_for(organizer))
+    assert detail.status_code == 200, detail.text
+    updated = detail.json()
+    assert updated["teams_count"] == 3
+    assert updated["players_per_team"] == 6
+    assert updated["max_players"] == 18
+    assert "6×6" in updated["format_description"]
+
+

@@ -101,6 +101,7 @@ def format_activity_notification(
     friend_name: str | None = None,
     result_status: str | None = None,
     promoted_names: list[str] | None = None,
+    players_per_team: int | None = None,
 ) -> str:
     """Форматирует короткое HTML-уведомление об изменении состава игры."""
     actor = html.escape(str(actor_name or ""))
@@ -114,8 +115,14 @@ def format_activity_notification(
     if event in {"join", "add_friend"} and result_status == "confirmed":
         if confirmed_count >= max_players:
             milestone = " — 🔥 <b>Состав собран!</b>"
-        elif max_players == 15 and confirmed_count == 10:
-            milestone = " — ⚽ <b>Уже есть 5х5!</b>"
+        elif (
+            isinstance(players_per_team, int)
+            and not isinstance(players_per_team, bool)
+            and players_per_team >= 2
+            and (2 * players_per_team) < max_players
+            and confirmed_count == 2 * players_per_team
+        ):
+            milestone = f" — ⚽ <b>Уже есть {players_per_team}×{players_per_team}!</b>"
 
     if event == "join":
         if result_status == "reserve":
@@ -192,6 +199,7 @@ async def notify_roster_activity(
             friend_name=friend_name,
             result_status=result_status,
             promoted_names=promoted_names,
+            players_per_team=game.get("players_per_team"),
         )
 
         prev_map = dict(game.get("activity_messages") or {})

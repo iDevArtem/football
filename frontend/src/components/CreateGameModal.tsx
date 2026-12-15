@@ -33,6 +33,27 @@ function getLocationLabel(loc?: ClubLocation | null): string {
   return loc.title?.trim() || loc.address?.trim() || "";
 }
 
+const FORMAT_PRESETS = [5, 6, 7, 8, 11] as const;
+
+function inferFormatFromMaxPlayers(maxPlayers: number): {
+  teamsCount: number;
+  playersPerTeam: number;
+} {
+  if (maxPlayers === 15) {
+    return { teamsCount: 3, playersPerTeam: 5 };
+  }
+  if (maxPlayers % 2 === 0 && maxPlayers / 2 >= 2 && maxPlayers / 2 <= 15) {
+    return { teamsCount: 2, playersPerTeam: maxPlayers / 2 };
+  }
+  if (maxPlayers % 3 === 0 && maxPlayers / 3 >= 2 && maxPlayers / 3 <= 15) {
+    return { teamsCount: 3, playersPerTeam: maxPlayers / 3 };
+  }
+  return {
+    teamsCount: 2,
+    playersPerTeam: Math.max(2, Math.min(15, Math.floor(maxPlayers / 2))),
+  };
+}
+
 export function CreateGameModal({
   isOpen,
   onClose,
@@ -51,11 +72,17 @@ export function CreateGameModal({
   const [manageableClubs, setManageableClubs] = useState<ClubDetail[]>([]);
   const [clubsLoading, setClubsLoading] = useState(false);
 
-  const [title, setTitle] = useState("Футбол 5×5");
+  const initialFormat = inferFormatFromMaxPlayers(defaultMaxPlayers);
+
+  const [title, setTitle] = useState("Футбол");
   const [date, setDate] = useState(getDefaultDate);
   const [time, setTime] = useState("19:00");
   const [venue, setVenue] = useState("");
   const [city, setCity] = useState("");
+  const [teamsCount, setTeamsCount] = useState(String(initialFormat.teamsCount));
+  const [playersPerTeam, setPlayersPerTeam] = useState(
+    String(initialFormat.playersPerTeam)
+  );
   const [maxPlayers, setMaxPlayers] = useState(String(defaultMaxPlayers));
   const [hourlyRate, setHourlyRate] = useState(String(defaultHourlyRate));
   const [durationMinutes, setDurationMinutes] = useState(
@@ -77,12 +104,15 @@ export function CreateGameModal({
     visibilityEditedRef.current = false;
 
     const initialClubId = clubId || "";
+    const resetFormat = inferFormatFromMaxPlayers(defaultMaxPlayers);
     setSelectedClubId(initialClubId);
-    setTitle("Футбол 5×5");
+    setTitle("Футбол");
     setDate(getDefaultDate());
     setTime("19:00");
     setVenue(initialClubId ? "" : getLocationLabel(user?.default_location));
     setCity(initialClubId ? "" : user?.city?.trim() || "");
+    setTeamsCount(String(resetFormat.teamsCount));
+    setPlayersPerTeam(String(resetFormat.playersPerTeam));
     setMaxPlayers(String(defaultMaxPlayers));
     setHourlyRate(String(defaultHourlyRate));
     setDurationMinutes(String(defaultDurationMinutes));
@@ -149,6 +179,9 @@ export function CreateGameModal({
     visibilityEditedRef.current = false;
 
     if (!nextClubId) {
+      const nextFormat = inferFormatFromMaxPlayers(defaultMaxPlayers);
+      setTeamsCount(String(nextFormat.teamsCount));
+      setPlayersPerTeam(String(nextFormat.playersPerTeam));
       setMaxPlayers(String(defaultMaxPlayers));
       setHourlyRate(String(defaultHourlyRate));
       setDurationMinutes(String(defaultDurationMinutes));
@@ -160,11 +193,63 @@ export function CreateGameModal({
 
     const club = manageableClubs.find((c) => c.id === nextClubId);
     if (club) {
-      setMaxPlayers(String(club.default_max_players ?? 15));
+      const clubMax = club.default_max_players ?? 15;
+      const clubFormat = inferFormatFromMaxPlayers(clubMax);
+      setTeamsCount(String(clubFormat.teamsCount));
+      setPlayersPerTeam(String(clubFormat.playersPerTeam));
+      setMaxPlayers(String(clubMax));
       setHourlyRate(String(club.default_hourly_rate ?? 600));
       setDurationMinutes(String(club.default_duration_minutes ?? 90));
       setVenue(getLocationLabel(club.default_location));
       setIsPublic(club.visibility === "public");
+    }
+  };
+
+  const handleSelectPreset = (preset: number) => {
+    const currentTeams = Number(teamsCount);
+    const nextTeams =
+      preset >= 6
+        ? 2
+        : Number.isInteger(currentTeams) &&
+            currentTeams >= 2 &&
+            currentTeams <= 10 &&
+            currentTeams * preset <= 60
+          ? currentTeams
+          : 2;
+    setPlayersPerTeam(String(preset));
+    setTeamsCount(String(nextTeams));
+    setMaxPlayers(String(Math.min(60, nextTeams * preset)));
+  };
+
+  const handleTeamsChange = (nextVal: string) => {
+    setTeamsCount(nextVal);
+    const t = Number(nextVal);
+    const p = Number(playersPerTeam);
+    if (
+      Number.isInteger(t) &&
+      t >= 2 &&
+      t <= 10 &&
+      Number.isInteger(p) &&
+      p >= 2 &&
+      p <= 15
+    ) {
+      setMaxPlayers(String(Math.min(60, t * p)));
+    }
+  };
+
+  const handlePlayersPerTeamChange = (nextVal: string) => {
+    setPlayersPerTeam(nextVal);
+    const t = Number(teamsCount);
+    const p = Number(nextVal);
+    if (
+      Number.isInteger(t) &&
+      t >= 2 &&
+      t <= 10 &&
+      Number.isInteger(p) &&
+      p >= 2 &&
+      p <= 15
+    ) {
+      setMaxPlayers(String(Math.min(60, t * p)));
     }
   };
 
@@ -194,11 +279,29 @@ export function CreateGameModal({
       return;
     }
 
+    const parsedTeamsCount = Number(teamsCount);
+    const parsedPlayersPerTeam = Number(playersPerTeam);
     const parsedMaxPlayers = Number(maxPlayers);
     const parsedHourlyRate = Number(hourlyRate);
     const parsedDuration = Number(durationMinutes);
     const parsedFriendsHours = Number(friendsOpenAfterHours);
 
+    if (
+      !Number.isInteger(parsedTeamsCount) ||
+      parsedTeamsCount < 2 ||
+      parsedTeamsCount > 10
+    ) {
+      setError("Количество команд должно быть целым числом от 2 до 10");
+      return;
+    }
+    if (
+      !Number.isInteger(parsedPlayersPerTeam) ||
+      parsedPlayersPerTeam < 2 ||
+      parsedPlayersPerTeam > 15
+    ) {
+      setError("Игроков в команде должно быть целым числом от 2 до 15");
+      return;
+    }
     if (
       !Number.isInteger(parsedMaxPlayers) ||
       parsedMaxPlayers < 2 ||
@@ -233,6 +336,8 @@ export function CreateGameModal({
       const payload: Record<string, unknown> = {
         title: trimmedTitle,
         start_at: startDate.toISOString(),
+        teams_count: parsedTeamsCount,
+        players_per_team: parsedPlayersPerTeam,
         max_players: parsedMaxPlayers,
         hourly_rate: parsedHourlyRate,
         duration_minutes: parsedDuration,
@@ -333,7 +438,7 @@ export function CreateGameModal({
             name="title"
             value={title}
             onChange={(e) => setTitle(e.target.value)}
-            placeholder="Футбол 5×5"
+            placeholder="Футбол"
             maxLength={80}
             required
           />
@@ -409,7 +514,55 @@ export function CreateGameModal({
           </label>
         )}
 
-        <div className="grid2">
+        <div className="field">
+          <span>Формат матча</span>
+          <div className="tabs" role="group" aria-label="Быстрый выбор формата">
+            {FORMAT_PRESETS.map((preset) => {
+              const isSelected = Number(playersPerTeam) === preset;
+              return (
+                <button
+                  key={preset}
+                  type="button"
+                  className={isSelected ? "btn secondary active" : "btn secondary"}
+                  style={{ padding: "7px 12px", minHeight: 36 }}
+                  onClick={() => handleSelectPreset(preset)}
+                >
+                  {preset}×{preset}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        <div className="grid3">
+          <label className="field">
+            В команде
+            <input
+              type="number"
+              name="players_per_team"
+              min={2}
+              max={15}
+              step={1}
+              value={playersPerTeam}
+              onChange={(e) => handlePlayersPerTeamChange(e.target.value)}
+              required
+            />
+          </label>
+
+          <label className="field">
+            Команд
+            <input
+              type="number"
+              name="teams_count"
+              min={2}
+              max={10}
+              step={1}
+              value={teamsCount}
+              onChange={(e) => handleTeamsChange(e.target.value)}
+              required
+            />
+          </label>
+
           <label className="field">
             Лимит игроков
             <input
@@ -423,9 +576,11 @@ export function CreateGameModal({
               required
             />
           </label>
+        </div>
 
+        <div className="grid2">
           <label className="field">
-            Минут
+            Длительность, мин
             <input
               type="number"
               name="duration_minutes"
@@ -437,9 +592,7 @@ export function CreateGameModal({
               required
             />
           </label>
-        </div>
 
-        <div className="grid2">
           <label className="field">
             Аренда, ₴ / час
             <input
@@ -452,7 +605,9 @@ export function CreateGameModal({
               required
             />
           </label>
+        </div>
 
+        <div className="grid2">
           <label className="field">
             Друзья через, ч
             <input
@@ -466,22 +621,22 @@ export function CreateGameModal({
               required
             />
           </label>
-        </div>
 
-        <label className="field">
-          Доступ
-          <select
-            name="is_public"
-            value={isPublic ? "1" : "0"}
-            onChange={(e) => {
-              visibilityEditedRef.current = true;
-              setIsPublic(e.target.value === "1");
-            }}
-          >
-            <option value="0">Приватная игра (по ссылке)</option>
-            <option value="1">Открытый сбор (в общей афише)</option>
-          </select>
-        </label>
+          <label className="field">
+            Доступ
+            <select
+              name="is_public"
+              value={isPublic ? "1" : "0"}
+              onChange={(e) => {
+                visibilityEditedRef.current = true;
+                setIsPublic(e.target.value === "1");
+              }}
+            >
+              <option value="0">Приватная игра</option>
+              <option value="1">Открытый сбор</option>
+            </select>
+          </label>
+        </div>
 
         <button type="submit" className="btn primary" disabled={loading}>
           <Plus size={18} strokeWidth={1.85} className="i" aria-hidden="true" />

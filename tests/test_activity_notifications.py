@@ -82,10 +82,11 @@ def test_format_activity_notification_join_regular_and_milestones():
         confirmed_count=10,
         max_players=15,
         result_status="confirmed",
+        players_per_team=5,
     )
-    assert five_v_five == "✅ <b>Иван</b> записался — <b>10/15</b> — ⚽ <b>Уже есть 5х5!</b>"
+    assert five_v_five == "✅ <b>Иван</b> записался — <b>10/15</b> — ⚽ <b>Уже есть 5×5!</b>"
 
-    # Non-15 limit should NOT emit "Уже есть 5х5!" at 10
+    # Without players_per_team or when 2*players_per_team >= max_players, no mid-milestone
     custom_10_of_12 = format_activity_notification(
         "join",
         actor_name="Иван",
@@ -94,6 +95,26 @@ def test_format_activity_notification_join_regular_and_milestones():
         result_status="confirmed",
     )
     assert custom_10_of_12 == "✅ <b>Иван</b> записался — <b>10/12</b>"
+
+    eight_v_eight_with_subs = format_activity_notification(
+        "join",
+        actor_name="Иван",
+        confirmed_count=16,
+        max_players=18,
+        result_status="confirmed",
+        players_per_team=8,
+    )
+    assert eight_v_eight_with_subs == "✅ <b>Иван</b> записался — <b>16/18</b> — ⚽ <b>Уже есть 8×8!</b>"
+
+    full_8x8 = format_activity_notification(
+        "join",
+        actor_name="Иван",
+        confirmed_count=16,
+        max_players=16,
+        result_status="confirmed",
+        players_per_team=8,
+    )
+    assert full_8x8 == "✅ <b>Иван</b> записался — <b>16/16</b> — 🔥 <b>Состав собран!</b>"
 
     full_15 = format_activity_notification(
         "join",
@@ -132,8 +153,9 @@ def test_format_activity_notification_reserve_and_friends():
         confirmed_count=10,
         max_players=15,
         result_status="confirmed",
+        players_per_team=5,
     )
-    assert friend_confirmed == "👥 <b>Иван</b> добавил друга <b>Саша</b> — <b>10/15</b> — ⚽ <b>Уже есть 5х5!</b>"
+    assert friend_confirmed == "👥 <b>Иван</b> добавил друга <b>Саша</b> — <b>10/15</b> — ⚽ <b>Уже есть 5×5!</b>"
 
     friend_full = format_activity_notification(
         "add_friend",
