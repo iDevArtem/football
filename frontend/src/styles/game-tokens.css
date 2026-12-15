@@ -1,10 +1,10 @@
-/* Design tokens & keyframes scoped to the console-game Home experience (.isArena / .arena-home / .gm-theme).
-   Keep completely isolated from other routes so base.css, clubs.css, and players.css stay unchanged. */
+/* Global Console Football Game Design Tokens.
+   Applied across the entire application for unified dark-purple & metallic-gold styling. */
 
-html.arena-home,
-html:has(.isArena),
-.gm-theme {
-  /* Core Palette */
+:root {
+  color-scheme: dark;
+
+  /* Core Console Palette */
   --gm-ground: #100b1f;
   --gm-purple-deep: #1a1030;
   --gm-purple-rich: #481c78;
@@ -15,11 +15,18 @@ html:has(.isArena),
   --gm-edge: #4a315f;
   --gm-gold-fill: linear-gradient(114deg, #ffbc31, #ffe17a 54%, #ffc139);
 
-  /* Local overrides for shared dialog/toast primitives while on Home */
-  --lime: var(--gm-gold);
-  --line: #462957;
-  --panel: #221535;
-  --muted: #c6b9d7;
+  /* Mapped Base Variables (shared across all pages, panels, badges & dialogs) */
+  --bg: #100b1f;
+  --panel: #1a1030;
+  --line: #4a315f;
+  --white: #faf8ff;
+  --muted: #d1c8dc;
+  --lime: #ffce48;
+  --gold: #ffe17a;
+  --green: #44e89a;
+  --purple: #c59eff;
+  --blue: #6fd0ff;
+  --red: #ff7783;
 
   /* Typography */
   --gm-display: Oswald, Impact, "Arial Narrow", sans-serif;
@@ -40,10 +47,50 @@ html:has(.isArena),
 
   /* Elevation & Glow */
   --gm-glow-gold: 0 0 18px rgba(255, 206, 72, 0.36);
-  --gm-shadow-card: 0 14px 32px rgba(9, 4, 18, 0.52);
+  --gm-shadow-card: 0 14px 32px rgba(9, 4, 18, 0.56);
   --gm-shadow-dock: 0 -10px 28px rgba(8, 4, 16, 0.65);
 
   scroll-padding-bottom: calc(var(--gm-dock) + var(--gm-safe) + 16px);
+}
+
+@media (max-height: 800px) and (min-width: 1025px) {
+  :root {
+    --gm-dock: 86px;
+    --gm-tile: 184px;
+    --gm-bar: 62px;
+    --gm-space: 29px;
+    --gm-hero: clamp(332px, 100svh - 361px, 445px);
+  }
+}
+
+@media (max-width: 1230px) {
+  :root {
+    --gm-max: 92%;
+  }
+}
+
+@media (max-width: 1024px) {
+  :root {
+    --gm-max: calc(100% - 48px);
+    --gm-hero: clamp(350px, 46svh, 430px);
+    --gm-dock: 82px;
+  }
+}
+
+@media (max-width: 730px) {
+  :root {
+    --gm-max: calc(100% - 32px);
+    --gm-dock: 70px;
+    --gm-bar: 101px;
+    --gm-tile: 185px;
+    --gm-hero: clamp(356px, 100svh - 385px - var(--gm-safe), 456px);
+  }
+}
+
+@media (max-width: 379px) {
+  :root {
+    --gm-max: calc(100% - 24px);
+  }
 }
 
 /* Smooth GPU-composited animations (transform & opacity only) */

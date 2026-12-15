@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import {
   CalendarDays,
   History,
@@ -13,7 +13,7 @@ import type { User } from "../../types/domain";
 import { getInitials } from "../ui/PlayerAvatar";
 import { HexagonActionButton } from "./HexagonActionButton";
 import { SoccerBallGlyph } from "./MatchEventCard";
-import type { HeroVariant } from "./homeUtils";
+import { prefersReducedMotion, type HeroVariant } from "./homeUtils";
 
 function Brand5x5Logo() {
   return (
@@ -39,24 +39,25 @@ function Brand5x5Logo() {
 export interface GameBottomNavigationProps {
   user: User | null;
   botUsername: string;
-  activeVariant: HeroVariant;
-  onScrollToTop: () => void;
-  onScrollToFeed: () => void;
+  activeVariant?: HeroVariant;
   onCreateGame: () => void;
   onOpenDevScreens?: () => void;
 }
 
-const IS_DEV = Boolean((import.meta as unknown as { env?: { DEV?: boolean } }).env?.DEV);
+const IS_DEV = Boolean(
+  (import.meta as unknown as { env?: { DEV?: boolean } }).env?.DEV
+);
 
 export function GameBottomNavigation({
   user,
   botUsername,
-  activeVariant,
-  onScrollToTop,
-  onScrollToFeed,
+  activeVariant = 1,
   onCreateGame,
   onOpenDevScreens,
 }: GameBottomNavigationProps) {
+  const location = useLocation();
+  const navigate = useNavigate();
+
   const cleanBotUsername = (botUsername || "mini_football_robot")
     .trim()
     .replace(/^@+/, "");
@@ -72,6 +73,50 @@ export function GameBottomNavigation({
   const userDisplayName =
     user?.display_name || user?.first_name || user?.email || "Игрок";
 
+  const { pathname } = location;
+  const isHome = pathname === "/";
+  const isClubs =
+    pathname.startsWith("/clubs") || pathname.startsWith("/cabinet/clubs");
+  const isHistory = pathname === "/cabinet/games/history";
+  const isGames = pathname.startsWith("/cabinet/games") && !isHistory;
+  const isUserSection =
+    pathname === "/cabinet" ||
+    pathname.startsWith("/cabinet/profile") ||
+    pathname.startsWith("/cabinet/players") ||
+    pathname === "/login" ||
+    pathname === "/register" ||
+    pathname === "/reset-password" ||
+    pathname === "/verify-email";
+
+  const handleLogoClick = () => {
+    if (isHome) {
+      window.scrollTo({
+        top: 0,
+        behavior: prefersReducedMotion() ? "auto" : "smooth",
+      });
+    } else {
+      navigate("/");
+    }
+  };
+
+  const handleFeedClick = () => {
+    if (isHome) {
+      const listEl = document.getElementById("list");
+      if (listEl) {
+        listEl.scrollIntoView({
+          behavior: prefersReducedMotion() ? "auto" : "smooth",
+        });
+      } else {
+        window.scrollTo({
+          top: 0,
+          behavior: prefersReducedMotion() ? "auto" : "smooth",
+        });
+      }
+    } else {
+      navigate("/");
+    }
+  };
+
   return (
     <header className={`consoleDock skin${activeVariant} layout`}>
       <nav className="dk-track" aria-label="Игровая панель">
@@ -79,8 +124,8 @@ export function GameBottomNavigation({
           <button
             type="button"
             className="brand"
-            onClick={onScrollToTop}
-            aria-label="Футбол 5 на 5. Наверх"
+            onClick={handleLogoClick}
+            aria-label={isHome ? "Футбол 5 на 5. Наверх" : "Футбол 5 на 5. На главную"}
           >
             <Brand5x5Logo />
           </button>
@@ -88,22 +133,27 @@ export function GameBottomNavigation({
 
         <button
           type="button"
-          className="dk-link dk-home"
-          aria-current="page"
-          onClick={onScrollToFeed}
+          className={`dk-link dk-home${isHome ? " dk-active" : ""}`}
+          aria-current={isHome ? "page" : undefined}
+          onClick={handleFeedClick}
         >
           <SoccerBallGlyph size={36} />
           <span>Афиша</span>
         </button>
 
-        <Link to="/clubs" className="dk-link dk-clubs">
+        <Link
+          to="/clubs"
+          className={`dk-link dk-clubs${isClubs ? " dk-active" : ""}`}
+          aria-current={isClubs ? "page" : undefined}
+        >
           <Shield size={34} strokeWidth={1.85} className="i" aria-hidden="true" />
           <span>Клубы</span>
         </Link>
 
         <Link
           to={user ? "/cabinet/games" : "/login?next=/cabinet/games"}
-          className="dk-link dk-games"
+          className={`dk-link dk-games${isGames ? " dk-active" : ""}`}
+          aria-current={isGames ? "page" : undefined}
         >
           <CalendarDays
             size={34}
@@ -151,7 +201,8 @@ export function GameBottomNavigation({
                   ? "/cabinet/games/history"
                   : "/login?next=/cabinet/games/history"
               }
-              className="dk-link dk-map dk-map-desktop-only"
+              className={`dk-link dk-map dk-map-desktop-only${isHistory ? " dk-active" : ""}`}
+              aria-current={isHistory ? "page" : undefined}
             >
               <History
                 size={34}
@@ -178,7 +229,11 @@ export function GameBottomNavigation({
           </>
         )}
 
-        <Link to={user ? "/cabinet" : "/login"} className="dk-link dk-user">
+        <Link
+          to={user ? "/cabinet" : "/login"}
+          className={`dk-link dk-user${isUserSection ? " dk-active" : ""}`}
+          aria-current={isUserSection ? "page" : undefined}
+        >
           {user ? (
             <span className="dk-face" aria-hidden="true">
               {resolvedAvatarUrl && !avatarError ? (

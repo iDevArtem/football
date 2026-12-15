@@ -1346,7 +1346,7 @@ body:has(.isArena) #sheet .primary {
   transition: transform 0.18s ease;
 }
 
-.dk-home,
+.dk-active,
 .dk-link:hover {
   color: var(--gm-gold);
 }
@@ -1355,7 +1355,7 @@ body:has(.isArena) #sheet .primary {
   transform: scale(0.96);
 }
 
-.dk-home:before {
+.dk-active:before {
   content: "";
   position: absolute;
   inset: 0 -2%;

@@ -145,28 +145,6 @@ export function CabinetLayout({ children }: { children?: ReactNode }) {
           {children ?? <Outlet />}
         </main>
       </div>
-
-      <nav className="bottom" aria-label="Навигация кабинета">
-        {CABINET_TABS.map((tab) => {
-          const Icon = tab.icon;
-          return (
-            <NavLink
-              key={tab.to}
-              to={tab.to}
-              end={tab.end}
-              className={navLinkClass}
-            >
-              <Icon
-                size={20}
-                strokeWidth={1.85}
-                className="i"
-                aria-hidden="true"
-              />
-              <span>{tab.label}</span>
-            </NavLink>
-          );
-        })}
-      </nav>
     </>
   );
 }

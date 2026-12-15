@@ -110,7 +110,7 @@ export function PlayerRatingTeaser({
               role="img"
               aria-label="Радар шести навыков футболиста"
             >
-              <g stroke="#40525a" strokeWidth="1" fill="none">
+              <g stroke="#4e356a" strokeWidth="1" fill="none">
                 {RADAR_RINGS.map((r) => (
                   <polygon
                     key={r}
@@ -124,7 +124,7 @@ export function PlayerRatingTeaser({
 
               <polygon
                 points={radarPolygon(baseValues)}
-                fill="#bcfa392f"
+                fill="rgba(255, 206, 72, 0.24)"
                 stroke="var(--lime)"
                 strokeWidth="2.5"
               />

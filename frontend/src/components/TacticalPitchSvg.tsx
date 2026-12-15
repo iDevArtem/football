@@ -25,13 +25,13 @@ export function TacticalPitchSvg({
       aria-label="Амплуа на поле"
       role="img"
     >
-      <rect x="1" y="1" width="158" height="190" rx="9" fill="#142922" />
+      <rect x="1" y="1" width="158" height="190" rx="9" fill="#191233" />
       <path
         d="M1 24H159M1 72H159M1 120H159M1 168H159"
-        stroke="#1b352b"
+        stroke="#211742"
         strokeWidth="23"
       />
-      <g fill="none" stroke="#558371" strokeWidth="1">
+      <g fill="none" stroke="#6d5691" strokeWidth="1">
         <path d="M10 10H150V182H10ZM10 96H150M42 10V39H118V10M42 182V153H118V182M63 10V21H97V10M63 182V171H97V182" />
         <circle cx="80" cy="96" r="20" />
         <path d="M67 39Q80 51 93 39M67 153Q80 141 93 153" />
@@ -48,12 +48,12 @@ export function TacticalPitchSvg({
             <circle
               r={isMain ? 11 : isSub ? 7 : 4}
               fill={
-                isMain ? "var(--lime)" : isSub ? "#16352d" : "#598774"
+                isMain ? "var(--lime)" : isSub ? "#2a194b" : "#7d64a6"
               }
               stroke={isMain ? "white" : isSub ? "var(--lime)" : "none"}
               strokeWidth="2"
             />
-            {isMain ? <circle r="3" fill="#132110" /> : null}
+            {isMain ? <circle r="3" fill="#15101c" /> : null}
           </g>
         );
       })}

@@ -3,7 +3,7 @@ import { resolveMediaUrl } from "../../api/client";
 import { getInitials } from "./PlayerAvatar";
 
 export const CLUB_TONES = [
-  "#bcfa39",
+  "#ffce48",
   "#ae94ff",
   "#ffaf47",
   "#75dbff",
@@ -72,7 +72,7 @@ export function ClubCrest({
     >
       <path
         d="M30 2 56 10 54 37 Q53 51 30 63 7 51 6 37L4 10Z"
-        fill="#0a101b"
+        fill="#120b24"
         stroke="currentColor"
         strokeWidth="2.5"
       />

@@ -1,112 +1,742 @@
-.pl-page,.pl-page > *,.pl-layout > *,.pl-split > *,.pl-overview,.pl-overview > *{min-width:0}
-.pl-page,.pl-overview{align-content:start}
-.pl-layout{display:grid;grid-template-columns:minmax(265px,.8fr) minmax(0,1.22fr);align-items:start;gap:clamp(18px,3vw,44px)}
-.pl-left{display:grid;justify-items:center;align-content:start;gap:18px}
-.pl-display{--foil:#bcfa39;--veil:#b9fd6d;--shade:#13251a;--ink:#0a100f;container-type:inline-size;position:relative;width:100%;max-width:375px;isolation:isolate}
-.pl-foil{--foil:#ffce65;--veil:#fff1ac;--shade:#382610;--ink:#170e08}
-.pl-display::before{content:"";position:absolute;inset:-2% -5%;z-index:-1;background:radial-gradient(ellipse at 50% 45%,color-mix(in srgb,var(--foil) 18%,transparent),transparent 72%)}
-.pl-shield,.pl-inside{clip-path:polygon(50% 0,93% 4%,100% 10%,100% 81%,94% 88%,50% 100%,6% 88%,0 81%,0 10%,7% 4%)}
-.pl-shield{position:relative;aspect-ratio:7/10;width:100%;padding:2px;background:linear-gradient(133deg,var(--veil) 2%,var(--foil) 12%,#6e7960 22%,white 30%,var(--foil) 36%,var(--ink) 51%,var(--foil) 74%,#fff 87%,var(--foil) 99%)}
-.pl-inside{position:absolute;inset:2px;overflow:hidden;background:linear-gradient(124deg,var(--foil) -18%,var(--ink) 41%,var(--shade) 100%);color:#fff}
-.pl-photo,.pl-missing{position:absolute;top:0;right:-3%;width:101%;height:71%;object-fit:cover;object-position:center 30%;display:block}
-.pl-missing{display:grid;place-items:center;background:radial-gradient(circle at 54% 40%,var(--shade),var(--ink) 85%)}
-.pl-missing span{font:700 31cqi/1 "Oswald",sans-serif;letter-spacing:-.04em;color:var(--foil);transform:skew(-8deg);text-shadow:0 4px #57633c}
-.pl-facets,.pl-facets::before,.pl-facets::after{position:absolute;inset:0;content:"";pointer-events:none}
-.pl-facets{background:linear-gradient(180deg,transparent 39%,var(--ink) 65%,transparent 78%),linear-gradient(100deg,var(--ink),transparent 32%),linear-gradient(0deg,var(--ink) 0%,transparent 40%)}
-.pl-facets::before{background:repeating-linear-gradient(127deg,transparent 0 8px,#ffffff19 8px 9px),linear-gradient(135deg,var(--foil),transparent 35%,var(--ink) 50%,var(--shade) 73%,var(--foil));clip-path:polygon(0 0,100% 0,100% 55%,93% 64%,100% 60%,100% 100%,0 100%,0 66%,9% 69%,0 59%,0 14%,8% 6%,66% 2%,71% 0,0 0);opacity:.65}
-.pl-facets::after{background:linear-gradient(124deg,var(--foil) 0%,transparent 32%,transparent 65%,var(--foil));clip-path:polygon(0 15%,10% 6%,52% 4%,15% 10%,0 25%,0 54%,11% 67%,0 60%,0 100%,67% 100%,100% 73%,100% 81%,51% 100%,0 100%);opacity:.7}
-.pl-rank{position:absolute;top:10%;left:5.5%;display:flex;flex-direction:column;align-items:center;gap:1.7cqi;color:var(--foil);text-shadow:0 2px 6px #000a}
-.pl-rank strong{font:700 11cqi/1 "Oswald",sans-serif;letter-spacing:-.035em;transform:skew(-7deg)}
-.pl-rank > span,.pl-home,.pl-mvp,.pl-positions,.pl-roles{display:flex;align-items:center;justify-content:center;gap:6px}
-.pl-rank > span{font-weight:700;font-size:clamp(13px,4cqi,17px);color:white}
-.pl-rank small{font-size:12px;font-weight:800;letter-spacing:.18em}
-.pl-rank b{font:600 6cqi/1.2 "Oswald",sans-serif;color:#fff}
-.pl-foil .pl-rank strong{font-size:16cqi}
-.pl-mvp{position:absolute;right:5%;top:9%;font-size:14px;font-weight:800;padding:7px 10px;color:#1e1203;background:var(--foil);transform:skew(-6deg)}
-.pl-cardname{position:absolute;top:54%;text-align:center;left:5%;right:5%;color:white}
-.pl-cardname h2{font:700 10.4cqi/1.14 "Oswald",sans-serif;transform:skew(-6deg);letter-spacing:-.025em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-shadow:0 2px 8px #0008;padding:0 4px 3px}
-.pl-cardname h2.pl-long{font-size:7cqi}
-.pl-home{color:#e2e8ea;margin-top:1.3cqi;line-height:1.3;font-size:clamp(13px,4.1cqi,16px)}
-.pl-home span{max-width:82%;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
-.pl-etch{width:75%;height:1px;background:linear-gradient(90deg,transparent,var(--foil),transparent);margin:3cqi auto}
-.pl-etch::after{content:"";display:block;width:7px;height:7px;background:var(--foil);transform:rotate(45deg);position:relative;top:-3px;margin:auto}
-.pl-positions{color:#d0d8dd;font-size:13px}
-.pl-roles{margin-top:2cqi;flex-wrap:wrap;row-gap:3px}
-.pl-cardstats{display:grid;grid-template-columns:repeat(3,1fr);width:90%;margin:auto;row-gap:1.8cqi;font-size:clamp(12px,3.8cqi,16px);color:var(--foil);font-weight:700}
-.pl-cardstats b{font:600 5.8cqi/1 "Oswald",sans-serif;color:#fff}
-.pl-cardstats span:nth-child(3n+2){border-inline:1px solid #fff3}
-.pl-field-info{display:grid;grid-template-columns:36% 1fr;gap:clamp(14px,2vw,34px);align-items:center}
-.pl-pitch{display:block;width:100%;max-height:195px}
-.pl-field-info dl,.pl-field-info dd{margin:0}
-.pl-field-info dt,.pl-hint,.pl-club>span:first-of-type>span,.pl-season span{font-size:14px;color:var(--muted);font-weight:500}
-.pl-field-info dt:not(:first-child){margin-top:15px}
-.pl-field-info dd{display:flex;flex-wrap:wrap;align-items:center;gap:7px;margin-top:5px;font-weight:650}
-.pl-bio{border-top:1px solid var(--line);padding-top:16px;display:grid;gap:7px}
-.pl-text{color:#c8d0d9;overflow-wrap:anywhere;white-space:pre-wrap}
-.pl-club{display:flex;align-items:center;gap:12px;width:100%;padding:0;border:0;background:transparent;color:inherit;cursor:pointer;text-align:left;min-height:48px}
-.pl-club>span:first-of-type{min-width:0}
-.pl-club>span>b,.pl-club>span:first-of-type>span{display:block;overflow-wrap:anywhere}
-.pl-club>span:first-of-type>span{margin-top:3px}
-.pl-club:hover b{color:var(--lime)}
-.pl-overview .pl-club .pl-clubroles{margin-left:auto;justify-content:flex-end;gap:6px}
-.pl-split{display:grid;grid-template-columns:minmax(0,1.22fr) minmax(0,1fr);gap:16px;align-items:start}
-.pl-coach.panel{display:grid;gap:14px;background:repeating-linear-gradient(120deg,transparent 0 7px,#b28af50a 7px 8px),linear-gradient(130deg,#342452,var(--panel) 83%);border-color:#7953ad77;overflow-wrap:anywhere}
-.pl-coach h2,.pl-coach>svg{color:#d4b7ff}
-.pl-notice{border:1px solid #d6a44455;color:#ffce75;background:#ffbc240a;padding:12px;border-radius:8px;font-size:14px;display:flex;gap:10px;align-items:center;line-height:1.4}
-.pl-notice svg{flex:none}
-.pl-provider,.pl-switch{display:flex;align-items:center;gap:10px;justify-content:space-between;flex-wrap:wrap;border-top:1px solid var(--line);padding-top:16px}
-.pl-icon{width:42px;height:42px;border-radius:10px;background:#258ce91e;color:#67befd;display:grid;place-items:center}
-.pl-hint{display:block;margin-top:4px}
-.pl-switch{border:0;width:100%;cursor:pointer;background:transparent;color:inherit;min-height:44px;padding:0}
-.pl-switch span{width:48px;padding:3px;display:flex;border-radius:24px;background:#414a59}
-.pl-switch span::before{content:"";width:20px;height:20px;background:#fff;border-radius:50%}
-.pl-switch[aria-checked=true] span{background:var(--lime);justify-content:flex-end}
-.pl-switch[aria-checked=true] span::before{background:var(--ink,#111)}
-.pl-radar{display:block;width:100%;max-width:350px;margin:auto}
-.pl-future{font-size:14px;text-align:center;color:var(--muted);max-width:310px}
-.pl-skillgrid{display:grid;grid-template-columns:repeat(2,1fr);gap:12px 30px}
-.pl-skillgrid b{color:var(--lime)}
-.pl-season{display:flex;justify-content:space-between;flex-wrap:wrap;gap:10px}
-.pl-season b{display:block;font:600 26px/1.5 "Oswald",sans-serif;color:#fff}
-.pl-locked.panel{min-height:60vh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;text-align:center;background:radial-gradient(ellipse at 50% 12%,#26384a87,transparent 64%),var(--panel)}
-.pl-lockicon{width:104px;aspect-ratio:1;display:grid;place-items:center;clip-path:polygon(50% 0,98% 15%,92% 70%,50% 100%,8% 70%,2% 15%);background:linear-gradient(136deg,#475973,#182330);color:#c4d1e5;margin-bottom:8px}
-.pl-locked p{max-width:440px}
-.pl-locked .row{margin-top:8px;justify-content:center}
-.pl-selectors{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:9px}
-.pl-selectors label{position:relative}
-.pl-selectors input{position:absolute;opacity:0;pointer-events:none;inset:0}
-.pl-selectors span{display:grid;place-items:center;border-radius:9px;min-height:44px;border:1px solid var(--line);cursor:pointer;font-size:14px;font-weight:700;background:#ffffff05}
-.pl-selectors input:checked + span{background:#bcfa391a;border-color:var(--lime);color:var(--lime)}
-.pl-selectors input:disabled + span{opacity:.4;cursor:default}
-.pl-selectors input:focus-visible + span{outline:2px solid var(--lime);outline-offset:3px}
-.pl-slider{display:grid;grid-template-columns:95px 1fr 30px;align-items:center;gap:12px}
-.pl-slider input{min-width:0;accent-color:var(--lime);background:none;border:0;padding:0}
-.pl-slider output{color:var(--lime);font-weight:700}
-@media(max-width:1050px){
-  .pl-split{grid-template-columns:1fr}
-  .pl-club{flex-wrap:wrap}
-  .pl-overview .pl-club .pl-clubroles{margin-left:0}
+/* Player card, profile, radar & ratings — purple & gold console edition */
+.pl-page,
+.pl-page > *,
+.pl-layout > *,
+.pl-split > *,
+.pl-overview,
+.pl-overview > * {
+  min-width: 0;
 }
-@media(max-width:930px){
-  .pl-layout{grid-template-columns:minmax(0,1fr)}
-  .pl-display{max-width:328px}
-  .pl-overview .pl-club .pl-clubroles{margin-left:auto}
+
+.pl-page,
+.pl-overview {
+  align-content: start;
 }
-@media(max-width:560px){
-  .pl-field-info{grid-template-columns:minmax(0,.78fr) minmax(0,1fr);gap:14px}
-  .pl-field-info dt{font-size:13px}
-  .pl-field-info dd{font-size:14px}
-  .pl-field-info dd > span:last-child:not(:first-child){font-size:13px}
-  .pl-overview .pl-club .pl-clubroles{margin-left:0}
-  .pl-skillgrid{gap:10px 16px;font-size:14px}
-  .pl-season span{font-size:13px}
-  .pl-season b{font-size:22px}
-  .pl-icon{display:none}
-  .pl-provider .row{gap:0}
-  .pl-page .tabs{overflow:auto;scrollbar-width:none}
-  .pl-display::before{inset:0}
+
+.pl-layout {
+  display: grid;
+  grid-template-columns: minmax(265px, 0.8fr) minmax(0, 1.22fr);
+  align-items: start;
+  gap: clamp(18px, 3vw, 44px);
 }
-@media(max-width:400px){
-  .pl-skillgrid{grid-template-columns:1fr}
-  .pl-season{display:grid;grid-template-columns:repeat(3,1fr)}
+
+.pl-left {
+  display: grid;
+  justify-items: center;
+  align-content: start;
+  gap: 18px;
+}
+
+.pl-display {
+  --foil: #ffce48;
+  --veil: #ffe17a;
+  --shade: #381661;
+  --ink: #120822;
+  container-type: inline-size;
+  position: relative;
+  width: 100%;
+  max-width: 375px;
+  isolation: isolate;
+}
+
+.pl-foil {
+  --foil: #ffd65c;
+  --veil: #fff4b8;
+  --shade: #4c2378;
+  --ink: #170a2b;
+}
+
+.pl-display::before {
+  content: "";
+  position: absolute;
+  inset: -2% -5%;
+  z-index: -1;
+  background: radial-gradient(
+    ellipse at 50% 45%,
+    color-mix(in srgb, var(--foil) 24%, transparent),
+    transparent 72%
+  );
+}
+
+.pl-shield,
+.pl-inside {
+  clip-path: polygon(
+    50% 0,
+    93% 4%,
+    100% 10%,
+    100% 81%,
+    94% 88%,
+    50% 100%,
+    6% 88%,
+    0 81%,
+    0 10%,
+    7% 4%
+  );
+}
+
+.pl-shield {
+  position: relative;
+  aspect-ratio: 7 / 10;
+  width: 100%;
+  padding: 2px;
+  background: linear-gradient(
+    133deg,
+    var(--veil) 2%,
+    var(--foil) 12%,
+    #9259d4 22%,
+    white 30%,
+    var(--foil) 36%,
+    var(--ink) 51%,
+    var(--foil) 74%,
+    #fff 87%,
+    var(--foil) 99%
+  );
+}
+
+.pl-inside {
+  position: absolute;
+  inset: 2px;
+  overflow: hidden;
+  background: linear-gradient(124deg, var(--foil) -18%, var(--ink) 41%, var(--shade) 100%);
+  color: #fff;
+}
+
+.pl-photo,
+.pl-missing {
+  position: absolute;
+  top: 0;
+  right: -3%;
+  width: 101%;
+  height: 71%;
+  object-fit: cover;
+  object-position: center 30%;
+  display: block;
+}
+
+.pl-missing {
+  display: grid;
+  place-items: center;
+  background: radial-gradient(circle at 54% 40%, var(--shade), var(--ink) 85%);
+}
+
+.pl-missing span {
+  font: 700 31cqi / 1 "Oswald", sans-serif;
+  letter-spacing: -0.04em;
+  color: var(--foil);
+  transform: skew(-8deg);
+  text-shadow: 0 4px rgba(56, 22, 97, 0.8);
+}
+
+.pl-facets,
+.pl-facets::before,
+.pl-facets::after {
+  position: absolute;
+  inset: 0;
+  content: "";
+  pointer-events: none;
+}
+
+.pl-facets {
+  background:
+    linear-gradient(180deg, transparent 39%, var(--ink) 65%, transparent 78%),
+    linear-gradient(100deg, var(--ink), transparent 32%),
+    linear-gradient(0deg, var(--ink) 0%, transparent 40%);
+}
+
+.pl-facets::before {
+  background:
+    repeating-linear-gradient(127deg, transparent 0 8px, rgba(255, 255, 255, 0.08) 8px 9px),
+    linear-gradient(135deg, var(--foil), transparent 35%, var(--ink) 50%, var(--shade) 73%, var(--foil));
+  clip-path: polygon(
+    0 0,
+    100% 0,
+    100% 55%,
+    93% 64%,
+    100% 60%,
+    100% 100%,
+    0 100%,
+    0 66%,
+    9% 69%,
+    0 59%,
+    0 14%,
+    8% 6%,
+    66% 2%,
+    71% 0,
+    0 0
+  );
+  opacity: 0.65;
+}
+
+.pl-facets::after {
+  background: linear-gradient(124deg, var(--foil) 0%, transparent 32%, transparent 65%, var(--foil));
+  clip-path: polygon(
+    0 15%,
+    10% 6%,
+    52% 4%,
+    15% 10%,
+    0 25%,
+    0 54%,
+    11% 67%,
+    0 60%,
+    0 100%,
+    67% 100%,
+    100% 73%,
+    100% 81%,
+    51% 100%,
+    0 100%
+  );
+  opacity: 0.7;
+}
+
+.pl-rank {
+  position: absolute;
+  top: 10%;
+  left: 5.5%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1.7cqi;
+  color: var(--foil);
+  text-shadow: 0 2px 6px #000a;
+}
+
+.pl-rank strong {
+  font: 700 11cqi / 1 "Oswald", sans-serif;
+  letter-spacing: -0.035em;
+  transform: skew(-7deg);
+}
+
+.pl-rank > span,
+.pl-home,
+.pl-mvp,
+.pl-positions,
+.pl-roles {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+
+.pl-rank > span {
+  font-weight: 700;
+  font-size: clamp(13px, 4cqi, 17px);
+  color: white;
+}
+
+.pl-rank small {
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.18em;
+}
+
+.pl-rank b {
+  font: 600 6cqi / 1.2 "Oswald", sans-serif;
+  color: #fff;
+}
+
+.pl-foil .pl-rank strong {
+  font-size: 16cqi;
+}
+
+.pl-mvp {
+  position: absolute;
+  right: 5%;
+  top: 9%;
+  font-size: 14px;
+  font-weight: 800;
+  padding: 7px 10px;
+  color: #1e1203;
+  background: var(--foil);
+  transform: skew(-6deg);
+}
+
+.pl-cardname {
+  position: absolute;
+  top: 54%;
+  text-align: center;
+  left: 5%;
+  right: 5%;
+  color: white;
+}
+
+.pl-cardname h2 {
+  font: 700 10.4cqi / 1.14 "Oswald", sans-serif;
+  transform: skew(-6deg);
+  letter-spacing: -0.025em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-shadow: 0 2px 8px #0008;
+  padding: 0 4px 3px;
+}
+
+.pl-cardname h2.pl-long {
+  font-size: 7cqi;
+}
+
+.pl-home {
+  color: #e6ddf2;
+  margin-top: 1.3cqi;
+  line-height: 1.3;
+  font-size: clamp(13px, 4.1cqi, 16px);
+}
+
+.pl-home span {
+  max-width: 82%;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+
+.pl-etch {
+  width: 75%;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, var(--foil), transparent);
+  margin: 3cqi auto;
+}
+
+.pl-etch::after {
+  content: "";
+  display: block;
+  width: 7px;
+  height: 7px;
+  background: var(--foil);
+  transform: rotate(45deg);
+  position: relative;
+  top: -3px;
+  margin: auto;
+}
+
+.pl-positions {
+  color: #dfd4ee;
+  font-size: 13px;
+}
+
+.pl-roles {
+  margin-top: 2cqi;
+  flex-wrap: wrap;
+  row-gap: 3px;
+}
+
+.pl-cardstats {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  width: 90%;
+  margin: auto;
+  row-gap: 1.8cqi;
+  font-size: clamp(12px, 3.8cqi, 16px);
+  color: var(--foil);
+  font-weight: 700;
+}
+
+.pl-cardstats b {
+  font: 600 5.8cqi / 1 "Oswald", sans-serif;
+  color: #fff;
+}
+
+.pl-cardstats span:nth-child(3n + 2) {
+  border-inline: 1px solid #fff3;
+}
+
+.pl-field-info {
+  display: grid;
+  grid-template-columns: 36% 1fr;
+  gap: clamp(14px, 2vw, 34px);
+  align-items: center;
+}
+
+.pl-pitch {
+  display: block;
+  width: 100%;
+  max-height: 195px;
+}
+
+.pl-field-info dl,
+.pl-field-info dd {
+  margin: 0;
+}
+
+.pl-field-info dt,
+.pl-hint,
+.pl-club > span:first-of-type > span,
+.pl-season span {
+  font-size: 14px;
+  color: var(--muted);
+  font-weight: 500;
+}
+
+.pl-field-info dt:not(:first-child) {
+  margin-top: 15px;
+}
+
+.pl-field-info dd {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px;
+  margin-top: 5px;
+  font-weight: 650;
+}
+
+.pl-bio {
+  border-top: 1px solid var(--line);
+  padding-top: 16px;
+  display: grid;
+  gap: 7px;
+}
+
+.pl-text {
+  color: #dcd1ec;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.pl-club {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  text-align: left;
+  min-height: 48px;
+}
+
+.pl-club > span:first-of-type {
+  min-width: 0;
+}
+
+.pl-club > span > b,
+.pl-club > span:first-of-type > span {
+  display: block;
+  overflow-wrap: anywhere;
+}
+
+.pl-club > span:first-of-type > span {
+  margin-top: 3px;
+}
+
+.pl-club:hover b {
+  color: var(--lime);
+}
+
+.pl-overview .pl-club .pl-clubroles {
+  margin-left: auto;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.pl-split {
+  display: grid;
+  grid-template-columns: minmax(0, 1.22fr) minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+
+.pl-coach.panel {
+  display: grid;
+  gap: 14px;
+  background:
+    repeating-linear-gradient(120deg, transparent 0 7px, rgba(178, 138, 245, 0.04) 7px 8px),
+    linear-gradient(130deg, #3c1f63, var(--panel) 83%);
+  border-color: rgba(154, 102, 224, 0.48);
+  overflow-wrap: anywhere;
+}
+
+.pl-coach h2,
+.pl-coach > svg {
+  color: #e1ccff;
+}
+
+.pl-notice {
+  border: 1px solid rgba(255, 206, 72, 0.42);
+  color: #ffe17a;
+  background: rgba(255, 188, 36, 0.08);
+  padding: 12px;
+  border-radius: 8px;
+  font-size: 14px;
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  line-height: 1.4;
+}
+
+.pl-notice svg {
+  flex: none;
+}
+
+.pl-provider,
+.pl-switch {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  border-top: 1px solid var(--line);
+  padding-top: 16px;
+}
+
+.pl-icon {
+  width: 42px;
+  height: 42px;
+  border-radius: 10px;
+  background: rgba(37, 140, 233, 0.14);
+  color: #6fd0ff;
+  display: grid;
+  place-items: center;
+}
+
+.pl-hint {
+  display: block;
+  margin-top: 4px;
+}
+
+.pl-switch {
+  border: 0;
+  width: 100%;
+  cursor: pointer;
+  background: transparent;
+  color: inherit;
+  min-height: 44px;
+  padding: 0;
+}
+
+.pl-switch span {
+  width: 48px;
+  padding: 3px;
+  display: flex;
+  border-radius: 24px;
+  background: #392554;
+}
+
+.pl-switch span::before {
+  content: "";
+  width: 20px;
+  height: 20px;
+  background: #fff;
+  border-radius: 50%;
+}
+
+.pl-switch[aria-checked="true"] span {
+  background: var(--lime);
+  justify-content: flex-end;
+}
+
+.pl-switch[aria-checked="true"] span::before {
+  background: #15101c;
+}
+
+.pl-radar {
+  display: block;
+  width: 100%;
+  max-width: 350px;
+  margin: auto;
+}
+
+.pl-future {
+  font-size: 14px;
+  text-align: center;
+  color: var(--muted);
+  max-width: 310px;
+}
+
+.pl-skillgrid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 12px 30px;
+}
+
+.pl-skillgrid b {
+  color: var(--lime);
+}
+
+.pl-season {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.pl-season b {
+  display: block;
+  font: 600 26px / 1.5 "Oswald", sans-serif;
+  color: #fff;
+}
+
+.pl-locked.panel {
+  min-height: 60vh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  text-align: center;
+  background:
+    radial-gradient(ellipse at 50% 12%, rgba(92, 41, 152, 0.45), transparent 64%),
+    var(--panel);
+}
+
+.pl-lockicon {
+  width: 104px;
+  aspect-ratio: 1;
+  display: grid;
+  place-items: center;
+  clip-path: polygon(50% 0, 98% 15%, 92% 70%, 50% 100%, 8% 70%, 2% 15%);
+  background: linear-gradient(136deg, #5d368f, #211238);
+  color: var(--gold);
+  margin-bottom: 8px;
+}
+
+.pl-locked p {
+  max-width: 440px;
+}
+
+.pl-locked .row {
+  margin-top: 8px;
+  justify-content: center;
+}
+
+.pl-selectors {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px;
+  margin-top: 9px;
+}
+
+.pl-selectors label {
+  position: relative;
+}
+
+.pl-selectors input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+  inset: 0;
+}
+
+.pl-selectors span {
+  display: grid;
+  place-items: center;
+  border-radius: 8px;
+  min-height: 44px;
+  border: 1px solid var(--line);
+  cursor: pointer;
+  font-size: 14px;
+  font-weight: 700;
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.pl-selectors input:checked + span {
+  background: rgba(255, 206, 72, 0.16);
+  border-color: var(--lime);
+  color: var(--lime);
+}
+
+.pl-selectors input:disabled + span {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.pl-selectors input:focus-visible + span {
+  outline: 2px solid var(--lime);
+  outline-offset: 3px;
+}
+
+.pl-slider {
+  display: grid;
+  grid-template-columns: 95px 1fr 30px;
+  align-items: center;
+  gap: 12px;
+}
+
+.pl-slider input {
+  min-width: 0;
+  accent-color: var(--lime);
+  background: none;
+  border: 0;
+  padding: 0;
+}
+
+.pl-slider output {
+  color: var(--lime);
+  font-weight: 700;
+}
+
+@media (max-width: 1050px) {
+  .pl-split {
+    grid-template-columns: 1fr;
+  }
+  .pl-club {
+    flex-wrap: wrap;
+  }
+  .pl-overview .pl-club .pl-clubroles {
+    margin-left: 0;
+  }
+}
+
+@media (max-width: 930px) {
+  .pl-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .pl-display {
+    max-width: 328px;
+  }
+  .pl-overview .pl-club .pl-clubroles {
+    margin-left: auto;
+  }
+}
+
+@media (max-width: 560px) {
+  .pl-field-info {
+    grid-template-columns: minmax(0, 0.78fr) minmax(0, 1fr);
+    gap: 14px;
+  }
+  .pl-field-info dt {
+    font-size: 13px;
+  }
+  .pl-field-info dd {
+    font-size: 14px;
+  }
+  .pl-field-info dd > span:last-child:not(:first-child) {
+    font-size: 13px;
+  }
+  .pl-overview .pl-club .pl-clubroles {
+    margin-left: 0;
+  }
+  .pl-skillgrid {
+    gap: 10px 16px;
+    font-size: 14px;
+  }
+  .pl-season span {
+    font-size: 13px;
+  }
+  .pl-season b {
+    font-size: 22px;
+  }
+  .pl-icon {
+    display: none;
+  }
+  .pl-provider .row {
+    gap: 0;
+  }
+  .pl-page .tabs {
+    overflow: auto;
+    scrollbar-width: none;
+  }
+  .pl-display::before {
+    inset: 0;
+  }
+}
+
+@media (max-width: 400px) {
+  .pl-skillgrid {
+    grid-template-columns: 1fr;
+  }
+  .pl-season {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+  }
 }
