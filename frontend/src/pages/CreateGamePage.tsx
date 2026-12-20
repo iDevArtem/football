@@ -16,9 +16,10 @@ import {
 } from "../components/create-game/MatchPreviewTicket";
 import { NumberStepper } from "../components/create-game/NumberStepper";
 import { useToast } from "../components/ui/ToastContext";
+import { useAppConfig } from "../hooks/useAppConfig";
 import { useAuth } from "../hooks/useAuth";
 import { useTelegram } from "../hooks/useTelegram";
-import type { ClubDetail } from "../types/domain";
+import type { ClubDetail, FieldLimits } from "../types/domain";
 import {
   FORMAT_PRESETS,
   getDefaultGameDate,
@@ -33,6 +34,20 @@ const DEFAULT_HOURLY_RATE = 600;
 const DEFAULT_DURATION_MINUTES = 90;
 
 export function CreateGamePage() {
+  const { limits, loaded, retry } = useAppConfig();
+  if (!loaded) return <p className="quiet">Загружаем настройки матча…</p>;
+  if (!limits) {
+    return (
+      <div className="panel stack" role="alert">
+        Не удалось загрузить настройки матча.
+        <button type="button" className="btn secondary" onClick={retry}>Повторить</button>
+      </div>
+    );
+  }
+  return <CreateGameForm limits={limits} />;
+}
+
+function CreateGameForm({ limits }: { limits: FieldLimits }) {
   const { user } = useAuth();
   const { hapticNotification } = useTelegram();
   const { toast } = useToast();
@@ -40,7 +55,11 @@ export function CreateGamePage() {
   const [searchParams] = useSearchParams();
 
   const initialClubIdParam = searchParams.get("club_id")?.trim() || "";
-  const initialFormat = inferFormatFromMaxPlayers(DEFAULT_MAX_PLAYERS);
+  const creationDisabled = !user?.is_super_admin && limits.max_active_games_per_user === 0;
+  const presets = FORMAT_PRESETS.filter(
+    (size) => size >= limits.min_players_per_team && size <= limits.max_players_per_team
+  );
+  const initialFormat = inferFormatFromMaxPlayers(DEFAULT_MAX_PLAYERS, limits);
 
   const [selectedClubId, setSelectedClubId] = useState<string>(initialClubIdParam);
   const [manageableClubs, setManageableClubs] = useState<ClubDetail[]>([]);
@@ -96,7 +115,7 @@ export function CreateGamePage() {
           const matched = filtered.find((c) => c.id === initialClubIdParam);
           if (matched) {
             const clubMax = matched.default_max_players ?? DEFAULT_MAX_PLAYERS;
-            const clubFormat = inferFormatFromMaxPlayers(clubMax);
+            const clubFormat = inferFormatFromMaxPlayers(clubMax, limits);
             if (!formatEditedRef.current) {
               setTeamsCount(String(clubFormat.teamsCount));
               setPlayersPerTeam(String(clubFormat.playersPerTeam));
@@ -183,7 +202,7 @@ export function CreateGamePage() {
     durationEditedRef.current = false;
 
     if (!nextClubId) {
-      const nextFormat = inferFormatFromMaxPlayers(DEFAULT_MAX_PLAYERS);
+      const nextFormat = inferFormatFromMaxPlayers(DEFAULT_MAX_PLAYERS, limits);
       setTeamsCount(String(nextFormat.teamsCount));
       setPlayersPerTeam(String(nextFormat.playersPerTeam));
       setMaxPlayers(String(DEFAULT_MAX_PLAYERS));
@@ -198,7 +217,7 @@ export function CreateGamePage() {
     const club = manageableClubs.find((c) => c.id === nextClubId);
     if (club) {
       const clubMax = club.default_max_players ?? DEFAULT_MAX_PLAYERS;
-      const clubFormat = inferFormatFromMaxPlayers(clubMax);
+      const clubFormat = inferFormatFromMaxPlayers(clubMax, limits);
       setTeamsCount(String(clubFormat.teamsCount));
       setPlayersPerTeam(String(clubFormat.playersPerTeam));
       setMaxPlayers(String(clubMax));
@@ -216,16 +235,16 @@ export function CreateGamePage() {
     const currentTeams = Number(teamsCount);
     const nextTeams =
       preset >= 6
-        ? 2
+        ? limits.min_teams
         : Number.isInteger(currentTeams) &&
-            currentTeams >= 2 &&
-            currentTeams <= 10 &&
-            currentTeams * preset <= 60
+            currentTeams >= limits.min_teams &&
+            currentTeams <= limits.max_teams &&
+            currentTeams * preset <= limits.max_players
           ? currentTeams
-          : 2;
+          : limits.min_teams;
     setPlayersPerTeam(String(preset));
     setTeamsCount(String(nextTeams));
-    setMaxPlayers(String(Math.min(60, nextTeams * preset)));
+    setMaxPlayers(String(Math.min(limits.max_players, nextTeams * preset)));
   };
 
   const handleTeamsChange = (nextVal: string) => {
@@ -235,13 +254,13 @@ export function CreateGamePage() {
     const p = Number(playersPerTeam);
     if (
       Number.isInteger(t) &&
-      t >= 2 &&
-      t <= 10 &&
+      t >= limits.min_teams &&
+      t <= limits.max_teams &&
       Number.isInteger(p) &&
-      p >= 2 &&
-      p <= 15
+      p >= limits.min_players_per_team &&
+      p <= limits.max_players_per_team
     ) {
-      setMaxPlayers(String(Math.min(60, t * p)));
+      setMaxPlayers(String(Math.min(limits.max_players, t * p)));
     }
   };
 
@@ -252,18 +271,19 @@ export function CreateGamePage() {
     const p = Number(nextVal);
     if (
       Number.isInteger(t) &&
-      t >= 2 &&
-      t <= 10 &&
+      t >= limits.min_teams &&
+      t <= limits.max_teams &&
       Number.isInteger(p) &&
-      p >= 2 &&
-      p <= 15
+      p >= limits.min_players_per_team &&
+      p <= limits.max_players_per_team
     ) {
-      setMaxPlayers(String(Math.min(60, t * p)));
+      setMaxPlayers(String(Math.min(limits.max_players, t * p)));
     }
   };
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
+    if (creationDisabled) return;
     setError(null);
 
     const baseDefaultLocation = selectedClub
@@ -287,7 +307,7 @@ export function CreateGamePage() {
       friendsOpenAfterHours,
       isPublic,
       baseDefaultLocation,
-    });
+    }, limits);
 
     if (validation.ok === false) {
       setError(validation.error);
@@ -372,6 +392,12 @@ export function CreateGamePage() {
           onSubmit={handleSubmit}
         >
           <div className="cg-form-col">
+            {!user?.is_super_admin && (
+              <p className="quiet">
+                {creationDisabled ? "Создание игр отключено." :
+                  `Лимит активных игр на одного владельца — ${limits.max_active_games_per_user}.`}
+              </p>
+            )}
             {error ? (
               <p className="cg-alert" role="alert">
                 {error}
@@ -389,7 +415,7 @@ export function CreateGamePage() {
                     value={title}
                     onChange={(e) => setTitle(e.target.value)}
                     placeholder="Футбол"
-                    maxLength={80}
+                    maxLength={limits.max_game_title_length}
                     disabled={loading}
                     required
                   />
@@ -459,7 +485,7 @@ export function CreateGamePage() {
                       setVenue(e.target.value);
                     }}
                     placeholder="Арена Спорт"
-                    maxLength={120}
+                    maxLength={limits.max_location_title_length}
                     disabled={loading}
                   />
                 </span>
@@ -482,7 +508,7 @@ export function CreateGamePage() {
                       value={city}
                       onChange={(e) => setCity(e.target.value)}
                       placeholder="Кропивницкий"
-                      maxLength={100}
+                      maxLength={limits.max_city_length}
                       disabled={loading}
                     />
                   </span>
@@ -502,7 +528,7 @@ export function CreateGamePage() {
                 role="group"
                 aria-label="Формат матча"
               >
-                {FORMAT_PRESETS.map((preset) => {
+                {presets.map((preset) => {
                   const isSelected = Number(playersPerTeam) === preset;
                   return (
                     <button
@@ -568,8 +594,8 @@ export function CreateGamePage() {
                   name="players_per_team"
                   label="В команде"
                   value={playersPerTeam}
-                  min={2}
-                  max={15}
+                  min={limits.min_players_per_team}
+                  max={limits.max_players_per_team}
                   disabled={loading}
                   onChange={handlePlayersPerTeamChange}
                 />
@@ -585,8 +611,8 @@ export function CreateGamePage() {
                   name="teams_count"
                   label="Команд"
                   value={teamsCount}
-                  min={2}
-                  max={10}
+                  min={limits.min_teams}
+                  max={limits.max_teams}
                   disabled={loading}
                   onChange={handleTeamsChange}
                 />
@@ -602,8 +628,8 @@ export function CreateGamePage() {
                   name="max_players"
                   label="Лимит игроков"
                   value={maxPlayers}
-                  min={2}
-                  max={60}
+                  min={limits.min_players}
+                  max={limits.max_players}
                   disabled={loading}
                   onChange={(nextVal) => {
                     formatEditedRef.current = true;
@@ -625,8 +651,8 @@ export function CreateGamePage() {
                       setIsPublic(e.target.value === "1");
                     }}
                   >
-                    <option value="0">Приватная игра</option>
-                    <option value="1">Открытый сбор</option>
+                    <option value="0">Приватный</option>
+                    <option value="1">Открытый</option>
                   </select>
                   <ChevronDown
                     size={15}
@@ -645,8 +671,8 @@ export function CreateGamePage() {
                     type="number"
                     inputMode="numeric"
                     name="duration_minutes"
-                    min={15}
-                    max={480}
+                    min={limits.min_duration_minutes}
+                    max={limits.max_duration_minutes}
                     step={1}
                     value={durationMinutes}
                     onChange={(e) => {
@@ -667,8 +693,8 @@ export function CreateGamePage() {
                     type="number"
                     inputMode="numeric"
                     name="hourly_rate"
-                    min={0}
-                    max={100000}
+                    min={limits.min_hourly_rate}
+                    max={limits.max_hourly_rate}
                     step={1}
                     value={hourlyRate}
                     onChange={(e) => {
@@ -689,8 +715,8 @@ export function CreateGamePage() {
                     type="number"
                     inputMode="numeric"
                     name="friends_open_after_hours"
-                    min={0}
-                    max={168}
+                    min={limits.min_friends_hours}
+                    max={limits.max_friends_hours}
                     step={1}
                     value={friendsOpenAfterHours}
                     onChange={(e) => setFriendsOpenAfterHours(e.target.value)}
@@ -716,7 +742,7 @@ export function CreateGamePage() {
                 durationMinutes={durationMinutes}
                 maxPlayers={maxPlayers}
               />
-              <button type="submit" className="cg-cta-btn" disabled={loading}>
+              <button type="submit" className="cg-cta-btn" disabled={loading || creationDisabled}>
                 <span className="cg-cta-inner">
                   <Play size={16} fill="currentColor" aria-hidden="true" />
                   <span>{loading ? "СОЗДАЁМ..." : "СОЗДАТЬ ИГРУ"}</span>
@@ -743,7 +769,7 @@ export function CreateGamePage() {
               isPublic={isPublic}
             />
 
-            <button type="submit" className="cg-cta-btn" disabled={loading}>
+            <button type="submit" className="cg-cta-btn" disabled={loading || creationDisabled}>
               <span className="cg-cta-inner">
                 <Play size={18} fill="currentColor" aria-hidden="true" />
                 <span>{loading ? "СОЗДАЁМ..." : "СОЗДАТЬ ИГРУ"}</span>

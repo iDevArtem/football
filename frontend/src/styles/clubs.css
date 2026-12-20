@@ -600,11 +600,6 @@
     width: 44px;
     margin-right: -5px;
   }
-  .cl-field input,
-  .cl-field textarea,
-  .cl-field select {
-    font-size: 1rem;
-  }
 }
 
 @media (max-width: 390px) {

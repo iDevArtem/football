@@ -5,9 +5,10 @@ from bson import ObjectId
 from pymongo import ReturnDocument
 from pymongo.errors import DuplicateKeyError
 
+from app.config.limits import limits
 from app.utils.location import validate_coordinates
 
-_USERNAME_RE = re.compile(r"^[a-z0-9][a-z0-9_.-]{1,30}[a-z0-9]$")
+_USERNAME_RE = re.compile(r"^[a-z0-9][a-z0-9_.-]*[a-z0-9]$")
 
 
 class ConflictError(ValueError):
@@ -119,7 +120,7 @@ class UserRepository:
             raise ValueError("INVALID_USERNAME")
         normalized = cls.normalize_username(username)
         if (
-            not normalized
+            not limits.min_username_length <= len(normalized) <= limits.max_username_length
             or "@" in normalized
             or ".." in normalized
             or not _USERNAME_RE.fullmatch(normalized)

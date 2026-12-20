@@ -12,6 +12,16 @@ import {
   type CreateGameFormValues,
 } from "./createGame.ts";
 
+const limits = {
+  min_players: 2, max_players: 60,
+  min_teams: 2, max_teams: 10,
+  min_players_per_team: 2, max_players_per_team: 15,
+  min_hourly_rate: 0, max_hourly_rate: 100000,
+  min_duration_minutes: 15, max_duration_minutes: 480,
+  min_friends_hours: 0, max_friends_hours: 168,
+  max_game_title_length: 120,
+};
+
 describe("FORMAT_PRESETS", () => {
   it("contains the 5 expected match formats", () => {
     assert.deepEqual([...FORMAT_PRESETS], [5, 6, 7, 8, 11]);
@@ -20,25 +30,25 @@ describe("FORMAT_PRESETS", () => {
 
 describe("inferFormatFromMaxPlayers", () => {
   it("infers 3x5 for 15 players", () => {
-    assert.deepEqual(inferFormatFromMaxPlayers(15), {
+    assert.deepEqual(inferFormatFromMaxPlayers(15, limits), {
       teamsCount: 3,
       playersPerTeam: 5,
     });
   });
 
   it("infers 2 teams for even counts up to 30", () => {
-    assert.deepEqual(inferFormatFromMaxPlayers(12), {
+    assert.deepEqual(inferFormatFromMaxPlayers(12, limits), {
       teamsCount: 2,
       playersPerTeam: 6,
     });
-    assert.deepEqual(inferFormatFromMaxPlayers(22), {
+    assert.deepEqual(inferFormatFromMaxPlayers(22, limits), {
       teamsCount: 2,
       playersPerTeam: 11,
     });
   });
 
   it("infers 3 teams for odd multiples of 3", () => {
-    assert.deepEqual(inferFormatFromMaxPlayers(9), {
+    assert.deepEqual(inferFormatFromMaxPlayers(9, limits), {
       teamsCount: 3,
       playersPerTeam: 3,
     });
@@ -46,6 +56,11 @@ describe("inferFormatFromMaxPlayers", () => {
 });
 
 describe("calculateMatchCost", () => {
+  it("matches server rounding when rent is exactly half a hryvnia above an integer", () => {
+    assert.deepEqual(calculateMatchCost(601, 30, 2), { totalRent: 300, perPlayer: 150 });
+    assert.deepEqual(calculateMatchCost(603, 30, 2), { totalRent: 302, perPlayer: 151 });
+  });
+
   it("calculates total rent and rounded-up per-player share", () => {
     assert.deepEqual(calculateMatchCost(600, 90, 15), {
       totalRent: 900,
@@ -153,7 +168,7 @@ describe("validateCreateGameForm", () => {
   }
 
   it("builds valid payload for personal game with city and custom venue", () => {
-    const res = validateCreateGameForm(makeValid(), fixedNow);
+    const res = validateCreateGameForm(makeValid(), limits, fixedNow);
     assert.equal(res.ok, true);
     if (res.ok) {
       assert.equal(res.payload.title, "Футбол");
@@ -183,7 +198,7 @@ describe("validateCreateGameForm", () => {
         selectedClubId: "club_123",
         baseDefaultLocation: defaultLoc,
       }),
-      fixedNow
+      limits, fixedNow
     );
     assert.equal(res.ok, true);
     if (res.ok) {
@@ -194,7 +209,7 @@ describe("validateCreateGameForm", () => {
   });
 
   it("allows free games with hourlyRate = 0", () => {
-    const res = validateCreateGameForm(makeValid({ hourlyRate: "0" }), fixedNow);
+    const res = validateCreateGameForm(makeValid({ hourlyRate: "0" }), limits, fixedNow);
     assert.equal(res.ok, true);
     if (res.ok) {
       assert.equal(res.payload.hourly_rate, 0);
@@ -202,42 +217,61 @@ describe("validateCreateGameForm", () => {
   });
 
   it("rejects empty title", () => {
-    const res = validateCreateGameForm(makeValid({ title: "   " }), fixedNow);
+    const res = validateCreateGameForm(makeValid({ title: "   " }), limits, fixedNow);
     assert.deepEqual(res, { ok: false, error: "Введите название игры" });
   });
 
   it("rejects past date/time", () => {
     const res = validateCreateGameForm(
       makeValid({ date: "2026-12-15", time: "10:00" }),
-      fixedNow
+      limits, fixedNow
     );
     assert.deepEqual(res, { ok: false, error: "Нельзя создать игру в прошлом" });
   });
 
+  it("uses narrower server limits and accepts a 120-character title", () => {
+    assert.equal(validateCreateGameForm(makeValid({ title: "я".repeat(120) }), limits, fixedNow).ok, true);
+    for (const override of [
+      { max_players: 14 }, { max_teams: 2 }, { min_players_per_team: 6 },
+      { max_hourly_rate: 599 }, { max_duration_minutes: 89 }, { max_friends_hours: 0 },
+      { max_game_title_length: 5 },
+    ]) {
+      assert.equal(validateCreateGameForm(makeValid(), { ...limits, ...override }, fixedNow).ok, false);
+    }
+  });
+
+  it("infers a legal format for every allowed roster cap", () => {
+    for (let cap = limits.min_players; cap <= limits.max_players; cap++) {
+      const { teamsCount, playersPerTeam } = inferFormatFromMaxPlayers(cap, limits);
+      assert.ok(teamsCount >= limits.min_teams && teamsCount <= limits.max_teams);
+      assert.ok(playersPerTeam >= limits.min_players_per_team && playersPerTeam <= limits.max_players_per_team);
+    }
+  });
+
   it("rejects out-of-range numeric bounds", () => {
     assert.deepEqual(
-      validateCreateGameForm(makeValid({ teamsCount: "1" }), fixedNow),
+      validateCreateGameForm(makeValid({ teamsCount: "1" }), limits, fixedNow),
       {
         ok: false,
         error: "Количество команд должно быть целым числом от 2 до 10",
       }
     );
     assert.deepEqual(
-      validateCreateGameForm(makeValid({ playersPerTeam: "16" }), fixedNow),
+      validateCreateGameForm(makeValid({ playersPerTeam: "16" }), limits, fixedNow),
       {
         ok: false,
         error: "Игроков в команде должно быть целым числом от 2 до 15",
       }
     );
     assert.deepEqual(
-      validateCreateGameForm(makeValid({ maxPlayers: "61" }), fixedNow),
+      validateCreateGameForm(makeValid({ maxPlayers: "61" }), limits, fixedNow),
       {
         ok: false,
         error: "Лимит игроков должен быть целым числом от 2 до 60",
       }
     );
     assert.deepEqual(
-      validateCreateGameForm(makeValid({ durationMinutes: "10" }), fixedNow),
+      validateCreateGameForm(makeValid({ durationMinutes: "10" }), limits, fixedNow),
       {
         ok: false,
         error: "Длительность должна быть от 15 до 480 минут",
@@ -246,7 +280,7 @@ describe("validateCreateGameForm", () => {
     assert.deepEqual(
       validateCreateGameForm(
         makeValid({ friendsOpenAfterHours: "200" }),
-        fixedNow
+        limits, fixedNow
       ),
       {
         ok: false,
@@ -254,7 +288,7 @@ describe("validateCreateGameForm", () => {
       }
     );
     assert.deepEqual(
-      validateCreateGameForm(makeValid({ hourlyRate: "100001" }), fixedNow),
+      validateCreateGameForm(makeValid({ hourlyRate: "100001" }), limits, fixedNow),
       {
         ok: false,
         error: "Ставка за час должна быть целым числом от 0 до 100000",

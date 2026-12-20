@@ -2,7 +2,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { Trash2, UserPlus } from "lucide-react";
 import { useTelegram } from "../hooks/useTelegram";
-import type { GameParticipant } from "../types/domain";
+import type { FieldLimits, GameParticipant } from "../types/domain";
 import { ModalSheet } from "./ui/ModalSheet";
 import { useToast } from "./ui/ToastContext";
 
@@ -10,6 +10,10 @@ export interface FriendsModalProps {
   isOpen: boolean;
   onClose: () => void;
   myFriends: GameParticipant[];
+  canAdd: boolean;
+  friendCount: string;
+  friendLimit?: number;
+  limits?: FieldLimits;
   onAddFriend: (name: string) => Promise<void>;
   onRemoveFriend: (participantId: string) => Promise<void>;
 }
@@ -18,6 +22,10 @@ export function FriendsModal({
   isOpen,
   onClose,
   myFriends,
+  canAdd,
+  friendCount,
+  friendLimit,
+  limits,
   onAddFriend,
   onRemoveFriend,
 }: FriendsModalProps) {
@@ -35,11 +43,14 @@ export function FriendsModal({
     }
   }, [isOpen]);
 
+  const hasSpace = friendLimit != null && myFriends.length < friendLimit;
+
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
+    if (!canAdd || !hasSpace || !limits || loading) return;
     const trimmed = friendName.trim();
-    if (trimmed.length < 2) {
-      setError("Имя друга должно содержать минимум 2 символа");
+    if (trimmed.length < limits.min_friend_name_length || trimmed.length > limits.max_friend_name_length) {
+      setError(`Длина имени друга — от ${limits.min_friend_name_length} до ${limits.max_friend_name_length} символов`);
       return;
     }
 
@@ -80,7 +91,7 @@ export function FriendsModal({
       onClose={() => {
         if (!loading) onClose();
       }}
-      title={`Мои друзья · ${myFriends.length}/3`}
+      title={`Мои друзья · ${friendCount}`}
     >
       <p className="muted">
         Друг займёт место в составе или встанет в резерв вместе с остальными
@@ -123,7 +134,11 @@ export function FriendsModal({
         </div>
       ) : null}
 
-      {myFriends.length < 3 ? (
+      {!canAdd ? (
+        <div className="quiet">Добавление друзей закрыто.</div>
+      ) : !limits || friendLimit == null ? (
+        <div className="quiet">Лимит друзей недоступен.</div>
+      ) : hasSpace ? (
         <form onSubmit={handleSubmit}>
           <label className="field">
             Имя друга
@@ -136,8 +151,8 @@ export function FriendsModal({
                 if (error) setError(null);
               }}
               placeholder="Например, Олег"
-              minLength={2}
-              maxLength={64}
+              minLength={limits.min_friend_name_length}
+              maxLength={limits.max_friend_name_length}
               required
               autoFocus
             />
@@ -145,7 +160,7 @@ export function FriendsModal({
           <button
             type="submit"
             className="btn primary"
-            disabled={loading || friendName.trim().length < 2}
+            disabled={loading || friendName.trim().length < limits.min_friend_name_length}
           >
             <UserPlus
               size={18}
@@ -157,7 +172,7 @@ export function FriendsModal({
           </button>
         </form>
       ) : (
-        <div className="quiet">Достигнут лимит (максимум 3 друга).</div>
+        <div className="quiet">Достигнут лимит друзей ({friendLimit}).</div>
       )}
 
       <button

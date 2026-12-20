@@ -20,14 +20,18 @@ import {
 } from "lucide-react";
 import { apiRequest } from "../api/client";
 import { useTelegram } from "../hooks/useTelegram";
-import type { GameParticipant } from "../types/domain";
+import type { FieldLimits, GameParticipant, StartPaymentRequest } from "../types/domain";
 import { copyToClipboard } from "../utils/clipboard";
 import { shareOrOpenTelegram } from "../utils/pwa";
+import { calculateMatchCost } from "../utils/createGame";
+import { cardNumberError, isPlaying, paymentReview } from "../utils/payment";
+import { coOrganizerCapacity } from "../utils/organizers";
 import { OrganizersModal } from "./OrganizersModal";
 import { ModalSheet } from "./ui/ModalSheet";
 import { useToast } from "./ui/ToastContext";
 
 export interface AdminControlsProps {
+  limits?: FieldLimits;
   gameId: string;
   gameTitle?: string;
   gameStatus: string;
@@ -41,6 +45,7 @@ export interface AdminControlsProps {
   inviteToken?: string;
   createdBy?: string | null;
   coOrganizers?: string[];
+  coOrganizerLimit: number | undefined;
   participants?: GameParticipant[];
   onRefresh: () => void | Promise<void>;
 }
@@ -56,6 +61,7 @@ function resolvePhaseStep(status: string): number {
 }
 
 export function AdminControls({
+  limits,
   gameId,
   gameTitle,
   gameStatus,
@@ -69,11 +75,13 @@ export function AdminControls({
   inviteToken,
   createdBy = null,
   coOrganizers = [],
+  coOrganizerLimit,
   participants = [],
   onRefresh,
 }: AdminControlsProps) {
   const { isTma, switchInlineQuery, hapticNotification } = useTelegram();
   const { toast } = useToast();
+  const capacity = coOrganizerCapacity(coOrganizers.length, coOrganizerLimit);
 
   const [open, setOpen] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -105,6 +113,7 @@ export function AdminControls({
   const [cardRecipient, setCardRecipient] = useState(initialRecipient);
   const [excludedIds, setExcludedIds] = useState<string[]>([]);
 
+  const [reviewedRoster, setReviewedRoster] = useState("");
   const activeParticipants = useMemo(
     () =>
       participants.filter(
@@ -112,6 +121,15 @@ export function AdminControls({
       ),
     [participants]
   );
+
+  const review = paymentReview(activeParticipants);
+  const rosterKey = JSON.stringify(review);
+  const rosterChanged = reviewedRoster !== rosterKey;
+
+  useEffect(() => {
+    setStepModalOpen(false);
+    setModalError(null);
+  }, [gameStatus]);
 
   useEffect(() => {
     setCardNumber(initialCardNumber || "");
@@ -138,42 +156,32 @@ export function AdminControls({
   const isValidDuration =
     durationInput.trim() !== "" &&
     Number.isInteger(parsedDuration) &&
-    parsedDuration >= 1 &&
-    parsedDuration <= 600;
+    parsedDuration >= limits?.min_payment_minutes &&
+    parsedDuration <= limits?.max_payment_minutes;
 
   const parsedRate = Number(rateInput);
   const isValidRate =
     rateInput.trim() !== "" &&
     Number.isInteger(parsedRate) &&
-    parsedRate >= 0 &&
-    parsedRate <= 100000;
+    parsedRate >= limits?.min_hourly_rate &&
+    parsedRate <= limits?.max_hourly_rate;
 
   const excludedSet = useMemo(() => new Set(excludedIds), [excludedIds]);
   const playingCount = activeParticipants.filter(
     (p) => !excludedSet.has(p.id)
   ).length;
 
-  const previewTotalCost =
-    isValidDuration && isValidRate
-      ? Math.round((parsedDuration / 60) * parsedRate)
-      : 0;
-  const previewPerPlayer =
-    playingCount > 0 ? Math.ceil(previewTotalCost / playingCount) : 0;
+  const { totalRent: previewTotalCost, perPlayer: previewPerPlayer } =
+    calculateMatchCost(parsedRate, parsedDuration, playingCount);
 
-  const unpaidCount = useMemo(
-    () =>
-      participants.filter(
-        (p) =>
-          p.status === "confirmed" &&
-          p.payment_status !== "paid" &&
-          p.payment_status !== "not_played"
-      ).length,
-    [participants]
-  );
+  const unpaidCount = participants.filter(
+    (p) => isPlaying(p) && p.payment_status !== "paid"
+  ).length;
 
   const openStepModal = () => {
     setModalError(null);
     if (step === 2) {
+      setReviewedRoster(rosterKey);
       setDurationInput(String(initialDurationMinutes || 90));
       setRateInput(String(hourlyRate ?? 600));
       setExcludedIds(
@@ -188,7 +196,7 @@ export function AdminControls({
   };
 
   useEffect(() => {
-    if (!showPublishModal) return;
+    if (!showPublishModal || !limits) return;
     let cancelled = false;
     setChatsLoading(true);
     setChatsError(null);
@@ -199,7 +207,7 @@ export function AdminControls({
         if (cancelled) return;
         const list = Array.isArray(data) ? data : [];
         setChats(list);
-        setSelectedChats(list.map((c) => c.chat_id));
+        setSelectedChats(list.length <= limits.max_publish_chats ? list.map((c) => c.chat_id) : []);
       })
       .catch((err: any) => {
         if (cancelled) return;
@@ -214,7 +222,7 @@ export function AdminControls({
     return () => {
       cancelled = true;
     };
-  }, [showPublishModal]);
+  }, [showPublishModal, limits]);
 
   const shareUrl = useMemo(() => {
     const origin =
@@ -303,44 +311,34 @@ export function AdminControls({
         });
         toast("Игра завершена");
       } else if (step === 2) {
-        if (!isValidDuration || !isValidRate) {
+        if (!limits || !isValidDuration || !isValidRate) {
           setModalError("Проверьте длительность и ставку аренды");
           setLoading(false);
           return;
         }
-        if (activeParticipants.length > 0 && playingCount <= 0) {
+        const cardError = cardNumberError(cardNumber, limits);
+        if (cardError) {
+          setModalError(cardError);
+          return;
+        }
+        if (rosterChanged) return;
+        if (playingCount <= 0) {
           setModalError("Должен остаться хотя бы один играющий участник");
           setLoading(false);
           return;
         }
 
-        let ratePatched = false;
-        if (parsedRate !== hourlyRate) {
-          await apiRequest(`/admin/games/${gameId}`, {
-            method: "PATCH",
-            body: JSON.stringify({ hourly_rate: parsedRate }),
-          });
-          ratePatched = true;
-        }
-
-        try {
-          await apiRequest(`/admin/games/${gameId}/payment/start`, {
-            method: "POST",
-            body: JSON.stringify({
-              duration_minutes: parsedDuration,
-              card_number: cardNumber.trim(),
-              card_recipient: cardRecipient.trim(),
-              ...(activeParticipants.length > 0
-                ? { excluded_participant_ids: excludedIds }
-                : {}),
-            }),
-          });
-        } catch (paymentErr) {
-          if (ratePatched) {
-            await onRefresh();
-          }
-          throw paymentErr;
-        }
+        await apiRequest(`/admin/games/${gameId}/payment/start`, {
+          method: "POST",
+          body: JSON.stringify({
+            duration_minutes: parsedDuration,
+            hourly_rate: parsedRate,
+            card_number: cardNumber.trim(),
+            card_recipient: cardRecipient.trim(),
+            ...review,
+            excluded_participant_ids: excludedIds,
+          } satisfies StartPaymentRequest),
+        });
         toast("Сбор оплат запущен");
       } else if (step === 3) {
         await apiRequest(`/admin/games/${gameId}/close`, { method: "POST" });
@@ -353,6 +351,7 @@ export function AdminControls({
     } catch (err: any) {
       hapticNotification("error");
       setModalError(err?.message || "Не удалось выполнить действие");
+      await onRefresh();
     } finally {
       setLoading(false);
     }
@@ -412,7 +411,7 @@ export function AdminControls({
   };
 
   const handlePublishChats = async () => {
-    if (selectedChats.length === 0) return;
+    if (!limits || !selectedChats.length || selectedChats.length > limits.max_publish_chats) return;
     setLoading(true);
     setModalError(null);
     try {
@@ -630,7 +629,7 @@ export function AdminControls({
                     className="i"
                     aria-hidden="true"
                   />
-                  <span>Соорганизаторы · {coOrganizers.length}/5</span>
+                  <span>Соорганизаторы · {capacity.label}</span>
                 </button>
               ) : null}
 
@@ -724,7 +723,7 @@ export function AdminControls({
                 name="finish_note"
                 rows={4}
                 placeholder="Счёт или заметка"
-                maxLength={1000}
+                maxLength={limits?.max_finish_note_length}
                 value={finishNote}
                 onChange={(e) => setFinishNote(e.target.value)}
                 autoFocus
@@ -748,8 +747,8 @@ export function AdminControls({
                 <input
                   type="number"
                   name="duration_minutes"
-                  min={1}
-                  max={600}
+                  min={limits?.min_payment_minutes}
+                  max={limits?.max_payment_minutes}
                   step={1}
                   value={durationInput}
                   onChange={(e) => setDurationInput(e.target.value)}
@@ -762,8 +761,8 @@ export function AdminControls({
                 <input
                   type="number"
                   name="hourly_rate"
-                  min={0}
-                  max={100000}
+                  min={limits?.min_hourly_rate}
+                  max={limits?.max_hourly_rate}
                   step={1}
                   value={rateInput}
                   onChange={(e) => setRateInput(e.target.value)}
@@ -778,7 +777,7 @@ export function AdminControls({
                 type="text"
                 name="card_number"
                 inputMode="numeric"
-                maxLength={64}
+                maxLength={limits?.max_card_length}
                 placeholder="0000 0000 0000 0000"
                 value={cardNumber}
                 onChange={(e) => setCardNumber(e.target.value)}
@@ -790,13 +789,18 @@ export function AdminControls({
               <input
                 type="text"
                 name="card_recipient"
-                maxLength={120}
+                maxLength={limits?.max_recipient_length}
                 placeholder="Имя получателя"
                 value={cardRecipient}
                 onChange={(e) => setCardRecipient(e.target.value)}
               />
             </label>
 
+            {rosterChanged ? (
+              <p role="alert">Состав изменился. Откройте сбор оплат заново и проверьте список.</p>
+            ) : activeParticipants.length === 0 ? (
+              <p role="alert">В составе нет участников для сбора оплат.</p>
+            ) : null}
             {activeParticipants.length > 0 ? (
               <div className="stack">
                 <span className="muted">
@@ -831,7 +835,7 @@ export function AdminControls({
             <button
               type="submit"
               className="btn primary"
-              disabled={loading || !isValidDuration || !isValidRate}
+              disabled={loading || !isValidDuration || !isValidRate || rosterChanged || !playingCount}
             >
               <CreditCard
                 size={18}
@@ -887,7 +891,7 @@ export function AdminControls({
               type="text"
               name="guest_name"
               placeholder="Например, Игорь"
-              maxLength={64}
+              maxLength={limits?.max_guest_name_length}
               value={guestName}
               onChange={(e) => setGuestName(e.target.value)}
               required
@@ -932,7 +936,7 @@ export function AdminControls({
               type="text"
               name="cancel_reason"
               placeholder="Например, поле закрыто из-за погоды"
-              maxLength={300}
+              maxLength={limits?.max_cancel_reason_length}
               value={cancelReason}
               onChange={(e) => setCancelReason(e.target.value)}
               required
@@ -1037,6 +1041,9 @@ export function AdminControls({
             </div>
           ) : (
             <>
+              {chats.length > limits?.max_publish_chats && (
+                <p className="quiet">Можно выбрать до {limits.max_publish_chats} чатов за раз.</p>
+              )}
               <div className="brief stack">
                 {chats.map((chat) => {
                   const checked = selectedChats.includes(chat.chat_id);
@@ -1045,6 +1052,7 @@ export function AdminControls({
                       <input
                         type="checkbox"
                         checked={checked}
+                        disabled={!checked && selectedChats.length >= limits?.max_publish_chats}
                         onChange={() => {
                           setSelectedChats((prev) =>
                             checked
@@ -1062,7 +1070,7 @@ export function AdminControls({
               <button
                 type="button"
                 className="btn primary"
-                disabled={loading || selectedChats.length === 0}
+                disabled={loading || !limits || selectedChats.length === 0 || selectedChats.length > limits.max_publish_chats}
                 onClick={handlePublishChats}
               >
                 <Send
@@ -1086,6 +1094,7 @@ export function AdminControls({
         gameId={gameId}
         createdBy={createdBy}
         coOrganizers={coOrganizers}
+        capacity={capacity}
         participants={participants}
         onRefresh={onRefresh}
       />

@@ -101,7 +101,7 @@ export function LoginPage() {
               required
               value={identifier}
               onChange={(e) => setIdentifier(e.target.value)}
-              placeholder="alex_99 или player@example.com"
+              placeholder="alex или a@example.com"
             />
           </div>
 

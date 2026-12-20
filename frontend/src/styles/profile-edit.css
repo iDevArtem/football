@@ -373,7 +373,6 @@
   border: 0;
   background: transparent;
   color: #fff;
-  font-size: 16px;
   font-weight: 700;
   outline: none;
   padding: 0;
@@ -609,7 +608,6 @@
   background: rgba(20, 11, 40, 0.78);
   color: #fff;
   font-family: var(--gm-body);
-  font-size: 14.5px;
   font-weight: 500;
   line-height: 1.45;
   padding: 11px 14px;
@@ -803,10 +801,6 @@
     padding: 0 12px;
   }
 
-  .pe-skew-input input {
-    font-size: 14.5px;
-  }
-
   .pe-sec-head h2 {
     font-size: 14.5px;
   }
@@ -860,7 +854,6 @@
 
   .pe-textarea {
     min-height: 68px;
-    font-size: 14px;
   }
 
   .pe-actions {

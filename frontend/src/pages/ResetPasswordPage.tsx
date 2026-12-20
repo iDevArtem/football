@@ -3,10 +3,11 @@ import React, { useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { CheckCircle2, Eye, EyeOff } from "lucide-react";
 import { apiRequest } from "../api/client";
-
-const MIN_PASSWORD_LENGTH = 8;
+import { useAppConfig } from "../hooks/useAppConfig";
+import { passwordHint } from "../utils/authErrors";
 
 export function ResetPasswordPage() {
+  const { limits } = useAppConfig();
   const [searchParams] = useSearchParams();
   const token = searchParams.get("token")?.trim() || "";
 
@@ -52,9 +53,9 @@ export function ResetPasswordPage() {
     e.preventDefault();
     setError(null);
 
-    if (newPassword.length < MIN_PASSWORD_LENGTH) {
+    if (limits && Array.from(newPassword).length < limits.min_password_length) {
       setError(
-        `Пароль должен содержать минимум ${MIN_PASSWORD_LENGTH} символов`
+        passwordHint(limits)
       );
       return;
     }
@@ -135,7 +136,7 @@ export function ResetPasswordPage() {
                     required
                     value={identifier}
                     onChange={(e) => setIdentifier(e.target.value)}
-                    placeholder="alex_99 или player@example.com"
+                    placeholder="alex или a@example.com"
                   />
                 </div>
 
@@ -192,11 +193,11 @@ export function ResetPasswordPage() {
                     autoComplete="new-password"
                     enterKeyHint="next"
                     required
-                    minLength={MIN_PASSWORD_LENGTH}
+                    minLength={limits?.min_password_length}
                     aria-describedby="reset-password-hint"
                     value={newPassword}
                     onChange={(e) => setNewPassword(e.target.value)}
-                    placeholder="Минимум 8 символов"
+                    placeholder={passwordHint(limits)}
                     style={{ paddingRight: 46 }}
                   />
                   <button
@@ -230,7 +231,7 @@ export function ResetPasswordPage() {
                   </button>
                 </div>
                 <small id="reset-password-hint">
-                  Минимум {MIN_PASSWORD_LENGTH} символов
+                  {passwordHint(limits)}
                 </small>
               </div>
 
@@ -252,7 +253,7 @@ export function ResetPasswordPage() {
                     autoComplete="new-password"
                     enterKeyHint="done"
                     required
-                    minLength={MIN_PASSWORD_LENGTH}
+                    minLength={limits?.min_password_length}
                     value={confirmPassword}
                     onChange={(e) => setConfirmPassword(e.target.value)}
                     placeholder="Повторите пароль"

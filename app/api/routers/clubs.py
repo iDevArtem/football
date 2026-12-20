@@ -9,6 +9,7 @@ from pydantic import BaseModel, Field, field_validator, model_validator
 
 from app.api import sync as sync_mod
 from app.api.dependencies import get_current_user, get_optional_user, require_verified_user
+from app.config.limits import limits
 from app.db import mongo as _mongo_mod
 from app.db.mongo import get_db as _orig_get_db
 from app.repositories.chats import ChatAlreadyLinkedError, ChatNotFoundError, ChatRepository
@@ -87,8 +88,8 @@ def _validate_avatar_or_logo_url(value: str | None) -> str | None:
 
 
 class LocationInput(BaseModel):
-    title: str = Field(default="", max_length=120)
-    address: str = Field(default="", max_length=240)
+    title: str = Field(default="", max_length=limits.max_location_title_length)
+    address: str = Field(default="", max_length=limits.max_address_length)
     latitude: float
     longitude: float
 
@@ -102,16 +103,16 @@ class LocationInput(BaseModel):
 
 
 class CreateClubRequest(BaseModel):
-    name: str = Field(..., min_length=1, max_length=100)
-    slug: str | None = Field(default=None, max_length=100)
-    description: str | None = Field(default=None, max_length=1000)
-    city: str | None = Field(default=None, max_length=100)
+    name: str = Field(..., min_length=1, max_length=limits.max_club_name_length)
+    slug: str | None = Field(default=None, max_length=limits.max_slug_length)
+    description: str | None = Field(default=None, max_length=limits.max_description_length)
+    city: str | None = Field(default=None, max_length=limits.max_city_length)
     logo_url: str | None = Field(default=None, max_length=500)
     visibility: Literal["public", "private"] = "public"
     default_location: LocationInput | None = None
-    default_hourly_rate: int = Field(default=600, ge=0, le=100000)
-    default_duration_minutes: int = Field(default=90, ge=15, le=480)
-    default_max_players: int = Field(default=15, ge=2, le=60)
+    default_hourly_rate: int = Field(default=600, ge=limits.min_hourly_rate, le=limits.max_hourly_rate)
+    default_duration_minutes: int = Field(default=90, ge=limits.min_duration_minutes, le=limits.max_duration_minutes)
+    default_max_players: int = Field(default=15, ge=limits.min_players, le=limits.max_players)
 
     @field_validator("name")
     @classmethod
@@ -138,16 +139,16 @@ class CreateClubRequest(BaseModel):
 
 
 class UpdateClubRequest(BaseModel):
-    name: str | None = Field(default=None, min_length=1, max_length=100)
-    slug: str | None = Field(default=None, max_length=100)
-    description: str | None = Field(default=None, max_length=1000)
-    city: str | None = Field(default=None, max_length=100)
+    name: str | None = Field(default=None, min_length=1, max_length=limits.max_club_name_length)
+    slug: str | None = Field(default=None, max_length=limits.max_slug_length)
+    description: str | None = Field(default=None, max_length=limits.max_description_length)
+    city: str | None = Field(default=None, max_length=limits.max_city_length)
     logo_url: str | None = Field(default=None, max_length=500)
     visibility: Literal["public", "private"] | None = None
     default_location: LocationInput | None = None
-    default_hourly_rate: int | None = Field(default=None, ge=0, le=100000)
-    default_duration_minutes: int | None = Field(default=None, ge=15, le=480)
-    default_max_players: int | None = Field(default=None, ge=2, le=60)
+    default_hourly_rate: int | None = Field(default=None, ge=limits.min_hourly_rate, le=limits.max_hourly_rate)
+    default_duration_minutes: int | None = Field(default=None, ge=limits.min_duration_minutes, le=limits.max_duration_minutes)
+    default_max_players: int | None = Field(default=None, ge=limits.min_players, le=limits.max_players)
 
     @field_validator("name")
     @classmethod
@@ -193,7 +194,7 @@ class UpdateMemberRolesRequest(BaseModel):
 
 class CreateInviteRequest(BaseModel):
     default_roles: list[str] = Field(default_factory=lambda: ["player"])
-    max_uses: int | None = Field(default=None, ge=1)
+    max_uses: int | None = Field(default=None, ge=limits.min_invite_uses)
     expires_at: datetime | None = None
 
     @field_validator("max_uses", mode="before")
@@ -384,7 +385,7 @@ async def _serialize_memberships_with_users(db, memberships: list[dict]) -> list
 async def list_public_clubs(
     q: str | None = Query(default=None),
     city: str | None = Query(default=None),
-    limit: int = Query(default=20, ge=1, le=100),
+    limit: int = Query(default=20, ge=1, le=limits.max_clubs_per_page),
     offset: int = Query(default=0, ge=0),
     user: dict | None = Depends(get_optional_user),
 ):

@@ -1,5 +1,5 @@
 // frontend/src/hooks/useAuth.tsx
-import React, { createContext, useCallback, useContext, useEffect, useState } from "react";
+import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import {
   apiRequest,
   clearToken,
@@ -30,6 +30,7 @@ const AuthContext = createContext<AuthContextType | null>(null);
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
+  const started = useRef(false);
   const { isTma, initData, hapticNotification } = useTelegram();
 
   useEffect(() => {
@@ -53,49 +54,20 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       const userData = await apiRequest<User>("/auth/me");
       setUser(userData);
     } catch {
-      setUser(null);
-      clearToken();
+      // A rejected bearer is cleared by the API client. A network failure
+      // during a profile refresh must not sign out an authenticated player.
+      if (!getToken()) setUser(null);
     } finally {
       setLoading(false);
     }
   }, [isTma, initData]);
 
   useEffect(() => {
-    let cancelled = false;
-    const initAuth = async () => {
-      // 1. If in Telegram Mini App and initData present, auto-authenticate
-      if (isTma && initData) {
-        try {
-          const res = await apiRequest<AuthResponse>("/auth/tma", {
-            method: "POST",
-            body: JSON.stringify({ init_data: initData }),
-          });
-          if (!cancelled) {
-            setToken(res.access_token);
-            setUser(res.user);
-            setLoading(false);
-          }
-          return;
-        } catch (err) {
-          console.error("TMA auth failed, falling back to stored token if present", err);
-        }
-      }
-
-      // 2. If token in localStorage, verify with /auth/me
-      if (getToken()) {
-        if (!cancelled) {
-          await refreshUser();
-        }
-      } else if (!cancelled) {
-        setLoading(false);
-      }
-    };
-
-    initAuth();
-    return () => {
-      cancelled = true;
-    };
-  }, [isTma, initData, refreshUser]);
+    if (started.current) return;
+    started.current = true;
+    if (isTma || getToken()) void refreshUser();
+    else setLoading(false);
+  }, [isTma, refreshUser]);
 
   const applyAuthSuccess = useCallback(
     (res: AuthResponse): User => {

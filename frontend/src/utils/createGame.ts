@@ -1,5 +1,5 @@
 // frontend/src/utils/createGame.ts
-import type { ClubLocation } from "../types/domain";
+import type { ClubLocation, FieldLimits } from "../types/domain";
 
 export const FORMAT_PRESETS = [5, 6, 7, 8, 11] as const;
 
@@ -34,22 +34,20 @@ export function getLocationLabel(
   return loc.title?.trim() || loc.address?.trim() || "";
 }
 
-export function inferFormatFromMaxPlayers(maxPlayers: number): {
-  teamsCount: number;
-  playersPerTeam: number;
-} {
-  if (maxPlayers === 15) {
-    return { teamsCount: 3, playersPerTeam: 5 };
+export function inferFormatFromMaxPlayers(maxPlayers: number, limits: FieldLimits) {
+  for (let teamsCount = limits.min_teams; teamsCount <= limits.max_teams; teamsCount++) {
+    const playersPerTeam = maxPlayers / teamsCount;
+    if (Number.isInteger(playersPerTeam) &&
+        playersPerTeam >= limits.min_players_per_team && playersPerTeam <= limits.max_players_per_team) {
+      return { teamsCount, playersPerTeam };
+    }
   }
-  if (maxPlayers % 2 === 0 && maxPlayers / 2 >= 2 && maxPlayers / 2 <= 15) {
-    return { teamsCount: 2, playersPerTeam: maxPlayers / 2 };
-  }
-  if (maxPlayers % 3 === 0 && maxPlayers / 3 >= 2 && maxPlayers / 3 <= 15) {
-    return { teamsCount: 3, playersPerTeam: maxPlayers / 3 };
-  }
+  const teamsCount = Math.min(limits.max_teams, Math.max(
+    limits.min_teams, Math.ceil(maxPlayers / limits.max_players_per_team)
+  ));
   return {
-    teamsCount: 2,
-    playersPerTeam: Math.max(2, Math.min(15, Math.floor(maxPlayers / 2))),
+    teamsCount,
+    playersPerTeam: Math.max(limits.min_players_per_team, Math.floor(maxPlayers / teamsCount)),
   };
 }
 
@@ -74,7 +72,10 @@ export function calculateMatchCost(
     return { totalRent: 0, perPlayer: 0 };
   }
 
-  const totalRent = Math.max(0, Math.round((rate * duration) / 60));
+  // Python round() on the server rounds exact halves to the nearest even integer.
+  const cost = (duration / 60) * rate;
+  const floor = Math.floor(cost);
+  const totalRent = cost - floor === 0.5 && floor % 2 === 0 ? floor : Math.round(cost);
   if (!Number.isFinite(totalRent)) {
     return { totalRent: 0, perPlayer: 0 };
   }
@@ -152,11 +153,16 @@ export type ValidateCreateGameResult =
 
 export function validateCreateGameForm(
   values: CreateGameFormValues,
+  limits: FieldLimits,
   nowMs: number = Date.now()
 ): ValidateCreateGameResult {
   const trimmedTitle = values.title.trim();
   if (!trimmedTitle) {
     return { ok: false, error: "Введите название игры" };
+  }
+
+  if (trimmedTitle.length > limits.max_game_title_length) {
+    return { ok: false, error: `Название игры может содержать до ${limits.max_game_title_length} символов` };
   }
 
   if (!values.date || !values.time) {
@@ -179,67 +185,19 @@ export function validateCreateGameForm(
   const parsedDuration = Number(values.durationMinutes);
   const parsedFriendsHours = Number(values.friendsOpenAfterHours);
 
-  if (
-    !Number.isInteger(parsedTeamsCount) ||
-    parsedTeamsCount < 2 ||
-    parsedTeamsCount > 10
-  ) {
-    return {
-      ok: false,
-      error: "Количество команд должно быть целым числом от 2 до 10",
-    };
-  }
-  if (
-    !Number.isInteger(parsedPlayersPerTeam) ||
-    parsedPlayersPerTeam < 2 ||
-    parsedPlayersPerTeam > 15
-  ) {
-    return {
-      ok: false,
-      error: "Игроков в команде должно быть целым числом от 2 до 15",
-    };
-  }
-  if (
-    !Number.isInteger(parsedMaxPlayers) ||
-    parsedMaxPlayers < 2 ||
-    parsedMaxPlayers > 60
-  ) {
-    return {
-      ok: false,
-      error: "Лимит игроков должен быть целым числом от 2 до 60",
-    };
-  }
-  if (
-    values.hourlyRate.trim() === "" ||
-    !Number.isInteger(parsedHourlyRate) ||
-    parsedHourlyRate < 0 ||
-    parsedHourlyRate > 100000
-  ) {
-    return {
-      ok: false,
-      error: "Ставка за час должна быть целым числом от 0 до 100000",
-    };
-  }
-  if (
-    !Number.isInteger(parsedDuration) ||
-    parsedDuration < 15 ||
-    parsedDuration > 480
-  ) {
-    return {
-      ok: false,
-      error: "Длительность должна быть от 15 до 480 минут",
-    };
-  }
-  if (
-    values.friendsOpenAfterHours.trim() === "" ||
-    !Number.isInteger(parsedFriendsHours) ||
-    parsedFriendsHours < 0 ||
-    parsedFriendsHours > 168
-  ) {
-    return {
-      ok: false,
-      error: "Задержка открытия друзей должна быть от 0 до 168 часов",
-    };
+  const fields = [
+    [values.teamsCount, limits.min_teams, limits.max_teams, "Количество команд должно быть целым числом", ""],
+    [values.playersPerTeam, limits.min_players_per_team, limits.max_players_per_team, "Игроков в команде должно быть целым числом", ""],
+    [values.maxPlayers, limits.min_players, limits.max_players, "Лимит игроков должен быть целым числом", ""],
+    [values.hourlyRate, limits.min_hourly_rate, limits.max_hourly_rate, "Ставка за час должна быть целым числом", ""],
+    [values.durationMinutes, limits.min_duration_minutes, limits.max_duration_minutes, "Длительность должна быть", " минут"],
+    [values.friendsOpenAfterHours, limits.min_friends_hours, limits.max_friends_hours, "Задержка открытия друзей должна быть", " часов"],
+  ] as const;
+  for (const [raw, min, max, label, unit] of fields) {
+    const value = Number(raw);
+    if (!raw.trim() || !Number.isInteger(value) || value < min || value > max) {
+      return { ok: false, error: `${label} от ${min} до ${max}${unit}` };
+    }
   }
 
   const payload: CreateGamePayload = {

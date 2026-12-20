@@ -7,11 +7,13 @@ import { Badge } from "../components/ui/Badges";
 import { ClubCrest } from "../components/ui/ClubCrest";
 import { EmptyState } from "../components/ui/EmptyState";
 import { SectionHeading } from "../components/ui/SectionHeading";
+import { useAppConfig } from "../hooks/useAppConfig";
 import { useAuth } from "../hooks/useAuth";
 import { ALL_CITIES, useCityFilter } from "../hooks/useCityFilter";
 import type { ClubSummary } from "../types/domain";
 
 export function PublicClubsPage() {
+  const { limits, loaded } = useAppConfig();
   const { user } = useAuth();
   const { selectedCity, availableCities, registerCities } = useCityFilter();
 
@@ -27,11 +29,12 @@ export function PublicClubsPage() {
   }, [selectedCity]);
 
   useEffect(() => {
+    if (!loaded) return;
     let cancelled = false;
     setLoading(true);
     setError(null);
 
-    apiRequest<ClubSummary[]>("/clubs?limit=100")
+    apiRequest<ClubSummary[]>(limits ? `/clubs?limit=${limits.max_clubs_per_page}` : "/clubs")
       .then((data) => {
         if (cancelled) return;
         const list = Array.isArray(data) ? data : [];
@@ -50,7 +53,7 @@ export function PublicClubsPage() {
     return () => {
       cancelled = true;
     };
-  }, [user?.id, registerCities]);
+  }, [user?.id, registerCities, limits, loaded]);
 
   const cityOptions = useMemo(() => {
     const unique = new Set<string>([ALL_CITIES, ...availableCities]);
@@ -179,7 +182,7 @@ export function PublicClubsPage() {
             <Link
               key={club.id}
               to={`/clubs/${club.slug || club.id}`}
-              className="panel catCard"
+              className="panel catCard cl-team"
             >
               <div className="row between">
                 <span className="row tiny">

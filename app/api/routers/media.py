@@ -3,13 +3,14 @@ from typing import Literal
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 
 from app.api.dependencies import get_current_user
+from app.config.limits import limits
 from app.db import mongo as _mongo_mod
 from app.db.mongo import get_db as _orig_get_db
 from app.repositories.media import MediaRepository
 
 router = APIRouter(tags=["media"])
 
-MAX_MEDIA_BYTES = 512 * 1024
+MAX_MEDIA_BYTES = limits.max_media_bytes
 
 get_db = _orig_get_db
 
@@ -37,7 +38,7 @@ async def upload_media(
     scope: Literal["avatar", "club_logo"] = Query(default="avatar"),
     user: dict = Depends(get_current_user),
 ):
-    """Upload a raw PNG, JPEG, or WebP image (max 512 KB) to MongoDB."""
+    """Upload a raw PNG, JPEG, or WebP image to MongoDB."""
     data = await request.body()
     if not data:
         raise HTTPException(
@@ -47,7 +48,7 @@ async def upload_media(
     if len(data) > MAX_MEDIA_BYTES:
         raise HTTPException(
             status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
-            detail="Media exceeds 512 KB limit",
+            detail=f"Media exceeds {MAX_MEDIA_BYTES // 1024} KB limit",
         )
 
     content_type = detect_image_content_type(data)

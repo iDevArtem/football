@@ -2,3 +2,6 @@
 pytest>=8.0.0
 pytest-asyncio>=0.24.0
 httpx>=0.27.0
+# AnyIO 4.13–4.14 uses the deprecated CallSpec2 in pytest 9.2.
+# From 4.15, Starlette 0.41's TestClient imports a deprecated BlockingPortal alias.
+anyio>=4.12.1,<4.13

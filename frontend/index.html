@@ -28,10 +28,6 @@
     <link rel="apple-touch-startup-image" href="/pwa/splash/iphone-750x1334.png" media="screen and (device-width: 375px) and (device-height: 667px) and (-webkit-device-pixel-ratio: 2) and (orientation: portrait)" />
 
     <link rel="preload" href="/assets/Oswald_700Bold.woff" as="font" type="font/woff" crossorigin />
-    <link rel="preload" href="/assets/gold/hero-matches.webp" as="image" />
-    <link rel="preload" href="/assets/gold/pitch.webp" as="image" />
-    <!-- Telegram WebApp SDK -->
-    <script src="https://telegram.org/js/telegram-web-app.js"></script>
     <style>
       html,
       body {
@@ -65,6 +61,9 @@
       @keyframes pwa-boot-pulse {
         0%, 100% { opacity: 0.92; transform: scale(1); }
         50% { opacity: 0.7; transform: scale(0.96); }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .pwa-boot img { animation: none; }
       }
     </style>
   </head>

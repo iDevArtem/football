@@ -4,6 +4,7 @@ import { ArrowRightLeft, Crown, Plus, Trash2 } from "lucide-react";
 import { apiRequest } from "../api/client";
 import { useTelegram } from "../hooks/useTelegram";
 import type { GameParticipant } from "../types/domain";
+import type { CoOrganizerCapacity } from "../utils/organizers";
 import { RoleBadge } from "./ui/Badges";
 import { ModalSheet } from "./ui/ModalSheet";
 import { PlayerAvatar } from "./ui/PlayerAvatar";
@@ -15,6 +16,7 @@ export interface OrganizersModalProps {
   gameId: string;
   createdBy: string | null | undefined;
   coOrganizers: string[];
+  capacity: CoOrganizerCapacity;
   participants: GameParticipant[];
   onRefresh: () => void | Promise<void>;
 }
@@ -32,6 +34,7 @@ export function OrganizersModal({
   gameId,
   createdBy,
   coOrganizers,
+  capacity,
   participants,
   onRefresh,
 }: OrganizersModalProps) {
@@ -127,6 +130,7 @@ export function OrganizersModal({
   const isBusy = busyKey !== null;
 
   const handleAddCoOrganizer = async (userId: string) => {
+    if (!capacity.canAdd || isBusy) return;
     setError(null);
     setBusyKey(`add:${userId}`);
     try {
@@ -193,7 +197,7 @@ export function OrganizersModal({
       onClose={() => {
         if (!isBusy) onClose();
       }}
-      title={`Соорганизаторы · ${coOrganizers.length}/5`}
+      title={`Соорганизаторы · ${capacity.label}`}
     >
       <p className="muted">
         Могут управлять этой игрой и отмечать оплату. Назначать других
@@ -227,7 +231,7 @@ export function OrganizersModal({
       </div>
 
       <div className="stack">
-        <h3>Назначенные ({coOrganizers.length}/5)</h3>
+        <h3>Назначенные ({capacity.label})</h3>
         {coOrganizers.length === 0 ? (
           <div className="quiet">Соорганизаторы ещё не назначены</div>
         ) : (
@@ -272,7 +276,7 @@ export function OrganizersModal({
         )}
       </div>
 
-      {coOrganizers.length < 5 ? (
+      {capacity.canAdd ? (
         <div className="stack">
           <h3>Добавить из участников</h3>
           {addCandidates.length === 0 ? (
@@ -312,7 +316,9 @@ export function OrganizersModal({
             })
           )}
         </div>
-      ) : null}
+      ) : (
+        <p className="quiet">{capacity.reason}</p>
+      )}
 
       <div className="stack">
         <div className="row tiny">
@@ -329,9 +335,8 @@ export function OrganizersModal({
           <div className="panel stack">
             <p>
               Передать права владельца игры пользователю{" "}
-              <b>{confirmTransferTarget.label}</b>? Вы останетесь
-              соорганизатором, но больше не сможете управлять списком
-              организаторов.
+              <b>{confirmTransferTarget.label}</b>? Прежний владелец станет
+              соорганизатором, только если после передачи будет свободное место.
             </p>
             <div className="grid2">
               <button

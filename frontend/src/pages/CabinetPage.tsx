@@ -1,5 +1,6 @@
+import { useGameData } from "../hooks/useGameData";
 // frontend/src/pages/CabinetPage.tsx
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import {
   Archive,
@@ -27,6 +28,7 @@ import { MatchProgress } from "../components/ui/MatchMeter";
 import { ModalSheet } from "../components/ui/ModalSheet";
 import { SectionHeading } from "../components/ui/SectionHeading";
 import { useToast } from "../components/ui/ToastContext";
+import { useAppConfig } from "../hooks/useAppConfig";
 import { useAuth } from "../hooks/useAuth";
 import { useTelegram } from "../hooks/useTelegram";
 import type { GameParticipant, GameSummary } from "../types/domain";
@@ -44,30 +46,27 @@ export function CabinetPage({
   inviteToken,
   onSelectGame,
 }: CabinetPageProps) {
+  const { limits, loaded: configLoaded, retry: retryConfig } = useAppConfig();
   const { user, loading: authLoading } = useAuth();
   const { isTma, switchInlineQuery, hapticImpact, hapticNotification } =
     useTelegram();
   const { toast } = useToast();
 
-  const [games, setGames] = useState<GameSummary[]>([]);
-  const [gamesLoading, setGamesLoading] = useState(true);
+  const { data: games = [], loading: gamesLoading, error: listError, refresh: refreshList } =
+    useGameData<GameSummary[]>(user ? "/games?scope=my" : null);
   const [selectedGameId, setSelectedGameId] = useState<string | null>(
     initialGameId || null
   );
-  const [game, setGame] = useState<GameSummary | null>(null);
-  const [loading, setLoading] = useState(true);
   const [actionLoading, setActionLoading] = useState(false);
   const [declinedByGameId, setDeclinedByGameId] = useState<
     Record<string, boolean>
   >({});
-  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [actionError, setErrorMsg] = useState<string | null>(null);
 
   const navigate = useNavigate();
   const [showFriendsModal, setShowFriendsModal] = useState(false);
   const [showDeclineModal, setShowDeclineModal] = useState(false);
   const [showShareModal, setShowShareModal] = useState(false);
-
-  const detailReqSeqRef = useRef(0);
 
   const activeInviteFor = useCallback(
     (id: string) => (inviteToken && id === initialGameId ? inviteToken : null),
@@ -75,101 +74,46 @@ export function CabinetPage({
   );
 
   useEffect(() => {
-    if (initialGameId) {
-      setSelectedGameId(initialGameId);
-    }
-  }, [initialGameId]);
+    setSelectedGameId(initialGameId || null);
+    setDeclinedByGameId({});
+  }, [initialGameId, user?.id]);
 
   useEffect(() => {
-    if (!user) {
-      setGames([]);
-      setGamesLoading(true);
-      setGame(null);
-      setLoading(true);
-      setErrorMsg(null);
-      setSelectedGameId(initialGameId || null);
-    }
-  }, [user, initialGameId]);
+    if (!selectedGameId && games.length) setSelectedGameId(games[0].id);
+  }, [selectedGameId, games]);
 
-  const loadGames = useCallback(
-    async (overrideGameId?: string | null) => {
-      if (!user) return [];
-      setGamesLoading(true);
-      try {
-        const data = await apiRequest<GameSummary[]>("/games?scope=my");
-        const list = Array.isArray(data) ? data : [];
-        setGames(list);
-        if (overrideGameId) {
-          setSelectedGameId(overrideGameId);
-        } else {
-          setSelectedGameId((prev) => {
-            if (prev) return prev;
-            if (list.length > 0) return list[0].id;
-            setGame(null);
-            setLoading(false);
-            return null;
-          });
-        }
-        return list;
-      } catch (e: any) {
-        console.error(e);
-        setErrorMsg((prev) => prev || e?.message || "Ошибка загрузки списка игр");
-        setLoading(false);
-        return [];
-      } finally {
-        setGamesLoading(false);
-      }
-    },
-    [user]
-  );
-
-  const loadGameDetail = useCallback(
-    async (id: string) => {
-      const seq = ++detailReqSeqRef.current;
-      setLoading(true);
-      setErrorMsg(null);
-      try {
-        const token = activeInviteFor(id);
-        const query = token ? `?invite=${encodeURIComponent(token)}` : "";
-        const detail = await apiRequest<GameSummary>(`/games/${id}${query}`);
-        if (seq !== detailReqSeqRef.current) return;
-        setGame(detail);
-      } catch (e: any) {
-        if (seq !== detailReqSeqRef.current) return;
-        setGame(null);
-        setErrorMsg(e?.message || "Ошибка загрузки матча");
-      } finally {
-        if (seq === detailReqSeqRef.current) {
-          setLoading(false);
-        }
-      }
-    },
-    [activeInviteFor]
-  );
+  const token = selectedGameId && activeInviteFor(selectedGameId);
+  const query = token ? `?invite=${encodeURIComponent(token)}` : "";
+  const { data: game, loading, error: detailError, refresh: refreshDetail } =
+    useGameData<GameSummary>(
+      user && selectedGameId ? `/games/${selectedGameId}${query}` : null,
+      5_000,
+    );
+  const errorMsg = detailError || actionError || listError;
+  const registrationOpen = Boolean(game && ["registration_open", "friends_allowed", "full"].includes(game.status));
 
   useEffect(() => {
-    if (user) {
-      loadGames();
-    }
-  }, [user, loadGames]);
+    setErrorMsg(null);
+    setShowShareModal(false);
+    setShowDeclineModal(false);
+    setShowFriendsModal(false);
+  }, [selectedGameId, user?.id]);
 
   useEffect(() => {
-    if (!user) return;
-    if (selectedGameId) {
-      loadGameDetail(selectedGameId);
+    if (!registrationOpen) {
+      setShowDeclineModal(false);
+      setShowFriendsModal(false);
     }
-  }, [user, selectedGameId, loadGameDetail]);
+  }, [registrationOpen]);
 
   const refreshCurrentGame = useCallback(async () => {
-    if (!game) return;
-    await Promise.all([loadGameDetail(game.id), loadGames()]);
-  }, [game, loadGameDetail, loadGames]);
+    await Promise.all([refreshDetail(), refreshList()]);
+  }, [refreshDetail, refreshList]);
 
   const tabGames = useMemo(() => {
-    if (game && !games.some((m) => m.id === game.id)) {
-      return [...games, game];
-    }
-    return games;
+    if (!game) return games;
+    if (!games.some((m) => m.id === game.id)) return [...games, game];
+    return games.map((m) => m.id === game.id ? game : m);
   }, [games, game]);
 
   const participants = game?.participants ?? [];
@@ -191,9 +135,13 @@ export function CabinetPage({
   const myFriends: GameParticipant[] = user
     ? participants.filter(
         (p) =>
-          !p.is_masked && p.type === "friend" && p.added_by_user_id === user.id
+          !p.is_masked && p.type === "friend" && p.added_by_user_id === user.id &&
+          (p.status === "confirmed" || p.status === "reserve")
       )
     : [];
+
+  const friendLimit = game?.max_friends_per_game;
+  const friendCount = friendLimit == null ? String(myFriends.length) : `${myFriends.length}/${friendLimit}`;
 
   const handleJoin = async () => {
     if (!game) return;
@@ -256,7 +204,7 @@ export function CabinetPage({
       method: "POST",
       body: JSON.stringify({ friend_name: friendName }),
     });
-    await loadGameDetail(game.id);
+    await refreshCurrentGame();
   };
 
   const handleRemoveFriend = async (participantId: string) => {
@@ -265,7 +213,7 @@ export function CabinetPage({
     await apiRequest(`/games/${game.id}/friends/${participantId}`, {
       method: "DELETE",
     });
-    await loadGameDetail(game.id);
+    await refreshCurrentGame();
   };
 
   const handleTogglePayment = async (paymentMethod: "card" | "cash") => {
@@ -274,7 +222,7 @@ export function CabinetPage({
       method: "POST",
       body: JSON.stringify({ payment_method: paymentMethod }),
     });
-    await loadGameDetail(game.id);
+    await refreshCurrentGame();
   };
 
   const handleFriendTogglePayment = async (
@@ -290,7 +238,7 @@ export function CabinetPage({
         payment_method: paymentMethod,
       }),
     });
-    await loadGameDetail(game.id);
+    await refreshCurrentGame();
   };
 
   const shareUrl = useMemo(() => {
@@ -442,6 +390,13 @@ export function CabinetPage({
         </Link>
       </div>
 
+      {configLoaded && !limits && (
+        <div className="panel stack" role="alert">
+          Не удалось загрузить ограничения матча.
+          <button type="button" className="btn secondary" onClick={retryConfig}>Повторить</button>
+        </div>
+      )}
+
       {errorMsg ? (
         <div className="panel stack" role="alert">
           <p className="red">{errorMsg}</p>
@@ -524,7 +479,7 @@ export function CabinetPage({
                           className="i"
                           aria-hidden="true"
                         />
-                        <span>Друзья пока недоступны</span>
+                        <span>Добавление друзей закрыто</span>
                       </small>
                     ) : null}
                   </div>
@@ -577,7 +532,7 @@ export function CabinetPage({
                       <span>Не буду</span>
                     </button>
 
-                    {game.friends_allowed ? (
+                    {(game.friends_allowed && friendLimit > 0) || myFriends.length > 0 ? (
                       <button
                         type="button"
                         className="btn secondary"
@@ -590,7 +545,7 @@ export function CabinetPage({
                           className="i"
                           aria-hidden="true"
                         />
-                        <span>Друзья ({myFriends.length}/3)</span>
+                        <span>Друзья ({friendCount})</span>
                       </button>
                     ) : null}
                   </div>
@@ -632,6 +587,7 @@ export function CabinetPage({
 
               {canManage ? (
                 <AdminControls
+                  limits={limits}
                   gameId={game.id}
                   gameTitle={game.title}
                   gameStatus={game.status}
@@ -645,6 +601,7 @@ export function CabinetPage({
                   inviteToken={game.invite_token}
                   createdBy={game.created_by}
                   coOrganizers={game.co_organizers || []}
+                  coOrganizerLimit={game.max_co_organizers_per_game}
                   participants={participants}
                   onRefresh={refreshCurrentGame}
                 />
@@ -656,7 +613,7 @@ export function CabinetPage({
 
       {/* Decline Confirmation Modal */}
       <ModalSheet
-        open={showDeclineModal}
+        open={showDeclineModal && registrationOpen}
         onClose={() => {
           if (!actionLoading) setShowDeclineModal(false);
         }}
@@ -733,7 +690,11 @@ export function CabinetPage({
       </ModalSheet>
 
       <FriendsModal
-        isOpen={showFriendsModal}
+        isOpen={showFriendsModal && registrationOpen}
+        canAdd={Boolean(game?.friends_allowed)}
+        friendCount={friendCount}
+        friendLimit={friendLimit}
+        limits={limits}
         onClose={() => setShowFriendsModal(false)}
         myFriends={myFriends}
         onAddFriend={handleAddFriend}

@@ -1,6 +1,8 @@
 import asyncio
-from collections import OrderedDict
 import logging
+from dataclasses import dataclass, field
+from weakref import WeakValueDictionary
+
 from app.bot.bot_instance import get_bot
 from app.db.mongo import get_db
 from app.repositories.games import GameRepository
@@ -8,24 +10,36 @@ from app.repositories.games import GameRepository
 logger = logging.getLogger(__name__)
 
 _background_tasks: set[asyncio.Task] = set()
-_sync_locks: OrderedDict[str, asyncio.Lock] = OrderedDict()
-_sync_pending: set[str] = set()
-_MAX_SYNC_LOCKS = 512
 
 
-def _get_sync_lock(game_id: str) -> asyncio.Lock:
-    lock = _sync_locks.get(game_id)
-    if lock is not None:
-        _sync_locks.move_to_end(game_id)
-        return lock
-    lock = asyncio.Lock()
-    _sync_locks[game_id] = lock
-    if len(_sync_locks) > _MAX_SYNC_LOCKS:
-        for key, existing in list(_sync_locks.items()):
-            if not existing.locked():
-                _sync_locks.pop(key, None)
-                break
-    return lock
+@dataclass
+class _GameSync:
+    lock: asyncio.Lock = field(default_factory=asyncio.Lock)
+    revision: int = 0
+
+
+# Keep state only while a sync, publication or delayed retry is in flight.
+_sync_states: WeakValueDictionary[str, _GameSync] = WeakValueDictionary()
+
+
+def _sync_state(game_id: str) -> _GameSync:
+    state = _sync_states.get(game_id)
+    if state is None:
+        state = _GameSync()
+        _sync_states[game_id] = state
+    return state
+
+
+def watch_publication(game_id: str, bot, db):
+    """Catch changes made between rendering and linking new Telegram messages."""
+    state = _sync_state(game_id)
+    revision = state.revision
+
+    def sync_if_changed() -> None:
+        if state.revision != revision:
+            _spawn_tracked_task(sync_game_message(game_id, bot=bot, db=db))
+
+    return sync_if_changed
 
 
 def _spawn_tracked_task(coro) -> asyncio.Task | None:
@@ -57,28 +71,36 @@ async def drain_background_tasks(timeout: float = 5.0) -> None:
         task.cancel()
 
 
-async def sync_game_message(game_id: str) -> None:
-    bot = get_bot()
+async def sync_game_message(game_id: str, *, bot=None, db=None, retry=True) -> None:
+    bot = bot or get_bot()
     if not bot:
         return
-    lock = _get_sync_lock(game_id)
-    if lock.locked():
-        # Another sync is already running for this game; coalesce into one follow-up pass.
-        _sync_pending.add(game_id)
+    state = _sync_state(game_id)
+    state.revision += 1
+    if state.lock.locked():
         return
-    async with lock:
+    async with state.lock:
         while True:
-            _sync_pending.discard(game_id)
+            revision = state.revision
+            delay = None
             try:
-                from app.bot.handlers import update_game_message
-                db = get_db()
+                from app.bot.handlers import _deliver_game_message
+                if db is None:
+                    db = get_db()
                 game = await GameRepository(db).get(game_id)
                 if game:
-                    await update_game_message(bot, game)
+                    delay = await _deliver_game_message(bot, db, game)
             except Exception as e:
                 logger.exception("Failed to sync game message for %s: %s", game_id, e)
-            if game_id not in _sync_pending:
+            if revision == state.revision:
                 break
+    if retry and delay is not None:
+        async def retry_if_current():
+            await asyncio.sleep(delay)
+            if revision == state.revision:
+                await sync_game_message(game_id, bot=bot, db=db, retry=False)
+
+        _spawn_tracked_task(retry_if_current())
 
 
 def trigger_sync(game_id: str) -> None:
@@ -128,7 +150,10 @@ async def sync_dm_broadcast(game_id: str, bot=None) -> None:
         db = get_db()
         game = await GameRepository(db).get(game_id)
         if game:
-            await broadcast_club_game_cards(active_bot, db, game)
+            sync_if_changed = watch_publication(game_id, active_bot, db)
+            result = await broadcast_club_game_cards(active_bot, db, game)
+            if result["sent"]:
+                sync_if_changed()
     except Exception as e:
         logger.exception("Failed to broadcast DM game cards for %s: %s", game_id, e)
 

@@ -16,6 +16,7 @@ import { Badge, RoleBadge } from "../components/ui/Badges";
 import { ClubCrest, getClubColor } from "../components/ui/ClubCrest";
 import { EmptyState } from "../components/ui/EmptyState";
 import { ModalSheet } from "../components/ui/ModalSheet";
+import { SectionHeading } from "../components/ui/SectionHeading";
 import { useToast } from "../components/ui/ToastContext";
 import { useAuth } from "../hooks/useAuth";
 import { useTelegram } from "../hooks/useTelegram";
@@ -123,7 +124,7 @@ export function MyClubsPage() {
   return (
     <section className="cl-stack">
       <div className="cl-top">
-        <h1>Мои клубы</h1>
+        <SectionHeading as="h1">Мои клубы</SectionHeading>
         <div className="cl-actions">
           <Link to="/clubs" className="btn secondary">
             <Search size={18} strokeWidth={1.85} className="i" aria-hidden="true" />

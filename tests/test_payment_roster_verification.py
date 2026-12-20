@@ -1,4 +1,3 @@
-import math
 import pytest
 from unittest.mock import AsyncMock, MagicMock, patch
 from bson import ObjectId
@@ -95,7 +94,7 @@ async def test_execute_start_payments_with_excluded():
         "_id": ObjectId(game_id),
         "title": "Матч 5х5",
         "hourly_rate": 600,
-        "status": "game_started",
+        "status": "finished",
     }
     participants = [
         {"_id": p1_id, "status": "confirmed"},
@@ -158,7 +157,7 @@ async def test_toggle_roster_verification_callback():
         yield {"_id": ObjectId(p1_id), "display_name": "Игрок 1", "status": "confirmed"}
 
     cursor_mock = MagicMock()
-    cursor_mock.sort = MagicMock(return_value=async_cursor())
+    cursor_mock.sort = MagicMock(side_effect=lambda *args: async_cursor())
     db.participants.find = MagicMock(return_value=cursor_mock)
 
     callback = MagicMock()

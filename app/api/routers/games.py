@@ -1,5 +1,6 @@
 from datetime import datetime, timezone
 import inspect
+from math import ceil
 from typing import Literal, Optional
 
 from bson import ObjectId
@@ -15,6 +16,7 @@ from app.api.dependencies import (
 )
 from app.api.sync import trigger_activity_notification, trigger_all_paid_check, trigger_sync
 from app.bot.bot_instance import get_bot
+from app.config.limits import limits
 from app.config.settings import Settings, get_settings
 from app.db import mongo as _mongo_mod
 from app.db.mongo import get_db as _orig_get_db
@@ -87,27 +89,27 @@ def _validate_future_datetime(
 
 def infer_format_from_max_players(max_players: int) -> tuple[int, int]:
     """Infer (teams_count, players_per_team) when only max_players is supplied."""
-    if max_players == 15:
-        return 3, 5
-    if max_players % 2 == 0 and max_players // 2 >= 2:
-        return 2, max_players // 2
-    if max_players % 3 == 0 and max_players // 3 >= 2:
-        return 3, max_players // 3
-    return 2, max(1, max_players // 2)
+    for teams in range(limits.min_teams, limits.max_teams + 1):
+        size, extra = divmod(max_players, teams)
+        if not extra and limits.min_players_per_team <= size <= limits.max_players_per_team:
+            return teams, size
+    # An explicit roster cap can differ from the number of places in the format.
+    teams = min(limits.max_teams, max(limits.min_teams, ceil(max_players / limits.max_players_per_team)))
+    return teams, max(limits.min_players_per_team, max_players // teams)
 
 
 class CreateGameRequest(BaseModel):
-    title: str = Field(default="Футбол", min_length=1, max_length=120)
+    title: str = Field(default="Футбол", min_length=1, max_length=limits.max_game_title_length)
     start_at: datetime
-    max_players: Optional[int] = Field(default=None, ge=2, le=60)
-    teams_count: Optional[int] = Field(default=None, ge=2, le=10)
-    players_per_team: Optional[int] = Field(default=None, ge=2, le=15)
-    hourly_rate: Optional[int] = Field(default=None, ge=0, le=100000)
-    duration_minutes: Optional[int] = Field(default=None, ge=15, le=480)
-    friends_open_after_hours: int = Field(default=6, ge=0, le=168)
+    max_players: Optional[int] = Field(default=None, ge=limits.min_players, le=limits.max_players)
+    teams_count: Optional[int] = Field(default=None, ge=limits.min_teams, le=limits.max_teams)
+    players_per_team: Optional[int] = Field(default=None, ge=limits.min_players_per_team, le=limits.max_players_per_team)
+    hourly_rate: Optional[int] = Field(default=None, ge=limits.min_hourly_rate, le=limits.max_hourly_rate)
+    duration_minutes: Optional[int] = Field(default=None, ge=limits.min_duration_minutes, le=limits.max_duration_minutes)
+    friends_open_after_hours: int = Field(default=6, ge=limits.min_friends_hours, le=limits.max_friends_hours)
     is_public: bool = False
     club_id: Optional[str] = None
-    city: Optional[str] = Field(default=None, max_length=100)
+    city: Optional[str] = Field(default=None, max_length=limits.max_city_length)
     location: Optional[dict] = None
 
     @field_validator("title")
@@ -140,7 +142,7 @@ class CreateGameRequest(BaseModel):
 
 
 class FriendRequest(BaseModel):
-    friend_name: str = Field(..., min_length=2, max_length=64)
+    friend_name: str = Field(..., min_length=limits.min_friend_name_length, max_length=limits.max_friend_name_length)
 
 
 class PaymentStatusRequest(BaseModel):
@@ -415,6 +417,7 @@ async def create_game_for_user(
     db,
     req: CreateGameRequest,
     user: dict,
+    settings: Settings,
 ) -> tuple[dict, dict | None, dict | None]:
     """Validate permissions & defaults and create a game. Returns ``(game, club, membership)``."""
     if req.is_public:
@@ -450,7 +453,7 @@ async def create_game_for_user(
 
     if not super_admin:
         active_count = await game_repo.count_active_by_owner(uid)
-        max_active = get_settings().max_active_games_per_user
+        max_active = settings.max_active_games_per_user
         if active_count >= max_active:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
@@ -492,7 +495,7 @@ async def create_game_for_user(
         players_per_team = req.players_per_team
         if req.max_players is not None:
             max_players = req.max_players
-            teams_count = max(2, max_players // players_per_team)
+            teams_count = min(limits.max_teams, max(limits.min_teams, max_players // players_per_team))
         else:
             teams_count = 2
             max_players = teams_count * players_per_team
@@ -500,7 +503,7 @@ async def create_game_for_user(
         teams_count = req.teams_count
         if req.max_players is not None:
             max_players = req.max_players
-            players_per_team = max(2, max_players // teams_count)
+            players_per_team = min(limits.max_players_per_team, max(limits.min_players_per_team, max_players // teams_count))
         else:
             players_per_team = 5
             max_players = teams_count * players_per_team
@@ -508,10 +511,10 @@ async def create_game_for_user(
         max_players = req.max_players if req.max_players is not None else default_max_players
         teams_count, players_per_team = infer_format_from_max_players(max_players)
 
-    if max_players < 2 or max_players > 60:
+    if not limits.min_players <= max_players <= limits.max_players:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Лимит игроков должен быть от 2 до 60",
+            detail=f"Лимит игроков должен быть от {limits.min_players} до {limits.max_players}",
         )
 
     city = (
@@ -674,9 +677,10 @@ async def list_games(
 async def create_game(
     req: CreateGameRequest,
     user: dict = Depends(get_current_user),
+    settings: Settings = Depends(get_settings),
 ):
     db = _get_db()
-    game, club, membership = await create_game_for_user(db, req, user)
+    game, club, membership = await create_game_for_user(db, req, user, settings)
     return serialize_game(
         game,
         0,
@@ -782,6 +786,8 @@ async def get_game_detail(
         participants=roster_with_payments,
         visible_organizer_ids=visible_organizer_ids,
     )
+    serialized["max_friends_per_game"] = settings.max_friends_per_game
+    serialized["max_co_organizers_per_game"] = settings.max_co_organizers_per_game
     if serialized["can_manage"] and not serialized.get("invite_token"):
         serialized["invite_token"] = await ensure_invite_token(game_repo, game)
 
@@ -863,7 +869,7 @@ async def join_game(
             )
             was_active = bool(existing and existing.get("status") in ("confirmed", "reserve"))
 
-    participant = await part_repo.join_player(game, user)
+    participant = await part_repo.join_player(game, user, keep_active=True)
     trigger_sync(game_id)
     if not was_active and should_notify:
         actor_name = participant.get("display_name") or _user_display_name(user)
@@ -962,13 +968,17 @@ async def add_friend(
     req: FriendRequest,
     invite: str | None = Query(default=None),
     user: dict = Depends(get_current_user),
+    settings: Settings = Depends(get_settings),
 ):
     if not ObjectId.is_valid(game_id):
         raise HTTPException(status_code=400, detail="Invalid game_id")
 
     friend_name = req.friend_name.strip()
-    if len(friend_name) < 2 or len(friend_name) > 64:
-        raise HTTPException(status_code=400, detail="Friend name must be 2 to 64 characters")
+    if not limits.min_friend_name_length <= len(friend_name) <= limits.max_friend_name_length:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Friend name must be {limits.min_friend_name_length} to {limits.max_friend_name_length} characters",
+        )
 
     db = _get_db()
     game_repo = GameRepository(db)
@@ -1006,14 +1016,10 @@ async def add_friend(
     if not (game.get("friends_allowed") and after_ok):
         raise HTTPException(status_code=400, detail="Friends registration is not allowed yet")
 
-    # Friends limit: max 3 per user
-    count = await part_repo.count_friends_by_user(game_id, user["_id"])
-    if count >= 3:
-        raise HTTPException(status_code=400, detail="Maximum 3 friends allowed per participant")
-
-    friend = await part_repo.add_friend(game, user, friend_name, max_friends=3)
+    max_friends = settings.max_friends_per_game
+    friend = await part_repo.add_friend(game, user, friend_name, max_friends=max_friends)
     if friend is None:
-        raise HTTPException(status_code=400, detail="Maximum 3 friends allowed per participant")
+        raise HTTPException(status_code=400, detail=f"Maximum {max_friends} friends allowed per participant")
     trigger_sync(game_id)
     bot = get_bot()
     if bot and get_group_card_entries(game):

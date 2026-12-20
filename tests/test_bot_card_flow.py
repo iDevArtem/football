@@ -79,7 +79,9 @@ async def test_execute_start_payments():
         mock_game_repo_cls.return_value = game_repo
 
         part_repo = MagicMock()
-        part_repo.count_confirmed = AsyncMock(return_value=10)
+        part_repo.list_by_game = AsyncMock(return_value=[
+            {"_id": ObjectId(), "status": "confirmed"} for _ in range(10)
+        ])
         mock_part_repo_cls.return_value = part_repo
 
         pay_repo = MagicMock()
@@ -163,7 +165,7 @@ async def test_admin_callback_does_not_edit_game_card():
 
 
 @pytest.mark.asyncio
-async def test_admin_card_input_summary_parse_mode_html():
+async def test_admin_card_input_summary_parse_mode_html(monkeypatch):
     from app.bot.handlers import admin_card_input
     message = MagicMock()
     message.from_user.id = 12345
@@ -172,6 +174,12 @@ async def test_admin_card_input_summary_parse_mode_html():
     message.bot = MagicMock()
     state = AsyncMock()
     state.get_data = AsyncMock(return_value={"game_id": "6724123456789abcdef01234", "duration": 90})
+    monkeypatch.setattr("app.bot.handlers.PENDING_ROSTER_VERIFICATIONS", {
+        12345: {
+            "game_id": "6724123456789abcdef01234", "duration": 90,
+            "roster": {str(ObjectId()): "confirmed"}, "excluded_ids": set(),
+        },
+    })
 
     with patch("app.bot.handlers.is_admin", return_value=True), \
          patch("app.bot.handlers.execute_start_payments", new_callable=AsyncMock) as mock_exec:
@@ -210,7 +218,9 @@ async def test_execute_start_payments_html_escapes():
         mock_game_repo_cls.return_value = game_repo
 
         part_repo = MagicMock()
-        part_repo.count_confirmed = AsyncMock(return_value=10)
+        part_repo.list_by_game = AsyncMock(return_value=[
+            {"_id": ObjectId(), "status": "confirmed"} for _ in range(10)
+        ])
         mock_part_repo_cls.return_value = part_repo
 
         pay_repo = MagicMock()

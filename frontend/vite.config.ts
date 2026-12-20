@@ -9,6 +9,8 @@ export default defineConfig({
       registerType: "autoUpdate",
       injectRegister: false,
       manifestFilename: "manifest.webmanifest",
+      // The PNG icons are already included by the Workbox glob below.
+      includeManifestIcons: false,
       manifest: {
         id: "/",
         name: "Футбол",
@@ -67,14 +69,16 @@ export default defineConfig({
       workbox: {
         globPatterns: ["**/*.{js,css,html,woff,svg,png,webp,ico}"],
         globIgnores: ["**/pwa/splash/**"],
+        // Only Vite bundles are fingerprinted. Public fonts and artwork need revisions.
+        dontCacheBustURLsMatching: /^assets\/.+-[\w-]{8}\.(?:js|css)$/,
         cleanupOutdatedCaches: true,
         clientsClaim: true,
         skipWaiting: true,
         navigateFallback: "/index.html",
-        navigateFallbackDenylist: [/^\/api\//, /^\/healthz$/],
+        navigateFallbackDenylist: [/^\/api(?:[/?]|$)/, /^\/healthz(?:\?|$)/],
         runtimeCaching: [
           {
-            urlPattern: /^\/api\//,
+            urlPattern: ({ url }) => url.pathname.startsWith("/api/"),
             handler: "NetworkOnly",
           },
           {

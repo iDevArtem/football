@@ -1,5 +1,7 @@
 import math
 
+from app.config.limits import limits
+
 
 def validate_coordinates(latitude: float, longitude: float) -> tuple[float, float] | None:
     """Validate that lat/lng are finite numbers within geographic bounds."""
@@ -39,8 +41,8 @@ def parse_location_input(text: str) -> dict | None:
         address = ", ".join(parts[1:-2])
 
     return {
-        "title": title[:120],
-        "address": address[:240],
+        "title": title[:limits.max_location_title_length],
+        "address": address[:limits.max_address_length],
         "latitude": lat,
         "longitude": lng,
     }

@@ -1,8 +1,8 @@
+import { useGameData } from "../hooks/useGameData";
 // frontend/src/pages/GamesHistoryPage.tsx
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { Archive, ArrowLeft } from "lucide-react";
-import { apiRequest } from "../api/client";
 import { MatchCard } from "../components/MatchCard";
 import { EmptyState } from "../components/ui/EmptyState";
 import { SectionHeading } from "../components/ui/SectionHeading";
@@ -13,37 +13,8 @@ export function GamesHistoryPage() {
   const { user } = useAuth();
   const navigate = useNavigate();
 
-  const [games, setGames] = useState<GameSummary[]>([]);
+  const { data: games = [], loading, error } = useGameData<GameSummary[]>(user ? "/games/history" : null);
   const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({});
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    let cancelled = false;
-    setLoading(true);
-    setError(null);
-
-    apiRequest<GameSummary[]>("/games/history")
-      .then((data) => {
-        if (!cancelled) {
-          setGames(Array.isArray(data) ? data : []);
-        }
-      })
-      .catch((err: any) => {
-        if (!cancelled) {
-          setError(err?.message || "Не удалось загрузить историю игр");
-        }
-      })
-      .finally(() => {
-        if (!cancelled) {
-          setLoading(false);
-        }
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [user?.id]);
 
   const toggleExpand = (gameId: string) => {
     setExpandedIds((prev) => ({

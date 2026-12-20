@@ -3,6 +3,7 @@ import { useState } from "react";
 import { Banknote, Check, Copy, CreditCard } from "lucide-react";
 import { useTelegram } from "../hooks/useTelegram";
 import type { GameParticipant } from "../types/domain";
+import { isPlaying } from "../utils/payment";
 import { copyToClipboard } from "../utils/clipboard";
 import { Badge } from "./ui/Badges";
 import { MatchMeter } from "./ui/MatchMeter";
@@ -48,14 +49,7 @@ export function PaymentBox({
   const [loadingFriendId, setLoadingFriendId] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  const playingParticipants = participants.filter((p) => {
-    if (p.payment_status === "not_played") return false;
-    if (p.status === "confirmed") return true;
-    if (p.status === "reserve") {
-      return p.payment_status === "paid" || p.payment_status === "pending";
-    }
-    return false;
-  });
+  const playingParticipants = participants.filter(isPlaying);
 
   const paidParticipants = playingParticipants.filter(
     (p) => p.payment_status === "paid"

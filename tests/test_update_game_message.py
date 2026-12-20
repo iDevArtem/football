@@ -45,6 +45,7 @@ class TestUpdateGameMessage(unittest.IsolatedAsyncioTestCase):
             ]
         }
         
+        db.games.find_one = AsyncMock(return_value=game)
         await update_game_message(bot, game)
         
         self.assertEqual(bot.edit_message_text.call_count, 3)
@@ -77,6 +78,7 @@ class TestUpdateGameMessage(unittest.IsolatedAsyncioTestCase):
             ]
         }
         
+        db.games.find_one = AsyncMock(return_value=game)
         await update_game_message(bot, game)
         
         self.assertEqual(bot.edit_message_text.call_count, 2)

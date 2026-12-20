@@ -24,6 +24,7 @@ import {
 } from "../components/ui/ImageUploadField";
 import { PlayerAvatar } from "../components/ui/PlayerAvatar";
 import { useToast } from "../components/ui/ToastContext";
+import { useAppConfig } from "../hooks/useAppConfig";
 import { useAuth } from "../hooks/useAuth";
 import { useCityFilter } from "../hooks/useCityFilter";
 import { useTelegram } from "../hooks/useTelegram";
@@ -57,6 +58,7 @@ function resolveFallbackName(profile: User | null): string {
 }
 
 export function ProfileEditPage() {
+  const { limits } = useAppConfig();
   const { user, refreshUser } = useAuth();
   const { hapticNotification } = useTelegram();
   const { toast } = useToast();
@@ -82,8 +84,7 @@ export function ProfileEditPage() {
     () => {
       const curPrimary = user?.player_profile?.primary_position || "";
       return (user?.player_profile?.secondary_positions || [])
-        .filter((p) => p !== curPrimary)
-        .slice(0, 3);
+        .filter((p) => p !== curPrimary);
     }
   );
   const [preferredFoot, setPreferredFoot] = useState<PreferredFoot | "">(
@@ -113,7 +114,6 @@ export function ProfileEditPage() {
         setSecondaryPositions(
           (data.player_profile?.secondary_positions || [])
             .filter((p) => p !== curPrimary)
-            .slice(0, 3)
         );
         setPreferredFoot(data.player_profile?.preferred_foot || "");
         registerCities([data.city]);
@@ -172,7 +172,7 @@ export function ProfileEditPage() {
       if (prev.includes(pos)) {
         return prev.filter((item) => item !== pos);
       }
-      if (prev.length >= 3) {
+      if (!limits || prev.length >= limits.max_secondary_positions) {
         return prev;
       }
       return [...prev, pos];
@@ -195,7 +195,7 @@ export function ProfileEditPage() {
 
     setUploadingPhoto(true);
     try {
-      const blob = await resizeAndCompressImage(file);
+      const blob = await resizeAndCompressImage(file, limits?.max_media_bytes);
       const res = await uploadMedia(blob, "avatar");
       setAvatarUrl(res.url);
       hapticNotification("success");
@@ -236,8 +236,7 @@ export function ProfileEditPage() {
       player_profile: {
         primary_position: primaryPosition || null,
         secondary_positions: secondaryPositions
-          .filter((p) => p !== primaryPosition)
-          .slice(0, 3),
+          .filter((p) => p !== primaryPosition),
         preferred_foot: preferredFoot || null,
       },
     };
@@ -414,7 +413,7 @@ export function ProfileEditPage() {
                   name="display_name"
                   value={displayName}
                   onChange={(e) => setDisplayName(e.target.value)}
-                  maxLength={80}
+                  maxLength={limits?.max_display_name_length}
                   placeholder="Ваше имя"
                   required
                   disabled={saving}
@@ -433,7 +432,7 @@ export function ProfileEditPage() {
                   name="city"
                   value={city}
                   onChange={(e) => setCity(e.target.value)}
-                  maxLength={100}
+                  maxLength={limits?.max_city_length}
                   placeholder="Киев"
                   disabled={saving}
                 />
@@ -490,14 +489,14 @@ export function ProfileEditPage() {
               <span className="pe-slashes">//</span>
               <h2>ДОПОЛНИТЕЛЬНЫЕ ПОЗИЦИИ</h2>
               <i aria-hidden="true" />
-              <span className="pe-counter">{secondaryPositions.length}/3</span>
+              <span className="pe-counter">{secondaryPositions.length}{limits && `/${limits.max_secondary_positions}`}</span>
             </div>
 
             <div className="pe-pill-grid">
               {ALL_POSITIONS.map((pos) => {
                 const isPrimary = pos === primaryPosition;
                 const isChecked = secondaryPositions.includes(pos);
-                const limitReached = !isChecked && secondaryPositions.length >= 3;
+                const limitReached = !isChecked && (!limits || secondaryPositions.length >= limits.max_secondary_positions);
                 return (
                   <button
                     key={pos}
@@ -572,14 +571,14 @@ export function ProfileEditPage() {
               <span className="pe-slashes">//</span>
               <h2>О СЕБЕ</h2>
               <i aria-hidden="true" />
-              <span className="pe-counter">{bio.length}/1000</span>
+              <span className="pe-counter">{bio.length}{limits && `/${limits.max_bio_length}`}</span>
             </div>
 
             <textarea
               name="bio"
               className="pe-textarea"
               rows={3}
-              maxLength={1000}
+              maxLength={limits?.max_bio_length}
               value={bio}
               onChange={(e) => setBio(e.target.value)}
               placeholder="Расскажите о своей игре, стиле или прозвище"

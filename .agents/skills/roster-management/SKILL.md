@@ -3,115 +3,68 @@ name: roster-management
 description: Manage, simulate, and verify game lifecycles, roster normalizations, reserve promotions, friends limit rules, and payment collection in Football Telegram Bot.
 ---
 
-# Управление составом и жизненным циклом игр (Roster Management)
+# Управление составом и жизненным циклом игр
 
-Скилл описывает бизнес-логику управления матчем, алгоритм пересчета состава (`normalize_roster`), правила резерва и добавления друзей, а также способы проверки сценариев.
+При изменении состава сверьте [правила MongoDB](../../rules/mongodb-patterns.md), [сценарии API](../../../app/CODEMAP.md#матч-и-состав) и [обработчики Telegram](../../../app/bot/CODEMAP.md#команды-и-диалоги). Выполняйте проверки из корня проекта с установленными [тестовыми зависимостями](../../../requirements-dev.txt).
 
----
+## Что проверить при изменении матча
 
-## 1. Концепция жизненного цикла игры
+1. **Создание.** Пользователь может создать игру в личке или группе через [короткую или полную команду](../../../README.md#создание-через-telegram) либо через API. Для клубной игры проверьте роль. [GameRepository](../../../app/repositories/games.py) создаёт матч со статусом `registration_open` и флагом `friends_allowed=False`. API допускает явный `max_players` от 2 до 60. В боте проверьте [границы формата](../../../app/config/limits.py) и итоговую вместимость `teams_count × players_per_team` до 60 мест. При создании и передаче матча проверьте `MAX_ACTIVE_GAMES_PER_USER` для будущего владельца, кроме суперадминов.
+2. **Очередь.** [ParticipantRepository](../../../app/repositories/participants.py) распределяет активных участников по `position` и `_id`. Когда место освобождается, в основу переходит первый резервист без `manual_reserve`. При повторном «Буду» и самостоятельной записи через API `join_player(..., keep_active=True)` сохраняет позицию и ручной резерв. При возвращении после отказа или удаления игрок получает новую позицию в конце. После `update_format` обработчик бота вызывает `normalize_roster` с новым лимитом. Редактирование через API выполняет пересчёт в [edit_game](../../../app/api/routers/admin.py).
+3. **Друзья.** [open_friends_job](../../../app/services/scheduler.py) открывает набор при свободных местах в `registration_open` после задержки от создания матча. `/open_friends` открывает его сразу, `/close_friends` подавляет автооткрытие. Проверьте флаг и срок ещё раз при вводе имени. API и бот передают в `add_friend` значение [MAX_FRIENDS_PER_GAME](../../../app/config/settings.py) через `max_friends`. Считайте друзей одного пригласившего в основе и резерве этой игры. При нуле проверьте запрет добавления и возможность отменить запись своего друга, пока открыта общая запись. Гость организатора имеет отдельный тип `guest`.
+4. **Расчёт.** Команда `/finish_game` предлагает отправить отчёт или пропустить его. После завершения матча игра получает статус `finished`. Для запуска сбора проверьте состав через `/payments` или меню. Резерв по умолчанию исключён, организатор может включить игравшего резервиста и исключить игрока основы. Для [расчёта](../../../app/services/payment_collection.py) берите `hourly_rate`, фактическую длительность (1–600 минут) и число игравших. Проверьте отказ при изменении состава или отметок после проверки (HTTP 409 в API). [ensure_for_game](../../../app/repositories/payments.py) создаёт или обновляет оплаты до перехода в `payment_collection`. Исключённые получают `not_played` и нулевую сумму.
+5. **Отметки и закрытие.** Игрок может выбрать карту или наличные за себя и своих друзей. Повторный выбор того же способа отменяет отметку. Статус «Не играл» выставляет организатор. `finished` и `payment_collection` ещё входят в лимит активных игр. В историю попадают `closed` и `cancelled`.
 
-1. **Создание матча**:
-   - Админ вводит `/new_game YYYY-MM-DD HH:MM teams_count players_per_team price duration_minutes friends_open_after_hours`.
-   - Вместимость: `max_players = teams_count * players_per_team`.
-   - Статус: `registration_open`.
-   - `friends_allowed: False`, время открытия: `friends_allowed_after = now + hours`.
+## Проверка очереди без внешних сервисов
 
-2. **Запись игроков («Буду» / «Не буду»)**:
-   - Пока число подтвержденных `< max_players`, статус игрока — `confirmed`.
-   - Когда состав набран, новые игроки получают статус `reserve` и встают в очередь по возрастанию `position`.
-   - При отказе игрока из основы (`decline_player`) первый игрок из `reserve` автоматически становится `confirmed`.
+Сценарий использует [FakeDB из тестов](../../../tests/test_canonical_games_and_access.py). Он проверяет четыре места, пятого игрока в резерве и его переход в основу после отказа. Все данные остаются в памяти.
 
-3. **Открытие друзей**:
-   - Автоматически по таймеру через планировщик `open_friends_job` (если состав не полон).
-   - Либо вручную админом через команду `/open_friends` или админ-меню.
-   - Правило лимита: один участник может добавить не более 3 друзей.
-   - Друзья участвуют в общей очереди `position` наравне с обычными игроками.
-
-4. **Изменение формата (`update_format`)**:
-   - Админ может изменить `teams_count` или `players_per_team`.
-   - Новый `max_players` автоматически пересчитывает границу:
-     - При уменьшении лимита последние из основы перемещаются в резерв.
-     - При увеличении лимита первые из резерва переводятся в основной состав.
-
-5. **Сбор оплат (`payment_collection`)**:
-   - Запускается командой `/payments` или кнопкой в меню.
-   - Фиксирует участников основы в коллекции `payments`.
-   - Игроки и админы отмечают `paid` или `not_played`.
-
----
-
-## 2. Сценарий тестирования логики состава (Python-скрипт)
-
-Для проверки корректности пересчета очереди без отправки реальных сообщений в Telegram можно выполнить скрипт:
-
-```python
+```bash
+.venv/bin/python - <<'PY'
 import asyncio
-from datetime import datetime, timezone
-from app.db.mongo import init_mongo, close_mongo
+from datetime import datetime, timedelta, timezone
+
 from app.repositories.games import GameRepository
 from app.repositories.participants import ParticipantRepository
+from tests.test_canonical_games_and_access import FakeDB, _make_user
 
-class MockUser:
-    def __init__(self, uid, name):
-        self.id = uid
-        self.full_name = name
-        self.username = f"user_{uid}"
 
-async def test_roster_flow():
-    db = await init_mongo()
-    game_repo = GameRepository(db)
-    part_repo = ParticipantRepository(db)
-
-    # 1. Создаем игру на 4 игрока (2 команды x 2 игрока)
-    game = await game_repo.create_game(
-        chat_id=-100123456789,
-        title="Тестовая игра",
-        start_at=datetime.now(timezone.utc),
+async def check_roster():
+    db = FakeDB()
+    roster = ParticipantRepository(db)
+    players = [_make_user(f"Игрок {i}") for i in range(1, 6)]
+    game = await GameRepository(db).create_game(
+        title="Проверка резерва",
+        start_at=datetime.now(timezone.utc) + timedelta(days=1),
+        created_by=players[0]["_id"],
         teams_count=2,
         players_per_team=2,
-        price=100,
-        duration_minutes=90,
-        friends_open_after_hours=6,
-        created_by=999,
     )
-    game_id = str(game["_id"])
-    print(f"Игра создана: {game_id}, макс игроков: {game['max_players']}")
+    for player in players:
+        await roster.join_player(game, player)
 
-    # 2. Записываем 5 игроков (4 в основу, 1 в резерв)
-    users = [MockUser(i, f"Игрок {i}") for i in range(1, 6)]
-    for u in users:
-        await part_repo.join_player(game, u)
+    before = await roster.list_by_game(game["_id"])
+    assert [p["status"] for p in before] == ["confirmed"] * 4 + ["reserve"]
+    assert before[-1]["user_id"] == players[-1]["_id"]
 
-    participants = await part_repo.list_by_game(game_id)
-    confirmed = [p for p in participants if p["status"] == "confirmed"]
-    reserve = [p for p in participants if p["status"] == "reserve"]
-    print(f"Основа ({len(confirmed)}): {[p['display_name'] for p in confirmed]}")
-    print(f"Резерв ({len(reserve)}): {[p['display_name'] for p in reserve]}")
-    assert len(confirmed) == 4
-    assert len(reserve) == 1
+    await roster.decline_player(game, players[0]["_id"])
+    after = await roster.list_by_game(game["_id"])
+    confirmed = [p["user_id"] for p in after if p["status"] == "confirmed"]
+    assert confirmed == [player["_id"] for player in players[1:]]
+    print("Пятый игрок перешёл из резерва в основу")
 
-    # 3. Игрок 1 отказывается -> резерв должен автоматически продвинуться в основу
-    await part_repo.decline_player(game_id, users[0])
-    participants = await part_repo.list_by_game(game_id)
-    confirmed = [p for p in participants if p["status"] == "confirmed"]
-    print(f"После отказа Игрока 1 основа: {[p['display_name'] for p in confirmed]}")
-    assert any(p["display_name"] == "Игрок 5" for p in confirmed)
 
-    # Очистка тестовых данных
-    await db.games.delete_one({"_id": game["_id"]})
-    await db.participants.delete_many({"game_id": game["_id"]})
-    await close_mongo()
-    print("Тест успешно завершен!")
-
-if __name__ == "__main__":
-    asyncio.run(test_roster_flow())
+asyncio.run(check_roster())
+PY
 ```
 
----
+## Точечные тесты
 
-## 3. Критерии верификации
-- Количество `confirmed` строго не превышает `max_players`.
-- Порядок в `confirmed` строго следует возрастанию `position`.
-- При отказе игрока из основы первый участник из `reserve` продвигается в `confirmed`.
-- При уменьшении лимита игроков лишние игроки основы с наибольшим `position` уходят в `reserve`.
+Выберите нужный сценарий по порядку команд — очередь и ручной резерв, закрытие приглашений и формат, общий лимит друзей, расчёт и отметки оплаты.
+
+```bash
+.venv/bin/python -m pytest -q tests/test_roster_atomic.py tests/test_audit_fixes.py::test_normalize_roster_respects_manual_reserve_and_guards_status
+.venv/bin/python -m pytest -q tests/test_audit_fixes.py::test_close_friends_suppresses_scheduler_reopen tests/test_games_api_v2.py::test_create_and_edit_game_with_custom_format
+.venv/bin/python -m pytest -q tests/test_games_api_v2.py::test_friend_quota_is_shared_across_bot_and_http tests/test_bot_game_flow.py::test_disabling_friends_hides_only_add_and_blocks_stale_prompt
+.venv/bin/python -m pytest -q tests/test_payment_roster_verification.py tests/test_payment_toggle_repo.py
+```

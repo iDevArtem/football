@@ -27,6 +27,9 @@ def _deep_copy(obj):
 
 def _get_field_values(doc: dict, dotted_key: str):
     parts = dotted_key.split(".")
+    if len(parts) == 2 and parts[1].isdigit() and isinstance(doc.get(parts[0]), list):
+        index = int(parts[1])
+        return doc[parts[0]][index:index + 1]
     current = [doc]
     for part in parts:
         nxt = []
@@ -292,7 +295,7 @@ class InMemoryCollection:
         self._apply_update(target, update, is_insert=False)
         return _deep_copy(target) if return_document == ReturnDocument.AFTER else before
 
-    async def bulk_write(self, operations):
+    async def bulk_write(self, operations, *, ordered=True):
         modified = 0
         for op in operations:
             res = await self.update_one(op._filter, op._doc, upsert=bool(getattr(op, "_upsert", False)))
@@ -981,6 +984,109 @@ def test_web_only_user_full_game_lifecycle(api_env):
     assert parts_after[friend_1["id"]]["payment_method"] == "cash"
 
 
+def test_public_limits_match_server_rules_and_active_game_quota(api_env):
+    from app.api.routers.games import infer_format_from_max_players
+    from app.config.limits import limits
+
+    api_env.settings.max_active_games_per_user = 1
+    client = api_env.client
+    rules = client.get("/auth/config").json()["limits"]
+    assert rules == {**limits.model_dump(), "max_active_games_per_user": 1}
+    for cap in range(rules["min_players"], rules["max_players"] + 1):
+        teams, size = infer_format_from_max_players(cap)
+        assert rules["min_teams"] <= teams <= rules["max_teams"]
+        assert rules["min_players_per_team"] <= size <= rules["max_players_per_team"]
+
+    owner = auth_headers_for(seed_user(api_env.db, display_name="Owner"))
+    game = {"title": "я" * rules["max_game_title_length"], "start_at": _future_iso()}
+    too_many = {**game, "teams_count": rules["max_teams"], "players_per_team": rules["max_players_per_team"]}
+    assert client.post("/games", headers=owner, json=too_many).status_code == 400
+    created = client.post("/admin/games", headers=owner, json={**game, "max_players": rules["max_players"]})
+    assert created.status_code == 200, created.text
+    assert client.patch(f"/admin/games/{created.json()['id']}", headers=owner, json=too_many).status_code == 400
+    blocked = client.post("/games", headers=owner, json=game)
+    assert blocked.status_code == 400 and "лимит активных игр (1)" in blocked.json()["detail"]
+    admin = auth_headers_for(seed_user(api_env.db, display_name="Admin", is_super_admin=True))
+    for _ in range(2):
+        assert client.post("/games", headers=admin, json=game).status_code == 201
+
+
+@pytest.mark.asyncio
+async def test_friend_quota_is_shared_across_bot_and_http(api_env, monkeypatch):
+    from httpx import ASGITransport, AsyncClient
+    from tests.test_bot_game_flow import make_chat
+
+    monkeypatch.setenv("MAX_FRIENDS_PER_GAME", "1")
+    api_env.settings.max_friends_per_game = 1
+    db = api_env.db
+    _, send = make_chat(monkeypatch, db)
+    await send("/new_game 2099-01-01 18:00")
+    await send("/open_friends")
+    gid = str(db.games.docs[0]["_id"])
+    await send(f"game:{gid}:join", 201, button=True)
+    headers = auth_headers_for(next(user for user in db.users.docs if user.get("telegram_id") == 201))
+    path = f"/games/{gid}"
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test", headers=headers) as client:
+        assert (await client.get(path)).json()["max_friends_per_game"] == 1
+        friend = await client.post(path + "/friends", json={"friend_name": "Первый"})
+        assert friend.is_success, friend.text
+        blocked = await send(f"game:{gid}:add_friend", 201, button=True)
+        assert blocked.show_alert and "лимит друзей (1)" in blocked.text
+        assert (await client.delete(f"{path}/friends/{friend.json()['id']}")).is_success
+        await send(f"game:{gid}:add_friend", 201, button=True)
+        await send("Второй", 201)
+        rejected = await client.post(path + "/friends", json={"friend_name": "Лишний"})
+        assert rejected.status_code == 400 and "Maximum 1" in rejected.json()["detail"]
+
+
+@pytest.mark.parametrize("limit", [0, 1, 7])
+def test_game_detail_and_organizer_actions_share_limit(api_env, limit):
+    api_env.settings.max_co_organizers_per_game = limit
+    client, db = api_env.client, api_env.db
+    headers = auth_headers_for(seed_user(db, display_name="Owner"))
+    created = client.post("/admin/games", headers=headers, json={"title": "Match", "start_at": _future_iso()})
+    assert created.status_code == 200, created.text
+    game_path = f"/games/{created.json()['id']}"
+    add_path = f"/admin{game_path}/co-organizers"
+    ids = [str(seed_user(db, display_name=f"Player {i}")["_id"]) for i in range(limit + 1)]
+
+    for uid in ids[:limit]:
+        added = client.post(add_path, headers=headers, json={"user_id": uid})
+        assert added.status_code == 200, added.text
+    detail = client.get(game_path, headers=headers).json()
+    assert detail["max_co_organizers_per_game"] == limit
+    assert detail["co_organizers"] == ids[:limit]
+    rejected = client.post(add_path, headers=headers, json={"user_id": ids[-1]})
+    assert rejected.status_code == 400
+    assert f"Maximum {limit} " in rejected.json()["detail"]
+
+    transferred = client.post(
+        f"/admin{game_path}/transfer-ownership", headers=headers, json={"new_owner_user_id": ids[-1]},
+    )
+    assert transferred.status_code == 200, transferred.text
+    assert transferred.json()["co_organizers"] == ids[:limit]
+
+
+def test_concurrent_add_cannot_take_last_co_organizer_slot_twice(api_env, monkeypatch):
+    api_env.settings.max_co_organizers_per_game = 1
+    client, db = api_env.client, api_env.db
+    headers = auth_headers_for(seed_user(db, display_name="Owner"))
+    created = client.post("/admin/games", headers=headers, json={"title": "Match", "start_at": _future_iso()})
+    game_id = created.json()["id"]
+    first = seed_user(db, display_name="First")["_id"]
+    second = seed_user(db, display_name="Second")["_id"]
+    update_one = db.games.update_one
+
+    async def take_last_slot(query, update):
+        await update_one({"_id": ObjectId(game_id)}, {"$addToSet": {"co_organizers": first}})
+        return await update_one(query, update)
+
+    monkeypatch.setattr(db.games, "update_one", take_last_slot)
+    res = client.post(f"/admin/games/{game_id}/co-organizers", headers=headers, json={"user_id": str(second)})
+    assert res.status_code == 400
+    assert db.games.docs[0]["co_organizers"] == [first]
+
+
 def test_co_organizer_management_uses_user_id(api_env):
     client = api_env.client
     db = api_env.db
@@ -1104,6 +1210,39 @@ def test_co_organizer_management_uses_user_id(api_env):
     assert transfer_res.json()["created_by"] == str(co_org["_id"])
     assert str(owner["_id"]) in transfer_res.json()["co_organizers"]
     _assert_no_sensitive_fields(transfer_res.json())
+
+
+@pytest.mark.parametrize("change, expected", [("rename", 200), ("cancel", 400), ("transfer", 403)])
+def test_publish_rechecks_game_after_chat_lookup(api_env, change, expected):
+    client, db = api_env.client, api_env.db
+    headers = auth_headers_for(seed_user(db, display_name="Owner"))
+    created = client.post("/games", headers=headers, json={"title": "First", "start_at": _future_iso()})
+    assert created.status_code == 201
+    gid = created.json()["id"]
+
+    async def check_chat(*args):
+        # Another organizer changes the match while Telegram checks membership.
+        game = db.games.docs[0]
+        if change == "rename":
+            game["title"] = "Updated"
+        elif change == "cancel":
+            game["status"] = "cancelled"
+        else:
+            game["created_by"] = ObjectId()
+        return True
+
+    with (
+        patch("app.api.routers.admin.get_bot", return_value=object()),
+        patch("app.api.routers.admin.verify_user_can_publish_to_chat", side_effect=check_chat),
+        patch("app.services.rich_message.send_game_message", return_value=SimpleNamespace(message_id=42)) as send,
+    ):
+        result = client.post(f"/admin/games/{gid}/publish", headers=headers, json={"chat_ids": [-1001]})
+    assert result.status_code == expected, result.text
+    if change == "rename":
+        send.assert_awaited_once()
+        assert send.await_args.args[2]["title"] == "Updated"
+    else:
+        send.assert_not_awaited()
 
 
 def test_admin_chats_publish_dm_hook_and_club_validation_errors(api_env):
@@ -1245,3 +1384,119 @@ def test_create_and_edit_game_with_custom_format(api_env):
     assert "6×6" in updated["format_description"]
 
 
+
+
+@pytest.mark.asyncio
+async def test_web_and_telegram_share_roster_and_payments(api_env, monkeypatch):
+    from httpx import ASGITransport, AsyncClient
+    from app.api import sync
+    from app.bot import handlers
+    from app.repositories.games import GameRepository
+    from tests.test_bot_game_flow import make_chat
+
+    db = api_env.db
+    bot, send = make_chat(monkeypatch, db)
+    monkeypatch.setattr(sync, "get_db", lambda: db)
+    monkeypatch.setattr(sync, "get_bot", lambda: bot)
+    for module in ("games", "admin"):
+        monkeypatch.setattr(f"app.api.routers.{module}.trigger_sync", sync.trigger_sync)
+        monkeypatch.setattr(f"app.api.routers.{module}.trigger_all_paid_check", sync.trigger_all_paid_check)
+
+    owner = auth_headers_for(seed_user(db, display_name="Организатор", telegram_id=101))
+    player = auth_headers_for(seed_user(db, display_name="Игрок 201", telegram_id=201))
+    web = auth_headers_for(seed_user(db, display_name="Игрок сайта"))
+
+    async def last_group_card():
+        await sync.drain_background_tasks()
+        cards = [call.args[1].text for call in bot.session.await_args_list
+                 if call.args[1].__api_method__ == "editMessageText" and call.args[1].chat_id == -1001]
+        assert cards
+        bot.session.reset_mock()
+        return cards[-1]
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test", headers=owner) as client:
+        created = await client.post("/games", json={
+            "title": "Матч", "start_at": _future_iso(), "is_public": True, "max_players": 4,
+        })
+        assert created.is_success, created.text
+        gid = created.json()["id"]
+        path = f"/games/{gid}"
+        admin = f"/admin{path}"
+        await GameRepository(db).add_linked_message(gid, -1001, 17, "Матчи")
+        await send(f"game:{gid}:join", 201, group=True, button=True)
+        detail = (await client.get(path, headers=player)).json()
+        assert detail["confirmed_count"] == 1
+        pid = detail["participants"][0]["id"]
+        assert (await client.post(path + "/join", headers=web)).is_success
+        assert "2 / 4" in await last_group_card()
+        assert (await client.patch(f"{admin}/participants/{pid}", json={"status": "reserve"})).is_success
+        assert "Резерв: <b>1</b>" in await last_group_card()
+        assert (await client.post(path + "/join", headers=player)).json()["status"] == "reserve"
+        await sync.drain_background_tasks()
+        await send(f"admin:{gid}:do_finish_nocomment", button=True)
+        game = (await client.get(path)).json()
+        assert game["status"] == "finished"
+        snapshot = {p["id"]: p["status"] for p in game["participants"]}
+        web_pid = next(key for key in snapshot if key != pid)
+        assert snapshot == {pid: "reserve", web_pid: "confirmed"}
+        start = admin + "/payment/start"
+        payload = {"expected_roster": snapshot, "expected_not_played_ids": [],
+                   "duration_minutes": 30, "hourly_rate": 601, "excluded_participant_ids": []}
+        stale = await client.post(start, json={**payload, "expected_roster": {pid: "confirmed"}})
+        assert stale.status_code == 409
+        mark_path = f"{admin}/participants/{web_pid}"
+        assert (await client.patch(mark_path, json={"payment_status": "not_played"})).is_success
+        await sync.drain_background_tasks()
+        await send(f"admin:{gid}:confirm_payments", button=True)
+        assert handlers.PENDING_ROSTER_VERIFICATIONS[101]["excluded_ids"] == {pid, web_pid}
+        assert (await client.post(start, json=payload)).status_code == 409
+        assert (await client.post(start, json={})).status_code == 400
+        assert (await client.get(path)).json()["hourly_rate"] != 601
+        started = await client.post(start, json={**payload, "expected_not_played_ids": [web_pid]})
+        assert started.is_success, started.text
+        assert started.json()["price_per_player"] == 150
+        assert "150 грн" in await last_group_card()
+        await send(f"pay:{gid}:cash", 201, button=True)
+        parts = (await client.get(path, headers=player)).json()["participants"]
+        assert next(p for p in parts if p["id"] == pid)["payment_method"] == "cash"
+        paid = await client.post(path + "/payment/status", headers=web, json={"payment_method": "card"})
+        assert paid.is_success, paid.text
+        assert "Оплатили: <b>2</b>" in await last_group_card()
+        assert db.games.docs[0]["all_paid_notified"]
+        guest = await client.post(admin + "/participants/guest", json={"display_name": "Гость"})
+        assert guest.json()["payment_status"] == "pending" and guest.json()["payment_amount"] == 150
+        assert not db.games.docs[0]["all_paid_notified"]
+        assert "Не оплатили: <b>1</b>" in await last_group_card()
+        assert (await client.delete(f"{admin}/participants/{guest.json()['id']}")).is_success
+        assert "Не оплатили: <b>0</b>" in await last_group_card()
+        stale_move = await client.patch(f"{admin}/participants/{guest.json()['id']}", json={"status": "confirmed"})
+        assert stale_move.status_code == 409
+        assert (await client.get(path)).json()["confirmed_count"] == 1
+        assert db.games.docs[0]["all_paid_notified"]
+        await send(f"admin:{gid}:do_close_payments", button=True)
+        assert (await client.get(path)).json()["status"] == "closed"
+        assert (await client.patch(mark_path, json={"payment_status": "pending"})).status_code == 400
+
+@pytest.mark.asyncio
+async def test_bot_game_appears_in_web_schedule_and_updates_queue(api_env, monkeypatch):
+    from httpx import ASGITransport, AsyncClient
+    from tests.test_bot_game_flow import make_chat
+
+    db = api_env.db
+    _, send = make_chat(monkeypatch, db)
+    owner = auth_headers_for(seed_user(db, display_name="Игрок 101", telegram_id=101))
+    await send("/new_game 2099-01-01 18:00 2 2 100 90 6", group=True)
+    gid = str(db.games.docs[0]["_id"])
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        assert (await client.get("/games/public")).json() == []
+        schedule = (await client.get("/games/my", headers=owner)).json()
+        assert [g["id"] for g in schedule] == [gid]
+        for uid in range(201, 206):
+            await send(f"game:{gid}:join", uid, group=True, button=True)
+        reserve = auth_headers_for(next(u for u in db.users.docs if u.get("telegram_id") == 205))
+        games = (await client.get("/games?scope=my", headers=reserve)).json()
+        assert games[0]["confirmed_count"] == 4 and games[0]["reserve_count"] == 1
+        await send(f"game:{gid}:decline", 201, group=True, button=True)
+        current = (await client.get(f"/games/{gid}", headers=reserve)).json()
+        assert current["confirmed_count"] == 4 and current["reserve_count"] == 0
+        assert len(current["participants"]) == 4

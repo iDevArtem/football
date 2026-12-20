@@ -1,5 +1,7 @@
 from functools import lru_cache
 from urllib.parse import urlsplit
+
+from pydantic import NonNegativeInt
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -29,8 +31,9 @@ class Settings(BaseSettings):
     smtp_use_tls: bool = True
     card_number: str = ""
     card_recipient: str = ""
-    max_active_games_per_user: int = 5
-    max_co_organizers_per_game: int = 5
+    max_active_games_per_user: NonNegativeInt = 5
+    max_co_organizers_per_game: NonNegativeInt = 5
+    max_friends_per_game: NonNegativeInt = 3
     allow_insecure_defaults: bool = False
     cors_allow_localhost: bool = False
 

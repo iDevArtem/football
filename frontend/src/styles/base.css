@@ -23,6 +23,9 @@
 
 html {
   background-color: var(--bg);
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+  touch-action: manipulation;
 }
 
 html,
@@ -34,11 +37,36 @@ body.pwa-standalone {
   overscroll-behavior-y: none;
 }
 
+.intg body {
+  padding-inline: var(--gm-safe-left) var(--gm-safe-right);
+  padding-bottom: var(--gm-covered);
+}
+
+.intg #sheet {
+  inset: var(--gm-safe-top) var(--gm-safe-right) var(--gm-covered) var(--gm-safe-left);
+  max-width: calc(100% - var(--gm-safe-left) - var(--gm-safe-right));
+  max-height: calc(var(--gm-viewport) - var(--gm-safe-top) - 8px);
+  scroll-padding-block: 12px calc(var(--gm-safe) + 12px);
+}
+
+.offline-start {
+  display: grid;
+  place-items: center;
+  min-height: 100svh;
+  padding-block: calc(var(--gm-safe-top) + 16px) calc(var(--gm-safe) + 16px);
+}
+
+.offline-start .empty {
+  max-width: 420px;
+  border-top: 3px solid var(--gm-gold);
+}
+
 .pwa-status-scrim {
   display: none;
 }
 
-body.pwa-standalone .pwa-status-scrim {
+body.pwa-standalone .pwa-status-scrim,
+.intg .pwa-status-scrim {
   display: block;
   position: fixed;
   top: 0;
@@ -131,6 +159,8 @@ input,
 textarea,
 select {
   width: 100%;
+  /* Keep the same readable size before and during focus in iOS WebViews. */
+  font-size: max(16px, 1rem);
   padding: 12px 14px;
   border: 1px solid var(--line);
   border-radius: 8px;
@@ -185,7 +215,6 @@ button:disabled {
 }
 
 .field :is(input, textarea, select) {
-  font-size: 16px;
   color: var(--white);
   font-weight: 400;
 }
@@ -505,6 +534,21 @@ small {
 
 .content {
   padding-block: calc(clamp(18px, 3svh, 30px) + var(--gm-safe-top)) calc(var(--gm-dock) + var(--gm-safe) + 40px);
+}
+
+#root {
+  isolation: isolate;
+}
+
+.layout:is(.cab, .offline-start, :has(.catSearch, .cl-cover))::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background:
+    linear-gradient(180deg, rgba(32, 13, 64, 0.65), var(--gm-ground) 94%),
+    url(/assets/gold/pitch.webp) center 22% / cover no-repeat;
 }
 
 .public {
@@ -898,7 +942,7 @@ body:has(dialog[open]) {
 #notice {
   position: fixed;
   z-index: 1000;
-  bottom: calc(var(--gm-dock) + var(--gm-safe) + 16px);
+  bottom: calc(var(--gm-covered) + var(--gm-dock) + var(--gm-safe) + 16px);
   left: 50%;
   width: max-content;
   max-width: 90%;
@@ -1334,6 +1378,18 @@ body:has(dialog[open]) {
   background: rgba(21, 12, 39, 0.94);
   border-color: #5b3c79;
   gap: 14px;
+}
+
+.auth h1,
+.catCard h2,
+.offline-start h2 {
+  font-style: italic;
+}
+
+.auth form .btn.primary {
+  font: italic 700 19px/1.15 var(--gm-display);
+  text-transform: uppercase;
+  box-shadow: var(--gm-glow-gold);
 }
 
 .or {
@@ -1844,6 +1900,24 @@ td:last-child {
     padding: 20px;
     gap: 15px;
   }
+  .auth {
+    padding-top: 0;
+  }
+  .auth .panel {
+    padding-top: clamp(36px, 7svh, 64px);
+    background:
+      linear-gradient(180deg, transparent 28px, #150c27 154px),
+      linear-gradient(105deg, #150c27 8%, rgba(21, 12, 39, 0.7) 44%, transparent 88%),
+      #150c27 url(/assets/gold/hero-matches.webp) 75% top / auto 196px no-repeat;
+  }
+  .auth h1 {
+    font-size: clamp(25px, 7.8vw, 34px);
+    text-shadow: 0 2px 7px var(--gm-ground);
+    text-wrap: balance;
+  }
+  .auth .row.between .btn.ghost {
+    padding-inline: 0;
+  }
   .catSearch {
     flex-wrap: wrap;
   }
@@ -1872,7 +1946,7 @@ td:last-child {
     max-width: 100%;
   }
   .sheetBody {
-    padding: 24px 18px calc(20px + env(safe-area-inset-bottom));
+    padding: 24px 18px calc(20px + var(--gm-safe));
     gap: 14px;
   }
   .sheetBody .cl-stack > h2:first-child,

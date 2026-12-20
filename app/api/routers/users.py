@@ -6,6 +6,7 @@ from pydantic import BaseModel, Field, field_validator, model_validator
 
 from app.api.dependencies import get_current_user
 from app.api.routers.auth import serialize_user
+from app.config.limits import limits
 from app.config.settings import Settings, get_settings
 from app.db import mongo as _mongo_mod
 from app.db.mongo import get_db as _orig_get_db
@@ -49,8 +50,8 @@ class PlayerProfileUpdate(BaseModel):
     ) -> list[str] | None:
         if value is None:
             return None
-        if len(value) > 3:
-            raise ValueError("secondary_positions cannot contain more than 3 positions")
+        if len(value) > limits.max_secondary_positions:
+            raise ValueError(f"secondary_positions cannot contain more than {limits.max_secondary_positions} positions")
         if len(value) != len(set(value)):
             raise ValueError("secondary_positions must be unique")
         for pos in value:
@@ -70,9 +71,9 @@ class PlayerProfileUpdate(BaseModel):
 
 
 class CoachProfileUpdate(BaseModel):
-    specialization: str | None = Field(default=None, max_length=120)
-    experience_years: int | None = Field(default=None, ge=0, le=80)
-    bio: str | None = Field(default=None, max_length=1000)
+    specialization: str | None = Field(default=None, max_length=limits.max_specialization_length)
+    experience_years: int | None = Field(default=None, ge=0, le=limits.max_experience_years)
+    bio: str | None = Field(default=None, max_length=limits.max_bio_length)
 
     @field_validator("specialization", "bio")
     @classmethod
@@ -88,13 +89,13 @@ class CoachProfileUpdate(BaseModel):
 
 
 class PaymentDetailsUpdate(BaseModel):
-    card_number: str = Field(default="", max_length=64)
-    recipient: str = Field(default="", max_length=120)
+    card_number: str = Field(default="", max_length=limits.max_card_length)
+    recipient: str = Field(default="", max_length=limits.max_recipient_length)
 
 
 class LocationUpdate(BaseModel):
-    title: str = Field(default="", max_length=120)
-    address: str = Field(default="", max_length=240)
+    title: str = Field(default="", max_length=limits.max_location_title_length)
+    address: str = Field(default="", max_length=limits.max_address_length)
     latitude: float
     longitude: float
 
@@ -108,11 +109,11 @@ class LocationUpdate(BaseModel):
 
 
 class UserProfileUpdateRequest(BaseModel):
-    display_name: str | None = Field(default=None, max_length=80)
-    first_name: str | None = Field(default=None, max_length=80)
-    last_name: str | None = Field(default=None, max_length=80)
-    city: str | None = Field(default=None, max_length=100)
-    bio: str | None = Field(default=None, max_length=1000)
+    display_name: str | None = Field(default=None, max_length=limits.max_display_name_length)
+    first_name: str | None = Field(default=None, max_length=limits.max_display_name_length)
+    last_name: str | None = Field(default=None, max_length=limits.max_display_name_length)
+    city: str | None = Field(default=None, max_length=limits.max_city_length)
+    bio: str | None = Field(default=None, max_length=limits.max_bio_length)
     avatar_url: str | None = Field(default=None, max_length=500)
     player_profile: PlayerProfileUpdate | None = None
     coach_profile: CoachProfileUpdate | None = None

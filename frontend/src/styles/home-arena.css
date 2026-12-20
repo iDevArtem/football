@@ -15,7 +15,7 @@ body:has(.isArena) {
 
 body.arena-home #notice,
 body:has(.isArena) #notice {
-  bottom: calc(var(--gm-dock) + var(--gm-safe) + 16px);
+  bottom: calc(var(--gm-covered) + var(--gm-dock) + var(--gm-safe) + 16px);
   border-color: rgba(255, 206, 72, 0.45);
   background: #231438;
   color: #fff5d4;
@@ -227,6 +227,7 @@ body:has(.isArena) #sheet .primary {
 
 .gm-copy h1 em {
   color: var(--gm-gold);
+  white-space: nowrap;
   display: inline;
   margin-left: 0.14em;
   font-style: normal;
@@ -753,9 +754,10 @@ body:has(.isArena) #sheet .primary {
 /* Bottom Game Console Navigation Dock */
 .consoleDock {
   position: fixed;
-  bottom: 0;
-  left: 0;
-  right: 0;
+  bottom: var(--gm-covered);
+  left: var(--gm-safe-left);
+  right: var(--gm-safe-right);
+  max-width: calc(100% - var(--gm-safe-left) - var(--gm-safe-right));
   z-index: 32;
   isolation: isolate;
   padding-bottom: var(--gm-safe);
@@ -1210,7 +1212,7 @@ body:has(.isArena) #sheet .primary {
     gap: 10px;
   }
   .gm-copy h1 {
-    font-size: clamp(32px, 8.2vw, 48px);
+    font-size: clamp(26px, 8.2vw, 48px);
     line-height: 1;
   }
   .gm-kicker {

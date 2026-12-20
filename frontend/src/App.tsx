@@ -15,12 +15,14 @@ import { Shield } from "lucide-react";
 import { CabinetLayout } from "./components/CabinetLayout";
 import { ProfileArenaLayout } from "./components/ProfileArenaLayout";
 import { GameBottomNavigation } from "./components/home/GameBottomNavigation";
-import { OfflineNotice } from "./components/OfflineNotice";
+import { OfflineNotice, OfflinePage } from "./components/OfflineNotice";
 import { EmptyState } from "./components/ui/EmptyState";
 import { ToastProvider } from "./components/ui/ToastContext";
 import { AuthProvider, useAuth } from "./hooks/useAuth";
 import { CityFilterProvider } from "./hooks/useCityFilter";
+import { useOnlineStatus } from "./hooks/useOnlineStatus";
 import { useTelegram } from "./hooks/useTelegram";
+import { useTelegramShell } from "./hooks/useTelegramShell";
 import { CabinetPage } from "./pages/CabinetPage";
 import { ClubWorkspacePage } from "./pages/ClubWorkspacePage";
 import { CreateGamePage } from "./pages/CreateGamePage";
@@ -139,7 +141,7 @@ function CabinetGameRoute() {
   );
 }
 
-function RequireAuth({ children }: { children: ReactNode }) {
+function RequireAuth({ children }: { children?: ReactNode }) {
   const { user, loading, refreshUser } = useAuth();
   const { isTma } = useTelegram();
   const location = useLocation();
@@ -173,7 +175,7 @@ function RequireAuth({ children }: { children: ReactNode }) {
                 <h2>Ошибка входа в Telegram Mini App</h2>
                 <p className="muted">
                   Не удалось автоматически подтвердить сессию Telegram.
-                  Попробуйте обновить экран.
+                  Повторите вход. Если ошибка останется, откройте приложение заново из Telegram.
                 </p>
                 <button
                   type="button"
@@ -223,11 +225,19 @@ function RequireProfileArenaAuth() {
 }
 
 function AppShell() {
+  useTelegramShell();
   const { user } = useAuth();
   const { isTma, startParam } = useTelegram();
   const location = useLocation();
   const navigate = useNavigate();
   const handledStartParamRef = useRef<string | null>(null);
+  const online = useOnlineStatus();
+  const [loadedLocation, setLoadedLocation] = useState(location);
+
+  // Keep the current screen and unsaved edits when connectivity drops.
+  useEffect(() => {
+    if (online) setLoadedLocation(location);
+  }, [online, location]);
 
   const handleCreateGame = useCallback(() => {
     if (user) {
@@ -238,13 +248,6 @@ function AppShell() {
       navigate("/login?next=%2Fgames%2Fnew");
     }
   }, [user, location.pathname, navigate]);
-
-  useEffect(() => {
-    document.body.classList.toggle("intg", isTma);
-    return () => {
-      document.body.classList.remove("intg");
-    };
-  }, [isTma]);
 
   useEffect(() => {
     const syncStandalone = () => {
@@ -286,6 +289,10 @@ function AppShell() {
     if (!startParam || handledStartParamRef.current === startParam) return;
     handledStartParamRef.current = startParam;
 
+    // The SDK restores the original start_param on WebView reload. Keep an
+    // explicit destination, including a new invitation, ahead of that value.
+    if (parseQueryDeepLink(location.search).gameId) return;
+    if (location.pathname !== "/" && location.pathname !== "/app") return;
     const { gameId, inviteToken } = parseStartParamDeepLink(startParam);
     if (gameId) {
       const targetPath = `/cabinet/games/${gameId}`;
@@ -294,12 +301,19 @@ function AppShell() {
         : "";
       navigate(`${targetPath}${targetSearch}`, { replace: true });
     }
-  }, [startParam, navigate]);
+  }, [startParam, location.pathname, location.search, navigate]);
+
+  if (!online && location !== loadedLocation) {
+    return <OfflinePage />;
+  }
+
+  // Don't expose guest actions or start page requests before Telegram login.
+  if (isTma && !user) return <RequireAuth />;
 
   return (
     <>
       <div className="pwa-status-scrim" aria-hidden="true" />
-      <OfflineNotice />
+      {!online && <OfflineNotice />}
       <Routes>
         {/* Home Route */}
         <Route

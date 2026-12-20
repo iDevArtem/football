@@ -544,6 +544,7 @@ async def test_update_game_message_clears_only_on_terminal_status():
          patch("app.bot.handlers.clear_activity_notifications", new_callable=AsyncMock) as mock_clear:
         mock_part_cls.return_value.list_by_game = AsyncMock(return_value=[])
 
+        db.games.find_one = AsyncMock(side_effect=[open_game, started_game])
         await update_game_message(bot, open_game)
         mock_clear.assert_not_called()
 

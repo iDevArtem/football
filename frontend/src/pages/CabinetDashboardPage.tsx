@@ -1,5 +1,6 @@
+import { useGameData } from "../hooks/useGameData";
 // frontend/src/pages/CabinetDashboardPage.tsx
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import {
   Calendar,
@@ -74,16 +75,24 @@ function getPrimaryClubRole(roles?: ClubRole[]): ClubRole {
 
 export function CabinetDashboardPage() {
   const { user, refreshUser } = useAuth();
-  const { bot_username } = useAppConfig();
+  const { bot_username, limits } = useAppConfig();
   const { hapticNotification, isTma } = useTelegram();
   const { toast } = useToast();
   const navigate = useNavigate();
 
-  const [games, setGames] = useState<GameSummary[]>([]);
+  const gameFeed = useGameData<GameSummary[]>(user ? "/games/my" : null);
+  const games = useMemo(() => [...(gameFeed.data ?? [])].sort((a, b) => {
+    const aPhase = PHASE_WEIGHT_ORDER.has(a.status) ? 0 : 1;
+    const bPhase = PHASE_WEIGHT_ORDER.has(b.status) ? 0 : 1;
+    if (aPhase !== bPhase) return aPhase - bPhase;
+    return (parseUtcDate(a.start_at)?.getTime() ?? 0) - (parseUtcDate(b.start_at)?.getTime() ?? 0);
+  }), [gameFeed.data]);
   const [clubs, setClubs] = useState<ClubSummary[]>([]);
   const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({});
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [clubsLoading, setLoading] = useState(true);
+  const loading = clubsLoading || gameFeed.loading;
+  const [clubsError, setError] = useState<string | null>(null);
+  const error = clubsError || gameFeed.error;
 
   const dismissKey = user ? `dismiss_onboard_quest_${user.id}` : "";
   const [dismissedQuest, setDismissedQuest] = useState(() =>
@@ -118,22 +127,9 @@ export function CabinetDashboardPage() {
     setLoading(true);
     setError(null);
 
-    Promise.all([
-      apiRequest<GameSummary[]>("/games/my"),
-      apiRequest<ClubSummary[]>("/clubs/my"),
-    ])
-      .then(([gamesData, clubsData]) => {
+    apiRequest<ClubSummary[]>("/clubs/my")
+      .then((clubsData) => {
         if (cancelled) return;
-        const list = Array.isArray(gamesData) ? [...gamesData] : [];
-        list.sort((a, b) => {
-          const aPhase = PHASE_WEIGHT_ORDER.has(a.status) ? 0 : 1;
-          const bPhase = PHASE_WEIGHT_ORDER.has(b.status) ? 0 : 1;
-          if (aPhase !== bPhase) return aPhase - bPhase;
-          const da = parseUtcDate(a.start_at)?.getTime() ?? 0;
-          const db = parseUtcDate(b.start_at)?.getTime() ?? 0;
-          return da - db;
-        });
-        setGames(list);
         setClubs(Array.isArray(clubsData) ? clubsData : []);
       })
       .catch((err: any) => {
@@ -179,8 +175,7 @@ export function CabinetDashboardPage() {
           player_profile: {
             primary_position: primaryPosition,
             secondary_positions: secondaryPositions
-              .filter((p) => p !== primaryPosition)
-              .slice(0, 3),
+              .filter((p) => p !== primaryPosition),
             preferred_foot: preferredFoot || null,
           },
         }),
@@ -477,14 +472,14 @@ export function CabinetDashboardPage() {
                       name="secondary_positions"
                       value={pos}
                       checked={checked}
-                      disabled={isPrimary}
+                      disabled={isPrimary || (!checked && (!limits || secondaryPositions.length >= limits.max_secondary_positions))}
                       onChange={() => {
                         if (isPrimary) return;
                         setSecondaryPositions((prev) => {
                           if (prev.includes(pos)) {
                             return prev.filter((item) => item !== pos);
                           }
-                          if (prev.length >= 3) return prev;
+                          if (!limits || prev.length >= limits.max_secondary_positions) return prev;
                           return [...prev, pos];
                         });
                       }}

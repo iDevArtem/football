@@ -1,26 +1,14 @@
 // frontend/src/hooks/useTelegram.ts
-import { useCallback, useEffect, useMemo } from "react";
+import { useCallback, useMemo } from "react";
+import { getTelegramWebApp } from "../utils/pwa";
 
 export function useTelegram() {
-  const tg = useMemo(() => {
-    return typeof window !== "undefined" ? (window as any).Telegram?.WebApp : null;
-  }, []);
-
-  useEffect(() => {
-    if (tg) {
-      try {
-        tg.ready();
-        tg.expand();
-      } catch {
-        // ignore
-      }
-    }
-  }, [tg]);
+  const tg = getTelegramWebApp();
 
   const hapticImpact = useCallback(
     (style: "light" | "medium" | "heavy" | "rigid" | "soft" = "medium") => {
       try {
-        tg?.HapticFeedback?.impactOccurred(style);
+        if (tg?.isVersionAtLeast("6.1")) tg.HapticFeedback.impactOccurred(style);
       } catch {}
     },
     [tg]
@@ -29,13 +17,13 @@ export function useTelegram() {
   const hapticNotification = useCallback(
     (type: "error" | "success" | "warning" = "success") => {
       try {
-        tg?.HapticFeedback?.notificationOccurred(type);
+        if (tg?.isVersionAtLeast("6.1")) tg.HapticFeedback.notificationOccurred(type);
       } catch {}
     },
     [tg]
   );
 
-  const isTma = Boolean(tg && tg.initData && tg.initData.length > 0);
+  const isTma = Boolean(tg);
 
   const startParam: string | null = useMemo(() => {
     if (tg?.initDataUnsafe?.start_param) {
@@ -48,8 +36,8 @@ export function useTelegram() {
   }, [tg]);
 
   const switchInlineQuery = useCallback(
-    (query: string, chatTypes: string[] = ["groups", "users"]): boolean => {
-      if (isTma && typeof tg?.switchInlineQuery === "function") {
+    (query: string, chatTypes: Parameters<WebApp["switchInlineQuery"]>[1] = ["groups", "users"]): boolean => {
+      if (tg?.isVersionAtLeast("6.6")) {
         try {
           tg.switchInlineQuery(query, chatTypes);
           return true;
@@ -59,12 +47,12 @@ export function useTelegram() {
       }
       return false;
     },
-    [isTma, tg]
+    [tg]
   );
 
   const showConfirm = useCallback(
     (message: string): Promise<boolean> => {
-      if (isTma && typeof tg?.showConfirm === "function") {
+      if (tg?.isVersionAtLeast("6.2")) {
         return new Promise((resolve) => {
           try {
             tg.showConfirm(message, (ok: boolean) => resolve(Boolean(ok)));
@@ -75,7 +63,7 @@ export function useTelegram() {
       }
       return Promise.resolve(window.confirm(message));
     },
-    [isTma, tg]
+    [tg]
   );
 
   return {

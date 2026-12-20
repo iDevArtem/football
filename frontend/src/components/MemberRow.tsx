@@ -132,7 +132,9 @@ export function MemberRow({
   const showPayment =
     !brief &&
     (game.status === "payment_collection" || game.status === "closed") &&
-    participant.status === "confirmed";
+    (participant.status === "confirmed" ||
+      (participant.status === "reserve" && Boolean(participant.payment_status) &&
+        participant.payment_status !== "unpaid"));
 
   const showFinishedNotPlayed =
     !brief &&

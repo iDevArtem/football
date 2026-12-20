@@ -3,6 +3,7 @@ import { useEffect, useId, useState, type FormEvent } from "react";
 import { Mail, Plus } from "lucide-react";
 import { Link } from "react-router-dom";
 import { ApiError, apiRequest } from "../api/client";
+import { useAppConfig } from "../hooks/useAppConfig";
 import { useAuth } from "../hooks/useAuth";
 import { useTelegram } from "../hooks/useTelegram";
 import type { ClubDetail, ClubVisibility } from "../types/domain";
@@ -21,6 +22,7 @@ export function CreateClubModal({
   onClose,
   onCreated,
 }: CreateClubModalProps) {
+  const { limits } = useAppConfig();
   const { user } = useAuth();
   const { hapticNotification } = useTelegram();
   const { toast } = useToast();
@@ -218,7 +220,7 @@ export function CreateClubModal({
               type="text"
               value={name}
               onChange={(e) => setName(e.target.value)}
-              maxLength={100}
+              maxLength={limits?.max_club_name_length}
               placeholder="Например, ФК Север"
               required
               disabled={loading}
@@ -237,7 +239,7 @@ export function CreateClubModal({
                 pattern="[a-z0-9]+(-[a-z0-9]+)*"
                 title="Строчные латинские буквы, цифры и дефисы"
                 placeholder="fc-north"
-                maxLength={100}
+                maxLength={limits?.max_slug_length}
                 autoCapitalize="none"
                 autoCorrect="off"
                 spellCheck={false}
@@ -253,7 +255,7 @@ export function CreateClubModal({
                 type="text"
                 value={city}
                 onChange={(e) => setCity(e.target.value)}
-                maxLength={100}
+                maxLength={limits?.max_city_length}
                 placeholder="Киев"
                 disabled={loading}
               />
@@ -280,7 +282,7 @@ export function CreateClubModal({
               id={descId}
               name="description"
               rows={3}
-              maxLength={1000}
+              maxLength={limits?.max_description_length}
               value={description}
               onChange={(e) => setDescription(e.target.value)}
               placeholder="Формат тренировок, уровень игроков, район..."

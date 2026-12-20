@@ -18,6 +18,7 @@ from app.api.auth import (
 )
 from app.api.dependencies import get_current_user
 from app.bot.bot_instance import get_bot
+from app.config.limits import limits
 from app.config.settings import Settings, get_settings
 from app.db import mongo as _mongo_mod
 from app.db.mongo import get_db as _orig_get_db
@@ -895,6 +896,10 @@ async def get_me(
 @router.get("/config")
 async def get_public_config(settings: Settings = Depends(get_settings)):
     return {
+        "limits": {
+            **limits.model_dump(),
+            "max_active_games_per_user": settings.max_active_games_per_user,
+        },
         "bot_username": settings.bot_username,
         "webapp_url": settings.webapp_url,
         "google_client_id": settings.google_client_id,

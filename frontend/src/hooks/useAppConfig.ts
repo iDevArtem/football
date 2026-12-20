@@ -23,16 +23,27 @@ const DEFAULT_CONFIG: AppConfigState = {
   loaded: false,
 };
 
+// Several forms on the same page can request public settings at once.
+let pending: Promise<AppPublicConfig> | undefined;
+
+function loadConfig() {
+  pending ??= apiRequest<AppPublicConfig>("/auth/config", { cache: "no-store" })
+    .finally(() => { pending = undefined; });
+  return pending;
+}
+
 export function useAppConfig() {
+  const [attempt, setAttempt] = useState(0);
   const [config, setConfig] = useState<AppConfigState>(DEFAULT_CONFIG);
 
   useEffect(() => {
     let cancelled = false;
-    apiRequest<AppPublicConfig>("/auth/config")
+    loadConfig()
       .then((data) => {
         if (cancelled) return;
         if (data && typeof data === "object") {
           setConfig({
+            limits: data.limits,
             bot_username: data.bot_username || DEFAULT_CONFIG.bot_username,
             webapp_url: data.webapp_url || DEFAULT_CONFIG.webapp_url,
             google_client_id: data.google_client_id || "",
@@ -65,7 +76,11 @@ export function useAppConfig() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [attempt]);
 
-  return config;
+  const retry = () => {
+    setConfig(DEFAULT_CONFIG);
+    setAttempt((n) => n + 1);
+  };
+  return { ...config, retry };
 }

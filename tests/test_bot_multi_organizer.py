@@ -131,7 +131,8 @@ async def test_update_game_message_updates_group_and_inline_and_prunes_dead_inli
         patch("app.bot.handlers.ParticipantRepository", return_value=part_repo),
         patch("app.bot.handlers.ChatRepository", return_value=chat_repo),
     ):
-        await update_game_message(bot, game)
+        with patch("app.api.sync.GameRepository.get", new=AsyncMock(return_value=game)):
+            await update_game_message(bot, game)
 
     assert bot.edit_message_text.call_count == 3
     group_calls = [c for c in bot.edit_message_text.call_args_list if "chat_id" in c.kwargs]
@@ -170,7 +171,8 @@ async def test_update_game_message_with_only_inline_messages_does_not_return_ear
         patch("app.bot.handlers.ParticipantRepository", return_value=part_repo),
         patch("app.bot.handlers.ChatRepository", return_value=MagicMock()),
     ):
-        await update_game_message(bot, game)
+        with patch("app.api.sync.GameRepository.get", new=AsyncMock(return_value=game)):
+            await update_game_message(bot, game)
 
     bot.edit_message_text.assert_awaited_once()
     assert bot.edit_message_text.call_args.kwargs["inline_message_id"] == "inl_only"
@@ -683,9 +685,10 @@ async def test_non_organizer_clicking_manage_gets_alert():
 
 
 @pytest.mark.asyncio
-async def test_co_organizer_add_remove_and_transfer_ownership_callbacks():
+async def test_co_organizer_add_remove_and_transfer_ownership_callbacks(monkeypatch):
     from app.bot.handlers import organizer_callback
 
+    monkeypatch.setenv("MAX_CO_ORGANIZERS_PER_GAME", "2")
     owner_u = _make_user_doc(1001, first_name="Owner")
     co_u = _make_user_doc(1002, first_name="Co")
     target_u = _make_user_doc(1003, first_name="Pasha")
@@ -699,6 +702,7 @@ async def test_co_organizer_add_remove_and_transfer_ownership_callbacks():
     game_repo.get = AsyncMock(side_effect=[base_game, with_co_game, with_co_game, base_game, with_co_game, with_co_game, base_game])
     game_repo.add_co_organizer = AsyncMock(return_value=True)
     game_repo.remove_co_organizer = AsyncMock(return_value=True)
+    game_repo.count_active_by_owner = AsyncMock(return_value=0)
     game_repo.transfer_ownership = AsyncMock(return_value=transferred_game)
 
     part_repo = MagicMock()
@@ -730,7 +734,7 @@ async def test_co_organizer_add_remove_and_transfer_ownership_callbacks():
         # 1. Owner adds co-organizer via oa:
         cb_add = make_cb(f"oa:{game_id}:{target_u['_id']}", 1001)
         await organizer_callback(cb_add)
-        game_repo.add_co_organizer.assert_awaited_once_with(game_id, target_u["_id"])
+        game_repo.add_co_organizer.assert_awaited_once_with(game_id, target_u["_id"], max_co_organizers=2)
         cb_add.message.edit_text.assert_awaited_once()
 
         # 2. Owner removes co-organizer via or:
@@ -750,7 +754,7 @@ async def test_co_organizer_add_remove_and_transfer_ownership_callbacks():
         # 4. Owner confirms transfer via oc: -> notifies new owner in DM
         cb_tr = make_cb(f"oc:{game_id}:{target_u['_id']}", 1001)
         await organizer_callback(cb_tr)
-        game_repo.transfer_ownership.assert_awaited_once_with(game_id, target_u["_id"])
+        game_repo.transfer_ownership.assert_awaited_once_with(game_id, target_u["_id"], max_co_organizers=2)
         mock_send_pm.assert_awaited_once()
         assert mock_send_pm.await_args.args[1] == 1003
 
@@ -909,9 +913,10 @@ async def test_my_games_command_lists_managed_games():
 
 
 @pytest.mark.asyncio
-async def test_admin_toggle_public_and_orgs_and_transfer_menu():
+async def test_admin_toggle_public_and_orgs_and_transfer_menu(monkeypatch):
     from app.bot.handlers import admin_callback
 
+    monkeypatch.setenv("MAX_CO_ORGANIZERS_PER_GAME", "7")
     owner_u = _make_user_doc(1001, first_name="Owner")
     co_u = _make_user_doc(1002, first_name="Саша")
     cand_u = _make_user_doc(1003, first_name="Дима")
@@ -967,6 +972,7 @@ async def test_admin_toggle_public_and_orgs_and_transfer_menu():
         # 3. Owner opens orgs menu -> sees or: and oa:
         cb_owner_orgs = make_cb(f"admin:{game_id}:orgs", 1001)
         await admin_callback(cb_owner_orgs, AsyncMock())
+        assert "(1/7)" in cb_owner_orgs.message.edit_text.call_args.args[0]
         kb_orgs = cb_owner_orgs.message.edit_text.call_args.kwargs["reply_markup"]
         cb_data_orgs = [b.callback_data for row in kb_orgs.inline_keyboard for b in row]
         assert f"or:{game_id}:{co_u['_id']}" in cb_data_orgs
@@ -982,16 +988,17 @@ async def test_admin_toggle_public_and_orgs_and_transfer_menu():
 
 
 @pytest.mark.asyncio
-async def test_organizer_callback_enforces_limit_and_owner_self_add():
+async def test_organizer_callback_enforces_limit_and_owner_self_add(monkeypatch):
     from app.bot.handlers import organizer_callback
 
+    monkeypatch.setenv("MAX_CO_ORGANIZERS_PER_GAME", "1")
     owner_u = _make_user_doc(1001)
     extra_u = _make_user_doc(999)
     game_id = str(ObjectId())
     full_game = _sample_game(
         game_id,
         created_by=owner_u["_id"],
-        co_organizers=[ObjectId() for _ in range(5)],
+        co_organizers=[ObjectId()],
     )
 
     game_repo = MagicMock()

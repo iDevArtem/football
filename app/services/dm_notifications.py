@@ -158,6 +158,7 @@ async def broadcast_club_game_cards(bot, db, game: dict) -> dict:
             bool(target_game.get("friends_allowed", False)),
             target_game.get("status") or "registration_open",
             location=target_game.get("location"),
+            participants=participants,
         )
         link_preview = LinkPreviewOptions(is_disabled=True)
 

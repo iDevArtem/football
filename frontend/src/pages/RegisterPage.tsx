@@ -3,14 +3,14 @@ import React, { useState } from "react";
 import { Link, Navigate, useNavigate, useSearchParams } from "react-router-dom";
 import { Eye, EyeOff } from "lucide-react";
 import { SocialAuthButtons } from "../components/SocialAuthButtons";
+import { useAppConfig } from "../hooks/useAppConfig";
 import { useAuth } from "../hooks/useAuth";
-import { formatAuthError } from "../utils/authErrors";
+import { formatAuthError, passwordHint, usernameHint, validUsername } from "../utils/authErrors";
 import { sanitizeNextPath } from "./LoginPage";
 
-const MIN_PASSWORD_LENGTH = 8;
-const USERNAME_RE = /^[a-z0-9][a-z0-9_.-]{1,30}[a-z0-9]$/i;
 
 export function RegisterPage() {
+  const { limits } = useAppConfig();
   const { user, loading: authLoading, registerWithLogin } = useAuth();
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
@@ -52,19 +52,13 @@ export function RegisterPage() {
       setError("Придумайте логин");
       return;
     }
-    if (
-      cleanUsername.includes("@") ||
-      cleanUsername.includes("..") ||
-      !USERNAME_RE.test(cleanUsername)
-    ) {
-      setError(
-        "Логин: от 3 до 32 символов, латиница, цифры, _ . - (начинается и заканчивается буквой или цифрой)"
-      );
+    if (!validUsername(cleanUsername, limits)) {
+      setError(usernameHint(limits));
       return;
     }
-    if (password.length < MIN_PASSWORD_LENGTH) {
+    if (limits && Array.from(password).length < limits.min_password_length) {
       setError(
-        `Пароль должен содержать минимум ${MIN_PASSWORD_LENGTH} символов`
+        passwordHint(limits)
       );
       return;
     }
@@ -109,15 +103,15 @@ export function RegisterPage() {
               autoCapitalize="none"
               enterKeyHint="next"
               required
-              minLength={3}
-              maxLength={32}
+              minLength={limits?.min_username_length}
+              maxLength={limits?.max_username_length}
               aria-describedby="register-username-hint"
               value={username}
               onChange={(e) => setUsername(e.target.value)}
               placeholder="alex_99"
             />
             <small id="register-username-hint">
-              3–32 символа: латиница, цифры, _ . -
+              {usernameHint(limits)}
             </small>
           </div>
 
@@ -137,11 +131,11 @@ export function RegisterPage() {
                 autoComplete="new-password"
                 enterKeyHint="done"
                 required
-                minLength={MIN_PASSWORD_LENGTH}
+                minLength={limits?.min_password_length}
                 aria-describedby="register-password-hint"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                placeholder="Минимум 8 символов"
+                placeholder={passwordHint(limits)}
                 style={{ paddingRight: 46 }}
               />
               <button
@@ -171,7 +165,7 @@ export function RegisterPage() {
               </button>
             </div>
             <small id="register-password-hint">
-              Минимум {MIN_PASSWORD_LENGTH} символов
+              {passwordHint(limits)}
             </small>
           </div>
 

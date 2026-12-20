@@ -1,7 +1,9 @@
 from pwdlib import PasswordHash
 
+from app.config.limits import limits
+
 _password_hasher = PasswordHash.recommended()
-MIN_PASSWORD_LENGTH = 8
+MIN_PASSWORD_LENGTH = limits.min_password_length
 
 
 def validate_password_strength(password: str) -> None:

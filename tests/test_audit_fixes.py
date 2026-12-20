@@ -1,4 +1,4 @@
-from datetime import datetime, timezone, timedelta
+from datetime import datetime, timezone
 from unittest.mock import AsyncMock, MagicMock, patch
 from bson import ObjectId
 from fastapi import FastAPI
@@ -269,6 +269,7 @@ async def test_join_player_handles_concurrent_duplicate_key():
     db.participants.find_one = AsyncMock(
         side_effect=[None, {"_id": ObjectId(), "game_id": gid, "telegram_id": 111, "status": "confirmed", "position": 2}]
     )
+    db.games.find_one = AsyncMock(return_value=None)
     db.games.find_one_and_update = AsyncMock(return_value={"_id": gid, "last_position": 2})
     db.participants.insert_one = AsyncMock(side_effect=DuplicateKeyError("E11000"))
     db.participants.update_one = AsyncMock()
@@ -315,6 +316,7 @@ async def test_normalize_roster_respects_manual_reserve_and_guards_status():
         {"_id": p2, "status": "confirmed", "position": 2, "manual_reserve": True},
     ]
     db = MagicMock()
+    db.games.find_one = AsyncMock(return_value=None)
     db.participants.find = MagicMock(return_value=_Cursor(docs))
     db.participants.bulk_write = AsyncMock()
 

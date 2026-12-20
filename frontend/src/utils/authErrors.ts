@@ -1,13 +1,28 @@
 // frontend/src/utils/authErrors.ts
 
+import type { FieldLimits } from "../types/domain";
+
+export function validUsername(username: string, limits?: FieldLimits) {
+  return !username.includes("..") && /^[a-z0-9][a-z0-9_.-]*[a-z0-9]$/i.test(username) &&
+    (!limits || (username.length >= limits.min_username_length && username.length <= limits.max_username_length));
+}
+
+export function usernameHint(limits?: FieldLimits) {
+  const length = limits ? `${limits.min_username_length}–${limits.max_username_length} символов. ` : "";
+  return length + "Латинские буквы, цифры и знаки _ . - между ними. Две точки подряд нельзя.";
+}
+
+export function passwordHint(limits?: FieldLimits) {
+  return limits ? `Минимум ${limits.min_password_length} символов` : "Введите пароль";
+}
+
 const AUTH_ERROR_MESSAGES: Record<string, string> = {
   USERNAME_ALREADY_EXISTS: "Этот логин уже занят. Выберите другой.",
   USERNAME_ALREADY_SET: "Логин уже задан и не может быть изменён.",
-  INVALID_USERNAME:
-    "Логин: от 3 до 32 символов, латиница, цифры, _ . - (начинается и заканчивается буквой или цифрой).",
+  INVALID_USERNAME: usernameHint(),
   EMAIL_ALREADY_EXISTS: "Эта почта уже привязана к другому аккаунту.",
   INVALID_EMAIL: "Укажите корректный адрес электронной почты.",
-  PASSWORD_REQUIRED: "Укажите пароль (минимум 8 символов).",
+  PASSWORD_REQUIRED: "Укажите пароль.",
   CANNOT_UNLINK_LAST_PROVIDER:
     "Нельзя отвязать единственный способ входа в аккаунт.",
   TELEGRAM_ALREADY_LINKED: "Этот Telegram уже привязан к другому аккаунту.",

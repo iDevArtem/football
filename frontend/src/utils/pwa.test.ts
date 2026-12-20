@@ -1,11 +1,24 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
+  hasTelegramLaunchParams,
   isStandalonePwa,
   toAppleMapsUrl,
   toTelegramNativeUrl,
   shareOrOpenTelegram,
 } from "./pwa.ts";
+
+describe("hasTelegramLaunchParams", () => {
+  it("recognizes Telegram launch data in the fragment or query", () => {
+    assert.ok(hasTelegramLaunchParams(new URL("https://app.test/#tgWebAppData=test")));
+    assert.ok(hasTelegramLaunchParams(new URL("https://app.test/?x=1&tgWebAppStartParam=game")));
+  });
+
+  it("does not load the SDK for ordinary PWA navigation or encoded links", () => {
+    assert.equal(hasTelegramLaunchParams(new URL("https://app.test/cabinet/games")), false);
+    assert.equal(hasTelegramLaunchParams(new URL("https://app.test/?next=%23tgWebAppData%3Dtest")), false);
+  });
+});
 
 describe("toTelegramNativeUrl", () => {
   it("converts bot start link to tg://resolve", () => {

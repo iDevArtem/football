@@ -38,11 +38,6 @@ export interface RosterListProps {
   onRefresh: () => void | Promise<void>;
 }
 
-interface ManagedEntry {
-  participant: GameParticipant;
-  slotIndex: number;
-}
-
 export function RosterList({
   game,
   canManage = false,
@@ -53,7 +48,7 @@ export function RosterList({
   const { toast } = useToast();
 
   const [side, setSide] = useState<"base" | "reserve">("base");
-  const [managed, setManaged] = useState<ManagedEntry | null>(null);
+  const [managedId, setManagedId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [modalError, setModalError] = useState<string | null>(null);
 
@@ -68,19 +63,26 @@ export function RosterList({
   const isPaymentPhase =
     game.status === "finished" || game.status === "payment_collection";
 
+  const managedParticipant = canManage && (isRosterEditable || isPaymentPhase)
+    ? participants.find((p) => p.id === managedId && (p.status === "confirmed" || p.status === "reserve"))
+    : undefined;
+  const managedNumber = !managedParticipant ? 0 : managedParticipant.status === "reserve"
+    ? reserveOffset + reserve.indexOf(managedParticipant) + 1
+    : confirmed.indexOf(managedParticipant) + 1;
+
   const closeManageModal = () => {
     if (busy) return;
-    setManaged(null);
+    setManagedId(null);
     setModalError(null);
   };
 
   const handleMoveStatus = async (targetStatus: "confirmed" | "reserve") => {
-    if (!managed) return;
+    if (!managedParticipant) return;
     setBusy(true);
     setModalError(null);
     try {
       await apiRequest(
-        `/admin/games/${game.id}/participants/${managed.participant.id}`,
+        `/admin/games/${game.id}/participants/${managedParticipant.id}`,
         {
           method: "PATCH",
           body: JSON.stringify({ status: targetStatus }),
@@ -88,7 +90,7 @@ export function RosterList({
       );
       hapticNotification("success");
       toast("Состав обновлён");
-      setManaged(null);
+      setManagedId(null);
       await onRefresh();
     } catch (err: any) {
       hapticNotification("error");
@@ -99,19 +101,19 @@ export function RosterList({
   };
 
   const handleRemoveParticipant = async () => {
-    if (!managed) return;
+    if (!managedParticipant) return;
     setBusy(true);
     setModalError(null);
     try {
       await apiRequest(
-        `/admin/games/${game.id}/participants/${managed.participant.id}`,
+        `/admin/games/${game.id}/participants/${managedParticipant.id}`,
         {
           method: "DELETE",
         }
       );
       hapticNotification("success");
       toast("Участник удалён");
-      setManaged(null);
+      setManagedId(null);
       await onRefresh();
     } catch (err: any) {
       hapticNotification("error");
@@ -125,12 +127,12 @@ export function RosterList({
     paymentStatus: "paid" | "not_played" | "pending",
     paymentMethod?: "card" | "cash"
   ) => {
-    if (!managed) return;
+    if (!managedParticipant) return;
     setBusy(true);
     setModalError(null);
     try {
       await apiRequest(
-        `/admin/games/${game.id}/participants/${managed.participant.id}`,
+        `/admin/games/${game.id}/participants/${managedParticipant.id}`,
         {
           method: "PATCH",
           body: JSON.stringify({
@@ -141,7 +143,7 @@ export function RosterList({
       );
       hapticNotification("success");
       toast("Отметка обновлена");
-      setManaged(null);
+      setManagedId(null);
       await onRefresh();
     } catch (err: any) {
       hapticNotification("error");
@@ -151,7 +153,6 @@ export function RosterList({
     }
   };
 
-  const managedParticipant = managed?.participant ?? null;
   const currentPaymentStatus = managedParticipant?.payment_status;
   const currentPaymentMethod = managedParticipant?.payment_method;
 
@@ -200,7 +201,7 @@ export function RosterList({
             canLinkPlayers={canLinkPlayers}
             onManageClick={(target) => {
               setModalError(null);
-              setManaged({ participant: target, slotIndex });
+              setManagedId(target.id);
             }}
           />
         );
@@ -225,15 +226,15 @@ export function RosterList({
       ) : null}
 
       <ModalSheet
-        open={Boolean(managed)}
+        open={Boolean(managedParticipant)}
         onClose={closeManageModal}
-        title={managed ? `Участник № ${managed.slotIndex + 1}` : undefined}
+        title={managedParticipant ? `Участник № ${managedNumber}` : undefined}
       >
         {managedParticipant ? (
           <div className="stack">
             <p className="muted">
               {managedParticipant.is_masked
-                ? `Участник № ${managed!.slotIndex + 1}`
+                ? `Участник № ${managedNumber}`
                 : managedParticipant.display_name}
             </p>
 

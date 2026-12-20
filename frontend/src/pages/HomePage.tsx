@@ -1,7 +1,7 @@
+import { useGameData } from "../hooks/useGameData";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { CalendarSearch } from "lucide-react";
-import { apiRequest } from "../api/client";
 import { HomeHero } from "../components/home/HomeHero";
 import { MatchEventCard } from "../components/home/MatchEventCard";
 import { MatchFilters, type HomeMatchScope } from "../components/home/MatchFilters";
@@ -14,7 +14,6 @@ import {
 } from "../components/home/homeUtils";
 import { EmptyState } from "../components/ui/EmptyState";
 import { ModalSheet } from "../components/ui/ModalSheet";
-import { useToast } from "../components/ui/ToastContext";
 import { useAuth } from "../hooks/useAuth";
 import { ALL_CITIES, useCityFilter } from "../hooks/useCityFilter";
 import type { GameSummary } from "../types/domain";
@@ -29,18 +28,8 @@ export function HomePage({ onCreateGame, onGoToCabinet }: HomePageProps) {
   const { user } = useAuth();
   const { selectedCity, setSelectedCity, availableCities, registerCities } =
     useCityFilter();
-  const { toast } = useToast();
-
-  const [publicGames, setPublicGames] = useState<GameSummary[]>([]);
-  const [myGames, setMyGames] = useState<GameSummary[]>([]);
   const [scope, setScope] = useState<HomeMatchScope>("all");
-  const [detailsById, setDetailsById] = useState<Record<string, GameSummary>>(
-    {}
-  );
   const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({});
-  const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState<string | null>(null);
-
   const [dayFilter, setDayFilter] = useState<HomeDateFilter>("all");
   const [onlyAvailable, setOnlyAvailable] = useState(false);
   const [filtersOpen, setFiltersOpen] = useState(false);
@@ -48,15 +37,6 @@ export function HomePage({ onCreateGame, onGoToCabinet }: HomePageProps) {
   const [draftAvailable, setDraftAvailable] = useState(false);
 
   const listSectionRef = useRef<HTMLElement>(null);
-  const detailReqSeqRef = useRef<Record<string, number>>({});
-  const mountedRef = useRef(true);
-
-  useEffect(() => {
-    mountedRef.current = true;
-    return () => {
-      mountedRef.current = false;
-    };
-  }, []);
 
   // Mark document for Home-specific hero spacing rules while on /
   useEffect(() => {
@@ -71,55 +51,21 @@ export function HomePage({ onCreateGame, onGoToCabinet }: HomePageProps) {
     };
   }, []);
 
-  // Reset scope to "all" when logged out
-  useEffect(() => {
-    if (!user) {
-      setScope("all");
-      setMyGames([]);
-    }
-  }, [user]);
+  const publicFeed = useGameData<GameSummary[]>("/games/public");
+  const myFeed = useGameData<GameSummary[]>(user ? "/games/my" : null);
+  const loading = publicFeed.loading || myFeed.loading;
+  const loadError = scope === "my" ? myFeed.error : publicFeed.error;
+  const publicGames = useMemo(() => sortGamesByStartAt(publicFeed.data ?? []), [publicFeed.data]);
+  const myGames = useMemo(() => sortGamesByStartAt(myFeed.data ?? []), [myFeed.data]);
 
-  // Fetch public games (+ user's games when authenticated)
   useEffect(() => {
-    let cancelled = false;
-    setLoading(true);
-    setLoadError(null);
-    setDetailsById({});
+    if (!user) setScope("all");
     setExpandedIds({});
+  }, [user?.id]);
 
-    const publicReq = apiRequest<GameSummary[]>("/games/public");
-    const myReq = user
-      ? apiRequest<GameSummary[]>("/games/my").catch(() => [] as GameSummary[])
-      : Promise.resolve([] as GameSummary[]);
-
-    Promise.all([publicReq, myReq])
-      .then(([publicData, myData]) => {
-        if (cancelled) return;
-        const publicList = sortGamesByStartAt(
-          Array.isArray(publicData) ? publicData : []
-        );
-        const myList = sortGamesByStartAt(Array.isArray(myData) ? myData : []);
-        setPublicGames(publicList);
-        setMyGames(myList);
-        registerCities([...publicList, ...myList].map((g) => g.city));
-      })
-      .catch((err: unknown) => {
-        if (cancelled) return;
-        console.error(err);
-        const msg =
-          err instanceof Error && err.message
-            ? err.message
-            : "Не удалось загрузить расписание матчей";
-        setLoadError(msg);
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [user, registerCities]);
+  useEffect(() => {
+    registerCities([...publicGames, ...myGames].map((g) => g.city));
+  }, [publicGames, myGames, registerCities]);
 
   const games = useMemo(() => {
     if (scope === "my" && user) {
@@ -133,50 +79,6 @@ export function HomePage({ onCreateGame, onGoToCabinet }: HomePageProps) {
     for (const g of myGames) byId.set(g.id, g);
     return sortGamesByStartAt(Array.from(byId.values()));
   }, [scope, user, publicGames, myGames]);
-
-  const handleToggleExpand = async (game: GameSummary) => {
-    const id = game.id;
-    const isCurrentlyExpanded = Boolean(expandedIds[id]);
-
-    setExpandedIds((prev) => ({
-      ...prev,
-      [id]: !isCurrentlyExpanded,
-    }));
-
-    if (isCurrentlyExpanded) return;
-
-    const existing = detailsById[id] ?? game;
-    if (existing.participants !== undefined) {
-      return;
-    }
-
-    const nextSeq = (detailReqSeqRef.current[id] || 0) + 1;
-    detailReqSeqRef.current[id] = nextSeq;
-
-    try {
-      const detail = await apiRequest<GameSummary>(`/games/${id}`);
-      if (!mountedRef.current || detailReqSeqRef.current[id] !== nextSeq) {
-        return;
-      }
-      setDetailsById((prev) => ({
-        ...prev,
-        [id]: detail,
-      }));
-    } catch (err: unknown) {
-      if (!mountedRef.current || detailReqSeqRef.current[id] !== nextSeq) {
-        return;
-      }
-      const msg =
-        err instanceof Error && err.message
-          ? err.message
-          : "Не удалось загрузить состав матча";
-      toast(msg);
-      setExpandedIds((prev) => ({
-        ...prev,
-        [id]: false,
-      }));
-    }
-  };
 
   const cityOptions = useMemo(() => {
     const unique = new Set<string>([ALL_CITIES, ...availableCities]);
@@ -222,11 +124,7 @@ export function HomePage({ onCreateGame, onGoToCabinet }: HomePageProps) {
     });
   }, [games, selectedCity, onlyAvailable, dayFilter]);
 
-  const nearestGame = useMemo(() => {
-    const first = filteredGames[0];
-    if (!first) return null;
-    return detailsById[first.id] ? { ...first, ...detailsById[first.id] } : first;
-  }, [filteredGames, detailsById]);
+  const nearestGame = filteredGames[0] ?? null;
 
   const handleScrollToFeed = useCallback(() => {
     listSectionRef.current?.scrollIntoView({
@@ -358,16 +256,13 @@ export function HomePage({ onCreateGame, onGoToCabinet }: HomePageProps) {
               ) : (
                 <div className="gm-board">
                   {filteredGames.map((g) => {
-                    const mergedGame = detailsById[g.id]
-                      ? { ...g, ...detailsById[g.id] }
-                      : g;
                     return (
                       <MatchEventCard
                         key={g.id}
-                        game={mergedGame}
+                        game={g}
                         currentUserId={user?.id ?? null}
                         expanded={Boolean(expandedIds[g.id])}
-                        onToggleExpand={() => void handleToggleExpand(mergedGame)}
+                        onToggleExpand={() => setExpandedIds((prev) => ({ ...prev, [g.id]: !prev[g.id] }))}
                         onOpen={() => onGoToCabinet(g.id)}
                       />
                     );

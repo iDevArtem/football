@@ -1,10 +1,23 @@
+import { useState } from "react";
 import { WifiOff } from "lucide-react";
-import { useOnlineStatus } from "../hooks/useOnlineStatus";
+import { EmptyState } from "./ui/EmptyState";
+
+export function OfflinePage() {
+  return (
+    <main className="layout offline-start" role="status">
+      <EmptyState
+        icon={WifiOff}
+        title="Нет соединения"
+        description="Как только появится интернет, эта страница откроется автоматически."
+      />
+    </main>
+  );
+}
 
 export function OfflineNotice() {
-  const isOnline = useOnlineStatus();
+  const [dismissed, setDismissed] = useState(false);
 
-  if (isOnline) {
+  if (dismissed) {
     return null;
   }
 
@@ -22,9 +35,9 @@ export function OfflineNotice() {
       <button
         type="button"
         className="offline-notice__btn"
-        onClick={() => window.location.reload()}
+        onClick={() => setDismissed(true)}
       >
-        Обновить
+        Скрыть
       </button>
     </div>
   );

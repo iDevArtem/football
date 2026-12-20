@@ -1,3 +1,4 @@
+import { useGameData } from "../hooks/useGameData";
 // frontend/src/pages/PublicSchedule.tsx
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
@@ -8,12 +9,10 @@ import {
   Send,
   SlidersHorizontal,
 } from "lucide-react";
-import { apiRequest } from "../api/client";
 import { getLocalDayDiff, MatchCard } from "../components/MatchCard";
 import { EmptyState } from "../components/ui/EmptyState";
 import { ModalSheet } from "../components/ui/ModalSheet";
 import { SectionHeading } from "../components/ui/SectionHeading";
-import { useToast } from "../components/ui/ToastContext";
 import { useAppConfig } from "../hooks/useAppConfig";
 import { useAuth } from "../hooks/useAuth";
 import { ALL_CITIES, useCityFilter } from "../hooks/useCityFilter";
@@ -39,16 +38,7 @@ export function PublicSchedule({
   const { user } = useAuth();
   const { selectedCity, setSelectedCity, availableCities, registerCities } =
     useCityFilter();
-  const { toast } = useToast();
-
-  const [games, setGames] = useState<GameSummary[]>([]);
-  const [detailsById, setDetailsById] = useState<Record<string, GameSummary>>(
-    {}
-  );
   const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({});
-  const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState<string | null>(null);
-
   const [dayFilter, setDayFilter] = useState<DateFilter>("all");
   const [onlyAvailable, setOnlyAvailable] = useState(false);
   const [filtersOpen, setFiltersOpen] = useState(false);
@@ -57,83 +47,15 @@ export function PublicSchedule({
   const [draftAvailable, setDraftAvailable] = useState(false);
 
   const listSectionRef = useRef<HTMLElement>(null);
-  const detailReqSeqRef = useRef<Record<string, number>>({});
-  const mountedRef = useRef(true);
+
+  const { data, loading, error: loadError } = useGameData<GameSummary[]>("/games/public");
+  const games = data ?? [];
 
   useEffect(() => {
-    mountedRef.current = true;
-    return () => {
-      mountedRef.current = false;
-    };
-  }, []);
+    if (data) registerCities(data.map((g) => g.city));
+  }, [data, registerCities]);
 
-  useEffect(() => {
-    let cancelled = false;
-    setLoading(true);
-    setLoadError(null);
-    setDetailsById({});
-    setExpandedIds({});
-
-    apiRequest<GameSummary[]>("/games/public")
-      .then((data) => {
-        if (cancelled) return;
-        const list = Array.isArray(data) ? data : [];
-        setGames(list);
-        registerCities(list.map((g) => g.city));
-      })
-      .catch((e: any) => {
-        if (cancelled) return;
-        console.error(e);
-        setLoadError(e?.message || "Не удалось загрузить расписание матчей");
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [user?.id, registerCities]);
-
-  const handleToggleExpand = async (game: GameSummary) => {
-    const id = game.id;
-    const isCurrentlyExpanded = Boolean(expandedIds[id]);
-
-    setExpandedIds((prev) => ({
-      ...prev,
-      [id]: !isCurrentlyExpanded,
-    }));
-
-    if (isCurrentlyExpanded) return;
-
-    const existing = detailsById[id] ?? game;
-    if (existing.participants !== undefined) {
-      return;
-    }
-
-    const nextSeq = (detailReqSeqRef.current[id] || 0) + 1;
-    detailReqSeqRef.current[id] = nextSeq;
-
-    try {
-      const detail = await apiRequest<GameSummary>(`/games/${id}`);
-      if (!mountedRef.current || detailReqSeqRef.current[id] !== nextSeq) {
-        return;
-      }
-      setDetailsById((prev) => ({
-        ...prev,
-        [id]: detail,
-      }));
-    } catch (e: any) {
-      if (!mountedRef.current || detailReqSeqRef.current[id] !== nextSeq) {
-        return;
-      }
-      toast(e?.message || "Не удалось загрузить состав матча");
-      setExpandedIds((prev) => ({
-        ...prev,
-        [id]: false,
-      }));
-    }
-  };
+  useEffect(() => setExpandedIds({}), [user?.id]);
 
   const cityOptions = useMemo(() => {
     const unique = new Set<string>([ALL_CITIES, ...availableCities]);
@@ -349,16 +271,13 @@ export function PublicSchedule({
         ) : (
           <div className="grid3 fixtures">
             {filteredGames.map((g) => {
-              const mergedGame = detailsById[g.id]
-                ? { ...g, ...detailsById[g.id] }
-                : g;
               return (
                 <MatchCard
                   key={g.id}
-                  game={mergedGame}
+                  game={g}
                   currentUserId={user?.id ?? null}
                   expanded={Boolean(expandedIds[g.id])}
-                  onToggleExpand={() => void handleToggleExpand(mergedGame)}
+                  onToggleExpand={() => setExpandedIds((prev) => ({ ...prev, [g.id]: !prev[g.id] }))}
                   onOpen={() => onGoToCabinet(g.id)}
                   isPublicView
                 />

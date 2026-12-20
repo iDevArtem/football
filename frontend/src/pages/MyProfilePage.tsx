@@ -34,7 +34,6 @@ import {
   Badge,
   FOOT_LABELS,
   POSITION_LABELS,
-  PositionBadge,
   RoleBadge,
 } from "../components/ui/Badges";
 import { ClubCrest } from "../components/ui/ClubCrest";
@@ -50,13 +49,13 @@ import type {
   GameSummary,
   User,
 } from "../types/domain";
-import { formatAuthError } from "../utils/authErrors";
+import { cardNumberError } from "../utils/payment";
+import { formatAuthError, passwordHint, usernameHint, validUsername } from "../utils/authErrors";
 import { copyToClipboard } from "../utils/clipboard";
 
 type ProfileTab = "player" | "coach" | "account" | "personal" | "rating";
 type UnlinkProvider = "telegram" | "google" | "email" | null;
 
-const USERNAME_RE = /^[a-z0-9][a-z0-9_.-]{1,30}[a-z0-9]$/i;
 
 const PROFILE_TABS: ReadonlyArray<{ key: ProfileTab; label: string }> = [
   { key: "player", label: "Игрок" },
@@ -77,7 +76,7 @@ function isProfileTab(value: string | null): value is ProfileTab {
 }
 
 function formatCardInput(raw: string): string {
-  const digits = raw.replace(/\D/g, "").slice(0, 19);
+  const digits = raw.replace(/\D/g, "");
   return (digits.match(/.{1,4}/g) || []).join(" ");
 }
 
@@ -90,6 +89,7 @@ export function MyProfilePage() {
   const {
     bot_username,
     google_client_id,
+    limits,
     providers: appProviders,
     loaded: configLoaded,
   } = useAppConfig();
@@ -257,13 +257,13 @@ export function MyProfilePage() {
   }, [registerCities]);
 
   useEffect(() => {
-    if (activeTab !== "account" || availableCities.length > 0) {
+    if (!configLoaded || activeTab !== "account" || availableCities.length > 0) {
       return;
     }
     let cancelled = false;
     Promise.allSettled([
       apiRequest<GameSummary[]>("/games/public"),
-      apiRequest<ClubSummary[]>("/clubs?limit=100"),
+      apiRequest<ClubSummary[]>(limits ? `/clubs?limit=${limits.max_clubs_per_page}` : "/clubs"),
     ]).then(([gamesRes, clubsRes]) => {
       if (cancelled) return;
       const cities: (string | null | undefined)[] = [];
@@ -285,7 +285,7 @@ export function MyProfilePage() {
     return () => {
       cancelled = true;
     };
-  }, [activeTab, availableCities.length, registerCities]);
+  }, [activeTab, availableCities.length, registerCities, limits, configLoaded]);
 
   const cityOptions = useMemo(() => {
     const unique = new Set<string>([ALL_CITIES, ...availableCities]);
@@ -519,7 +519,7 @@ export function MyProfilePage() {
     const trimmed = coachExperienceYears.trim();
     if (!trimmed) return null;
     const n = Number(trimmed);
-    if (!Number.isInteger(n) || n < 0 || n > 80) return null;
+    if (!Number.isInteger(n) || n < 0 || n > limits?.max_experience_years) return null;
     return n;
   })();
 
@@ -535,8 +535,8 @@ export function MyProfilePage() {
 
     const yearsRaw = coachExperienceYears.trim();
     const parsedExp = Number(yearsRaw);
-    if (!yearsRaw || !Number.isInteger(parsedExp) || parsedExp < 0 || parsedExp > 80) {
-      setCoachError("Стаж должен быть целым числом от 0 до 80 лет");
+    if (!yearsRaw || !Number.isInteger(parsedExp) || parsedExp < 0 || parsedExp > limits?.max_experience_years) {
+      setCoachError(limits ? `Стаж должен быть целым числом от 0 до ${limits.max_experience_years} лет` : "Проверьте стаж");
       return;
     }
 
@@ -642,19 +642,12 @@ export function MyProfilePage() {
     e.preventDefault();
     setLoginModalError(null);
     const cleanUsername = linkUsernameValue.trim();
-    if (
-      !cleanUsername ||
-      cleanUsername.includes("@") ||
-      cleanUsername.includes("..") ||
-      !USERNAME_RE.test(cleanUsername)
-    ) {
-      setLoginModalError(
-        "Логин: от 3 до 32 символов, латиница, цифры, _ . - (начинается и заканчивается буквой или цифрой)"
-      );
+    if (!validUsername(cleanUsername, limits)) {
+      setLoginModalError(usernameHint(limits));
       return;
     }
-    if (!user.providers.password && linkLoginPasswordValue.length < 8) {
-      setLoginModalError("Пароль должен содержать минимум 8 символов");
+    if (!user.providers.password && limits && Array.from(linkLoginPasswordValue).length < limits.min_password_length) {
+      setLoginModalError(passwordHint(limits));
       return;
     }
 
@@ -727,8 +720,8 @@ export function MyProfilePage() {
       setChangePasswordError("Введите текущий пароль");
       return;
     }
-    if (newPasswordValue.length < 8) {
-      setChangePasswordError("Новый пароль должен содержать минимум 8 символов");
+    if (limits && Array.from(newPasswordValue).length < limits.min_password_length) {
+      setChangePasswordError(passwordHint(limits));
       return;
     }
     if (newPasswordValue !== confirmNewPasswordValue) {
@@ -861,8 +854,13 @@ export function MyProfilePage() {
     const cleanCard = paymentCard.replace(/[\s-]/g, "");
     const trimmedRecipient = paymentRecipient.trim();
 
-    if (cleanCard && !/^\d{13,19}$/.test(cleanCard)) {
-      setPaymentError("Введите от 13 до 19 цифр номера карты");
+    if (!limits) {
+      setPaymentError("Не удалось загрузить ограничения для реквизитов");
+      return;
+    }
+    const cardError = cardNumberError(cleanCard, limits);
+    if (cardError) {
+      setPaymentError(cardError);
       return;
     }
     if (Boolean(cleanCard) !== Boolean(trimmedRecipient)) {
@@ -1310,7 +1308,7 @@ export function MyProfilePage() {
                 name="specialty"
                 value={coachSpecialization}
                 onChange={(e) => setCoachSpecialization(e.target.value)}
-                maxLength={120}
+                maxLength={limits?.max_specialization_length}
                 required
                 placeholder="Футзал, тактика"
                 disabled={savingCoach}
@@ -1324,7 +1322,7 @@ export function MyProfilePage() {
                 value={coachExperienceYears}
                 onChange={(e) => setCoachExperienceYears(e.target.value)}
                 min={0}
-                max={80}
+                max={limits?.max_experience_years}
                 step={1}
                 required
                 placeholder="5"
@@ -1338,7 +1336,7 @@ export function MyProfilePage() {
                 rows={3}
                 value={coachBio}
                 onChange={(e) => setCoachBio(e.target.value)}
-                maxLength={1000}
+                maxLength={limits?.max_bio_length}
                 placeholder="С кем вы работаете и как проходят занятия?"
                 disabled={savingCoach}
               />
@@ -1779,7 +1777,7 @@ export function MyProfilePage() {
                 name="card"
                 inputMode="numeric"
                 autoComplete="off"
-                maxLength={23}
+                maxLength={limits?.max_card_length}
                 placeholder="0000 0000 0000 0000"
                 value={paymentCard}
                 onChange={(e) => setPaymentCard(formatCardInput(e.target.value))}
@@ -1791,7 +1789,7 @@ export function MyProfilePage() {
               <input
                 type="text"
                 name="receiver"
-                maxLength={120}
+                maxLength={limits?.max_recipient_length}
                 autoComplete="off"
                 placeholder="Имя и фамилия"
                 value={paymentRecipient}
@@ -1831,7 +1829,7 @@ export function MyProfilePage() {
               <input
                 type="text"
                 name="location_title"
-                maxLength={120}
+                maxLength={limits?.max_location_title_length}
                 placeholder="Арена Спорт"
                 value={locTitle}
                 onChange={(e) => setLocTitle(e.target.value)}
@@ -1843,7 +1841,7 @@ export function MyProfilePage() {
               <input
                 type="text"
                 name="location_address"
-                maxLength={240}
+                maxLength={limits?.max_address_length}
                 placeholder="ул. Спортивная, 1"
                 value={locAddress}
                 onChange={(e) => setLocAddress(e.target.value)}
@@ -2130,14 +2128,14 @@ export function MyProfilePage() {
               value={linkUsernameValue}
               onChange={(e) => setLinkUsernameValue(e.target.value)}
               placeholder="alex_99"
-              minLength={3}
-              maxLength={32}
+              minLength={limits?.min_username_length}
+              maxLength={limits?.max_username_length}
               autoCapitalize="none"
               spellCheck={false}
               required
               disabled={loginLinkBusy}
             />
-            <small>3–32 символа: латиница, цифры, _ . -</small>
+            <small>{usernameHint(limits)}</small>
           </label>
           {!user.providers.password ? (
             <label className="field">
@@ -2146,8 +2144,8 @@ export function MyProfilePage() {
                 type="password"
                 value={linkLoginPasswordValue}
                 onChange={(e) => setLinkLoginPasswordValue(e.target.value)}
-                placeholder="Минимум 8 символов"
-                minLength={8}
+                placeholder={passwordHint(limits)}
+                minLength={limits?.min_password_length}
                 required
                 disabled={loginLinkBusy}
               />
@@ -2252,8 +2250,8 @@ export function MyProfilePage() {
               autoComplete="new-password"
               value={newPasswordValue}
               onChange={(e) => setNewPasswordValue(e.target.value)}
-              placeholder="Минимум 8 символов"
-              minLength={8}
+              placeholder={passwordHint(limits)}
+              minLength={limits?.min_password_length}
               required
               disabled={changePasswordBusy}
             />
@@ -2266,7 +2264,7 @@ export function MyProfilePage() {
               value={confirmNewPasswordValue}
               onChange={(e) => setConfirmNewPasswordValue(e.target.value)}
               placeholder="Повторите пароль"
-              minLength={8}
+              minLength={limits?.min_password_length}
               required
               disabled={changePasswordBusy}
             />

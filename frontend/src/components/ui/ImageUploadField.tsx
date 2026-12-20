@@ -1,3 +1,4 @@
+import { useAppConfig } from "../../hooks/useAppConfig";
 import { useContext, useState, type ChangeEvent, type ReactNode } from "react";
 import { resolveMediaUrl, uploadMedia } from "../../api/client";
 import { ToastContext } from "./ToastContext";
@@ -8,7 +9,6 @@ export const ALLOWED_MIME_TYPES = new Set([
   "image/webp",
 ]);
 const MAX_DIMENSION = 512;
-const MAX_BYTES = 512 * 1024;
 const EXPORT_QUALITY = 0.85;
 
 export interface ImageUploadFieldProps {
@@ -45,7 +45,7 @@ function canvasToBlob(
   });
 }
 
-export async function resizeAndCompressImage(file: File): Promise<Blob> {
+export async function resizeAndCompressImage(file: File, maxBytes?: number): Promise<Blob> {
   const img = await loadImageFromFile(file);
   const srcWidth = img.naturalWidth || img.width;
   const srcHeight = img.naturalHeight || img.height;
@@ -75,8 +75,8 @@ export async function resizeAndCompressImage(file: File): Promise<Blob> {
   if (!blob || !ALLOWED_MIME_TYPES.has(blob.type)) {
     throw new Error("Не удалось сжать изображение");
   }
-  if (blob.size > MAX_BYTES) {
-    throw new Error("Изображение превышает лимит 512 КБ даже после сжатия");
+  if (maxBytes != null && blob.size > maxBytes) {
+    throw new Error(`Изображение превышает лимит ${maxBytes / 1024} КБ даже после сжатия`);
   }
 
   return blob;
@@ -89,6 +89,7 @@ export function ImageUploadField({
   previewNode,
   onUploaded,
 }: ImageUploadFieldProps) {
+  const { limits } = useAppConfig();
   const toastCtx = useContext(ToastContext);
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -115,7 +116,7 @@ export function ImageUploadField({
 
     setUploading(true);
     try {
-      const blob = await resizeAndCompressImage(file);
+      const blob = await resizeAndCompressImage(file, limits?.max_media_bytes);
       const res = await uploadMedia(blob, scope);
       onUploaded(res.url);
     } catch (err) {

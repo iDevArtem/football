@@ -4,6 +4,10 @@ interface NavigatorWithStandalone extends Navigator {
   standalone?: boolean;
 }
 
+export function hasTelegramLaunchParams(url: Pick<Location, "search" | "hash">): boolean {
+  return /[?#&]tgWebApp(?:Data|Version|Platform|StartParam)=/.test(url.search + url.hash);
+}
+
 export function isStandalonePwa(win?: Window): boolean {
   const target = win ?? (typeof window !== "undefined" ? window : undefined);
   if (!target) return false;
@@ -88,16 +92,10 @@ export interface OpenTelegramLinkOptions {
   isTma?: boolean;
 }
 
-function getTelegramWebApp(): {
-  initData?: string;
-  openTelegramLink?: (url: string) => void;
-} | null {
+export function getTelegramWebApp(): WebApp | null {
   if (typeof window === "undefined") return null;
-  const tg = (window as unknown as { Telegram?: { WebApp?: { initData?: string; openTelegramLink?: (url: string) => void } } }).Telegram?.WebApp;
-  if (tg && tg.initData && tg.initData.length > 0) {
-    return tg;
-  }
-  return null;
+  const tg = window.Telegram?.WebApp;
+  return tg?.initData ? tg : null;
 }
 
 export function openTelegramLink(

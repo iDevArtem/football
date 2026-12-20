@@ -3,6 +3,9 @@ from zoneinfo import ZoneInfo
 
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup, SwitchInlineQueryChosenChat
 
+from app.config.limits import limits
+from app.config.settings import get_settings
+
 
 def _share_inline_button(game_id: str) -> InlineKeyboardButton:
     """Build inline share button prompting user to choose a target chat."""
@@ -47,6 +50,8 @@ def game_keyboard(
     friends_allowed: bool,
     status: str = "registration_open",
     location: dict | None = None,
+    *,
+    participants: list[dict] | None = None,
 ) -> InlineKeyboardMarkup | None:
     if status in {"cancelled", "closed"}:
         return None
@@ -66,11 +71,16 @@ def game_keyboard(
             InlineKeyboardButton(text="✅ Буду", callback_data=f"game:{game_id}:join"),
             InlineKeyboardButton(text="❌ Не буду", callback_data=f"game:{game_id}:decline"),
         ])
-        if friends_allowed:
-            rows.append([
-                InlineKeyboardButton(text="➕ Добавить друга", callback_data=f"game:{game_id}:add_friend"),
-                InlineKeyboardButton(text="➖ Отменить друга", callback_data=f"game:{game_id}:cancel_friend"),
-            ])
+        allow_add = friends_allowed and get_settings().max_friends_per_game > 0
+        if allow_add or any(
+            p.get("type") == "friend" and p.get("status") in {"confirmed", "reserve"}
+            for p in participants or []
+        ):
+            friends_row = []
+            if allow_add:
+                friends_row.append(InlineKeyboardButton(text="➕ Добавить друга", callback_data=f"game:{game_id}:add_friend"))
+            friends_row.append(InlineKeyboardButton(text="➖ Отменить друга", callback_data=f"game:{game_id}:cancel_friend"))
+            rows.append(friends_row)
 
     rows.append([InlineKeyboardButton(text="⚙️ Управление", callback_data=f"admin:{game_id}:settings")])
     return InlineKeyboardMarkup(inline_keyboard=rows)
@@ -124,10 +134,6 @@ def admin_game_keyboard(
             InlineKeyboardButton(text="💰 Цена", callback_data=f"admin:{game_id}:edit_price"),
         ],
         [
-            InlineKeyboardButton(text="👥 Команды", callback_data=f"admin:{game_id}:edit_teams"),
-            InlineKeyboardButton(text="🏃 Игроки", callback_data=f"admin:{game_id}:edit_players"),
-        ],
-        [
             InlineKeyboardButton(text="⏱️ Длительность", callback_data=f"admin:{game_id}:edit_duration"),
             InlineKeyboardButton(text="👥 Таймер друзей", callback_data=f"admin:{game_id}:edit_friends_hours"),
         ],
@@ -140,7 +146,12 @@ def admin_game_keyboard(
     ]
 
     if status != "game_started":
-        rows.append([InlineKeyboardButton(text=friends_text, callback_data=f"admin:{game_id}:{friends_action}")])
+        rows.insert(1, [
+            InlineKeyboardButton(text="👥 Команды", callback_data=f"admin:{game_id}:edit_teams"),
+            InlineKeyboardButton(text="🏃 Игроки", callback_data=f"admin:{game_id}:edit_players"),
+        ])
+        if status != "registration_closed" or friends_allowed:
+            rows.append([InlineKeyboardButton(text=friends_text, callback_data=f"admin:{game_id}:{friends_action}")])
         rows.append([InlineKeyboardButton(text=close_text, callback_data=f"admin:{game_id}:{close_action}")])
         rows.append([InlineKeyboardButton(text="▶️ Начать игру", callback_data=f"admin:{game_id}:start_game")])
 
@@ -182,15 +193,18 @@ def broadcast_groups_keyboard(game_id: str, chats: list[dict], linked_chat_ids: 
     rows = [[_share_inline_button(game_id)]]
 
     if chats:
-        has_linked = any(c["chat_id"] in linked_chat_ids for c in chats)
-        pub_row = [
-            InlineKeyboardButton(text="📢 Опубликовать во всех", callback_data=f"admin:{game_id}:pub_all")
-        ]
-        if has_linked:
+        linked_count = sum(c["chat_id"] in linked_chat_ids for c in chats)
+        pub_row = []
+        if len(chats) - linked_count <= limits.max_publish_chats:
+            pub_row.append(
+                InlineKeyboardButton(text="📢 Опубликовать во всех", callback_data=f"admin:{game_id}:pub_all")
+            )
+        if 0 < linked_count <= limits.max_publish_chats:
             pub_row.append(
                 InlineKeyboardButton(text="🔄 Переотправить во всех", callback_data=f"admin:{game_id}:repub_all")
             )
-        rows.append(pub_row)
+        if pub_row:
+            rows.append(pub_row)
 
         for chat in chats:
             cid = chat["chat_id"]

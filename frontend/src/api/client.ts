@@ -11,15 +11,31 @@ export function registerAuthExpiredHandler(handler: (() => void) | null) {
   onAuthExpiredHandler = handler;
 }
 
+// Telegram WebViews can share storage between accounts. Authenticate each launch.
+let miniAppSession: { token: string | null } | null = null;
+
+export function startMiniAppSession() {
+  miniAppSession = { token: null };
+}
+
 export function getToken(): string | null {
+  if (miniAppSession) return miniAppSession.token;
   return localStorage.getItem("football_jwt");
 }
 
 export function setToken(token: string) {
+  if (miniAppSession) {
+    miniAppSession.token = token;
+    return;
+  }
   localStorage.setItem("football_jwt", token);
 }
 
 export function clearToken() {
+  if (miniAppSession) {
+    miniAppSession.token = null;
+    return;
+  }
   localStorage.removeItem("football_jwt");
 }
 
@@ -66,9 +82,9 @@ const AUTH_LOGIN_ENDPOINTS = new Set([
 
 async function handleApiResponse<T>(
   res: Response,
-  { isLoginEndpoint = false, hasToken = false }: { isLoginEndpoint?: boolean; hasToken?: boolean } = {}
+  requestToken: string | null
 ): Promise<T> {
-  if (res.status === 401 && !isLoginEndpoint && hasToken) {
+  if (res.status === 401 && requestToken && requestToken === getToken()) {
     clearToken();
     if (onAuthExpiredHandler) {
       onAuthExpiredHandler();
@@ -95,27 +111,23 @@ export async function apiRequest<T = any>(
   endpoint: string,
   options: RequestInit = {}
 ): Promise<T> {
-  const token = getToken();
   const normalizedEndpoint = endpoint.startsWith("/") ? endpoint : `/${endpoint}`;
   const pathOnly = normalizedEndpoint.split("?")[0];
-  const isLoginEndpoint = AUTH_LOGIN_ENDPOINTS.has(pathOnly);
+  const token = AUTH_LOGIN_ENDPOINTS.has(pathOnly) ? null : getToken();
 
   const headers: Record<string, string> = {
     "Content-Type": "application/json",
     ...(options.headers as Record<string, string>),
   };
 
-  if (token && !isLoginEndpoint) {
+  if (token) {
     headers["Authorization"] = `Bearer ${token}`;
   }
 
   const url = `${API_BASE}${normalizedEndpoint}`;
   const res = await fetch(url, { ...options, headers });
 
-  return handleApiResponse<T>(res, {
-    isLoginEndpoint,
-    hasToken: Boolean(token),
-  });
+  return handleApiResponse<T>(res, token);
 }
 
 export function resolveMediaUrl(url?: string | null): string | null {
@@ -145,7 +157,5 @@ export async function uploadMedia(
     body: blob,
   });
 
-  return handleApiResponse<MediaUploadResponse>(res, {
-    hasToken: Boolean(token),
-  });
+  return handleApiResponse<MediaUploadResponse>(res, token);
 }

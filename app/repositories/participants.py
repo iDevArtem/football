@@ -9,7 +9,7 @@ _ROSTER_LOCKS: OrderedDict[str, asyncio.Lock] = OrderedDict()
 _MAX_ROSTER_LOCKS = 512
 
 
-def _get_roster_lock(game_id: str) -> asyncio.Lock:
+def roster_lock(game_id: str) -> asyncio.Lock:
     lock = _ROSTER_LOCKS.get(game_id)
     if lock is not None:
         _ROSTER_LOCKS.move_to_end(game_id)
@@ -184,7 +184,7 @@ class ParticipantRepository:
         await self.db.games.update_one({"_id": oid}, {"$set": {"first_position": new_pos}})
         return new_pos
 
-    async def join_player(self, game: dict, user: dict) -> dict:
+    async def join_player(self, game: dict, user: dict, *, keep_active: bool = False) -> dict:
         if not isinstance(user, dict):
             raise ValueError("user must be a canonical user dict")
         user_oid = _extract_user_id(user)
@@ -195,7 +195,7 @@ class ParticipantRepository:
             raise ValueError("Invalid game._id")
         game_id = str(game_oid)
 
-        async with _get_roster_lock(game_id):
+        async with roster_lock(game_id):
             current = await self.count_confirmed(game_id)
             status = "confirmed" if current < game["max_players"] else "reserve"
             now = datetime.now(timezone.utc)
@@ -204,6 +204,9 @@ class ParticipantRepository:
             existing = await self.db.participants.find_one(query)
 
             if existing:
+                active = existing.get("status") in ("confirmed", "reserve")
+                if keep_active and active:
+                    return existing
                 update_doc = {
                     "status": status,
                     "manual_reserve": False,
@@ -211,7 +214,7 @@ class ParticipantRepository:
                     "added_by_user_id": None,
                     "updated_at": now,
                 }
-                if existing.get("status") not in ("confirmed", "reserve"):
+                if not active:
                     update_doc["position"] = await self.next_position(game_id)
                 await self.db.participants.update_one(query, {"$set": update_doc})
             else:
@@ -230,8 +233,9 @@ class ParticipantRepository:
                 try:
                     await self.db.participants.insert_one(doc)
                 except DuplicateKeyError:
+                    conflict_filter = {**query, "status": {"$nin": ["confirmed", "reserve"]}} if keep_active else query
                     await self.db.participants.update_one(
-                        query,
+                        conflict_filter,
                         {"$set": {
                             "status": status,
                             "manual_reserve": False,
@@ -254,7 +258,7 @@ class ParticipantRepository:
             return None
         game_id = str(game_oid)
 
-        async with _get_roster_lock(game_id):
+        async with roster_lock(game_id):
             now = datetime.now(timezone.utc)
             query = {
                 "game_id": game_oid,
@@ -292,7 +296,7 @@ class ParticipantRepository:
             raise ValueError("Invalid game or added_by_user")
         game_id = str(game_oid)
 
-        async with _get_roster_lock(game_id):
+        async with roster_lock(game_id):
             if max_friends is not None:
                 count = await self.count_friends_by_user(game_id, added_by_oid)
                 if count >= max_friends:
@@ -330,7 +334,7 @@ class ParticipantRepository:
             raise ValueError("Invalid game or added_by_user_id")
         game_id = str(game_oid)
 
-        async with _get_roster_lock(game_id):
+        async with roster_lock(game_id):
             now = datetime.now(timezone.utc)
             is_manual_reserve = status == "reserve"
             position = await self.next_position(game_id)
@@ -369,7 +373,7 @@ class ParticipantRepository:
             return False
         game_id = str(game_oid)
 
-        async with _get_roster_lock(game_id):
+        async with roster_lock(game_id):
             flt: dict = {
                 "_id": part_oid,
                 "game_id": game_oid,
@@ -427,7 +431,7 @@ class ParticipantRepository:
             return False
         game_id = str(game_oid)
 
-        async with _get_roster_lock(game_id):
+        async with roster_lock(game_id):
             result = await self.db.participants.update_one(
                 {
                     "_id": part_oid,
@@ -452,7 +456,7 @@ class ParticipantRepository:
         if game_oid is None:
             return
         gid = str(game_oid)
-        async with _get_roster_lock(gid):
+        async with roster_lock(gid):
             await self._normalize_roster_unlocked(gid, max_players)
 
     async def _normalize_roster_unlocked(self, game_id: str, max_players: int) -> None:
@@ -495,17 +499,24 @@ class ParticipantRepository:
                 for op in operations:
                     await self.db.participants.update_one(op._filter, op._doc)
 
-    async def move_to_confirmed(self, game_id: str | ObjectId, participant_id: str | ObjectId) -> None:
+        if confirmed_slots_used < max_players:
+            full = {"_id": ObjectId(game_id), "status": "full"}
+            game = await self.db.games.find_one(full)
+            if game and game.get("status") == "full":
+                status = "friends_allowed" if game.get("friends_allowed") else "registration_open"
+                await self.db.games.update_one(full, {"$set": {"status": status, "updated_at": now}})
+
+    async def move_to_confirmed(self, game_id: str | ObjectId, participant_id: str | ObjectId) -> bool:
         """Перемещает игрока в основу, присваивая приоритетную позицию и нормализуя состав."""
         game_oid = _to_object_id(game_id)
         part_oid = _to_object_id(participant_id)
         if game_oid is None or part_oid is None:
-            return
+            return False
         gid = str(game_oid)
-        async with _get_roster_lock(gid):
+        async with roster_lock(gid):
             new_pos = await self._next_priority_position(gid)
-            await self.db.participants.update_one(
-                {"_id": part_oid, "game_id": game_oid},
+            result = await self.db.participants.update_one(
+                {"_id": part_oid, "game_id": game_oid, "status": {"$in": ["confirmed", "reserve"]}},
                 {"$set": {
                     "position": new_pos,
                     "status": "confirmed",
@@ -513,21 +524,24 @@ class ParticipantRepository:
                     "updated_at": datetime.now(timezone.utc),
                 }},
             )
+            if not result.matched_count:
+                return False
             game = await self.db.games.find_one({"_id": game_oid})
             if game:
                 await self._normalize_roster_unlocked(gid, game.get("max_players", 15))
+            return True
 
-    async def move_to_reserve(self, game_id: str | ObjectId, participant_id: str | ObjectId) -> None:
+    async def move_to_reserve(self, game_id: str | ObjectId, participant_id: str | ObjectId) -> bool:
         """Перемещает игрока в резерв, сохраняя ручной резерв даже при неполном составе."""
         game_oid = _to_object_id(game_id)
         part_oid = _to_object_id(participant_id)
         if game_oid is None or part_oid is None:
-            return
+            return False
         gid = str(game_oid)
-        async with _get_roster_lock(gid):
+        async with roster_lock(gid):
             new_pos = await self.next_position(gid)
-            await self.db.participants.update_one(
-                {"_id": part_oid, "game_id": game_oid},
+            result = await self.db.participants.update_one(
+                {"_id": part_oid, "game_id": game_oid, "status": {"$in": ["confirmed", "reserve"]}},
                 {"$set": {
                     "position": new_pos,
                     "status": "reserve",
@@ -535,16 +549,19 @@ class ParticipantRepository:
                     "updated_at": datetime.now(timezone.utc),
                 }},
             )
+            if not result.matched_count:
+                return False
             game = await self.db.games.find_one({"_id": game_oid})
             if game:
                 await self._normalize_roster_unlocked(gid, game.get("max_players", 15))
+            return True
 
     async def promote_from_reserve(self, game_id: str | ObjectId) -> dict | None:
         game_oid = _to_object_id(game_id)
         if game_oid is None:
             return None
         gid = str(game_oid)
-        async with _get_roster_lock(gid):
+        async with roster_lock(gid):
             game = await self.db.games.find_one({"_id": game_oid})
             if not game:
                 return None

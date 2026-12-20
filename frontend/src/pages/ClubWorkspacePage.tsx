@@ -1,3 +1,4 @@
+import { useGameData } from "../hooks/useGameData";
 // frontend/src/pages/ClubWorkspacePage.tsx
 import {
   useCallback,
@@ -50,6 +51,7 @@ import { ImageUploadField } from "../components/ui/ImageUploadField";
 import { ModalSheet } from "../components/ui/ModalSheet";
 import { PlayerAvatar } from "../components/ui/PlayerAvatar";
 import { useToast } from "../components/ui/ToastContext";
+import { useAppConfig } from "../hooks/useAppConfig";
 import { useAuth } from "../hooks/useAuth";
 import { useTelegram } from "../hooks/useTelegram";
 import type {
@@ -114,6 +116,7 @@ function ClubMetaRow({ club }: { club: ClubDetail }) {
 
 export function ClubWorkspacePage() {
   const { clubId } = useParams<{ clubId: string }>();
+  const { limits } = useAppConfig();
   const { user } = useAuth();
   const { hapticNotification } = useTelegram();
   const { toast } = useToast();
@@ -131,15 +134,9 @@ export function ClubWorkspacePage() {
   const [manageSection, setManageSection] = useState<ManageSection>("requests");
 
   // Games tab state
-  const [games, setGames] = useState<GameSummary[]>([]);
-  const [gameDetailsById, setGameDetailsById] = useState<
-    Record<string, GameSummary>
-  >({});
   const [expandedGameIds, setExpandedGameIds] = useState<
     Record<string, boolean>
   >({});
-  const [loadingGames, setLoadingGames] = useState(false);
-  const [gamesError, setGamesError] = useState<string | null>(null);
 
   // Members tab state
   const [members, setMembers] = useState<ClubMember[]>([]);
@@ -213,11 +210,9 @@ export function ClubWorkspacePage() {
 
   const mountedRef = useRef(true);
   const clubSeqRef = useRef(0);
-  const gamesSeqRef = useRef(0);
   const membersSeqRef = useRef(0);
   const manageSeqRef = useRef(0);
   const requestsBadgeSeqRef = useRef(0);
-  const gameDetailSeqRef = useRef<Record<string, number>>({});
 
   useEffect(() => {
     mountedRef.current = true;
@@ -262,11 +257,9 @@ export function ClubWorkspacePage() {
   // Reset per-club state when navigating between clubs
   useEffect(() => {
     clubSeqRef.current += 1;
-    gamesSeqRef.current += 1;
     membersSeqRef.current += 1;
     manageSeqRef.current += 1;
     requestsBadgeSeqRef.current += 1;
-    gameDetailSeqRef.current = {};
 
     setClub(null);
     setClubError(null);
@@ -275,10 +268,6 @@ export function ClubWorkspacePage() {
     setActiveTab("games");
     setManageSection("requests");
     setMemberSearch("");
-    setGames([]);
-    setGamesError(null);
-    setLoadingGames(false);
-    setGameDetailsById({});
     setExpandedGameIds({});
     setMembers([]);
     setBannedMembers([]);
@@ -339,30 +328,11 @@ export function ClubWorkspacePage() {
     [clubId, populateSettingsForm]
   );
 
-  const loadGames = useCallback(async () => {
-    if (!resolvedClubId) return;
-    const seq = ++gamesSeqRef.current;
-    setLoadingGames(true);
-    setGamesError(null);
-    try {
-      const data = await apiRequest<GameSummary[]>(
-        `/games/my?club_id=${encodeURIComponent(resolvedClubId)}`
-      );
-      if (!mountedRef.current || gamesSeqRef.current !== seq) return;
-      setGames(Array.isArray(data) ? data : []);
-    } catch (err: unknown) {
-      if (!mountedRef.current || gamesSeqRef.current !== seq) return;
-      setGamesError(
-        err instanceof Error && err.message
-          ? err.message
-          : "Не удалось загрузить игры клуба"
-      );
-    } finally {
-      if (mountedRef.current && gamesSeqRef.current === seq) {
-        setLoadingGames(false);
-      }
-    }
-  }, [resolvedClubId]);
+  const { data: games = [], loading: loadingGames, error: gamesError } = useGameData<GameSummary[]>(
+    resolvedClubId && activeTab === "games" && (clubStatus === "active" || isSuperAdmin)
+      ? `/games/my?club_id=${encodeURIComponent(resolvedClubId)}`
+      : null,
+  );
 
   const loadMembers = useCallback(async () => {
     if (!resolvedClubId) return;
@@ -441,9 +411,7 @@ export function ClubWorkspacePage() {
     const isActiveOrAdmin = clubStatus === "active" || isSuperAdmin;
     if (!isActiveOrAdmin) return;
 
-    if (activeTab === "games") {
-      void loadGames();
-    } else if (activeTab === "members") {
+    if (activeTab === "members") {
       void loadMembers();
     } else if (activeTab === "manage" && canManageClub) {
       void loadManageData();
@@ -454,7 +422,6 @@ export function ClubWorkspacePage() {
     isSuperAdmin,
     activeTab,
     canManageClub,
-    loadGames,
     loadMembers,
     loadManageData,
   ]);
@@ -482,26 +449,6 @@ export function ClubWorkspacePage() {
       setManageSection("requests");
     }
   }, [manageSection, canEditSettings]);
-
-  const handleToggleGameExpand = async (game: GameSummary) => {
-    const id = game.id;
-    const isExpanded = Boolean(expandedGameIds[id]);
-    setExpandedGameIds((prev) => ({ ...prev, [id]: !isExpanded }));
-    if (isExpanded) return;
-
-    const current = gameDetailsById[id] ?? game;
-    if (current.participants !== undefined) return;
-
-    const seq = (gameDetailSeqRef.current[id] || 0) + 1;
-    gameDetailSeqRef.current[id] = seq;
-    try {
-      const detail = await apiRequest<GameSummary>(`/games/${id}`);
-      if (!mountedRef.current || gameDetailSeqRef.current[id] !== seq) return;
-      setGameDetailsById((prev) => ({ ...prev, [id]: detail }));
-    } catch {
-      // non-blocking fallback
-    }
-  };
 
   const filteredMembers = useMemo(() => {
     const q = memberSearch.trim().toLowerCase();
@@ -727,9 +674,13 @@ export function ClubWorkspacePage() {
     const trimmedMaxUses = inviteMaxUses.trim();
     let parsedMaxUses: number | null = null;
     if (trimmedMaxUses) {
+      if (!limits) {
+        setInviteModalError("Не удалось загрузить ограничения для приглашений");
+        return;
+      }
       parsedMaxUses = Number(trimmedMaxUses);
-      if (!Number.isInteger(parsedMaxUses) || parsedMaxUses < 1) {
-        setInviteModalError("Лимит входов должен быть целым числом от 1");
+      if (!Number.isInteger(parsedMaxUses) || parsedMaxUses < limits.min_invite_uses) {
+        setInviteModalError(`Лимит входов должен быть целым числом от ${limits.min_invite_uses}`);
         return;
       }
     }
@@ -911,28 +862,23 @@ export function ClubWorkspacePage() {
     const parsedDuration = Number(settingsDuration);
     const parsedRate = Number(settingsRate);
 
-    if (
-      !Number.isInteger(parsedMaxPlayers) ||
-      parsedMaxPlayers < 2 ||
-      parsedMaxPlayers > 60
-    ) {
-      setSettingsError("Игроков в основе по умолчанию: от 2 до 60");
+    if (!limits) {
+      setSettingsError("Не удалось загрузить ограничения для матчей");
       return;
     }
-    if (
-      !Number.isInteger(parsedDuration) ||
-      parsedDuration < 15 ||
-      parsedDuration > 480
-    ) {
-      setSettingsError("Длительность матча по умолчанию: от 15 до 480 минут");
+    if (!Number.isInteger(parsedMaxPlayers) ||
+        parsedMaxPlayers < limits.min_players || parsedMaxPlayers > limits.max_players) {
+      setSettingsError(`Игроков в основе — от ${limits.min_players} до ${limits.max_players}`);
       return;
     }
-    if (
-      !Number.isInteger(parsedRate) ||
-      parsedRate < 0 ||
-      parsedRate > 100000
-    ) {
-      setSettingsError("Аренда должна быть целым числом от 0 до 100000");
+    if (!Number.isInteger(parsedDuration) ||
+        parsedDuration < limits.min_duration_minutes || parsedDuration > limits.max_duration_minutes) {
+      setSettingsError(`Длительность матча — от ${limits.min_duration_minutes} до ${limits.max_duration_minutes} минут`);
+      return;
+    }
+    if (!settingsRate.trim() || !Number.isInteger(parsedRate) ||
+        parsedRate < limits.min_hourly_rate || parsedRate > limits.max_hourly_rate) {
+      setSettingsError(`Аренда должна быть целым числом от ${limits.min_hourly_rate} до ${limits.max_hourly_rate}`);
       return;
     }
 
@@ -1226,14 +1172,13 @@ export function ClubWorkspacePage() {
         ) : (
           <div className="cl-grid cl-matches">
             {games.map((g) => {
-              const effectiveGame = gameDetailsById[g.id] ?? g;
               return (
                 <MatchCard
                   key={g.id}
-                  game={effectiveGame}
+                  game={g}
                   currentUserId={user?.id ?? null}
                   expanded={Boolean(expandedGameIds[g.id])}
-                  onToggleExpand={() => void handleToggleGameExpand(effectiveGame)}
+                  onToggleExpand={() => setExpandedGameIds((prev) => ({ ...prev, [g.id]: !prev[g.id] }))}
                   onOpen={() => navigate(`/cabinet/games/${g.id}`)}
                 />
               );
@@ -1702,7 +1647,7 @@ export function ClubWorkspacePage() {
                       type="text"
                       value={settingsName}
                       onChange={(e) => setSettingsName(e.target.value)}
-                      maxLength={100}
+                      maxLength={limits?.max_club_name_length}
                       placeholder="Например, ФК Север"
                       required
                       disabled={savingSettings}
@@ -1724,7 +1669,7 @@ export function ClubWorkspacePage() {
                         pattern="[a-z0-9]+(-[a-z0-9]+)*"
                         title="Строчные латинские буквы, цифры и дефисы"
                         placeholder="fc-north"
-                        maxLength={100}
+                        maxLength={limits?.max_slug_length}
                         autoCapitalize="none"
                         autoCorrect="off"
                         spellCheck={false}
@@ -1744,7 +1689,7 @@ export function ClubWorkspacePage() {
                         type="text"
                         value={settingsCity}
                         onChange={(e) => setSettingsCity(e.target.value)}
-                        maxLength={100}
+                        maxLength={limits?.max_city_length}
                         placeholder="Киев"
                         disabled={savingSettings}
                       />
@@ -1779,7 +1724,7 @@ export function ClubWorkspacePage() {
                       id={`${settingsIdPrefix}-desc`}
                       name="description"
                       rows={3}
-                      maxLength={1000}
+                      maxLength={limits?.max_description_length}
                       value={settingsDescription}
                       onChange={(e) => setSettingsDescription(e.target.value)}
                       disabled={savingSettings}
@@ -1799,7 +1744,7 @@ export function ClubWorkspacePage() {
                         type="text"
                         value={settingsLocTitle}
                         onChange={(e) => setSettingsLocTitle(e.target.value)}
-                        maxLength={120}
+                        maxLength={limits?.max_location_title_length}
                         placeholder="Арена Спорт"
                         disabled={savingSettings}
                       />
@@ -1816,7 +1761,7 @@ export function ClubWorkspacePage() {
                         type="text"
                         value={settingsLocAddress}
                         onChange={(e) => setSettingsLocAddress(e.target.value)}
-                        maxLength={240}
+                        maxLength={limits?.max_address_length}
                         placeholder="ул. Спортивная, 1"
                         disabled={savingSettings}
                       />
@@ -1874,8 +1819,8 @@ export function ClubWorkspacePage() {
                         id={`${settingsIdPrefix}-max`}
                         name="default_max_players"
                         type="number"
-                        min={2}
-                        max={60}
+                        min={limits?.min_players}
+                        max={limits?.max_players}
                         step={1}
                         value={settingsMaxPlayers}
                         onChange={(e) => setSettingsMaxPlayers(e.target.value)}
@@ -1893,8 +1838,8 @@ export function ClubWorkspacePage() {
                         id={`${settingsIdPrefix}-duration`}
                         name="default_duration_minutes"
                         type="number"
-                        min={15}
-                        max={480}
+                        min={limits?.min_duration_minutes}
+                        max={limits?.max_duration_minutes}
                         step={1}
                         value={settingsDuration}
                         onChange={(e) => setSettingsDuration(e.target.value)}
@@ -1912,8 +1857,8 @@ export function ClubWorkspacePage() {
                         id={`${settingsIdPrefix}-rate`}
                         name="default_hourly_rate"
                         type="number"
-                        min={0}
-                        max={100000}
+                        min={limits?.min_hourly_rate}
+                        max={limits?.max_hourly_rate}
                         step={1}
                         value={settingsRate}
                         onChange={(e) => setSettingsRate(e.target.value)}
@@ -2273,7 +2218,7 @@ export function ClubWorkspacePage() {
                 id={`${inviteIdPrefix}-limit`}
                 name="max_uses"
                 type="number"
-                min={1}
+                min={limits?.min_invite_uses}
                 step={1}
                 value={inviteMaxUses}
                 onChange={(e) => setInviteMaxUses(e.target.value)}

@@ -60,7 +60,54 @@ export interface AuthResponse {
   user: User;
 }
 
+export interface FieldLimits {
+  min_players: number;
+  max_players: number;
+  min_teams: number;
+  max_teams: number;
+  min_players_per_team: number;
+  max_players_per_team: number;
+  min_hourly_rate: number;
+  max_hourly_rate: number;
+  min_duration_minutes: number;
+  max_duration_minutes: number;
+  min_friends_hours: number;
+  max_friends_hours: number;
+  min_payment_minutes: number;
+  max_payment_minutes: number;
+  max_game_title_length: number;
+  min_friend_name_length: number;
+  max_friend_name_length: number;
+  max_guest_name_length: number;
+  max_finish_note_length: number;
+  max_cancel_reason_length: number;
+  max_publish_chats: number;
+  max_city_length: number;
+  max_location_title_length: number;
+  max_address_length: number;
+  max_card_length: number;
+  min_card_digits: number;
+  max_card_digits: number;
+  max_recipient_length: number;
+  max_clubs_per_page: number;
+  max_club_name_length: number;
+  max_slug_length: number;
+  max_description_length: number;
+  min_invite_uses: number;
+  max_secondary_positions: number;
+  max_display_name_length: number;
+  max_specialization_length: number;
+  max_experience_years: number;
+  max_bio_length: number;
+  min_username_length: number;
+  max_username_length: number;
+  min_password_length: number;
+  max_media_bytes: number;
+  max_active_games_per_user: number;
+}
+
 export interface AppPublicConfig {
+  limits?: FieldLimits;
   bot_username: string;
   webapp_url: string;
   google_client_id: string;
@@ -196,6 +243,16 @@ export interface GameParticipant {
   confirmed_by_admin?: boolean;
 }
 
+export interface StartPaymentRequest {
+  duration_minutes: number;
+  hourly_rate: number;
+  card_number: string;
+  card_recipient: string;
+  expected_roster: Record<string, "confirmed" | "reserve">;
+  expected_not_played_ids: string[];
+  excluded_participant_ids: string[];
+}
+
 export interface GameLinkedChat {
   chat_id: number;
   title: string;
@@ -227,6 +284,8 @@ export interface GameSummary {
   location?: ClubLocation | null;
   created_by?: string | null;
   co_organizers: string[];
+  max_co_organizers_per_game?: number;
+  max_friends_per_game?: number;
   is_public: boolean;
   can_manage: boolean;
   is_owner: boolean;

@@ -2,6 +2,7 @@ from datetime import datetime, timezone, timedelta
 import secrets
 from bson import ObjectId
 
+from app.config.limits import limits
 from app.config.settings import get_settings
 from app.utils.dates import to_utc
 from app.utils.location import validate_coordinates
@@ -39,14 +40,14 @@ def _sanitize_location(location: dict | None) -> dict | None:
         if coords is None:
             raise ValueError("Invalid location coordinates")
         return {
-            "title": str(location.get("title") or "").strip()[:120],
-            "address": str(location.get("address") or "").strip()[:240],
+            "title": str(location.get("title") or "").strip()[:limits.max_location_title_length],
+            "address": str(location.get("address") or "").strip()[:limits.max_address_length],
             "latitude": coords[0],
             "longitude": coords[1],
         }
     return {
-        "title": str(location.get("title") or "").strip()[:120],
-        "address": str(location.get("address") or "").strip()[:240],
+        "title": str(location.get("title") or "").strip()[:limits.max_location_title_length],
+        "address": str(location.get("address") or "").strip()[:limits.max_address_length],
     }
 
 
@@ -418,6 +419,9 @@ class GameRepository:
             "_id": game_oid,
             "created_by": {"$ne": user_oid},
         }
+        if max_co_organizers is not None:
+            # Another request may take the last slot between get() and this write.
+            update_filter[f"co_organizers.{max_co_organizers - 1}"] = {"$exists": False}
         res = await self.db.games.update_one(
             update_filter,
             {
@@ -728,6 +732,8 @@ class GameRepository:
         new_teams_count = teams_count if teams_count is not None else int(game.get("teams_count") or 3)
         new_players_per_team = players_per_team if players_per_team is not None else int(game.get("players_per_team") or 5)
         max_players = new_teams_count * new_players_per_team
+        if not limits.min_players <= max_players <= limits.max_players:
+            raise ValueError(f"Лимит игроков должен быть от {limits.min_players} до {limits.max_players}.")
         await self.db.games.update_one(
             {"_id": ObjectId(game_id)},
             {"$set": {
