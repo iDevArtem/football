@@ -28,7 +28,7 @@ export function ClubEconomyTeaser({ club = null }: ClubEconomyTeaserProps) {
     <div className="cl-stack">
       <div className="row between wrap">
         <h2>Клубная касса</h2>
-        <Badge color="gold">Этап 4 · скоро</Badge>
+        <Badge color="gold">Демо</Badge>
       </div>
 
       <p className="muted">

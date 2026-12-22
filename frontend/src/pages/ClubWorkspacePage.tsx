@@ -1,6 +1,8 @@
 import { useGameData } from "../hooks/useGameData";
 // frontend/src/pages/ClubWorkspacePage.tsx
 import {
+  lazy,
+  Suspense,
   useCallback,
   useEffect,
   useId,
@@ -36,8 +38,6 @@ import {
 } from "lucide-react";
 import { apiRequest } from "../api/client";
 import { MatchCard } from "../components/MatchCard";
-import { ClubEconomyTeaser } from "../components/teasers/ClubEconomyTeaser";
-import { ClubLeagueTeaser } from "../components/teasers/ClubLeagueTeaser";
 import {
   ALL_CLUB_ROLES,
   CLUB_ROLE_LABELS,
@@ -67,7 +67,11 @@ import type {
 import { copyToClipboard } from "../utils/clipboard";
 import { parseUtcDate } from "../utils/dates";
 
-type WorkspaceTab = "games" | "members" | "manage" | "league" | "economy";
+const ClubCalendar = lazy(() => import("../components/community/ClubCalendar"));
+
+const ClubCash = lazy(() => import("../components/finance/ClubCash"));
+
+type WorkspaceTab = "games" | "members" | "manage" | "calendar" | "economy";
 type ManageSection = "requests" | "invites" | "chats" | "settings";
 type MemberActionStep = "edit" | "remove" | "ban" | "leave";
 
@@ -1121,17 +1125,17 @@ export function ClubWorkspacePage() {
         ) : null}
         <button
           type="button"
-          className={activeTab === "league" ? "btn active" : "btn ghost"}
-          onClick={() => setActiveTab("league")}
+          className={activeTab === "calendar" ? "btn active" : "btn ghost"}
+          onClick={() => setActiveTab("calendar")}
         >
-          Таблица · Этап 3
+          Команды и календарь
         </button>
         <button
           type="button"
           className={activeTab === "economy" ? "btn active" : "btn ghost"}
           onClick={() => setActiveTab("economy")}
         >
-          Касса · Этап 4
+          Касса
         </button>
       </nav>
 
@@ -1923,11 +1927,17 @@ export function ClubWorkspacePage() {
         </div>
       ) : null}
 
-      {/* Tab 4: League Teaser (Stage 3) */}
-      {activeTab === "league" ? <ClubLeagueTeaser club={club} /> : null}
+      {activeTab === "calendar" && (
+        <Suspense fallback={<p>Загружаем календарь…</p>}>
+          <ClubCalendar key={club.id} club={club.id} />
+        </Suspense>
+      )}
 
-      {/* Tab 5: Economy Teaser (Stage 4) */}
-      {activeTab === "economy" ? <ClubEconomyTeaser club={club} /> : null}
+      {activeTab === "economy" && club && (
+        <Suspense fallback={<p>Загружаем кассу…</p>}>
+          <ClubCash key={club.id} club={club.id} />
+        </Suspense>
+      )}
 
       {/* Member Edit / Leave Modal */}
       <ModalSheet

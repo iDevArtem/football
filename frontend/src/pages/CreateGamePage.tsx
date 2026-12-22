@@ -1,6 +1,6 @@
 // frontend/src/pages/CreateGamePage.tsx
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import {
   ArrowLeft,
   Calendar,
@@ -54,6 +54,8 @@ function CreateGameForm({ limits }: { limits: FieldLimits }) {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
 
+  const rental = useLocation().state?.rental;
+  const slot = rental ? new Date(rental.time) : null;
   const initialClubIdParam = searchParams.get("club_id")?.trim() || "";
   const creationDisabled = !user?.is_super_admin && limits.max_active_games_per_user === 0;
   const presets = FORMAT_PRESETS.filter(
@@ -66,22 +68,22 @@ function CreateGameForm({ limits }: { limits: FieldLimits }) {
   const [clubsLoading, setClubsLoading] = useState(false);
 
   const [title, setTitle] = useState("Футбол");
-  const [date, setDate] = useState(() => getDefaultGameDate());
-  const [time, setTime] = useState("19:00");
+  const [date, setDate] = useState(() => slot?.toLocaleDateString("sv-SE") ?? getDefaultGameDate());
+  const [time, setTime] = useState(() => slot?.toTimeString().slice(0, 5) ?? "19:00");
   const [venue, setVenue] = useState(() =>
-    initialClubIdParam ? "" : getLocationLabel(user?.default_location)
+    initialClubIdParam ? "" : rental?.place ?? getLocationLabel(user?.default_location)
   );
   const [city, setCity] = useState(() =>
-    initialClubIdParam ? "" : user?.city?.trim() || ""
+    initialClubIdParam ? "" : rental?.city || user?.city?.trim() || ""
   );
   const [teamsCount, setTeamsCount] = useState(String(initialFormat.teamsCount));
   const [playersPerTeam, setPlayersPerTeam] = useState(
     String(initialFormat.playersPerTeam)
   );
   const [maxPlayers, setMaxPlayers] = useState(String(DEFAULT_MAX_PLAYERS));
-  const [hourlyRate, setHourlyRate] = useState(String(DEFAULT_HOURLY_RATE));
+  const [hourlyRate, setHourlyRate] = useState(String(rental?.rate ?? DEFAULT_HOURLY_RATE));
   const [durationMinutes, setDurationMinutes] = useState(
-    String(DEFAULT_DURATION_MINUTES)
+    String(rental?.duration ?? DEFAULT_DURATION_MINUTES)
   );
   const [friendsOpenAfterHours, setFriendsOpenAfterHours] = useState("6");
   const [isPublic, setIsPublic] = useState(false);
@@ -189,7 +191,7 @@ function CreateGameForm({ limits }: { limits: FieldLimits }) {
     if (hasInAppHistory) {
       navigate(-1);
     } else {
-      navigate("/");
+      navigate("/games");
     }
   };
 
@@ -464,6 +466,7 @@ function CreateGameForm({ limits }: { limits: FieldLimits }) {
                 </span>
               </label>
 
+              {rental && <p>Данные из брони. Проверьте округлённую ставку аренды. После создания свяжите игру в разделе «Мои брони».</p>}
               {/* Venue */}
               <label
                 className={`cg-field cg-f-venue${selectedClubId ? " is-full" : ""}`}

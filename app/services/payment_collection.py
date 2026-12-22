@@ -6,11 +6,10 @@ from datetime import datetime, timezone
 
 from bson import ObjectId
 
+from app.db import mongo
 from app.repositories.payments import PaymentRepository
-
-
-class CollectionConflict(Exception):
-    """С момента проверки изменился состав или статус игры."""
+from app.footbolink import PRODUCT, supported_live
+from app.services.game_money import CollectionConflict
 
 
 def roster_snapshot(participants: list[dict]) -> dict[str, str]:
@@ -32,9 +31,15 @@ async def not_played_ids(db, game_id: str, snapshot: dict[str, str]) -> set[str]
     return {str(p["participant_id"]) async for p in cursor if str(p["participant_id"]) in snapshot}
 
 
+def default_exclusions(snapshot, skipped, live=None):
+    if live and supported_live(live) and live.get("state") == "final" and live.get("played"):
+        return skipped | (set(snapshot) - set(live["played"]))
+    return skipped | {pid for pid, status in snapshot.items() if status == "reserve"}
+
+
 async def payment_roster(
     db, game_id: str, participants: list[dict], excluded_ids: list[str] | set[str] | None,
-    expected_roster: dict[str, str] | None, expected_not_played: list[str] | set[str] | None,
+    expected_roster: dict[str, str] | None, expected_not_played: list[str] | set[str] | None, live=None,
 ) -> PaymentRoster:
     snapshot = roster_snapshot(participants)
     if expected_roster is not None and expected_roster != snapshot:
@@ -44,7 +49,7 @@ async def payment_roster(
         if expected_not_played is not None and set(expected_not_played) != skipped:
             raise CollectionConflict("Отметки участия изменились. Проверьте участников заново.")
     if excluded_ids is None:
-        excluded = skipped | {pid for pid, status in snapshot.items() if status == "reserve"}
+        excluded = default_exclusions(snapshot, skipped, live)
     else:
         excluded = {str(pid) for pid in excluded_ids}
         if not excluded.issubset(snapshot):
@@ -63,31 +68,45 @@ async def start_collection(
     total = round((minutes / 60) * hourly_rate)
     price = math.ceil(total / roster.playing)
     kwargs = {"updated_by_user_id": actor_id} if actor_id is not None else {}
-    await payments.ensure_for_game(
-        str(game["_id"]), price, excluded_participant_ids=roster.excluded, **kwargs,
-    )
     details = {"card_number": card_number, "recipient": recipient}
-    result = await db.games.update_one(
-        {"_id": game["_id"], "status": "finished"},
-        {"$set": {
-            "status": "payment_collection",
-            "friends_allowed": False,
-            "duration_minutes": minutes,
-            "hourly_rate": hourly_rate,
-            "total_cost": total,
-            "price": price,
-            "all_paid_notified": False,
-            "payment_details": details,
-            "updated_at": datetime.now(timezone.utc),
-        }},
-    )
-    if getattr(result, "matched_count", 1) == 0:
-        raise CollectionConflict("Сбор оплат уже запущен или статус игры изменился")
+
+    async def persist(session):
+        options = {"session": session} if session is not None else {}
+        await payments.ensure_for_game(
+            str(game["_id"]), price, excluded_participant_ids=roster.excluded, **kwargs, **options,
+        )
+        result = await db.games.update_one(
+            {"_id": game["_id"], "status": "finished"},
+            {"$set": {
+                "status": "payment_collection",
+                "friends_allowed": False,
+                "duration_minutes": minutes,
+                "hourly_rate": hourly_rate,
+                "total_cost": total,
+                "collection": {"product": PRODUCT, "organizer": game.get("created_by") or actor_id,
+                               "started_by": actor_id, "playing": roster.playing,
+                               "rounding": (price * roster.playing - total) * 100},
+                "price": price,
+                "all_paid_notified": False,
+                "payment_details": details,
+                "updated_at": datetime.now(timezone.utc),
+            }},
+            **options,
+        )
+        if getattr(result, "matched_count", 1) == 0:
+            raise CollectionConflict("Сбор оплат уже запущен или статус игры изменился")
+
+    if mongo.transactions:
+        async with db.client.start_session() as session:
+            await session.with_transaction(persist)
+    else:
+        await persist(None)
     return {
         "status": "payment_collection",
         "duration_minutes": minutes,
         "total_cost": total,
         "price_per_player": price,
+        "rounding_minor": (price * roster.playing - total) * 100,
         "confirmed_count": roster.confirmed,
         "playing_count": roster.playing,
         "payment_details": details,

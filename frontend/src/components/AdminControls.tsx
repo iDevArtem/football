@@ -24,7 +24,7 @@ import type { FieldLimits, GameParticipant, StartPaymentRequest } from "../types
 import { copyToClipboard } from "../utils/clipboard";
 import { shareOrOpenTelegram } from "../utils/pwa";
 import { calculateMatchCost } from "../utils/createGame";
-import { cardNumberError, isPlaying, paymentReview } from "../utils/payment";
+import { cardNumberError, initialExclusions, isPlaying, paymentReview } from "../utils/payment";
 import { coOrganizerCapacity } from "../utils/organizers";
 import { OrganizersModal } from "./OrganizersModal";
 import { ModalSheet } from "./ui/ModalSheet";
@@ -34,6 +34,7 @@ export interface AdminControlsProps {
   limits?: FieldLimits;
   gameId: string;
   gameTitle?: string;
+  liveSummary?: import("../types/live").LiveSummary;
   gameStatus: string;
   friendsAllowed: boolean;
   hourlyRate?: number;
@@ -65,6 +66,7 @@ export function AdminControls({
   gameId,
   gameTitle,
   gameStatus,
+  liveSummary,
   friendsAllowed,
   hourlyRate = 600,
   initialDurationMinutes = 90,
@@ -95,6 +97,7 @@ export function AdminControls({
 
   const [finishNote, setFinishNote] = useState("");
   const [guestName, setGuestName] = useState("");
+  const [byAccount, setByAccount] = useState(false);
   const [cancelReason, setCancelReason] = useState("");
   const [modalError, setModalError] = useState<string | null>(null);
 
@@ -184,13 +187,7 @@ export function AdminControls({
       setReviewedRoster(rosterKey);
       setDurationInput(String(initialDurationMinutes || 90));
       setRateInput(String(hourlyRate ?? 600));
-      setExcludedIds(
-        activeParticipants
-          .filter(
-            (p) => p.status === "reserve" || p.payment_status === "not_played"
-          )
-          .map((p) => p.id)
-      );
+      setExcludedIds(initialExclusions(activeParticipants, liveSummary?.played));
     }
     setStepModalOpen(true);
   };
@@ -361,24 +358,25 @@ export function AdminControls({
     e.preventDefault();
     const trimmed = guestName.trim();
     if (!trimmed) {
-      setModalError("Укажите имя гостя");
+      setModalError(byAccount ? "Укажите ID игрока" : "Укажите имя гостя");
       return;
     }
     setLoading(true);
     setModalError(null);
     try {
-      await apiRequest(`/admin/games/${gameId}/participants/guest`, {
+      await apiRequest(`/admin/games/${gameId}/participants` + (byAccount ? "" : "/guest"), {
         method: "POST",
-        body: JSON.stringify({ display_name: trimmed, status: "confirmed" }),
+        body: JSON.stringify({ [byAccount ? "user_id" : "display_name"]: trimmed, status: "confirmed" }),
       });
       hapticNotification("success");
-      toast("Гость добавлен в состав");
+      toast(byAccount ? "Игрок добавлен в состав" : "Гость добавлен в состав");
       setGuestName("");
       setShowGuestModal(false);
       await onRefresh();
     } catch (err: any) {
       hapticNotification("error");
-      setModalError(err?.message || "Не удалось добавить гостя");
+      setModalError(err?.message || "Проверьте состав перед повторным добавлением");
+      await onRefresh();
     } finally {
       setLoading(false);
     }
@@ -593,6 +591,11 @@ export function AdminControls({
                 </span>
               </button>
 
+            </div>
+          ) : null}
+
+          {!isTerminal && (step === 0 || (step === 1 && liveSummary?.can_open)) ? (
+            <div className="stack">
               <button
                 type="button"
                 className="btn secondary"
@@ -600,6 +603,7 @@ export function AdminControls({
                 onClick={() => {
                   setModalError(null);
                   setGuestName("");
+                  setByAccount(false);
                   setShowGuestModal(true);
                 }}
               >
@@ -609,7 +613,7 @@ export function AdminControls({
                   className="i"
                   aria-hidden="true"
                 />
-                <span>Добавить гостя</span>
+                <span>{liveSummary?.can_open ? "Добавить игрока или гостя" : "Добавить гостя"}</span>
               </button>
             </div>
           ) : null}
@@ -715,6 +719,8 @@ export function AdminControls({
               <span>{loading ? "Запускаем..." : "Дать старт"}</span>
             </button>
           </>
+        ) : step === 1 && ["running","paused","break_time","review"].includes(liveSummary?.state) ? (
+          <p>Откройте табло LIVE и подтвердите итог встречи.</p>
         ) : step === 1 ? (
           <form onSubmit={handleStepSubmit}>
             <label className="field">
@@ -818,6 +824,9 @@ export function AdminControls({
                         {p.display_name}{" "}
                         <small className="muted">
                           ({p.status === "reserve" ? "резерв" : "основа"})
+                          {liveSummary?.played?.includes(p.id) ? (p.status === "reserve" ? " · играл из резерва" : " · играл")
+                            : liveSummary?.attendance?.[p.id] === "absent" ? " · отсутствовал"
+                            : liveSummary?.attendance?.[p.id] === "present" ? " · пришёл, выход не записан" : ""}
                         </small>
                       </span>
                     </label>
@@ -828,7 +837,7 @@ export function AdminControls({
 
             <p className="muted">
               {isValidDuration && isValidRate
-                ? `Аренда: ${previewTotalCost} ₴ · ${playingCount} чел. · ~${previewPerPlayer} ₴ / чел.`
+                ? `Аренда: ${previewTotalCost} ₴ · ${playingCount} чел. · ${previewPerPlayer} ₴ / чел. · Разница округления ${previewPerPlayer * playingCount - previewTotalCost} ₴`
                 : "Проверьте длительность и ставку аренды"}
             </p>
 
@@ -876,7 +885,7 @@ export function AdminControls({
         onClose={() => {
           if (!loading) setShowGuestModal(false);
         }}
-        title="Новый гость"
+        title={byAccount ? "Новый игрок" : "Новый гость"}
       >
         {modalError ? (
           <p className="red" role="alert">
@@ -885,13 +894,24 @@ export function AdminControls({
         ) : null}
 
         <form onSubmit={handleAddGuest}>
+          {liveSummary?.can_open && <label className="field">
+            Участник
+            <select value={byAccount ? "player" : "guest"} onChange={e => {
+              setByAccount(e.target.value === "player");
+              setGuestName("");
+            }}>
+              <option value="guest">Гость без аккаунта</option>
+              <option value="player">Игрок с аккаунтом</option>
+            </select>
+          </label>}
           <label className="field">
-            Имя гостя
+            {byAccount ? "ID аккаунта" : "Имя гостя"}
             <input
               type="text"
               name="guest_name"
-              placeholder="Например, Игорь"
-              maxLength={limits?.max_guest_name_length}
+              placeholder={byAccount ? "ID игрока" : "Например, Игорь"}
+              pattern={byAccount ? "[0-9A-Fa-f]{24}" : undefined}
+              maxLength={byAccount ? 24 : limits?.max_guest_name_length}
               value={guestName}
               onChange={(e) => setGuestName(e.target.value)}
               required

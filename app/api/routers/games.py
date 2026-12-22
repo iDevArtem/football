@@ -1,7 +1,7 @@
 from datetime import datetime, timezone
 import inspect
 from math import ceil
-from typing import Literal, Optional
+from typing import Annotated, Literal, Optional
 
 from bson import ObjectId
 from fastapi import APIRouter, Depends, HTTPException, Query, status
@@ -14,6 +14,7 @@ from app.api.dependencies import (
     load_active_club_membership_for_game,
     require_verified_user,
 )
+from app.api.routers.live import detail_summary
 from app.api.sync import trigger_activity_notification, trigger_all_paid_check, trigger_sync
 from app.bot.bot_instance import get_bot
 from app.config.limits import limits
@@ -22,9 +23,10 @@ from app.db import mongo as _mongo_mod
 from app.db.mongo import get_db as _orig_get_db
 from app.repositories.club_memberships import ClubMembershipRepository
 from app.repositories.clubs import ClubRepository
-from app.repositories.games import ACTIVE_STATUSES, GameRepository
+from app.repositories.games import ACTIVE_STATUSES, GameRepository, active_game_slot
 from app.repositories.participants import ParticipantRepository
 from app.repositories.payments import PaymentRepository
+from app.services.game_money import belongs, has_collection, parts as payment_parts, payment_summary
 from app.repositories.settings import SettingsRepository
 from app.repositories.users import UserRepository
 from app.services.activity_notifications import (
@@ -33,6 +35,7 @@ from app.services.activity_notifications import (
 )
 from app.services.club_permissions import can_manage_club_games
 from app.services.game_access import can_access_game, ensure_invite_token
+from app.services.live import ACTIVE, TERMINAL
 from app.services.permissions import can_manage_game, can_manage_organizers, is_super_admin
 from app.services.privacy import get_visible_user_ids, serialize_roster_for_viewer
 from app.services.render import dynamic_format_text, status_text
@@ -206,9 +209,14 @@ async def _get_personal_location(db, user_id: ObjectId) -> dict | None:
 def _attach_payment_fields(
     roster_items: list[dict],
     pay_map: dict[str, dict] | None = None,
+    *,
+    visible_ids: set[str] | None = None,
 ) -> list[dict]:
     result: list[dict] = []
     for item in roster_items:
+        if visible_ids is not None and item["id"] not in visible_ids:
+            result.append(item)
+            continue
         payment = (pay_map or {}).get(item["id"])
         enriched = dict(item)
         enriched["payment_status"] = payment.get("status", "unpaid") if payment else "unpaid"
@@ -216,6 +224,8 @@ def _attach_payment_fields(
         enriched["payment_amount"] = payment.get("amount") if payment else None
         enriched["confirmed_by_user"] = bool(payment.get("confirmed_by_user", False)) if payment else False
         enriched["confirmed_by_admin"] = bool(payment.get("confirmed_by_admin", False)) if payment else False
+        if payment and payment.get("settlement"):
+            enriched["payment_parts"] = payment_parts(payment)
         result.append(enriched)
     return result
 
@@ -310,6 +320,8 @@ async def _serialize_games_for_viewer(
     db,
     games: list[dict],
     user: dict | None,
+    *,
+    live_only: bool = False,
 ) -> list[dict]:
     if not games:
         return []
@@ -352,20 +364,30 @@ async def _serialize_games_for_viewer(
         else set()
     )
 
+    groups = await part_repo.active_by_games([g["_id"] for g in games])
+    rosters = await serialize_roster_for_viewer(
+        db, [p for g in games for p in groups[g["_id"]]], user
+    )
+    offset = 0
     result: list[dict] = []
     for g in games:
-        g_id = str(g["_id"])
-        parts = await part_repo.list_by_game(g_id)
-        active_parts = _active_participants(parts)
+        active_parts = groups[g["_id"]]
         confirmed = sum(1 for p in active_parts if p.get("status") == "confirmed")
         reserve = sum(1 for p in active_parts if p.get("status") == "reserve")
-        masked_roster = await serialize_roster_for_viewer(db, active_parts, user)
+        masked_roster = rosters[offset:offset + len(active_parts)]
+        offset += len(active_parts)
 
         cid = _to_object_id(g.get("club_id"))
         club_doc = clubs_by_id.get(cid) if cid is not None else None
         club_name = club_doc.get("name") if club_doc else None
         club_city = club_doc.get("city") if club_doc else None
         club_membership = active_memberships_by_club.get(cid) if cid is not None else None
+
+        if live_only:
+            manager = can_manage_game(user, g, club_membership=club_membership)
+            summary = detail_summary(g, user, manager, active_parts, get_settings())
+            if not summary or summary.get("state") in TERMINAL:
+                continue
 
         result.append(
             serialize_game(
@@ -418,6 +440,9 @@ async def create_game_for_user(
     req: CreateGameRequest,
     user: dict,
     settings: Settings,
+    *,
+    source_key: str | None = None,
+    team_id: ObjectId | None = None,
 ) -> tuple[dict, dict | None, dict | None]:
     """Validate permissions & defaults and create a game. Returns ``(game, club, membership)``."""
     if req.is_public:
@@ -450,15 +475,6 @@ async def create_game_for_user(
                 detail="Not authorized to create games for this club",
             )
         club_oid = club["_id"]
-
-    if not super_admin:
-        active_count = await game_repo.count_active_by_owner(uid)
-        max_active = settings.max_active_games_per_user
-        if active_count >= max_active:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail=f"Достигнут лимит активных игр ({max_active})",
-            )
 
     if club is not None:
         default_max_players = int(club.get("default_max_players") or 15)
@@ -524,21 +540,26 @@ async def create_game_for_user(
     )
 
     try:
-        game = await game_repo.create_game(
-            title=req.title,
-            start_at=req.start_at,
-            created_by=uid,
-            club_id=club_oid,
-            teams_count=teams_count,
-            players_per_team=players_per_team,
-            max_players=max_players,
-            duration_minutes=duration_minutes,
-            friends_open_after_hours=req.friends_open_after_hours,
-            hourly_rate=hourly_rate,
-            location=location,
-            city=city,
-            is_public=req.is_public,
-        )
+        limit = None if super_admin else settings.max_active_games_per_user
+        async with active_game_slot(game_repo, uid, limit, source_key=source_key) as existing:
+            if existing:
+                return existing, club, membership
+            game = await game_repo.create_game(
+                title=req.title,
+                start_at=req.start_at,
+                created_by=uid,
+                club_id=club_oid,
+                teams_count=teams_count,
+                players_per_team=players_per_team,
+                max_players=max_players,
+                duration_minutes=duration_minutes,
+                friends_open_after_hours=req.friends_open_after_hours,
+                hourly_rate=hourly_rate,
+                location=location,
+                city=city,
+                is_public=req.is_public,
+                **({"source_key": source_key, "team_id": team_id} if source_key else {}),
+            )
     except ValueError as exc:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -559,16 +580,24 @@ async def create_game_for_user(
 @router.get("/public")
 async def list_public_games(
     user: dict | None = Depends(get_optional_user),
+    limit: Annotated[int, Query(ge=1, le=100)] = 100,
+    cursor: Annotated[str | None, Query(max_length=128)] = None,
+    paged: bool = False,
 ):
     db = _get_db()
-    games = await GameRepository(db).list_active_public()
-    return await _serialize_games_for_viewer(db, games, user)
+    try:
+        games, next_cursor = await GameRepository(db).public_page(limit, cursor)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    items = await _serialize_games_for_viewer(db, games, user)
+    return {"items": items, "next": next_cursor} if paged else items
 
 
 @router.get("/my")
 async def list_my_games(
     club_id: str | None = Query(default=None),
     user: dict = Depends(get_current_user),
+    live_only: bool = False,
 ):
     db = _get_db()
     if club_id is not None:
@@ -582,7 +611,14 @@ async def list_my_games(
             participant_game_ids,
             club_ids=active_club_ids,
         )
-    return await _serialize_games_for_viewer(db, games, user)
+    if live_only:
+        # Open a match in progress before preparation or games without a session.
+        games.sort(key=lambda g: (
+            (g.get("live") or {}).get("state") not in ACTIVE,
+            not g.get("live"),
+            _sort_dt(g.get("start_at")),
+        ))
+    return await _serialize_games_for_viewer(db, games, user, live_only=live_only)
 
 
 @router.get("/history")
@@ -773,7 +809,11 @@ async def get_game_detail(
     )
 
     masked_roster = await serialize_roster_for_viewer(db, active_parts, user)
-    roster_with_payments = _attach_payment_fields(masked_roster, pay_map)
+    manager = can_manage_game(user, game, club_membership)
+    visible_ids = None if manager else {
+        str(p["_id"]) for p in active_parts if user and belongs(user["_id"], p)
+    }
+    roster_with_payments = _attach_payment_fields(masked_roster, pay_map, visible_ids=visible_ids)
 
     serialized = serialize_game(
         game,
@@ -793,12 +833,13 @@ async def get_game_detail(
 
     game_details = game.get("payment_details") or {}
     can_view_payment_details = user is not None and (serialized["can_manage"] or is_participant)
-    if game.get("status") in ("payment_collection", "closed") and can_view_payment_details:
+    if can_view_payment_details and has_collection(game, payments):
+        serialized["payment_summary"] = payment_summary(game, active_parts, pay_map)
         serialized["payment_details"] = {
             "card_number": game_details.get("card_number", ""),
             "recipient": game_details.get("recipient", ""),
         }
-    elif serialized["can_manage"] and user is not None:
+    elif serialized["can_manage"] and user is not None and game.get("status") != "closed":
         personal_details = await _get_personal_payment_details(db, user["_id"])
         card_number = game_details.get("card_number") or personal_details.get("card_number", "")
         recipient = game_details.get("recipient") or personal_details.get("recipient", "")
@@ -817,6 +858,9 @@ async def get_game_detail(
             "card_number": "",
             "recipient": "",
         }
+    summary = detail_summary(game, user, serialized["can_manage"], active_parts, settings)
+    if summary:
+        serialized["live_summary"] = summary
     return serialized
 
 

@@ -10,6 +10,7 @@ from app.api.auth import decode_access_token
 from app.config.settings import Settings, get_settings
 from app.db import mongo as _mongo_mod
 from app.db.mongo import get_db as _orig_get_db
+from app.footbolink import admin_for
 from app.repositories.club_memberships import ClubMembershipRepository
 from app.repositories.clubs import ClubRepository
 from app.repositories.games import GameRepository as _OrigGameRepository
@@ -28,14 +29,6 @@ def _get_db():
     return _mongo_mod.get_db()
 
 
-def _compute_is_super_admin(doc: dict, settings: Settings) -> bool:
-    tg_id = doc.get("telegram_id")
-    return bool(
-        doc.get("is_super_admin")
-        or (tg_id is not None and not isinstance(tg_id, bool) and tg_id in settings.admin_ids)
-    )
-
-
 async def _load_active_user(payload: dict, settings: Settings) -> dict | None:
     if not isinstance(payload, dict):
         return None
@@ -48,7 +41,7 @@ async def _load_active_user(payload: dict, settings: Settings) -> dict | None:
     if doc is None or not bool(doc.get("is_active", True)):
         return None
 
-    super_admin = _compute_is_super_admin(doc, settings)
+    super_admin = admin_for(doc, settings.admin_ids)
     user = dict(doc)
     user["id"] = str(doc["_id"])
     user["is_super_admin"] = super_admin

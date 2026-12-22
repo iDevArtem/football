@@ -2,8 +2,8 @@
 import { useState } from "react";
 import { Banknote, Check, Copy, CreditCard } from "lucide-react";
 import { useTelegram } from "../hooks/useTelegram";
-import type { GameParticipant } from "../types/domain";
-import { isPlaying } from "../utils/payment";
+import type { GameParticipant, PaymentSummary } from "../types/domain";
+import { collectedMinor, isPlaying } from "../utils/payment";
 import { copyToClipboard } from "../utils/clipboard";
 import { Badge } from "./ui/Badges";
 import { MatchMeter } from "./ui/MatchMeter";
@@ -18,7 +18,8 @@ export interface PaymentBoxProps {
   myStatus: "paid" | "not_played" | "unpaid" | "pending";
   myPaymentMethod?: "card" | "cash" | null;
   canPaySelf?: boolean;
-  participants?: GameParticipant[];
+  summary: PaymentSummary;
+  managerRoster?: GameParticipant[];
   onTogglePayment: (method: "card" | "cash") => Promise<void>;
   myFriends?: GameParticipant[];
   onFriendTogglePayment?: (
@@ -36,7 +37,8 @@ export function PaymentBox({
   myStatus,
   myPaymentMethod,
   canPaySelf = false,
-  participants = [],
+  summary,
+  managerRoster,
   onTogglePayment,
   myFriends = [],
   onFriendTogglePayment,
@@ -49,27 +51,10 @@ export function PaymentBox({
   const [loadingFriendId, setLoadingFriendId] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  const playingParticipants = participants.filter(isPlaying);
-
-  const paidParticipants = playingParticipants.filter(
-    (p) => p.payment_status === "paid"
-  );
-
-  const cardCollected = paidParticipants
-    .filter((p) => p.payment_method === "card")
-    .reduce((sum, p) => sum + (p.payment_amount ?? pricePerPlayer), 0);
-
-  const cashCollected = paidParticipants
-    .filter((p) => p.payment_method === "cash")
-    .reduce((sum, p) => sum + (p.payment_amount ?? pricePerPlayer), 0);
-
-  const otherCollected = paidParticipants
-    .filter((p) => p.payment_method !== "card" && p.payment_method !== "cash")
-    .reduce((sum, p) => sum + (p.payment_amount ?? pricePerPlayer), 0);
-
-  const totalCollected = cardCollected + cashCollected + otherCollected;
-  const playingCount = playingParticipants.length;
-  const expectedTotalCost = totalCost ?? pricePerPlayer * playingCount;
+  const { playing, paid, collected_minor, charged_minor } = summary;
+  const playingParticipants = managerRoster?.filter(isPlaying) ?? [];
+  const byMethod = (method: "card" | "cash" | "other") =>
+    collectedMinor(playingParticipants, method, pricePerPlayer) / 100;
 
   const isClosed = gameStatus === "closed";
   const isCollectionOpen = gameStatus === "payment_collection";
@@ -133,46 +118,36 @@ export function PaymentBox({
       <div className="row between wrap">
         <h2>{isClosed ? "Итоги оплаты" : "Оплата аренды"}</h2>
         <Badge color="blue">
-          {paidParticipants.length} из {playingCount} оплатили
+          {paid} из {playing} оплатили
         </Badge>
       </div>
 
       <div className="row between wrap">
         <div>
-          <strong className="time">{playingCount > 0 ? pricePerPlayer : 0} ₴</strong>
+          <strong className="time">{playing > 0 ? pricePerPlayer : 0} ₴</strong>
           <small> с игрока</small>
         </div>
-        <div className="muted">
-          {expectedTotalCost} ₴ / {playingCount} чел.
-        </div>
+        {totalCost != null && <div className="muted">Аренда · {totalCost} ₴</div>}
       </div>
 
       <div>
         <b>
-          {totalCollected} ₴ из {expectedTotalCost} ₴
+          Собрано {collected_minor / 100} ₴ из {charged_minor / 100} ₴
         </b>
         <MatchMeter
-          confirmed={paidParticipants.length}
-          maxPlayers={Math.max(1, playingCount)}
+          confirmed={paid}
+          maxPlayers={Math.max(1, playing)}
           color="var(--blue)"
         />
-        <div className="row wrap muted tiny">
-          <CreditCard
-            size={18}
-            strokeWidth={1.85}
-            className="i"
-            aria-hidden="true"
-          />
-          <span>Карта · {cardCollected} ₴</span>
-          <span>&nbsp;</span>
-          <Banknote
-            size={18}
-            strokeWidth={1.85}
-            className="i"
-            aria-hidden="true"
-          />
-          <span>Наличные · {cashCollected + otherCollected} ₴</span>
-        </div>
+        {managerRoster && (
+          <div className="row wrap muted tiny">
+            <CreditCard size={18} strokeWidth={1.85} className="i" aria-hidden="true" />
+            <span>Карта · {byMethod("card")} ₴</span>
+            <Banknote size={18} strokeWidth={1.85} className="i" aria-hidden="true" />
+            <span>Наличные · {byMethod("cash")} ₴</span>
+            {byMethod("other") > 0 && <span>Без уточнения · {byMethod("other")} ₴</span>}
+          </div>
+        )}
       </div>
 
       {errorMsg ? (

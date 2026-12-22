@@ -134,7 +134,7 @@ export function MatchCard({
     game.status === "full" || game.confirmed_count >= game.max_players;
 
   const ctaLabel =
-    game.status === "payment_collection"
+    game.status === "payment_collection" && (isJoined || game.can_manage)
       ? "К оплате"
       : !isRegistrationOpen
         ? "Открыть матч"

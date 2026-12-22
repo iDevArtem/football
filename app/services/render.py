@@ -1,5 +1,9 @@
+from decimal import Decimal
 from html import escape
 
+from app.services.game_money import parts as payment_parts
+
+from app.footbolink import SPORT
 from app.config.settings import get_settings
 from app.utils.dates import to_local
 
@@ -205,6 +209,16 @@ def format_collected_summary(card_total: int, cash_total: int, other_total: int 
     return f"{total} грн"
 
 
+def collected_for(records, fallback_price):
+    totals = {"card": 0, "cash": 0, "other": 0}
+    for record in records:
+        if not record or record.get("status") == "not_played":
+            continue
+        for method, value in payment_parts(record, fallback_price).items():
+            totals[method] += value
+    return format_collected_summary(*(Decimal(totals[k]) / 100 for k in ("card", "cash", "other")))
+
+
 def _format_payment_entry(payment: dict | None, default_status: str, fallback_price: int) -> tuple[str, str, int, str | None]:
     payment_status = payment.get("status") if payment else default_status
     if payment_status == "paid":
@@ -217,6 +231,8 @@ def _format_payment_entry(payment: dict | None, default_status: str, fallback_pr
         return f"✅ {amount} грн", "paid", amount, None
     if payment_status == "not_played":
         return "🚫 не играл", "not_played", 0, None
+    if payment and payment.get("settlement") and sum(payment_parts(payment).values()) > 0:
+        return "◐ частично", "pending", 0, None
     return "❌ не оплатил", "pending", 0, None
 
 
@@ -239,7 +255,47 @@ def _format_participant_name(participant: dict) -> str:
     return escaped_name
 
 
+def _show_live_card(game: dict) -> bool:
+    return bool(game.get("live_card")) and (game.get("live") or {}).get("sport_code", SPORT) == SPORT
+
+
+def _game_link(game: dict) -> str:
+    settings = get_settings()
+    bot = settings.bot_username.lstrip("@")
+    url = (f"https://t.me/{bot}?startapp=game_{game['_id']}" if bot else
+           f"{settings.webapp_url.rstrip('/')}/app?game_id={game['_id']}")
+    return f'<a href="{escape(url)}">Открыть встречу</a>'
+
+
+def _live_card(game: dict) -> str:
+    card = game["live_card"]
+    state = card["state"]
+    if state == "aborted":
+        return "Протокол LIVE отменён."
+    label = {"draft": "Подготовка", "ready": "Команды готовы", "running": "Идёт матч",
+             "paused": "Пауза", "break_time": "Перерыв", "review": "Проверка итога", "final": "Итоги"}[state]
+    lines = [f"<b>LIVE · {label}</b>"]
+    if state == "final":
+        lines.append(f"Матчей сыграно — {card['count']}")
+        for row in card["table"]:
+            name = escape(card["teams"][row["id"]])
+            lines.append(f"{row['place']}. {name} · {row['goals']}:{row['against']} · {row['points']} очк.")
+    lines.append(_game_link(game))
+    return "\n".join(lines)
+
+
+def _public_summary(game: dict) -> str | None:
+    if _show_live_card(game):
+        return _live_card(game)
+    if game.get("is_public") and game.get("status") in ("payment_collection", "closed"):
+        return _game_link(game)
+    return None
+
+
 def format_game_roster(game: dict, participants: list[dict], payments: list[dict] | None = None) -> str:
+    public_card = _public_summary(game)
+    if public_card:
+        return public_card
     status = game.get("status", "registration_open")
     max_players = game.get("max_players", 15)
     fallback_price = game.get("price", 0)
@@ -264,10 +320,6 @@ def format_game_roster(game: dict, participants: list[dict], payments: list[dict
         paid_count = 0
         not_played_count = 0
         pending_count = 0
-        card_total = 0
-        cash_total = 0
-        other_total = 0
-
         lines.append("<b>Основной состав и оплата:</b>")
         if confirmed:
             for index, participant in enumerate(confirmed, 1):
@@ -276,12 +328,6 @@ def format_game_roster(game: dict, participants: list[dict], payments: list[dict
                 pay_mark, pay_status, amount, method = _format_payment_entry(payment, "pending", fallback_price)
                 if pay_status == "paid":
                     paid_count += 1
-                    if method == "card":
-                        card_total += amount
-                    elif method == "cash":
-                        cash_total += amount
-                    else:
-                        other_total += amount
                 elif pay_status == "not_played":
                     not_played_count += 1
                 else:
@@ -299,19 +345,15 @@ def format_game_roster(game: dict, participants: list[dict], payments: list[dict
                 pay_mark, pay_status, amount, method = _format_payment_entry(payment, "not_played", fallback_price)
                 if pay_status == "paid":
                     paid_count += 1
-                    if method == "card":
-                        card_total += amount
-                    elif method == "cash":
-                        cash_total += amount
-                    else:
-                        other_total += amount
                 elif pay_status == "not_played":
                     not_played_count += 1
                 else:
                     pending_count += 1
                 lines.append(f"{index}. {mark} {_format_participant_name(participant)} — <b>{pay_mark}</b>")
 
-        collected_str = format_collected_summary(card_total, cash_total, other_total)
+        collected_str = collected_for(
+            (payment_by_participant_id.get(str(p["_id"])) for p in confirmed + reserve), fallback_price
+        )
         lines += [
             "",
             f"💰 Собрано: <b>{collected_str}</b>",
@@ -485,6 +527,9 @@ def format_game_rich_html(game: dict, participants: list[dict], payments: list[d
 
 
 def format_game_payment_message(game: dict, participants: list[dict], payments: list[dict]) -> str:
+    public_card = _public_summary(game)
+    if public_card:
+        return public_card
     payment_by_participant_id = {str(p["participant_id"]): p for p in payments}
     confirmed = [p for p in participants if p.get("status") == "confirmed"]
     paid = []
@@ -503,7 +548,7 @@ def format_game_payment_message(game: dict, participants: list[dict], payments: 
             pending.append(name)
 
     lines = [
-        f"💳 <b>Сбор оплат за игру</b>",
+        "💳 <b>Сбор оплат за игру</b>",
         "",
         f"Игра: <b>{escape(game['title'])}</b>",
         f"Сумма: <b>{game['price']} грн</b>",
@@ -520,6 +565,9 @@ def format_game_payment_message(game: dict, participants: list[dict], payments: 
 
 
 def format_payments_message(game: dict, payments: list[dict]) -> str:
+    public_card = _public_summary(game)
+    if public_card:
+        return public_card
     paid = []
     not_played = []
     pending = []

@@ -34,8 +34,10 @@ from app.repositories.auth_tokens import AuthTokenRepository
 from app.repositories.chats import ChatRepository
 from app.repositories.club_memberships import ClubMembershipRepository
 from app.repositories.clubs import ClubRepository
-from app.repositories.games import EDITABLE_REGISTRATION_STATUSES, HISTORY_STATUSES, GameRepository
-from app.repositories.participants import ParticipantRepository, roster_lock
+from app.repositories.games import (
+    EDITABLE_REGISTRATION_STATUSES, HISTORY_STATUSES, ActiveGameLimit, GameRepository, active_game_slot,
+)
+from app.repositories.participants import ParticipantRepository, RegistrationClosed, roster_lock
 from app.repositories.payments import PaymentRepository
 from app.repositories.settings import SettingsRepository
 from app.repositories.users import ConflictError, UserRepository
@@ -70,9 +72,11 @@ from app.services.chat_access import (
 from app.services.club_permissions import can_manage_club_games
 from app.services.dm_notifications import update_dm_game_cards
 from app.services.render import (
-    format_collected_summary,
+    collected_for,
     format_game_message,
 )
+from app.footbolink import SPORT
+from app.services.live import LOCKED
 from app.services.payment_collection import (
     CollectionConflict, not_played_ids, payment_roster, roster_snapshot, start_collection,
 )
@@ -1171,15 +1175,6 @@ async def new_game(message: Message) -> None:
     chat_repo = ChatRepository(db)
     settings_repo = SettingsRepository(db)
 
-    if not super_admin:
-        active_count = await game_repo.count_active_by_owner(user_oid)
-        max_active = get_settings().max_active_games_per_user
-        if active_count >= max_active:
-            await message.reply(
-                f"❌ Достигнут лимит активных игр ({max_active}). Завершите или отмените одну из текущих игр."
-            )
-            return
-
     chat_id = message.chat.id if is_group else None
     club_id = None
     club_doc = None
@@ -1219,10 +1214,13 @@ async def new_game(message: Message) -> None:
     if club_id is not None:
         game_kwargs["club_id"] = club_id
 
-    game = await game_repo.create_game(
-        chat_id=chat_id,
-        **game_kwargs
-    )
+    limit = None if super_admin else get_settings().max_active_games_per_user
+    try:
+        async with active_game_slot(game_repo, user_oid, limit):
+            game = await game_repo.create_game(chat_id=chat_id, **game_kwargs)
+    except ActiveGameLimit as exc:
+        await message.reply(f"❌ {exc}. Завершите или отмените одну из текущих игр.")
+        return
     game_id = str(game["_id"])
     sync_if_changed = watch_publication(game_id, message.bot, db)
 
@@ -1468,7 +1466,6 @@ async def edit_format_value(message: Message, *, field: str) -> None:
         return
     db = get_db()
     game_repo = GameRepository(db)
-    participant_repo = ParticipantRepository(db)
     game = await _find_manageable_game(game_repo, message)
     if not game:
         await message.reply("Активной игры нет.")
@@ -1482,8 +1479,6 @@ async def edit_format_value(message: Message, *, field: str) -> None:
     except ValueError as exc:
         await message.reply(f"❌ {exc}")
         return
-    await participant_repo.normalize_roster(str(game["_id"]), game["max_players"])
-    game = await game_repo.get(str(game["_id"]))
     await update_game_message(message.bot, game)
     await delete_message_safely(message)
     await temporary_reply(message, "✅ Формат игры изменен, состав и резерв пересчитаны.")
@@ -1508,14 +1503,21 @@ _ROSTER_PROMPT = (
 _RECHECK_ROSTER = "Состав изменился или проверка устарела. Проверьте состав заново через /payments."
 
 
-async def _payment_roster(db, game_id: str) -> list[dict]:
+async def _payment_roster(db, game_id: str, game: dict) -> list[dict]:
     cursor = db.participants.find({
         "game_id": ObjectId(game_id),
         "status": {"$in": ["confirmed", "reserve"]},
     }).sort([("position", 1), ("_id", 1)])
     participants = [p async for p in cursor]
     skipped = await not_played_ids(db, game_id, roster_snapshot(participants))
-    return [{**p, "not_played": str(p["_id"]) in skipped} for p in participants]
+    live = game.get("live", {})
+    if live.get("sport_code", SPORT) != SPORT:
+        live = {}
+    played = live.get("played", []) if live.get("state") == "final" else []
+    attendance = live.get("attendance", {}) if live.get("state") == "final" else {}
+    return [{**p, "not_played": str(p["_id"]) in skipped,
+             "live_hint": "играл" if str(p["_id"]) in played else
+             {"present": "пришёл", "absent": "отсутствовал"}.get(attendance.get(str(p["_id"])))} for p in participants]
 
 
 def _review_roster(uid: int, game_id: str, participants: list[dict], *, reset: bool = False) -> dict:
@@ -1530,11 +1532,28 @@ def _review_roster(uid: int, game_id: str, participants: list[dict], *, reset: b
             "game_id": game_id,
             "roster": snapshot,
             "not_played": skipped,
-            "excluded_ids": skipped | {pid for pid, status in snapshot.items() if status == "reserve"},
+            "excluded_ids": skipped | (
+                {str(p["_id"]) for p in participants if p.get("live_hint") != "играл"}
+                if any(p.get("live_hint") == "играл" for p in participants) else
+                {pid for pid, status in snapshot.items() if status == "reserve"}
+            ),
         }
     data.pop("duration", None)
     _set_pending(PENDING_ROSTER_VERIFICATIONS, uid, data)
     return PENDING_ROSTER_VERIFICATIONS[uid]
+
+
+@router.message(Command("finance"))
+async def finance_cmd(message: Message) -> None:
+    if not message.from_user:
+        return
+    url = html.escape(get_settings().webapp_url.rstrip("/") + "/cabinet/finance")
+    delivered = await send_private_message(
+        message.bot, message.from_user.id,
+        f'<a href="{url}">Мои расчёты и клубная касса</a>', parse_mode="HTML",
+    )
+    if not delivered:
+        await temporary_reply(message, "Откройте личный чат с ботом и нажмите /start.")
 
 
 @router.message(Command("payments"))
@@ -1565,7 +1584,7 @@ async def payments(message: Message, state: FSMContext | None = None) -> None:
     if db is None:
         db = get_db()
     game_id = str(game["_id"])
-    all_participants = await _payment_roster(db, game_id)
+    all_participants = await _payment_roster(db, game_id, game)
     if not all_participants:
         await message.reply("❌ Нет участников для сбора оплат.")
         return
@@ -1601,6 +1620,9 @@ async def finish_game_cmd(message: Message, state: FSMContext) -> None:
     game_id = str(game["_id"])
     if game.get("status") in {"cancelled", "finished", "payment_collection", "closed"}:
         await message.reply(f"❌ Игра уже в статусе «{game.get('status')}».")
+        return
+    if game.get("live", {}).get("state") in LOCKED:
+        await message.reply("Подтвердите итог в LIVE в карточке игры.")
         return
     uid = message.from_user.id
     sent = await send_private_message(
@@ -1673,7 +1695,7 @@ async def execute_start_payments(
         participants = await ParticipantRepository(db).list_by_game(game_id)
         try:
             roster = await payment_roster(
-                db, game_id, participants, excluded_participant_ids, expected_roster, expected_not_played,
+                db, game_id, participants, excluded_participant_ids, expected_roster, expected_not_played, game.get("live"),
             )
             calculation = await start_collection(
                 db, game, roster, PaymentRepository(db),
@@ -1714,6 +1736,7 @@ async def execute_start_payments(
         f"Аренда поля: <b>{total_cost} грн</b>\n"
         f"Игроков играло: <b>{playing_count}</b>{excluded_str}\n"
         f"С каждого игрока: <b>{per_player} грн</b>"
+        f"\nРазница округления: {per_player * playing_count - total_cost} грн. В кассу вносится вручную."
         f"{card_info}\n\n"
         f"Карточки игры во всех группах обновлены."
     )
@@ -2339,7 +2362,7 @@ async def admin_callback(callback: CallbackQuery, state: FSMContext) -> None:
             return
 
     if action == "confirm_payments":
-        all_participants = await _payment_roster(db, game_id)
+        all_participants = await _payment_roster(db, game_id, game)
         if not all_participants:
             await callback.answer("Нет участников для сбора оплат", show_alert=True)
             return
@@ -2352,7 +2375,7 @@ async def admin_callback(callback: CallbackQuery, state: FSMContext) -> None:
         return
 
     if action == "pay_dur_menu":
-        all_participants = await _payment_roster(db, game_id)
+        all_participants = await _payment_roster(db, game_id, game)
         roster_data = _get_pending(PENDING_ROSTER_VERIFICATIONS, uid)
         if (
             not roster_data or roster_data["game_id"] != game_id
@@ -2499,6 +2522,10 @@ async def admin_callback(callback: CallbackQuery, state: FSMContext) -> None:
         if callback.message:
             await delete_message_safely(callback.message)
         await callback.answer("Игра отменена")
+        return
+
+    if action in {"finish_game", "do_finish_nocomment"} and game.get("live", {}).get("state") in LOCKED:
+        await callback.answer("Подтвердите итог в LIVE в карточке игры.", show_alert=True)
         return
 
     if action == "finish_game":
@@ -2675,17 +2702,17 @@ async def organizer_callback(callback: CallbackQuery) -> None:
             await callback.answer("Пользователь недоступен", show_alert=True)
             return
         settings = get_settings()
-        if not is_super_admin(target_user_doc):
-            active_count = await game_repo.count_active_by_owner(target_oid)
-            if active_count >= settings.max_active_games_per_user:
-                await callback.answer(
-                    f"У нового владельца достигнут лимит активных игр ({settings.max_active_games_per_user})",
-                    show_alert=True,
+        limit = None if is_super_admin(target_user_doc) else settings.max_active_games_per_user
+        try:
+            async with active_game_slot(game_repo, target_oid, limit):
+                updated = await game_repo.transfer_ownership(
+                    game_id, target_oid, max_co_organizers=settings.max_co_organizers_per_game,
                 )
-                return
-        updated = await game_repo.transfer_ownership(
-            game_id, target_oid, max_co_organizers=settings.max_co_organizers_per_game,
-        )
+        except ActiveGameLimit:
+            await callback.answer(
+                f"У нового владельца достигнут лимит активных игр ({limit})", show_alert=True,
+            )
+            return
         if not updated:
             await callback.answer("Не удалось передать владение", show_alert=True)
             return
@@ -2750,7 +2777,11 @@ async def game_callback(callback: CallbackQuery, state: FSMContext) -> None:
     if action == "join":
         existing = await participants_repo.get_player(game_id, user_oid)
         was_active = bool(existing and existing.get("status") in ("confirmed", "reserve"))
-        participant = await participants_repo.join_player(game, db_user, keep_active=True)
+        try:
+            participant = await participants_repo.join_player(game, db_user, keep_active=True)
+        except RegistrationClosed as exc:
+            await callback.answer(str(exc), show_alert=True)
+            return
         await callback.answer("✅ Ты записан" if participant["status"] == "confirmed" else "🟡 Ты в резерве")
         game = await game_repo.get(game_id)
         await update_game_message(callback.bot, game)
@@ -2785,7 +2816,11 @@ async def game_callback(callback: CallbackQuery, state: FSMContext) -> None:
         if not was_active:
             await callback.answer("Тебя уже нет в составе")
             return
-        await participants_repo.decline_player(game, user_oid)
+        try:
+            await participants_repo.decline_player(game, user_oid)
+        except RegistrationClosed as exc:
+            await callback.answer(str(exc), show_alert=True)
+            return
         await callback.answer("❌ Отметил, что ты не будешь")
         game = await game_repo.get(game_id)
         await update_game_message(callback.bot, game)
@@ -2899,7 +2934,11 @@ async def friend_callback(callback: CallbackQuery) -> None:
     before_participants = await participants_repo.list_by_game(game_id)
     friend_doc = next((p for p in before_participants if str(p["_id"]) == str(friend_id)), None)
 
-    ok = await participants_repo.cancel_friend(game_id, friend_id, db_user["_id"])
+    try:
+        ok = await participants_repo.cancel_friend(game_id, friend_id, db_user["_id"])
+    except RegistrationClosed as exc:
+        await callback.answer(str(exc), show_alert=True)
+        return
     if not ok:
         await callback.answer("Не могу отменить этого друга", show_alert=True)
         return
@@ -2974,7 +3013,15 @@ async def process_friend_name(message: Message, state: FSMContext | None, data: 
         PENDING_FRIEND_INPUTS.pop(message.from_user.id, None)
         return
 
-    participant = await participants_repo.add_friend(game, db_user, friend_name, max_friends=max_friends)
+    try:
+        participant = await participants_repo.add_friend(game, db_user, friend_name, max_friends=max_friends)
+    except RegistrationClosed as exc:
+        await cleanup_friend_input(message, data)
+        if state:
+            await state.clear()
+        PENDING_FRIEND_INPUTS.pop(message.from_user.id, None)
+        await temporary_reply(message, str(exc))
+        return
     if participant is None:
         await cleanup_friend_input(message, data)
         await temporary_reply(message, f"❌ Достигнут лимит друзей ({max_friends}).")
@@ -3019,7 +3066,6 @@ async def admin_edit_value(message: Message, state: FSMContext) -> None:
     db = get_db()
     db_user = await _resolve_user(db, message.from_user, mark_bot_started=True)
     game_repo = GameRepository(db)
-    participant_repo = ParticipantRepository(db)
     game = await game_repo.get(game_id) if game_id else None
     if not game:
         await message.answer("Игра не найдена.")
@@ -3075,12 +3121,10 @@ async def admin_edit_value(message: Message, state: FSMContext) -> None:
         elif edit_action == "edit_teams":
             teams = _game_number(raw, edit_action)
             game = await game_repo.update_format(game_id, teams_count=teams)
-            await participant_repo.normalize_roster(game_id, game["max_players"])
             ok_text = "✅ Количество команд изменено."
         elif edit_action == "edit_players":
             players = _game_number(raw, edit_action)
             game = await game_repo.update_format(game_id, players_per_team=players)
-            await participant_repo.normalize_roster(game_id, game["max_players"])
             ok_text = "✅ Количество игроков изменено."
         else:
             raise ValueError
@@ -3251,6 +3295,13 @@ async def admin_finish_game_content(message: Message, state: FSMContext) -> None
         PENDING_FINISH_INPUTS.pop(uid, None)
         if state:
             await state.clear()
+        return
+
+    if game.get("live", {}).get("state") in LOCKED:
+        PENDING_FINISH_INPUTS.pop(uid, None)
+        if state:
+            await state.clear()
+        await message.reply("Подтвердите итог в LIVE в карточке игры.")
         return
 
     if game.get("status") in {"finished", "payment_collection", "cancelled", "closed"}:
@@ -3607,7 +3658,7 @@ async def toggle_roster_verification(callback: CallbackQuery) -> None:
     if game.get("status") != "finished":
         await callback.answer("Проверка состава уже недоступна", show_alert=True)
         return
-    all_participants = await _payment_roster(db, game_id)
+    all_participants = await _payment_roster(db, game_id, game)
     if participant_id not in roster_snapshot(all_participants):
         await callback.answer(_RECHECK_ROSTER, show_alert=True)
         return
@@ -3640,9 +3691,6 @@ async def check_and_notify_all_paid(bot, game_id: str) -> None:
 
     fallback_price = game.get("price", 0)
     paid_count = 0
-    card_total = 0
-    cash_total = 0
-    other_total = 0
     for p in all_parts:
         pay = pay_by_pid.get(str(p["_id"]))
         if pay:
@@ -3653,14 +3701,6 @@ async def check_and_notify_all_paid(bot, game_id: str) -> None:
             return
         if st == "paid":
             paid_count += 1
-            amount = pay.get("amount") if (pay and pay.get("amount") is not None) else fallback_price
-            method = pay.get("payment_method") if pay else None
-            if method == "card":
-                card_total += amount
-            elif method == "cash":
-                cash_total += amount
-            else:
-                other_total += amount
     if paid_count == 0:
         return
 
@@ -3668,7 +3708,7 @@ async def check_and_notify_all_paid(bot, game_id: str) -> None:
         manager_ids = get_game_manager_ids(game)
         if manager_ids:
             title = game.get("title", "Футбол")
-            collected_str = format_collected_summary(card_total, cash_total, other_total)
+            collected_str = collected_for((pay_by_pid.get(str(p["_id"])) for p in all_parts), fallback_price)
             text = (
                 f"🎉 <b>Все игроки отметили оплату матча «{html.escape(title)}»!</b>\n\n"
                 f"💰 Собрано: <b>{collected_str}</b>\n"

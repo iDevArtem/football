@@ -1,0 +1,333 @@
+.lv {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  width: min(100%, 860px);
+  min-width: 0;
+  margin: 0 auto 16px;
+  font: 500 15px/1.4 var(--gm-body);
+  color: var(--gm-ink);
+  overflow-wrap: anywhere;
+}
+.lv *,
+.lv {
+  box-sizing: border-box;
+}
+.lv h2,
+.lv h3,
+.lv h4,
+.lv p {
+  margin: 0;
+}
+.lv p,
+.lv small,
+.lv-top {
+  color: var(--gm-soft);
+}
+.lv h2,
+.lv h3 {
+  font: 600 21px/1.2 var(--gm-display);
+}
+.lv-head,
+.lv-row,
+.lv-top,
+.lv-person,
+.lv-side,
+.lv h2 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.lv-head,
+.lv-row {
+  flex-wrap: wrap;
+}
+.lv-head,
+.lv-top,
+.lv-person {
+  justify-content: space-between;
+}
+.lv h2 {
+  color: var(--gm-gold);
+}
+.lv h2 span {
+  font: 600 15px/1.3 var(--gm-body);
+  color: var(--gm-ink);
+}
+.lv :is(button, input, select) {
+  max-width: 100%;
+  min-height: 44px;
+  min-width: 0;
+  padding: 10px 13px;
+  border-radius: 12px;
+  background: #25173e;
+  border: 1px solid #604478;
+  font: 600 15px/1.25 var(--gm-body);
+  color: var(--gm-ink);
+}
+.lv :is(input, select) {
+  width: 100%;
+  font-size: 16px;
+}
+.lv button {
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.lv button:hover:not(:disabled),
+.lv button[aria-pressed="true"] {
+  border-color: var(--gm-gold);
+  color: var(--gm-gold-light);
+}
+.lv button:disabled {
+  opacity: 0.54;
+  cursor: default;
+}
+.lv button:active:not(:disabled) {
+  transform: translateY(1px);
+}
+.lv :focus-visible {
+  outline: 3px solid var(--gm-gold);
+  outline-offset: 2px;
+}
+.lv button.lv-primary,
+.lv button.lv-goal,
+.lv button:is(.lv-primary, .lv-goal):hover:not(:disabled) {
+  background: var(--gm-gold-fill);
+  border-color: transparent;
+  color: var(--gm-ground);
+  font-weight: 800;
+  min-height: 50px;
+}
+.lv-block,
+.lv-board,
+.lv-head,
+.lv-warn {
+  padding: clamp(12px, 3vw, 20px);
+  border-radius: 20px;
+  border: 1px solid var(--gm-edge);
+  background: var(--gm-purple-deep);
+}
+.lv-block:not(details),
+.lv-board,
+.lv-clock,
+.lv-team,
+.lv label:not(.lv-person) {
+  display: grid;
+  min-width: 0;
+  gap: 12px;
+}
+.lv label:not(.lv-person) {
+  gap: 6px;
+  color: var(--gm-soft);
+}
+.lv summary {
+  padding: 11px 0;
+  cursor: pointer;
+  font-weight: 700;
+}
+.lv details > * + * {
+  margin-top: 10px;
+}
+.lv details.lv-block {
+  padding-block: 7px;
+}
+.lv details.lv-block[open] {
+  padding-bottom: 16px;
+}
+.lv-person {
+  padding: 7px 0;
+  border-top: 1px solid var(--gm-edge);
+}
+.lv-person small {
+  display: block;
+}
+.lv-person select {
+  width: 42%;
+  max-width: 164px;
+}
+.lv-person select:has(option[value="present"]:checked) {
+  color: var(--green);
+}
+.lv-row > button {
+  flex: 1 1 auto;
+}
+.lv-row > label {
+  flex: 1 1 104px;
+}
+.lv-row > b {
+  flex-grow: 1;
+}
+.lv-warn {
+  color: var(--gm-gold-light);
+  border-color: #99722a;
+}
+.lv-board {
+  background: radial-gradient(ellipse at 50% 10%, #482070 0, transparent 64%), var(--gm-purple-deep);
+  text-align: center;
+  box-shadow: var(--gm-shadow-card);
+}
+.lv-top {
+  font-weight: 600;
+}
+.lv-top button {
+  flex: 0 0 44px;
+  padding: 0;
+}
+.lv-clock {
+  justify-items: center;
+  gap: 4px;
+  font-variant-numeric: tabular-nums;
+}
+.lv-clock small {
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+  font-weight: 700;
+}
+.lv-time {
+  font: 600 clamp(42px, 12vw, 74px)/1.15 var(--gm-display);
+  letter-spacing: 0.015em;
+  font-variant-numeric: tabular-nums;
+  color: var(--gm-gold-light);
+}
+.lv-score {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  position: relative;
+}
+.lv-score > div {
+  display: flex;
+  align-items: center;
+  flex-direction: column;
+  gap: 10px;
+  justify-content: flex-end;
+}
+.lv-score strong {
+  font: 700 clamp(62px, 17vw, 110px)/1 var(--gm-display);
+}
+.lv-score button.lv-goal {
+  width: 100%;
+  min-height: 62px;
+  font-size: clamp(17px, 4vw, 22px);
+}
+.lv-side {
+  font-weight: 700;
+  gap: 6px;
+  min-width: 0;
+}
+.lv-side i {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 25px;
+  height: 27px;
+  font: 800 15px var(--gm-body);
+  color: var(--gm-ground);
+  border-radius: 6px 6px 10px 10px;
+  background: var(--gm-ink);
+}
+.lv [data-color="blue"] {
+  background: var(--blue);
+}
+.lv [data-color="red"] {
+  background: var(--red);
+}
+.lv [data-color="purple"] {
+  background: var(--purple);
+}
+.lv [data-color="green"] {
+  background: var(--green);
+}
+.lv [data-color="yellow"] {
+  background: var(--gm-gold);
+}
+.lv-teams {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 208px), 1fr));
+  gap: 10px;
+}
+.lv-team {
+  align-content: start;
+  padding: 10px;
+  background: var(--gm-ground);
+  border-radius: 14px;
+  gap: 6px;
+}
+.lv-team button {
+  justify-content: flex-start;
+  text-align: left;
+}
+.lv-team .lv-slot {
+  border-style: dashed;
+}
+.lv-selection {
+  position: sticky;
+  top: calc(var(--gm-safe-top) + 6px);
+  z-index: 1;
+  background: var(--gm-purple-deep);
+  padding: 10px 0;
+}
+.lv table {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+  font-size: 14px;
+}
+.lv :is(th, td) {
+  text-align: center;
+  padding: 10px 3px;
+  border-bottom: 1px solid var(--gm-edge);
+  white-space: nowrap;
+}
+.lv th {
+  color: var(--gm-soft);
+}
+.lv td:last-child {
+  color: var(--gm-gold);
+}
+.lv tr > :first-child {
+  text-align: left;
+  white-space: normal;
+}
+@media (max-width: 420px) {
+  .lv {
+    font-size: 14px;
+  }
+  .lv-head {
+    padding: 10px;
+  }
+  .lv h2 span {
+    font-size: 13px;
+  }
+  .lv button {
+    padding: 9px;
+    font-size: 14px;
+  }
+  .lv table {
+    font-size: 12px;
+  }
+  .lv-score {
+    gap: 8px;
+  }
+  .lv-score .lv-side {
+    flex-direction: column;
+  }
+  .lv-person select {
+    padding: 6px;
+  }
+}
+.lv-saving {
+  position: fixed;
+  bottom: calc(var(--gm-safe) + var(--gm-dock) + 10px);
+  left: 50%;
+  transform: translateX(-50%);
+  background: var(--gm-ground);
+  padding: 6px 14px;
+  border-radius: 12px;
+  pointer-events: none;
+  z-index: 2;
+}

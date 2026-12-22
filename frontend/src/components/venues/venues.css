@@ -1,0 +1,201 @@
+.vn .fb-action,
+.vn .fb-back {
+  text-decoration: none;
+}
+.vn .fb-panel > h2,
+.vn h2 {
+  min-width: 0;
+}
+.vn .cm-body {
+  padding: 0;
+  border: 0;
+}
+.vn .fb-outcomes b {
+  font-size: clamp(15px, 3vw, 21px);
+  line-height: 1.25;
+}
+.vn .fb-outcomes span {
+  min-width: 0;
+}
+.vn .vn-warning {
+  color: #ffb78b;
+}
+.vn .btn[aria-pressed="true"] {
+  background: var(--gm-gold-fill);
+  color: var(--gm-ground);
+}
+.vn-date {
+  display: grid;
+  align-items: center;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 5px;
+}
+.vn .vn-date .btn {
+  padding: 7px;
+  min-width: 38px;
+}
+.vn .vn-date input {
+  padding: 8px;
+}
+.vn-intervals {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(122px, 1fr));
+  gap: 7px;
+}
+.vn .vn-range {
+  display: grid;
+  gap: 3px;
+  border-radius: 12px;
+  padding: 10px 4px;
+  text-align: center;
+  font: 500 13px var(--gm-body);
+  border: 1px solid var(--gm-edge);
+  background: #241935;
+  color: var(--gm-soft);
+  opacity: 1;
+}
+.vn .vn-range:disabled {
+  cursor: default;
+}
+.vn .vn-range strong {
+  font-size: 15px;
+}
+.vn .vn-range.free {
+  background: #153833;
+  color: #87efc8;
+  border-color: #277865;
+}
+.vn .vn-range.busy {
+  color: #fabaa5;
+  background: #472445;
+}
+.vn-days {
+  display: flex;
+  gap: 3px;
+  flex-wrap: wrap;
+}
+.vn .vn-days label {
+  display: block;
+  position: relative;
+  flex: 1;
+}
+.vn .vn-days input {
+  position: absolute;
+  opacity: 0;
+}
+.vn-days span {
+  display: block;
+  text-align: center;
+  border-radius: 8px;
+  background: var(--gm-ground);
+  padding: 10px 3px;
+  font-size: 13px;
+}
+.vn-days input:checked + span {
+  color: #170c26;
+  background: var(--gm-gold-fill);
+}
+.vn-days input:focus-visible + span {
+  outline: 2px solid white;
+}
+.vn-photos {
+  display: flex;
+  overflow: auto;
+  gap: 10px;
+  scroll-snap-type: x mandatory;
+}
+.vn-photos img {
+  flex: none;
+  width: 100%;
+  object-fit: cover;
+  max-height: 290px;
+  aspect-ratio: 16/9;
+  border-radius: 12px;
+  scroll-snap-align: start;
+}
+.vn-map {
+  height: 294px;
+  position: relative;
+  border-radius: 14px;
+  overflow: hidden;
+  background: #363444;
+  isolation: isolate;
+}
+.vn-map img {
+  position: absolute;
+  max-width: none;
+  z-index: -1;
+}
+.vn-map button {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  border: 2px solid white;
+  border-radius: 50%;
+  width: 36px;
+  height: 36px;
+  color: white;
+  background: #552199;
+  font-weight: bold;
+}
+.vn-map button[aria-pressed="true"] {
+  background: #ffcb46;
+  color: #201130;
+  z-index: 1;
+}
+.vn-map a {
+  position: absolute;
+  bottom: 0;
+  right: 0;
+  font-size: 12px;
+  color: #19283e;
+  background: white;
+  padding: 4px;
+  z-index: 2;
+}
+@media (max-width: 390px) {
+  .vn .fb-inputs:has(input[type="date"]) {
+    grid-template-columns: 1fr;
+  }
+  .vn .fb-outcomes {
+    padding: 10px 3px;
+  }
+  .vn .fb-outcomes span {
+    font-size: 12px;
+  }
+  .vn .cm-body .cm-offer {
+    padding: 10px;
+  }
+}
+
+.vn-week {
+  overflow: auto;
+}
+.vn-week table {
+  min-width: 100%;
+  border-spacing: 4px;
+  font-size: 14px;
+}
+.vn-week th {
+  color: var(--gm-soft);
+  min-width: 60px;
+  padding: 6px;
+}
+.vn-week td {
+  background: var(--gm-ground);
+  border-radius: 10px;
+}
+.vn-week button {
+  display: grid;
+  gap: 3px;
+  width: 100%;
+  min-width: 116px;
+  min-height: 42px;
+  align-content: center;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  color: var(--gm-soft);
+}
+.vn-week button span {
+  color: var(--gm-gold-light);
+}

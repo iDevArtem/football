@@ -9,11 +9,13 @@ const PITCH_POSITIONS: ReadonlyArray<readonly [PositionCode, number, number]> = 
 ];
 
 export interface TacticalPitchSvgProps {
+  stadium?: boolean;
   primaryPosition?: PositionCode | null;
   secondaryPositions?: PositionCode[] | null;
 }
 
 export function TacticalPitchSvg({
+  stadium = false,
   primaryPosition = null,
   secondaryPositions = [],
 }: TacticalPitchSvgProps) {
@@ -29,12 +31,25 @@ export function TacticalPitchSvg({
 
   return (
     <svg
-      className="pl-pitch pl-pitch-3d"
-      viewBox="0 0 210 158"
+      className={stadium ? "field-grass" : "pl-pitch pl-pitch-3d"}
+      preserveAspectRatio={stadium ? "none" : "xMidYMid meet"}
+      aria-hidden={stadium || undefined}
+      viewBox={stadium ? "0 5 210 146" : "0 0 210 158"}
       aria-label="Амплуа на поле"
       role="img"
     >
       <defs>
+        {stadium && (
+          <>
+            <linearGradient id={uid + "turf"} x2="0" y2="1">
+              <stop stopColor="#168d78" />
+              <stop offset="1" stopColor="#073443" />
+            </linearGradient>
+            <pattern id={uid + "stripe"} width="210" height="22" patternUnits="userSpaceOnUse">
+              <rect width="210" height="11" fill="#a8ffd9" opacity=".085" />
+            </pattern>
+          </>
+        )}
         <clipPath id={clipId}>
           <polygon points="38,14 172,14 198,144 12,144" />
         </clipPath>
@@ -59,21 +74,31 @@ export function TacticalPitchSvg({
 
       {/* Perspective turf base + horizontal grass stripes */}
       <g clipPath={`url(#${clipId})`}>
-        <rect x="0" y="0" width="210" height="158" fill="#170d2c" />
-        <rect x="0" y="14" width="210" height="22" fill="#21123d" opacity="0.72" />
-        <rect x="0" y="58" width="210" height="22" fill="#21123d" opacity="0.72" />
-        <rect x="0" y="102" width="210" height="22" fill="#21123d" opacity="0.72" />
+        {stadium ? (
+          <>
+            <rect width="210" height="158" fill={`url(#${uid}turf)`} />
+            <rect width="210" height="158" fill={`url(#${uid}stripe)`} />
+          </>
+        ) : (
+          <>
+            <rect x="0" y="0" width="210" height="158" fill="#170d2c" />
+            <rect x="0" y="14" width="210" height="22" fill="#21123d" opacity="0.72" />
+            <rect x="0" y="58" width="210" height="22" fill="#21123d" opacity="0.72" />
+            <rect x="0" y="102" width="210" height="22" fill="#21123d" opacity="0.72" />
+          </>
+        )}
       </g>
 
       {/* Neon purple pitch lines */}
       <g
         fill="none"
-        stroke="#b27eff"
-        strokeWidth="1.5"
+        stroke={stadium ? "#bfffe6" : "#b27eff"}
+        strokeWidth={stadium ? 0.65 : 1.5}
         strokeLinejoin="round"
-        filter={`url(#${glowLineId})`}
+        filter={stadium ? undefined : `url(#${glowLineId})`}
         opacity="0.92"
       >
+        {stadium && <path d="M94 14V9H116V14 M89 144V151H121V144 M92 38Q105 49 118 38 M85 113Q105 96 125 113" />}
         {/* Outer touchline trapezoid */}
         <polygon points="38,14 172,14 198,144 12,144" />
         {/* Halfway line */}

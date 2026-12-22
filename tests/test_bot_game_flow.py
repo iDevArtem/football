@@ -411,3 +411,17 @@ async def test_simultaneous_confirmations_cannot_overwrite_first_payment_amount(
     )
     assert game["status"] == "payment_collection"
     assert game["price"] == db.payments.docs[0]["amount"] == 600
+
+
+@pytest.mark.asyncio
+async def test_old_finish_buttons_route_live_operator_to_review(chat):
+    db, send = chat
+    await send("/new_game 2099-02-01 19:00")
+    game = db.games.docs[0]
+    game.update(status="game_started", live={"state": "running"})
+    for action in ("finish_game", "do_finish_nocomment"):
+        reply = await send(f"admin:{game['_id']}:{action}", button=True)
+        assert reply.show_alert and "LIVE" in reply.text
+    replies = await send("/finish_game")
+    assert any("LIVE" in (getattr(m, "text", "") or "") for m in replies)
+    assert game["status"] == "game_started" and not db.payments.docs

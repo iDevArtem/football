@@ -10,6 +10,8 @@ from google.auth.transport import requests as google_requests
 from google.oauth2 import id_token as google_id_token
 import jwt
 
+from app.footbolink import PRODUCT
+
 
 def validate_init_data(init_data_raw: str, bot_token: str, max_age_seconds: int = 86400) -> dict:
     """
@@ -118,6 +120,7 @@ def create_access_token(
     expire = datetime.now(timezone.utc) + timedelta(days=expires_days)
     to_encode = {
         "sub": str(user_id),
+        "product": PRODUCT,
         "is_super_admin": bool(is_super_admin),
         "exp": expire,
     }
@@ -125,7 +128,11 @@ def create_access_token(
 
 
 def decode_access_token(token: str, secret: str) -> dict:
-    return jwt.decode(token, secret, algorithms=["HS256"])
+    payload = jwt.decode(token, secret, algorithms=["HS256"])
+    # Only pre-separation Footbolink sessions may omit the product claim.
+    if payload.get("product", PRODUCT) != PRODUCT:
+        raise jwt.InvalidTokenError("Token belongs to another product")
+    return payload
 
 
 def verify_google_id_token(id_token_str: str, client_id: str) -> dict:

@@ -2,6 +2,9 @@ import logging
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from app.db.mongo import get_db
 from app.repositories.games import GameRepository
+from app.services.community_notifications import community_job
+from app.services.venue_notifications import venue_job
+from app.services.training_notifications import training_job
 from app.repositories.participants import ParticipantRepository
 
 logger = logging.getLogger(__name__)
@@ -72,5 +75,8 @@ def setup_scheduler(bot) -> AsyncIOScheduler:
         coalesce=True,
         misfire_grace_time=30,
     )
+    scheduler.add_job(community_job, "interval", minutes=15, args=[bot], max_instances=1, coalesce=True)
+    scheduler.add_job(venue_job, "interval", minutes=1, args=[bot], max_instances=1, coalesce=True)
+    scheduler.add_job(training_job, "interval", minutes=1, args=[bot], max_instances=1, coalesce=True)
     scheduler.start()
     return scheduler

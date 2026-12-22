@@ -1,5 +1,6 @@
 from datetime import datetime, timezone
 from bson import ObjectId
+from app.services.game_money import CollectionConflict, track_mark
 
 
 def _to_object_id(value: ObjectId | str | None) -> ObjectId | None:
@@ -20,6 +21,7 @@ class PaymentRepository:
         amount: int,
         excluded_participant_ids: set[str] | list[str] | None = None,
         *,
+        session=None,
         updated_by_user_id: ObjectId | str | None = None,
     ) -> None:
         if not ObjectId.is_valid(game_id):
@@ -34,10 +36,11 @@ class PaymentRepository:
             if excluded_participant_ids is not None
             else None
         )
+        options = {"session": session} if session is not None else {}
         cursor = self.db.participants.find({
             "game_id": game_oid,
             "status": {"$in": ["confirmed", "reserve"]},
-        })
+        }, **options)
         now = datetime.now(timezone.utc)
         async for participant in cursor:
             pid = participant["_id"]
@@ -47,64 +50,27 @@ class PaymentRepository:
                 # By default, reserve participants are excluded from payment
                 is_excluded = participant.get("status") == "reserve"
 
-            existing = await self.db.payments.find_one({"game_id": game_oid, "participant_id": pid})
-            if is_excluded:
-                await self.db.payments.update_one(
-                    {"game_id": game_oid, "participant_id": pid},
-                    {
-                        "$set": {
-                            "amount": 0,
-                            "status": "not_played",
-                            "payment_method": None,
-                            "confirmed_by_user": False,
-                            "confirmed_by_admin": True,
-                            "updated_by_user_id": updated_by_oid,
-                            "updated_at": now,
-                        },
-                        "$setOnInsert": {
-                            "game_id": game_oid,
-                            "participant_id": pid,
-                            "created_at": now,
-                        },
-                    },
-                    upsert=True,
-                )
-            elif existing and existing.get("status") == "paid":
-                # Preserve already-paid record and its recorded amount
+            existing = await self.db.payments.find_one({"game_id": game_oid, "participant_id": pid}, **options)
+            if not is_excluded and existing and existing.get("status") == "paid":
                 continue
-            else:
-                set_fields = {
-                    "amount": amount,
-                    "status": "pending",
-                    "payment_method": None,
-                    "confirmed_by_user": False,
-                    "confirmed_by_admin": False,
-                    "updated_by_user_id": updated_by_oid,
-                    "updated_at": now,
-                }
-                if existing:
-                    await self.db.payments.update_one(
-                        {
-                            "game_id": game_oid,
-                            "participant_id": pid,
-                            "status": {"$ne": "paid"},
-                        },
-                        {"$set": set_fields},
-                        upsert=False,
-                    )
-                else:
-                    await self.db.payments.update_one(
-                        {"game_id": game_oid, "participant_id": pid},
-                        {
-                            "$set": set_fields,
-                            "$setOnInsert": {
-                                "game_id": game_oid,
-                                "participant_id": pid,
-                                "created_at": now,
-                            },
-                        },
-                        upsert=True,
-                    )
+            fields = {
+                "amount": 0 if is_excluded else amount,
+                "status": "not_played" if is_excluded else "pending",
+                "payment_method": None, "confirmed_by_user": False,
+                "confirmed_by_admin": is_excluded, "updated_by_user_id": updated_by_oid,
+                "updated_at": now,
+            }
+            query = {"game_id": game_oid, "participant_id": pid}
+            if existing:
+                query["status"] = existing["status"]
+            track_mark(existing, query, fields, preserve=True)
+            result = await self.db.payments.update_one(
+                query, {"$set": fields, "$setOnInsert": {
+                    "game_id": game_oid, "participant_id": pid, "created_at": now,
+                }}, upsert=not existing, **options,
+            )
+            if existing and result.matched_count == 0:
+                raise CollectionConflict("Отметки изменились. Проверьте состав ещё раз.")
 
     async def _get_game_price(self, game_id: str) -> int | None:
         if not ObjectId.is_valid(game_id):
@@ -221,6 +187,7 @@ class PaymentRepository:
         if not is_admin:
             update_filter["status"] = {"$eq": existing_status, "$ne": "not_played"}
 
+        track_mark(existing, update_filter, set_fields)
         result = await self.db.payments.update_one(
             update_filter,
             {"$set": set_fields},
@@ -315,12 +282,10 @@ class PaymentRepository:
             if restored_price is not None:
                 set_fields["amount"] = restored_price
 
+        query = {"game_id": game_oid, "participant_id": participant["_id"], "status": {"$ne": "not_played"}}
+        track_mark(existing, query, set_fields)
         result = await self.db.payments.update_one(
-            {
-                "game_id": game_oid,
-                "participant_id": participant["_id"],
-                "status": {"$ne": "not_played"},
-            },
+            query,
             {"$set": set_fields},
             upsert=False,
         )
@@ -414,6 +379,7 @@ class PaymentRepository:
         if not is_admin:
             update_filter["status"] = {"$ne": "not_played"}
 
+        track_mark(existing, update_filter, set_fields)
         if is_admin and existing is None:
             result = await self.db.payments.update_one(
                 update_filter,

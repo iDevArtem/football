@@ -17,7 +17,7 @@
 
 - Изменяйте состав через [ParticipantRepository](../../app/repositories/participants.py). Внутри уже захваченной блокировки игры пересчитывайте состав через `_normalize_roster_unlocked(game_id, max_players)`. Повторный захват той же `asyncio.Lock` через `normalize_roster` заблокирует выполнение. Блокировка действует внутри процесса.
 - Передавайте в `add_friend` лимит `max_friends_per_game` из [Settings](../../app/config/settings.py). Под `roster_lock` считайте только друзей этого пригласившего в этой игре со статусами `confirmed` и `reserve`. Гости организатора в лимит не входят. См. [совместные проверки API и бота](../../tests/test_games_api_v2.py).
-- При изменении вместимости извне вызовите `normalize_roster` с новым лимитом. [update_format](../../app/repositories/games.py) обновляет параметры игры. Пересчёт после него выполняют [обработчики бота](../../app/bot/handlers.py). В API за запись формата и пересчёт отвечает [edit_game](../../app/api/routers/admin.py).
+- [update_format](../../app/repositories/games.py) для HTTP и Telegram проверяет статус, меняет вместимость и вызывает `_normalize_roster_unlocked` под одной блокировкой. Повторный пересчёт в обработчике не нужен. [LIVE](../../app/CODEMAP.md#live) использует ту же блокировку для сверки состава и старта. Строковые ID внутри снимка LIVE сопоставляются с ObjectId исходных документов.
 - Нормализация рассматривает только `confirmed` и `reserve`, сортирует по `position` и затем `_id`. Записи с `manual_reserve=True` остаются в резерве и не занимают места. Из остальных первые `max_players` получают `confirmed`. При записи результата сохраняйте фильтр активных статусов, чтобы не вернуть выбывших в состав.
 
 ## 4. Позиция в очереди

@@ -5,6 +5,11 @@ from datetime import datetime, timedelta, timezone
 from bson import ObjectId
 from pymongo import ReturnDocument
 
+from app.footbolink import PRODUCT
+
+# Unmarked one-time links were issued only by Footbolink before separation.
+_TOKEN_SCOPE = {"product": {"$in": [PRODUCT, None]}}
+
 
 def _hash_token(raw_token: str) -> str:
     return hashlib.sha256(raw_token.encode("utf-8")).hexdigest()
@@ -43,6 +48,7 @@ class AuthTokenRepository:
             else None
         )
         doc = {
+            "product": PRODUCT,
             "type": token_type,
             "user_id": oid,
             "token_hash": _hash_token(raw_token),
@@ -61,6 +67,7 @@ class AuthTokenRepository:
         now = datetime.now(timezone.utc)
         return await self.db.auth_tokens.find_one_and_update(
             {
+                **_TOKEN_SCOPE,
                 "token_hash": _hash_token(raw_token),
                 "type": token_type,
                 "used_at": None,
@@ -75,6 +82,7 @@ class AuthTokenRepository:
         raw_token = secrets.token_urlsafe(32)
         now = datetime.now(timezone.utc)
         doc = {
+            "product": PRODUCT,
             "type": "telegram_login",
             "token_hash": _hash_token(raw_token),
             "status": "pending",
@@ -98,6 +106,7 @@ class AuthTokenRepository:
         tg_id = int(telegram_id)
         return await self.db.auth_tokens.find_one_and_update(
             {
+                **_TOKEN_SCOPE,
                 "token_hash": _hash_token(cleaned),
                 "type": "telegram_login",
                 "expires_at": {"$gt": now},
@@ -122,6 +131,7 @@ class AuthTokenRepository:
         now = datetime.now(timezone.utc)
         return await self.db.auth_tokens.find_one_and_update(
             {
+                **_TOKEN_SCOPE,
                 "_id": oid,
                 "type": "telegram_login",
                 "status": "awaiting_confirm",
@@ -164,7 +174,7 @@ class AuthTokenRepository:
             return ("expired", None)
 
         doc = await self.db.auth_tokens.find_one(
-            {"token_hash": _hash_token(cleaned), "type": "telegram_login"}
+            {**_TOKEN_SCOPE, "token_hash": _hash_token(cleaned), "type": "telegram_login"}
         )
         if not doc:
             return ("expired", None)
@@ -186,6 +196,7 @@ class AuthTokenRepository:
 
         claimed = await self.db.auth_tokens.find_one_and_update(
             {
+                **_TOKEN_SCOPE,
                 "_id": doc["_id"],
                 "status": "confirmed",
                 "used_at": None,

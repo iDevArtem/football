@@ -173,3 +173,17 @@ async def test_upload_requires_auth_and_invalid_get_returns_404(media_api_env):
 
     assert client.get("/media/not-an-oid").status_code == 404
     assert client.get(f"/media/{ObjectId()}").status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_media_cannot_be_read_through_another_product(media_api_env):
+    client, db, _ = media_api_env
+    repo = MediaRepository(db)
+    user = await _create_active_user(UserRepository(db))
+    item = await repo.create_media(user["_id"], "avatar", "image/png", b"test")
+    assert item["product"] == "footbolink"
+    url = "/media/" + str(item["_id"])
+    db.media.docs[0]["product"] = "other"
+    assert client.get(url).status_code == 404
+    del db.media.docs[0]["product"]
+    assert client.get(url).status_code == 200

@@ -49,7 +49,7 @@ export default defineConfig({
           {
             name: "Афиша",
             short_name: "Афиша",
-            url: "/",
+            url: "/games",
             icons: [{ src: "/pwa/pwa-192x192.png", sizes: "192x192" }],
           },
           {

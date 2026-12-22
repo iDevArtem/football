@@ -3,6 +3,7 @@
 from bson import ObjectId
 
 from app.config.settings import get_settings
+from app.footbolink import admin_for
 from app.services.club_permissions import can_manage_club_games
 
 
@@ -45,12 +46,7 @@ def is_super_admin(user: dict | None) -> bool:
     """Return True when the canonical user is an active super-admin."""
     if not isinstance(user, dict) or not bool(user.get("is_active", True)):
         return False
-    if bool(user.get("is_super_admin")) or user.get("role") == "admin":
-        return True
-    tg_id = user.get("telegram_id")
-    if isinstance(tg_id, int) and not isinstance(tg_id, bool):
-        return tg_id in get_settings().admin_ids
-    return False
+    return user.get("role") == "admin" or admin_for(user, get_settings().admin_ids)
 
 
 def is_game_owner(user_id: ObjectId | str | None, game: dict | None) -> bool:

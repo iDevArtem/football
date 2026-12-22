@@ -1,0 +1,35 @@
+services:
+  mongo:
+    build:
+      context: .
+      dockerfile: mongo.Dockerfile
+    restart: on-failure:3
+    stop_grace_period: 60s
+    hostname: ${FOOTBO_DB_HOST:-footbo-mongo}
+    networks:
+      private:
+        aliases: ["${FOOTBO_DB_HOST:-footbo-mongo}"]
+    environment:
+      FOOTBO_DB_HOST: ${FOOTBO_DB_HOST:-footbo-mongo}
+      FOOTBO_DB_NAME: ${FOOTBO_DB_NAME:-football_bot}
+      FOOTBO_DB_ADMIN: ${FOOTBO_DB_ADMIN:?required}
+      FOOTBO_DB_WRITER: ${FOOTBO_DB_WRITER:?required}
+      FOOTBO_DB_READER: ${FOOTBO_DB_READER:?required}
+      FOOTBO_DB_BACKUP: ${FOOTBO_DB_BACKUP:?required}
+    volumes:
+      - database:/data/db
+      - keys:/data/configdb
+    healthcheck:
+      test: ["CMD-SHELL", "test -f /tmp/footbo-ready && mongosh --quiet --norc --eval 'quit(db.hello().isWritablePrimary ? 0 : 1)'"]
+      interval: 15s
+      timeout: 8s
+      start_period: 75s
+      retries: 3
+
+networks:
+  private:
+    external: true
+    name: ${FOOTBO_NETWORK:-coolify}
+volumes:
+  database:
+  keys:

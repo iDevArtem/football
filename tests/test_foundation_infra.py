@@ -48,11 +48,23 @@ async def test_create_indexes_creates_canonical_partial_and_ttl_indexes():
         "participants",
         "payments",
         "media",
+        "calls",
+        "club_series",
+        "club_seasons",
+        "football_deliveries", "finance_spaces",
+        "football_training",
+        "venues",
+        "club_teams",
+        "contacts",
+        "reports",
     ):
         setattr(db, name, FakeCol(name))
 
     await create_indexes(db)
 
+    assert ("football_deliveries", "erase_at", {"expireAfterSeconds": 0}) in calls
+    assert ("finance_spaces", [("product", 1), ("area", 1), ("owner", 1)], {"unique": True}) in calls
+    assert ("football_training", "rents", {"unique": True, "partialFilterExpression": {"rents.0": {"$exists": True}}}) in calls
     # users
     assert ("users", "email", {"unique": True, "partialFilterExpression": {"email": {"$type": "string"}}}) in calls
     assert ("users", "google_id", {"unique": True, "partialFilterExpression": {"google_id": {"$type": "string"}}}) in calls
@@ -78,6 +90,7 @@ async def test_create_indexes_creates_canonical_partial_and_ttl_indexes():
     assert ("chats", "member_user_ids", {}) in calls
     assert ("chats", "added_by", {}) in calls
     # games
+    assert ("games", [("is_public", 1), ("status", 1), ("start_at", 1), ("_id", 1)], {}) in calls
     assert ("games", [("club_id", 1), ("status", 1), ("start_at", 1)], {}) in calls
     assert ("games", [("created_by", 1), ("status", 1)], {}) in calls
     assert ("games", [("co_organizers", 1), ("status", 1)], {}) in calls
@@ -92,6 +105,8 @@ async def test_create_indexes_creates_canonical_partial_and_ttl_indexes():
     assert ("participants", [("user_id", 1), ("type", 1), ("status", 1)], {}) in calls
     # payments
     assert ("payments", [("game_id", 1), ("participant_id", 1)], {"unique": True}) in calls
+    assert ("reports", "erase_at", {"expireAfterSeconds": 0}) in calls
+    assert ("games", "source_key", {"unique":True, "partialFilterExpression":{"source_key":{"$type":"string"}}}) in calls
     # media
     assert ("media", [("owner_user_id", 1), ("created_at", -1)], {}) in calls
 

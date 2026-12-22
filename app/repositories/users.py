@@ -6,6 +6,7 @@ from pymongo import ReturnDocument
 from pymongo.errors import DuplicateKeyError
 
 from app.config.limits import limits
+from app.footbolink import profiles
 from app.utils.location import validate_coordinates
 
 _USERNAME_RE = re.compile(r"^[a-z0-9][a-z0-9_.-]*[a-z0-9]$")
@@ -34,22 +35,6 @@ ALLOWED_PROFILE_FIELDS = frozenset(
         "default_location",
     }
 )
-
-
-def _default_player_profile() -> dict:
-    return {
-        "primary_position": None,
-        "secondary_positions": [],
-        "preferred_foot": None,
-    }
-
-
-def _default_coach_profile() -> dict:
-    return {
-        "specialization": None,
-        "experience_years": None,
-        "bio": None,
-    }
 
 
 def _to_object_id(user_id: ObjectId | str) -> ObjectId | None:
@@ -212,8 +197,7 @@ class UserRepository:
             "avatar_url": avatar_url,
             "city": None,
             "bio": None,
-            "player_profile": _default_player_profile(),
-            "coach_profile": _default_coach_profile(),
+            **profiles({}),
             "is_super_admin": is_super_admin,
             "default_payment_details": {"card_number": "", "recipient": ""},
             "default_location": None,
@@ -353,8 +337,7 @@ class UserRepository:
             "avatar_url": None,
             "city": None,
             "bio": None,
-            "player_profile": _default_player_profile(),
-            "coach_profile": _default_coach_profile(),
+            **profiles({}),
             "default_payment_details": {"card_number": "", "recipient": ""},
             "default_location": None,
             "is_active": True,

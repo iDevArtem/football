@@ -1,0 +1,51 @@
+.fn-totals {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(140px, 100%), 1fr));
+  gap: 8px;
+}
+.fn-totals > div {
+  display: grid;
+  align-content: space-between;
+  padding: 14px;
+  border-radius: 14px;
+  background: var(--gm-ground);
+  border: 1px solid var(--gm-edge);
+}
+.fn-totals strong,
+.fn-balance {
+  font: 650 23px/1.3 var(--gm-display);
+  color: var(--gm-gold-light);
+  font-variant-numeric: tabular-nums;
+}
+.fn .fn-due {
+  color: var(--gm-gold-light);
+}
+.fn :is(label, fieldset, details, form, article) {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.fn .cm-row .btn {
+  flex: 1 1 auto;
+}
+.fn .fb-action {
+  height: auto;
+  min-height: 44px;
+  white-space: normal;
+}
+.fn .cm-offer {
+  overflow-wrap: anywhere;
+}
+.fn .fb-check input {
+  flex: 0 0 20px;
+}
+@media (max-width: 480px) {
+  .fn .fb-inputs {
+    grid-template-columns: 1fr;
+  }
+  .fn-totals {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .fn-totals > div:last-child {
+    grid-column: 1/-1;
+  }
+}

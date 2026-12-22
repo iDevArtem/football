@@ -4,6 +4,8 @@ from datetime import datetime, timezone
 
 from bson import Binary, ObjectId
 
+from app.footbolink import PRODUCT
+
 
 def _to_object_id(value: ObjectId | str | None) -> ObjectId | None:
     if isinstance(value, ObjectId):
@@ -31,6 +33,7 @@ class MediaRepository:
 
         doc = {
             "owner_user_id": owner_oid,
+            "product": PRODUCT,
             "scope": scope,
             "content_type": content_type,
             "data": Binary(data),
@@ -45,4 +48,4 @@ class MediaRepository:
         oid = _to_object_id(media_id)
         if oid is None:
             return None
-        return await self.db.media.find_one({"_id": oid})
+        return await self.db.media.find_one({"_id": oid, "product": {"$in": [PRODUCT, None]}})

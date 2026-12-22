@@ -108,3 +108,23 @@ def test_format_game_payment_message_updated_copy():
     assert "не играли" not in text.lower() or "🚫 Не играли" in text
     assert "указать, что вы не играли" not in text
     assert "«💳 Карта» или «💸 Наличка»" in text
+
+
+def test_public_game_telegram_cards_link_to_personal_payments():
+    from app.services.render import format_game_payment_message, format_payments_message
+
+    game = {"_id": ObjectId(), "is_public": True, "status": "payment_collection",
+            "title": "Футбол", "price": 65, "total_cost": 130, "start_at": datetime.now(timezone.utc),
+            "payment_details": {"card_number": "123456789", "recipient": "Recipient"}}
+    participant = {"_id": ObjectId(), "status": "confirmed", "display_name": "Payer"}
+    payment = {"participant_id": participant["_id"], "participant": participant,
+               "status": "paid", "amount": 65, "payment_method": "cash"}
+    for state in ("payment_collection", "closed"):
+        game["status"] = state
+        for text in (
+            format_game_message(game, [participant], [payment]),
+            format_game_payment_message(game, [participant], [payment]),
+            format_payments_message(game, [payment]),
+        ):
+            assert str(game["_id"]) in text and "Открыть встречу" in text
+            assert not any(field in text for field in ("123456789", "Recipient", "Payer", "💸"))

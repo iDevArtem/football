@@ -1,6 +1,7 @@
 import asyncio
 import pytest
 from unittest.mock import AsyncMock, patch, MagicMock
+from app.config.settings import Settings
 from app.main import lifespan, app
 
 
@@ -76,3 +77,28 @@ async def test_lifespan_normal_shutdown_with_bot():
         mock_dp.stop_polling.assert_awaited_once()
         mock_bot.session.close.assert_awaited_once()
         mock_close_mongo.assert_awaited_once()
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("role, token", [("writer", ""), ("writer", "test_bot_token"),
+                                         ("writer", "123456:real"), ("reader", "")])
+@pytest.mark.parametrize("secret", ["", "short", Settings.model_fields["jwt_secret"].default,
+                                    " generate-a-strong-random-secret-key-at-least-32-chars! "])
+async def test_invalid_secret_blocks_startup_before_database(role, token, secret):
+    settings = Settings(_env_file=None, footbo_role=role, bot_token=token,
+                        jwt_secret=secret, allow_insecure_defaults=False)
+    with patch("app.main.get_settings", return_value=settings), patch("app.main.init_mongo") as init:
+        with pytest.raises(RuntimeError, match="JWT_SECRET"):
+            async with lifespan(app):
+                pytest.fail("invalid secret accepted")
+        init.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("dev", [False, True])
+async def test_writer_without_bot_requires_secret_or_explicit_development_mode(dev):
+    settings = Settings(_env_file=None, bot_token="", footbo_role="writer",
+                        jwt_secret="" if dev else "x" * 32, allow_insecure_defaults=dev)
+    with patch("app.main.get_settings", return_value=settings), patch("app.main.init_mongo") as init, \
+            patch("app.main.close_mongo"):
+        async with lifespan(app):
+            init.assert_awaited_once()

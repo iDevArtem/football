@@ -1,4 +1,5 @@
 from functools import lru_cache
+from typing import Literal
 from urllib.parse import urlsplit
 
 from pydantic import NonNegativeInt
@@ -15,6 +16,7 @@ def _extract_origin(url: str) -> str | None:
 class Settings(BaseSettings):
     bot_token: str = ""
     bot_username: str = "mini_football_robot"
+    footbo_role: Literal["writer", "reader"] = "writer"
     mongo_url: str = "mongodb://localhost:27017"
     mongo_db_name: str = "football_bot"
     default_timezone: str = "Europe/Kyiv"
@@ -31,6 +33,9 @@ class Settings(BaseSettings):
     smtp_use_tls: bool = True
     card_number: str = ""
     card_recipient: str = ""
+    live_enabled: bool = False
+    live_game_ids: str = ""  # Comma-separated game IDs or an explicit * for all games.
+    live_writes_enabled: bool = True
     max_active_games_per_user: NonNegativeInt = 5
     max_co_organizers_per_game: NonNegativeInt = 5
     max_friends_per_game: NonNegativeInt = 3
@@ -59,7 +64,10 @@ class Settings(BaseSettings):
 
     @property
     def is_default_jwt_secret(self) -> bool:
-        return self.jwt_secret == "change-me-secret-key-32-chars-minimum-length!"
+        return self.jwt_secret.strip() in {
+            type(self).model_fields["jwt_secret"].default,
+            "generate-a-strong-random-secret-key-at-least-32-chars!",
+        }
 
     @property
     def has_valid_jwt_secret(self) -> bool:

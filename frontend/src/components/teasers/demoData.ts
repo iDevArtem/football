@@ -12,15 +12,6 @@ export const DEMO_CLUB = {
   city: "Кропивницкий",
 } as const;
 
-export const DEMO_SKILLS: [string, string, number][] = [
-  ["PAC", "Скорость", 86],
-  ["SHO", "Удар", 78],
-  ["PAS", "Пас", 89],
-  ["DRI", "Дриблинг", 87],
-  ["DEF", "Защита", 76],
-  ["PHY", "Физика", 85],
-];
-
 const DEMO_PLAYER_SPECS: ReadonlyArray<[string, PositionCode]> = [
   ["Артём Коваль", "MID"],
   ["Максим Бондарь", "GK"],
@@ -47,15 +38,6 @@ export const DEMO_PLAYERS: DemoPlayer[] = DEMO_PLAYER_SPECS.map(
     avatarUrl: index < 9 ? `/assets/face${index}.webp` : null,
   })
 );
-
-export const DEMO_SEASON_STATS: ReadonlyArray<{ label: string; value: string }> =
-  [
-    { label: "Матчи", value: "28" },
-    { label: "Голы", value: "9" },
-    { label: "Пасы", value: "14" },
-    { label: "MVP", value: "3" },
-    { label: "Явка", value: "92%" },
-  ];
 
 export interface DemoLeagueRow {
   team: string;

@@ -1,5 +1,5 @@
 import type { GameParticipant, GameSummary } from "../../types/domain";
-import { parseUtcDate } from "../../utils/dates";
+import { parseUtcDate } from "../../utils/dates.ts";
 
 export type HomeDateFilter = "all" | "today" | "tomorrow" | "weekend";
 
@@ -99,11 +99,18 @@ export function formatHomeMatchWhen(
   };
 }
 
-export function sortGamesByStartAt(games: GameSummary[]): GameSummary[] {
+export function sortGamesByStartAt<T extends Pick<GameSummary, "id" | "start_at" | "status">>(
+  games: T[], now = Date.now()
+): T[] {
+  const current = (game: T, time: number) =>
+    game.status === "game_started" ||
+    (time > now && game.status !== "finished" && game.status !== "payment_collection");
   return [...games].sort((a, b) => {
-    const da = parseUtcDate(a.start_at)?.getTime() ?? Number.MAX_SAFE_INTEGER;
-    const db = parseUtcDate(b.start_at)?.getTime() ?? Number.MAX_SAFE_INTEGER;
-    return da - db;
+    const da = parseUtcDate(a.start_at)?.getTime() ?? 0;
+    const db = parseUtcDate(b.start_at)?.getTime() ?? 0;
+    const first = current(a, da);
+    if (first !== current(b, db)) return first ? -1 : 1;
+    return (first ? 1 : -1) * (da - db || a.id.localeCompare(b.id));
   });
 }
 
@@ -139,7 +146,7 @@ export function getHomeMatchCta(
   const isFull =
     game.status === "full" || game.confirmed_count >= game.max_players;
 
-  if (game.status === "payment_collection") {
+  if (game.status === "payment_collection" && (isJoined || game.can_manage)) {
     return { label: "К оплате", isFull, isJoined, isReserve };
   }
   if (!isRegistrationOpen) {

@@ -59,9 +59,24 @@ def _extract_display_name(user: dict) -> str:
     return str(user.get("_id") or user.get("id") or "Player")
 
 
+class RegistrationClosed(Exception):
+    """The game started while the registration request waited for the roster."""
+
+
 class ParticipantRepository:
     def __init__(self, db):
         self.db = db
+
+    async def _registration(self, oid, fallback=None, *, manager=False):
+        game = await self.db.games.find_one({"_id": oid}, projection={"live": 0})
+        if not isinstance(game, dict):
+            return fallback
+        closed = {"cancelled", "closed"}
+        if not manager:
+            closed.update(("game_started", "finished", "payment_collection", "registration_closed"))
+        if game.get("status") in closed:
+            raise RegistrationClosed("Запись на игру уже закрыта")
+        return game
 
     async def list_by_game(self, game_id: str | ObjectId) -> list[dict]:
         game_oid = _to_object_id(game_id)
@@ -72,6 +87,15 @@ class ParticipantRepository:
             "status": {"$ne": "removed"},
         }).sort([("position", 1), ("_id", 1)])
         return [doc async for doc in cursor]
+
+    async def active_by_games(self, game_ids):
+        grouped = {oid: [] for oid in game_ids}
+        rows = self.db.participants.find({
+            "game_id": {"$in": list(grouped)}, "status": {"$in": ["confirmed", "reserve"]},
+        }).sort([("game_id", 1), ("position", 1), ("_id", 1)])
+        async for row in rows:
+            grouped[row["game_id"]].append(row)
+        return grouped
 
     async def list_game_ids_for_user(self, user_id: ObjectId | str) -> list[ObjectId]:
         user_oid = _to_object_id(user_id)
@@ -184,7 +208,8 @@ class ParticipantRepository:
         await self.db.games.update_one({"_id": oid}, {"$set": {"first_position": new_pos}})
         return new_pos
 
-    async def join_player(self, game: dict, user: dict, *, keep_active: bool = False) -> dict:
+    async def join_player(self, game: dict, user: dict, *, keep_active: bool = False,
+                          expected_terms: dict | None = None, allow_reserve: bool = True) -> dict:
         if not isinstance(user, dict):
             raise ValueError("user must be a canonical user dict")
         user_oid = _extract_user_id(user)
@@ -196,6 +221,7 @@ class ParticipantRepository:
         game_id = str(game_oid)
 
         async with roster_lock(game_id):
+            game = await self._registration(game_oid, game, manager=not keep_active)
             current = await self.count_confirmed(game_id)
             status = "confirmed" if current < game["max_players"] else "reserve"
             now = datetime.now(timezone.utc)
@@ -203,6 +229,10 @@ class ParticipantRepository:
             query = {"game_id": game_oid, "user_id": user_oid, "type": "player"}
             existing = await self.db.participants.find_one(query)
 
+            if expected_terms and any(game.get(k) != v for k, v in expected_terms.items()):
+                raise RegistrationClosed("Условия игры изменились. Проверьте приглашение.")
+            if status == "reserve" and not allow_reserve and (not existing or existing.get("status") not in ("confirmed", "reserve")):
+                raise RegistrationClosed("Места закончились. Подтвердите запись в резерв отдельно.")
             if existing:
                 active = existing.get("status") in ("confirmed", "reserve")
                 if keep_active and active:
@@ -259,6 +289,7 @@ class ParticipantRepository:
         game_id = str(game_oid)
 
         async with roster_lock(game_id):
+            game_doc = await self._registration(game_oid, game_doc)
             now = datetime.now(timezone.utc)
             query = {
                 "game_id": game_oid,
@@ -297,6 +328,7 @@ class ParticipantRepository:
         game_id = str(game_oid)
 
         async with roster_lock(game_id):
+            game = await self._registration(game_oid, game)
             if max_friends is not None:
                 count = await self.count_friends_by_user(game_id, added_by_oid)
                 if count >= max_friends:
@@ -336,6 +368,7 @@ class ParticipantRepository:
 
         async with roster_lock(game_id):
             now = datetime.now(timezone.utc)
+            game = await self._registration(game_oid, game, manager=True)
             is_manual_reserve = status == "reserve"
             position = await self.next_position(game_id)
             doc = {
@@ -374,6 +407,7 @@ class ParticipantRepository:
         game_id = str(game_oid)
 
         async with roster_lock(game_id):
+            game_doc = await self._registration(game_oid, game_doc, manager=is_manager)
             flt: dict = {
                 "_id": part_oid,
                 "game_id": game_oid,
@@ -432,6 +466,7 @@ class ParticipantRepository:
         game_id = str(game_oid)
 
         async with roster_lock(game_id):
+            game_doc = await self._registration(game_oid, game_doc, manager=True)
             result = await self.db.participants.update_one(
                 {
                     "_id": part_oid,
@@ -514,6 +549,7 @@ class ParticipantRepository:
             return False
         gid = str(game_oid)
         async with roster_lock(gid):
+            game = await self._registration(game_oid, manager=True)
             new_pos = await self._next_priority_position(gid)
             result = await self.db.participants.update_one(
                 {"_id": part_oid, "game_id": game_oid, "status": {"$in": ["confirmed", "reserve"]}},
@@ -526,7 +562,6 @@ class ParticipantRepository:
             )
             if not result.matched_count:
                 return False
-            game = await self.db.games.find_one({"_id": game_oid})
             if game:
                 await self._normalize_roster_unlocked(gid, game.get("max_players", 15))
             return True
@@ -539,6 +574,7 @@ class ParticipantRepository:
             return False
         gid = str(game_oid)
         async with roster_lock(gid):
+            game = await self._registration(game_oid, manager=True)
             new_pos = await self.next_position(gid)
             result = await self.db.participants.update_one(
                 {"_id": part_oid, "game_id": game_oid, "status": {"$in": ["confirmed", "reserve"]}},
@@ -551,7 +587,6 @@ class ParticipantRepository:
             )
             if not result.matched_count:
                 return False
-            game = await self.db.games.find_one({"_id": game_oid})
             if game:
                 await self._normalize_roster_unlocked(gid, game.get("max_players", 15))
             return True

@@ -74,9 +74,11 @@ async def test_add_guest_participant():
     })
 
     game = {"_id": ObjectId(game_id), "title": "Guest Game"}
+    db.games.find_one = AsyncMock(return_value=game)
     part_repo = ParticipantRepository(db)
 
     guest = await part_repo.add_guest(game, "Саня (гость)", added_by_user_id=admin_oid)
+    db.games.find_one.assert_awaited_once_with({"_id": game["_id"]}, projection={"live": 0})
     assert guest["type"] == "guest"
     assert guest["status"] == "confirmed"
     assert guest["display_name"] == "Саня (гость)"

@@ -1,14 +1,12 @@
-import { useGameData } from "../hooks/useGameData";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useGameData, usePublicGames } from "../hooks/useGameData";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { CalendarSearch } from "lucide-react";
-import { HomeHero } from "../components/home/HomeHero";
 import { MatchEventCard } from "../components/home/MatchEventCard";
 import { MatchFilters, type HomeMatchScope } from "../components/home/MatchFilters";
 import {
   getKyivDayDiff,
   isKyivWeekend,
-  prefersReducedMotion,
   sortGamesByStartAt,
   type HomeDateFilter,
 } from "../components/home/homeUtils";
@@ -36,9 +34,6 @@ export function HomePage({ onCreateGame, onGoToCabinet }: HomePageProps) {
   const [draftCity, setDraftCity] = useState(selectedCity);
   const [draftAvailable, setDraftAvailable] = useState(false);
 
-  const listSectionRef = useRef<HTMLElement>(null);
-
-  // Mark document for Home-specific hero spacing rules while on /
   useEffect(() => {
     const html = document.documentElement;
     const body = document.body;
@@ -51,7 +46,7 @@ export function HomePage({ onCreateGame, onGoToCabinet }: HomePageProps) {
     };
   }, []);
 
-  const publicFeed = useGameData<GameSummary[]>("/games/public");
+  const publicFeed = usePublicGames();
   const myFeed = useGameData<GameSummary[]>(user ? "/games/my" : null);
   const loading = publicFeed.loading || myFeed.loading;
   const loadError = scope === "my" ? myFeed.error : publicFeed.error;
@@ -124,22 +119,6 @@ export function HomePage({ onCreateGame, onGoToCabinet }: HomePageProps) {
     });
   }, [games, selectedCity, onlyAvailable, dayFilter]);
 
-  const nearestGame = filteredGames[0] ?? null;
-
-  const handleScrollToFeed = useCallback(() => {
-    listSectionRef.current?.scrollIntoView({
-      behavior: prefersReducedMotion() ? "auto" : "smooth",
-    });
-  }, []);
-
-  const handleQuickPlay = useCallback(() => {
-    if (nearestGame) {
-      onGoToCabinet(nearestGame.id);
-    } else {
-      handleScrollToFeed();
-    }
-  }, [nearestGame, onGoToCabinet, handleScrollToFeed]);
-
   const openFiltersModal = () => {
     setDraftCity(selectedCity);
     setDraftAvailable(onlyAvailable);
@@ -163,23 +142,13 @@ export function HomePage({ onCreateGame, onGoToCabinet }: HomePageProps) {
 
   const hasActiveModalFilters =
     onlyAvailable || selectedCity.trim() !== ALL_CITIES;
-  const hasAnyActiveFilters = hasActiveModalFilters || dayFilter !== "all";
 
   return (
     <>
       <div className="layout content isArena">
         <main className="public">
           <div className="gm-home">
-            <HomeHero
-              nearestGame={nearestGame}
-              hasActiveFilters={hasAnyActiveFilters}
-              onQuickPlay={handleQuickPlay}
-              onResetFilters={handleResetFilters}
-              onScrollToFeed={handleScrollToFeed}
-              onCreateGame={onCreateGame}
-            />
-
-            <section id="list" className="gm-list" ref={listSectionRef}>
+            <section id="list" className="gm-list">
               <MatchFilters
                 dayFilter={dayFilter}
                 onDayFilterChange={setDayFilter}
@@ -242,7 +211,9 @@ export function HomePage({ onCreateGame, onGoToCabinet }: HomePageProps) {
                 <EmptyState
                   icon={CalendarSearch}
                   title="Нет подходящих матчей"
-                  description="Выберите другую дату или город."
+                  description={scope === "all" && publicFeed.hasMore
+                    ? "Загрузите ещё матчи или измените фильтры."
+                    : "Выберите другую дату или город."}
                   action={
                     <button
                       type="button"
@@ -268,6 +239,11 @@ export function HomePage({ onCreateGame, onGoToCabinet }: HomePageProps) {
                     );
                   })}
                 </div>
+              )}
+              {scope === "all" && publicFeed.hasMore && (
+                <button type="button" className="btn secondary public-more" onClick={publicFeed.more} disabled={publicFeed.busy}>
+                  {publicFeed.moreLabel}
+                </button>
               )}
             </section>
           </div>

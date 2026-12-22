@@ -239,6 +239,7 @@ export interface GameParticipant {
   payment_status?: "paid" | "not_played" | "unpaid" | "pending";
   payment_method?: "card" | "cash" | null;
   payment_amount?: number | null;
+  payment_parts?: Record<"card" | "cash" | "other", number>;
   confirmed_by_user?: boolean;
   confirmed_by_admin?: boolean;
 }
@@ -258,7 +259,16 @@ export interface GameLinkedChat {
   title: string;
 }
 
+export interface PaymentSummary {
+  playing: number;
+  paid: number;
+  charged_minor: number;
+  collected_minor: number;
+}
+
 export interface GameSummary {
+  payment_summary?: PaymentSummary;
+  live_summary?: import("./live").LiveSummary;
   id: string;
   club_id: string | null;
   club_name: string | null;

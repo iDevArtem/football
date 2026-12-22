@@ -130,7 +130,7 @@ export function MemberRow({
     Boolean(participant.user_id);
 
   const showPayment =
-    !brief &&
+    !brief && Boolean(game.payment_summary) && Boolean(participant.payment_status) &&
     (game.status === "payment_collection" || game.status === "closed") &&
     (participant.status === "confirmed" ||
       (participant.status === "reserve" && Boolean(participant.payment_status) &&

@@ -35,7 +35,7 @@ def detect_image_content_type(data: bytes) -> str | None:
 @router.post("/upload", status_code=status.HTTP_201_CREATED)
 async def upload_media(
     request: Request,
-    scope: Literal["avatar", "club_logo"] = Query(default="avatar"),
+    scope: Literal["avatar", "club_logo", "venue"] = Query(default="avatar"),
     user: dict = Depends(get_current_user),
 ):
     """Upload a raw PNG, JPEG, or WebP image to MongoDB."""

@@ -9,8 +9,8 @@ from app.config.settings import get_settings
 logger = logging.getLogger(__name__)
 
 
-async def send_email(to_email: str, subject: str, body_text: str) -> None:
-    """Send an email via SMTP, or log its contents in insecure dev mode when SMTP is unset."""
+async def send_email(to_email: str, subject: str, body_text: str) -> bool:
+    """Return True only for SMTP submission. Development logging is not delivery."""
     settings = get_settings()
     smtp_host = (settings.smtp_host or "").strip()
 
@@ -22,7 +22,7 @@ async def send_email(to_email: str, subject: str, body_text: str) -> None:
                 subject,
                 body_text,
             )
-            return
+            return False
         raise RuntimeError("SMTP is not configured")
 
     sender = (settings.smtp_from or settings.smtp_user or "noreply@localhost").strip()
@@ -44,9 +44,10 @@ async def send_email(to_email: str, subject: str, body_text: str) -> None:
         use_tls=use_implicit_tls,
         start_tls=use_starttls,
     )
+    return True
 
 
-async def send_verification_email(to_email: str, raw_token: str) -> None:
+async def send_verification_email(to_email: str, raw_token: str) -> bool:
     """Send an email address verification link."""
     settings = get_settings()
     base_url = settings.webapp_url.rstrip("/")
@@ -58,7 +59,7 @@ async def send_verification_email(to_email: str, raw_token: str) -> None:
         f"{verify_url}\n\n"
         "Ссылка действительна 24 часа. Если вы не регистрировались, просто проигнорируйте это письмо."
     )
-    await send_email(to_email, subject, body_text)
+    return await send_email(to_email, subject, body_text)
 
 
 async def send_password_reset_email(to_email: str, raw_token: str) -> None:

@@ -6,6 +6,7 @@ from urllib.parse import quote
 
 from aiogram.exceptions import TelegramForbiddenError
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
+from bson import ObjectId
 from email_validator import EmailNotValidError, validate_email
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, ConfigDict, field_validator
@@ -22,6 +23,8 @@ from app.config.limits import limits
 from app.config.settings import Settings, get_settings
 from app.db import mongo as _mongo_mod
 from app.db.mongo import get_db as _orig_get_db
+from app.footbolink import admin_for, profiles
+from app.shared.accounts import account_details
 from app.repositories.auth_tokens import AuthTokenRepository
 from app.repositories.users import ConflictError, LastAuthMethodError, UserRepository
 from app.services.email import send_password_reset_email, send_verification_email
@@ -60,65 +63,29 @@ def _normalize_email_input(raw: str) -> str:
         raise ValueError(str(exc)) from exc
 
 
-def _compute_is_super_admin(user_doc: dict, settings: Settings) -> bool:
-    tg_id = user_doc.get("telegram_id")
-    return bool(
-        user_doc.get("is_super_admin")
-        or (tg_id is not None and not isinstance(tg_id, bool) and tg_id in settings.admin_ids)
-    )
-
-
 def serialize_user(user_doc: dict, settings: Settings) -> dict:
-    """Serialize a user document safely without exposing password_hash or google_id."""
-    is_admin = _compute_is_super_admin(user_doc, settings)
-    uid = str(user_doc["_id"]) if "_id" in user_doc else str(user_doc.get("id", ""))
-    player_profile = user_doc.get("player_profile") or {
-        "primary_position": None,
-        "secondary_positions": [],
-        "preferred_foot": None,
-    }
-    coach_profile = user_doc.get("coach_profile") or {
-        "specialization": None,
-        "experience_years": None,
-        "bio": None,
-    }
+    """Combine the private account with the Footbolink profile for its existing clients."""
+    account = account_details(user_doc)
+    is_admin = admin_for(user_doc, settings.admin_ids)
     return {
-        "id": uid,
-        "username": user_doc.get("username"),
+        **account,
+        "is_verified": is_admin or account["is_verified"],
         "display_name": user_doc.get("display_name") or "",
         "first_name": user_doc.get("first_name") or "",
         "last_name": user_doc.get("last_name"),
         "avatar_url": user_doc.get("avatar_url"),
         "city": user_doc.get("city"),
         "bio": user_doc.get("bio"),
-        "email": user_doc.get("email"),
-        "email_verified": bool(user_doc.get("email_verified", False)),
-        "is_verified": bool(
-            is_admin
-            or user_doc.get("email_verified")
-            or (user_doc.get("telegram_id") is not None)
-            or user_doc.get("google_id")
-        ),
-        "telegram_id": user_doc.get("telegram_id"),
-        "telegram_username": user_doc.get("telegram_username"),
         "bot_started": bool(user_doc.get("bot_started", False)),
         "notify_dm_games": bool(user_doc.get("notify_dm_games", True)),
         "is_super_admin": is_admin,
         "role": "admin" if is_admin else "player",
-        "player_profile": player_profile,
-        "coach_profile": coach_profile,
-        "providers": {
-            "login": bool(user_doc.get("username") and user_doc.get("password_hash")),
-            "password": bool(user_doc.get("password_hash")),
-            "email": bool(user_doc.get("email")),
-            "google": bool(user_doc.get("google_id")),
-            "telegram": user_doc.get("telegram_id") is not None,
-        },
+        **profiles(user_doc),
     }
 
 
 def _issue_auth_response(user_doc: dict, settings: Settings) -> dict:
-    is_admin = _compute_is_super_admin(user_doc, settings)
+    is_admin = admin_for(user_doc, settings.admin_ids)
     token = create_access_token(user_doc["_id"], is_admin, settings.jwt_secret)
     return {
         "access_token": token,
@@ -311,6 +278,18 @@ async def verify_email_address(
     return {"ok": True, "user": serialize_user(user_doc, settings)}
 
 
+async def _submit_verification(db, user_id: ObjectId, email: str) -> bool:
+    try:
+        token = await AuthTokenRepository(db).create_token(
+            user_id, "email_verify", ttl_seconds=EMAIL_VERIFY_TTL_SECONDS, target_email=email
+        )
+        return await send_verification_email(email, token)
+    except Exception as exc:
+        # SMTP exceptions may contain the address or the message itself.
+        logger.warning("Verification email submission failed (%s)", type(exc).__name__)
+        return False
+
+
 @router.post("/resend-verification")
 async def resend_verification_email(
     user: dict = Depends(get_current_user),
@@ -344,21 +323,15 @@ async def resend_verification_email(
         )
 
     _RESEND_VERIFICATION_COOLDOWNS[uid] = now_mono
-    try:
-        token_repo = AuthTokenRepository(_get_db())
-        raw_token = await token_repo.create_token(
-            user["_id"],
-            "email_verify",
-            ttl_seconds=EMAIL_VERIFY_TTL_SECONDS,
-            target_email=email,
-        )
-        await send_verification_email(email, raw_token)
-    except Exception:
+    if not await _submit_verification(_get_db(), user["_id"], email):
         if last_sent is None:
             _RESEND_VERIFICATION_COOLDOWNS.pop(uid, None)
         else:
             _RESEND_VERIFICATION_COOLDOWNS[uid] = last_sent
-        raise
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Не удалось отправить письмо. Попробуйте ещё раз позже.",
+        )
 
     return {"ok": True}
 
@@ -775,23 +748,11 @@ async def link_email_provider(
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
 
+    sent = None
     if not updated.get("email_verified") and updated.get("email"):
-        token_repo = AuthTokenRepository(db)
-        raw_token = await token_repo.create_token(
-            updated["_id"],
-            "email_verify",
-            ttl_seconds=EMAIL_VERIFY_TTL_SECONDS,
-            target_email=updated["email"],
-        )
-        try:
-            await send_verification_email(updated["email"], raw_token)
-        except Exception:
-            logger.exception(
-                "Failed to send verification email after link_email for user_id=%s",
-                updated["_id"],
-            )
+        sent = await _submit_verification(db, updated["_id"], updated["email"])
 
-    return {"ok": True, "user": serialize_user(updated, settings)}
+    return {"ok": True, "user": serialize_user(updated, settings), "verification_sent": sent}
 
 
 @router.post("/change-password")

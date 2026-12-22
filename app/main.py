@@ -17,13 +17,10 @@ from app.bot.handlers import router as bot_router
 from app.bot.bot_instance import set_bot
 from app.api.sync import drain_background_tasks
 from app.services.scheduler import setup_scheduler
+from app.ops.monitor import Traffic, status
+from app.repositories.participants import RegistrationClosed
 
-from app.api.routers.auth import router as auth_router
-from app.api.routers.clubs import router as clubs_router
-from app.api.routers.games import router as games_router
-from app.api.routers.admin import router as admin_router
-from app.api.routers.users import router as users_router
-from app.api.routers.media import router as media_router
+from app.api.footbolink import router as footbolink_router
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
@@ -32,11 +29,12 @@ logger = logging.getLogger(__name__)
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     settings = get_settings()
-    is_test_mode = bool(os.getenv("PYTEST_CURRENT_TEST"))
-    has_real_bot = bool(settings.bot_token and not str(settings.bot_token).startswith("test"))
+    reader = settings.footbo_role == "reader"
+    app.state.role = "reader" if reader else "writer"
+    has_real_bot = not reader and bool(settings.bot_token and not str(settings.bot_token).startswith("test"))
 
-    if has_real_bot and not getattr(settings, "has_valid_jwt_secret", True):
-        if not getattr(settings, "allow_insecure_defaults", False) and not is_test_mode:
+    if not settings.has_valid_jwt_secret:
+        if not settings.allow_insecure_defaults:
             raise RuntimeError(
                 "Insecure JWT_SECRET: configure a non-default JWT_SECRET with at least 32 characters."
             )
@@ -125,6 +123,16 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
+
+@app.exception_handler(RegistrationClosed)
+async def registration_closed(request, exc):
+    return JSONResponse({"detail": str(exc)}, status_code=409)
+
+
+app.add_middleware(Traffic)
+app.add_api_route("/ops/status", status, methods=["GET"])
+
+
 # CORS middleware for WebApp (and optional local frontend dev)
 _settings = get_settings()
 _cors_origins: list[str] = []
@@ -172,20 +180,15 @@ async def health_check():
         "status": "ok" if healthy else "degraded",
         "app": "football_bot",
         "database": "connected" if db_connected else "disconnected",
-        "bot_polling": "running" if bot_polling_ok else "stopped",
+        "role": getattr(app.state, "role", "writer"),
+        "bot_polling": "off" if polling_task is None else "running" if bot_polling_ok else "stopped",
     }
     if not healthy:
         return JSONResponse(status_code=503, content=payload)
     return payload
 
 
-# API Routers
-app.include_router(auth_router, prefix="/auth")
-app.include_router(users_router, prefix="/users")
-app.include_router(clubs_router, prefix="/clubs")
-app.include_router(games_router, prefix="/games")
-app.include_router(admin_router, prefix="/admin")
-app.include_router(media_router, prefix="/media")
+app.include_router(footbolink_router)
 
 
 def main() -> None:

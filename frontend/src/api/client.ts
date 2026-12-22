@@ -1,10 +1,12 @@
 // frontend/src/api/client.ts
+import { fetchWithLiveReader } from "./liveReader.ts";
 import type { MediaUploadResponse } from "../types/domain";
 
 export const API_BASE: string = (
   ((import.meta as any).env?.VITE_API_BASE_URL as string) || ""
 ).replace(/\/+$/, "");
 
+const LIVE_READ = ((import.meta as any).env?.VITE_LIVE_READ_URL || "").replace(/\/+$/, "");
 let onAuthExpiredHandler: (() => void) | null = null;
 
 export function registerAuthExpiredHandler(handler: (() => void) | null) {
@@ -124,9 +126,7 @@ export async function apiRequest<T = any>(
     headers["Authorization"] = `Bearer ${token}`;
   }
 
-  const url = `${API_BASE}${normalizedEndpoint}`;
-  const res = await fetch(url, { ...options, headers });
-
+  const res = await fetchWithLiveReader(API_BASE, LIVE_READ, normalizedEndpoint, { ...options, headers });
   return handleApiResponse<T>(res, token);
 }
 
@@ -140,7 +140,7 @@ export function resolveMediaUrl(url?: string | null): string | null {
 
 export async function uploadMedia(
   blob: Blob,
-  scope: "avatar" | "club_logo"
+  scope: "avatar" | "club_logo" | "venue"
 ): Promise<MediaUploadResponse> {
   const token = getToken();
   const headers: Record<string, string> = {

@@ -14,6 +14,7 @@ from app.db import mongo as _mongo_mod
 from app.db.mongo import get_db as _orig_get_db
 from app.repositories.chats import ChatAlreadyLinkedError, ChatNotFoundError, ChatRepository
 from app.repositories.club_invites import ClubInviteRepository, InviteExpiredOrExhaustedError
+from app.footbolink import profiles
 from app.repositories.club_memberships import (
     ClubMembershipRepository,
     LastOwnerError,
@@ -280,32 +281,13 @@ def _serialize_club(
 
 def _serialize_membership_record(membership: dict, user_doc: dict | None = None) -> dict:
     """Serialize a club membership/member without exposing contact or auth fields."""
-    raw_player = (
-        user_doc.get("player_profile")
-        if user_doc and isinstance(user_doc.get("player_profile"), dict)
-        else {}
-    )
-    raw_coach = (
-        user_doc.get("coach_profile")
-        if user_doc and isinstance(user_doc.get("coach_profile"), dict)
-        else {}
-    )
     return {
         "id": str(membership["_id"]),
         "club_id": str(membership["club_id"]),
         "user_id": str(membership["user_id"]),
         "display_name": (user_doc.get("display_name") or "") if user_doc else "",
         "avatar_url": user_doc.get("avatar_url") if user_doc else None,
-        "player_profile": {
-            "primary_position": raw_player.get("primary_position"),
-            "secondary_positions": list(raw_player.get("secondary_positions") or []),
-            "preferred_foot": raw_player.get("preferred_foot"),
-        },
-        "coach_profile": {
-            "specialization": raw_coach.get("specialization"),
-            "experience_years": raw_coach.get("experience_years"),
-            "bio": raw_coach.get("bio"),
-        },
+        **profiles(user_doc or {}),
         "roles": list(membership.get("roles") or []),
         "status": membership.get("status"),
         "joined_via": membership.get("joined_via"),

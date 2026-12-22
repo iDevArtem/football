@@ -11,7 +11,7 @@ export function watchGameData<T>(
   load: (signal: AbortSignal) => Promise<T>,
   receive: (data: T) => void,
   fail: (error: unknown) => void,
-  interval: number,
+  interval: number | (() => number),
   tg?: WebApp | null,
 ) {
   const miniApp = tg?.isVersionAtLeast("8.0") ? tg : null;
@@ -43,7 +43,7 @@ export function watchGameData<T>(
     } finally {
       if (request === current) {
         current = undefined;
-        if (visible()) timer = window.setTimeout(refresh, interval);
+        if (visible()) timer = window.setTimeout(refresh, typeof interval === "function" ? interval() : interval);
       }
     }
   }

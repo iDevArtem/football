@@ -1,6 +1,6 @@
 import { useGameData } from "../hooks/useGameData";
 // frontend/src/pages/CabinetPage.tsx
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import {
   Archive,
@@ -35,13 +35,22 @@ import type { GameParticipant, GameSummary } from "../types/domain";
 import { copyToClipboard } from "../utils/clipboard";
 import { shareOrOpenTelegram } from "../utils/pwa";
 
+const LivePanel = lazy(() => import("../components/live/LivePanel").then(({ LivePanel }) => ({ default: LivePanel })));
+
+function gameInterval(game: GameSummary) {
+  return game.live_summary?.can_open && ["running", "paused", "break_time", "review"].includes(game.live_summary.state)
+    ? 20_000 : 5_000;
+}
+
 export interface CabinetPageProps {
+  liveOnly?: boolean;
   initialGameId?: string | null;
   inviteToken?: string | null;
   onSelectGame?: (gameId: string) => void;
 }
 
 export function CabinetPage({
+  liveOnly = false,
   initialGameId,
   inviteToken,
   onSelectGame,
@@ -52,11 +61,13 @@ export function CabinetPage({
     useTelegram();
   const { toast } = useToast();
 
+  const listPath = liveOnly ? "/games/my?live_only=true" : "/games?scope=my";
   const { data: games = [], loading: gamesLoading, error: listError, refresh: refreshList } =
-    useGameData<GameSummary[]>(user ? "/games?scope=my" : null);
+    useGameData<GameSummary[]>(user ? listPath : null);
   const [selectedGameId, setSelectedGameId] = useState<string | null>(
     initialGameId || null
   );
+  const [showLive, setShowLive] = useState<boolean | null>(null);
   const [actionLoading, setActionLoading] = useState(false);
   const [declinedByGameId, setDeclinedByGameId] = useState<
     Record<string, boolean>
@@ -87,12 +98,13 @@ export function CabinetPage({
   const { data: game, loading, error: detailError, refresh: refreshDetail } =
     useGameData<GameSummary>(
       user && selectedGameId ? `/games/${selectedGameId}${query}` : null,
-      5_000,
+      gameInterval,
     );
   const errorMsg = detailError || actionError || listError;
   const registrationOpen = Boolean(game && ["registration_open", "friends_allowed", "full"].includes(game.status));
 
   useEffect(() => {
+    setShowLive(null);
     setErrorMsg(null);
     setShowShareModal(false);
     setShowDeclineModal(false);
@@ -307,6 +319,8 @@ export function CabinetPage({
 
   const canManage = Boolean(game?.can_manage);
   const isOwner = Boolean(game?.is_owner);
+  const liveOpen = !!game?.live_summary?.can_open && (showLive ??
+    !["aborted", "final"].includes(game.live_summary.state));
   const statusIndex = game ? (GAME_STATE_MAP[game.status]?.index ?? 0) : 0;
 
   const isConfirmed = myParticipant?.status === "confirmed";
@@ -338,7 +352,7 @@ export function CabinetPage({
   return (
     <>
       <div className="row between wrap gamesHeading">
-        <SectionHeading as="h1">Мои игры</SectionHeading>
+        <SectionHeading as="h1">{liveOnly ? "Live" : "Мои игры"}</SectionHeading>
         <button
           type="button"
           className="btn primary"
@@ -364,7 +378,7 @@ export function CabinetPage({
                 onSelectGame?.(m.id);
               }}
             >
-              {when.dayLabel} · {when.time}
+              {liveOnly && m.title ? m.title + " · " : ""}{when.dayLabel} · {when.time}
             </button>
           );
         })}
@@ -379,15 +393,15 @@ export function CabinetPage({
           <span>История</span>
         </Link>
 
-        <Link to="/cabinet/games/pitch" className="btn ghost">
+        {!liveOnly && !game?.live_summary?.can_open && <Link to="/cabinet/games/pitch" className="btn ghost">
           <LayoutGrid
             size={18}
             strokeWidth={1.85}
             className="i"
             aria-hidden="true"
           />
-          <span>Расстановка · Этап 3</span>
-        </Link>
+          <span>Расстановка · Демо</span>
+        </Link>}
       </div>
 
       {configLoaded && !limits && (
@@ -408,23 +422,39 @@ export function CabinetPage({
       ) : !game ? (
         <EmptyState
           icon={CalendarPlus}
-          title="Активных игр пока нет"
-          description="Выберите открытый матч поблизости или организуйте свой."
+          title={liveOnly ? "Пока нет доступных табло" : "Активных игр пока нет"}
+          description={liveOnly
+            ? "Здесь появятся ваши матчи, когда организатор откроет подготовку Live."
+            : "Выберите открытый матч поблизости или организуйте свой."}
           action={
-            <Link to="/" className="btn primary">
+            <Link to="/games" className="btn primary">
               Найти игру
             </Link>
           }
         />
       ) : (
         <>
+          {game.live_summary && (
+            <Suspense fallback={<div className="panel quiet">Загружаем табло…</div>}>
+              <LivePanel key={user.id + game.id} game={game} open={liveOpen}
+                toggle={() => setShowLive(!liveOpen)} refresh={refreshCurrentGame} />
+            </Suspense>
+          )}
+          {!liveOpen && <>
           <GameHeroBanner game={game} />
+          {game.payment_summary && (
+            <Link className="btn secondary" to={game.is_owner
+              ? "/cabinet/finance?game=" + game.id
+              : "/cabinet/finance"}>
+              Расчёты и возвраты
+            </Link>
+          )}
 
           <div className={`gameCols s${statusIndex}`}>
             <div className="stack mainCol">
-              {game.status === "payment_collection" ||
-              game.status === "closed" ? (
+              {game.payment_summary ? (
                 <PaymentBox
+                  summary={game.payment_summary}
                   gameStatus={game.status}
                   pricePerPlayer={game.price}
                   totalCost={game.total_cost}
@@ -432,12 +462,10 @@ export function CabinetPage({
                   recipient={game.payment_details?.recipient}
                   myStatus={myParticipant?.payment_status || "pending"}
                   myPaymentMethod={myParticipant?.payment_method}
-                  canPaySelf={isJoined}
-                  participants={participants}
+                  canPaySelf={isJoined && Boolean(myParticipant?.payment_status)}
+                  managerRoster={game.can_manage ? participants : undefined}
                   onTogglePayment={handleTogglePayment}
-                  myFriends={myFriends.filter(
-                    (f) => f.status === "confirmed" || f.status === "reserve"
-                  )}
+                  myFriends={myFriends.filter((f) => f.payment_status)}
                   onFriendTogglePayment={handleFriendTogglePayment}
                 />
               ) : null}
@@ -590,6 +618,7 @@ export function CabinetPage({
                   limits={limits}
                   gameId={game.id}
                   gameTitle={game.title}
+                  liveSummary={game.live_summary}
                   gameStatus={game.status}
                   friendsAllowed={game.friends_allowed}
                   hourlyRate={game.hourly_rate}
@@ -608,6 +637,7 @@ export function CabinetPage({
               ) : null}
             </aside>
           </div>
+          </>}
         </>
       )}
 

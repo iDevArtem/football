@@ -317,7 +317,6 @@ def verify_roster_keyboard(game_id: str, participants: list[dict], excluded_ids:
         is_reserve = participant.get("status") == "reserve"
         is_friend = participant.get("type") in ("friend", "guest")
         mark = "👥 " if is_friend else ""
-        reserve_suffix = ", не играл" if is_reserve else ""
         reserve_mark = " (резерв)" if is_reserve else ""
 
         if p_id in excluded:
@@ -327,6 +326,8 @@ def verify_roster_keyboard(game_id: str, participants: list[dict], excluded_ids:
                 btn_text = f"🚫 {mark}{name} (не играл)"
         else:
             btn_text = f"✅ {mark}{name}{reserve_mark}"
+        if participant.get("live_hint"):
+            btn_text = f"{'☑' if p_id not in excluded else '☐'} {mark}{name}{reserve_mark} · LIVE {participant['live_hint']}"
         rows.append([
             InlineKeyboardButton(text=btn_text, callback_data=f"vr:{game_id}:{p_id}")
         ])

@@ -1,187 +1,53 @@
-import { useEffect, useState } from "react";
-import { Link, useLocation, useNavigate } from "react-router-dom";
-import { LogIn, Shield } from "lucide-react";
-import { resolveMediaUrl } from "../../api/client";
-import type { User } from "../../types/domain";
-import { getInitials } from "../ui/PlayerAvatar";
+import { Link, useLocation } from "react-router-dom";
+import { CalendarDays, Megaphone, Radio } from "lucide-react";
 import { HexagonActionButton } from "./HexagonActionButton";
 import { SoccerBallGlyph } from "./MatchEventCard";
 import { prefersReducedMotion } from "./homeUtils";
 
-function BrandFootballLogo() {
-  return (
-    <span className="dk-brand-lockup">
-      <svg
-        width="28"
-        height="28"
-        viewBox="0 0 32 32"
-        fill="none"
-        aria-hidden="true"
-      >
-        <circle
-          cx="16"
-          cy="16"
-          r="13.5"
-          stroke="currentColor"
-          strokeWidth="2.4"
-        />
-        <polygon
-          points="16,9.5 21.8,13.7 19.6,20.5 12.4,20.5 10.2,13.7"
-          fill="var(--gm-gold)"
-        />
-        <path
-          d="M16 9.5V2.8M21.8 13.7L28.2 11.4M19.6 20.5L23.8 26.5M12.4 20.5L8.2 26.5M10.2 13.7L3.8 11.4"
-          stroke="currentColor"
-          strokeWidth="2"
-          strokeLinecap="round"
-        />
-      </svg>
-      <span className="dk-brand-word">ФУТБОЛ</span>
-    </span>
-  );
-}
+export function GameBottomNavigation({ onCreateGame }: { onCreateGame: () => void }) {
+  const { pathname, search } = useLocation();
+  const tab = new URLSearchParams(search).get("tab");
+  const calls = pathname === "/cabinet/community" && [null, "calls", "mine", "new"].includes(tab);
+  const games = pathname === "/games" || pathname.startsWith("/cabinet/games");
 
-export interface GameBottomNavigationProps {
-  user: User | null;
-  onCreateGame: () => void;
-}
-
-export function GameBottomNavigation({
-  user,
-  onCreateGame,
-}: GameBottomNavigationProps) {
-  const location = useLocation();
-  const navigate = useNavigate();
-
-  const resolvedAvatarUrl = user ? resolveMediaUrl(user.avatar_url) : null;
-  const [avatarError, setAvatarError] = useState(false);
-
-  useEffect(() => {
-    setAvatarError(false);
-  }, [resolvedAvatarUrl]);
-
-  const userDisplayName =
-    user?.display_name ||
-    user?.first_name ||
-    user?.username ||
-    user?.email ||
-    "Игрок";
-  const hasUnverifiedEmail = Boolean(user?.email && !user.email_verified);
-
-  const { pathname } = location;
-  const isHome = pathname === "/";
-  const isMatches = isHome || pathname.startsWith("/cabinet/games");
-  const isClubs =
-    pathname.startsWith("/clubs") || pathname.startsWith("/cabinet/clubs");
-  const isProfile =
-    pathname.startsWith("/cabinet/profile") ||
-    pathname.startsWith("/cabinet/players") ||
-    pathname === "/login" ||
-    pathname === "/register" ||
-    pathname === "/reset-password" ||
-    pathname === "/verify-email";
-
-  const handleLogoClick = () => {
-    if (isHome) {
-      window.scrollTo({
-        top: 0,
-        behavior: prefersReducedMotion() ? "auto" : "smooth",
-      });
-    } else {
-      navigate("/");
-    }
-  };
-
-  const handleMatchesClick = () => {
-    if (isHome) {
-      const listEl = document.getElementById("list");
-      if (listEl) {
-        listEl.scrollIntoView({
-          behavior: prefersReducedMotion() ? "auto" : "smooth",
-        });
-      } else {
-        window.scrollTo({
-          top: 0,
-          behavior: prefersReducedMotion() ? "auto" : "smooth",
-        });
-      }
-    } else {
-      navigate("/");
-    }
-  };
+  function scrollToStart() {
+    window.scrollTo({ top: 0 });
+  }
 
   return (
-    <header className="consoleDock layout">
+    <div className="consoleDock layout">
       <nav className="dk-track" aria-label="Игровая панель">
-        <div className="dk-logo">
-          <button
-            type="button"
-            className="brand"
-            onClick={handleLogoClick}
-            aria-label={isHome ? "Футбол. Наверх" : "Футбол. На главную"}
-          >
-            <BrandFootballLogo />
-          </button>
-        </div>
-
-        <button
-          type="button"
-          className={`dk-link dk-home${isMatches ? " dk-active" : ""}`}
-          aria-current={isMatches ? "page" : undefined}
-          onClick={handleMatchesClick}
-        >
-          <SoccerBallGlyph size={34} />
-          <span>Матчи</span>
-        </button>
-
-        <HexagonActionButton onClick={onCreateGame} />
-
         <Link
-          to={user ? "/cabinet/clubs" : "/clubs"}
-          className={`dk-link dk-clubs${isClubs ? " dk-active" : ""}`}
-          aria-current={isClubs ? "page" : undefined}
+          to="/"
+          className="dk-link"
+          aria-current={pathname === "/" ? "page" : undefined}
+          onClick={() => window.scrollTo({ top: 0, behavior: pathname === "/" && !prefersReducedMotion() ? "smooth" : "instant" })}
         >
-          <Shield size={34} strokeWidth={1.85} className="i" aria-hidden="true" />
-          <span>Клубы</span>
+          <SoccerBallGlyph />
+          <span>Поле</span>
         </Link>
-
         <Link
-          to={user ? "/cabinet/profile" : "/login"}
-          className={`dk-link dk-user${isProfile ? " dk-active" : ""}`}
-          aria-current={isProfile ? "page" : undefined}
-          aria-label={
-            user && hasUnverifiedEmail
-              ? "Профиль — почта не подтверждена"
-              : undefined
-          }
+          to="/cabinet/live"
+          className="dk-link"
+          aria-current={pathname.startsWith("/cabinet/live") ? "page" : undefined}
+          onClick={scrollToStart}
         >
-          {user ? (
-            <span className="dk-face-wrap" aria-hidden="true">
-              <span className="dk-face">
-                {resolvedAvatarUrl && !avatarError ? (
-                  <img
-                    src={resolvedAvatarUrl}
-                    alt=""
-                    draggable={false}
-                    onError={() => setAvatarError(true)}
-                  />
-                ) : (
-                  getInitials(userDisplayName)
-                )}
-              </span>
-              {hasUnverifiedEmail ? <span className="dk-face-dot" /> : null}
-            </span>
-          ) : (
-            <LogIn
-              size={30}
-              strokeWidth={1.85}
-              className="i"
-              aria-hidden="true"
-            />
-          )}
-          <span>{user ? "Профиль" : "Войти"}</span>
+          <Radio aria-hidden="true" />
+          <span>Live</span>
+        </Link>
+        <HexagonActionButton onClick={() => {
+          scrollToStart();
+          onCreateGame();
+        }} />
+        <Link to="/cabinet/community" onClick={scrollToStart} className="dk-link" aria-current={calls ? "page" : undefined}>
+          <Megaphone aria-hidden="true" />
+          <span>Клич</span>
+        </Link>
+        <Link to="/games" onClick={scrollToStart} className="dk-link" aria-current={games ? "page" : undefined}>
+          <CalendarDays aria-hidden="true" />
+          <span>Игры</span>
         </Link>
       </nav>
-    </header>
+    </div>
   );
 }

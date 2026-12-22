@@ -2,6 +2,7 @@
 
 from bson import ObjectId
 
+from app.footbolink import profiles
 from app.repositories.club_memberships import ClubMembershipRepository
 from app.repositories.clubs import ClubRepository
 from app.repositories.users import UserRepository
@@ -94,6 +95,11 @@ async def can_view_user_profile(
     if viewer_oid is None or target_oid is None:
         return False, []
 
+    if viewer_oid != target_oid:
+        accounts = await UserRepository(db).list_by_ids([viewer_oid, target_oid])
+        if any({viewer_oid, target_oid}.intersection(account.get("community_blocks", [])) for account in accounts):
+            return False, []
+
     raw_shared_club_ids = await ClubMembershipRepository(db).get_shared_club_ids(
         viewer_oid, target_oid
     )
@@ -114,17 +120,6 @@ async def can_view_user_profile(
 def serialize_public_profile(user_doc: dict, shared_clubs: list[dict]) -> dict:
     """Serialize a user's club-mate visible profile without any sensitive or contact fields."""
     uid = str(user_doc["_id"]) if "_id" in user_doc else str(user_doc.get("id", ""))
-    raw_player = (
-        user_doc.get("player_profile")
-        if isinstance(user_doc.get("player_profile"), dict)
-        else {}
-    )
-    raw_coach = (
-        user_doc.get("coach_profile")
-        if isinstance(user_doc.get("coach_profile"), dict)
-        else {}
-    )
-
     return {
         "id": uid,
         "display_name": user_doc.get("display_name") or "",
@@ -133,16 +128,7 @@ def serialize_public_profile(user_doc: dict, shared_clubs: list[dict]) -> dict:
         "avatar_url": user_doc.get("avatar_url"),
         "city": user_doc.get("city"),
         "bio": user_doc.get("bio"),
-        "player_profile": {
-            "primary_position": raw_player.get("primary_position"),
-            "secondary_positions": list(raw_player.get("secondary_positions") or []),
-            "preferred_foot": raw_player.get("preferred_foot"),
-        },
-        "coach_profile": {
-            "specialization": raw_coach.get("specialization"),
-            "experience_years": raw_coach.get("experience_years"),
-            "bio": raw_coach.get("bio"),
-        },
+        **profiles(user_doc),
         "shared_clubs": [dict(c) for c in (shared_clubs or [])],
     }
 
@@ -218,7 +204,11 @@ async def serialize_roster_for_viewer(
             users_map = {doc["_id"]: doc for doc in docs if "_id" in doc}
 
     result: list[dict] = []
-    for idx, p in enumerate(participants, start=1):
+    # Keep pseudonym numbers local to each game when serializing a whole page.
+    positions = {}
+    for p in participants:
+        game_id = p.get("game_id")
+        idx = positions[game_id] = positions.get(game_id, 0) + 1
         ptype = p.get("type", "player")
         pid = str(p["_id"]) if "_id" in p else str(p.get("id", ""))
         p_status = p.get("status", "confirmed")

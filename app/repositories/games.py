@@ -1,7 +1,12 @@
+import asyncio
+from contextlib import asynccontextmanager
+from weakref import WeakValueDictionary
 from datetime import datetime, timezone, timedelta
 import secrets
 from bson import ObjectId
 
+from app.repositories.live import publication_guard, terminate_game
+from app.repositories.participants import ParticipantRepository, roster_lock
 from app.config.limits import limits
 from app.config.settings import get_settings
 from app.utils.dates import to_utc
@@ -72,9 +77,41 @@ def _to_object_ids(values: list[ObjectId | str] | set[ObjectId | str] | tuple[Ob
     return result
 
 
+# One writer serves both HTTP and Telegram. Keep a lock alive while any request holds or awaits it.
+_owner_locks: WeakValueDictionary[ObjectId, asyncio.Lock] = WeakValueDictionary()
+
+
+class ActiveGameLimit(ValueError):
+    pass
+
+
+@asynccontextmanager
+async def active_game_slot(repo, owner_id: ObjectId, limit: int | None, *, source_key: str | None = None):
+    """Serialize the count and write for one owner, including incoming transfers."""
+    async with _owner_locks.setdefault(owner_id, asyncio.Lock()):
+        if source_key:
+            existing = await repo.db.games.find_one({"source_key": source_key})
+            if existing:
+                yield existing
+                return
+        if limit is not None and await repo.count_active_by_owner(owner_id) >= limit:
+            raise ActiveGameLimit(f"Достигнут лимит активных игр ({limit})")
+        yield None
+
+
 class GameRepository:
     def __init__(self, db):
         self.db = db
+
+    # Ordinary cards need the summary and final attendance, never the event log.
+    _projection = {"live." + key: 0 for key in
+                   ("roster", "events", "receipts", "corrections", "matches", "goals", "current_match", "teams", "clocks", "result")}
+
+    def _one(self, query, **options):
+        return self.db.games.find_one(query, projection=self._projection, **options)
+
+    def _list(self, query):
+        return self.db.games.find(query, projection=self._projection)
 
     async def create_game(
         self,
@@ -94,6 +131,8 @@ class GameRepository:
         location: dict | None = None,
         city: str | None = None,
         is_public: bool = False,
+        source_key: str | None = None,
+        team_id: ObjectId | None = None,
     ) -> dict:
         created_by_oid = _to_object_id(created_by)
         if created_by_oid is None:
@@ -141,6 +180,10 @@ class GameRepository:
             "created_at": now,
             "updated_at": now,
         }
+        if source_key:
+            doc["source_key"] = source_key
+        if team_id:
+            doc["team_id"] = team_id
         result = await self.db.games.insert_one(doc)
         doc["_id"] = result.inserted_id
         return doc
@@ -172,7 +215,7 @@ class GameRepository:
             msg_entry["venue_message_id"] = venue_message_id
 
         await self.db.games.update_one(
-            {"_id": ObjectId(game_id), "messages.chat_id": {"$ne": chat_id}},
+            {"_id": ObjectId(game_id), "messages.chat_id": {"$ne": chat_id}, **publication_guard(msg_entry)},
             {
                 "$push": {
                     "messages": msg_entry
@@ -212,6 +255,7 @@ class GameRepository:
             {
                 "_id": game_oid,
                 "inline_messages.inline_message_id": {"$ne": inline_message_id},
+                **publication_guard({"inline_message_id": inline_message_id, "shared_by": shared_by_oid, "added_at": now}),
             },
             {
                 "$push": {
@@ -263,7 +307,7 @@ class GameRepository:
             {"$pull": {"dm_messages": {"user_id": user_oid}}},
         )
         await self.db.games.update_one(
-            {"_id": game_oid},
+            {"_id": game_oid, **publication_guard(entry)},
             {
                 "$push": {"dm_messages": entry},
                 "$set": {"updated_at": now},
@@ -305,10 +349,10 @@ class GameRepository:
     async def get(self, game_id: str) -> dict | None:
         if not ObjectId.is_valid(game_id):
             return None
-        return await self.db.games.find_one({"_id": ObjectId(game_id)})
+        return await self._one({"_id": ObjectId(game_id)})
 
     async def get_active_for_chat(self, chat_id: int) -> dict | None:
-        return await self.db.games.find_one(
+        return await self._one(
             {
                 "$or": [{"messages.chat_id": chat_id}, {"chat_id": chat_id}],
                 "status": {"$in": ACTIVE_STATUSES},
@@ -317,7 +361,7 @@ class GameRepository:
         )
 
     async def get_manageable_for_chat(self, chat_id: int) -> dict | None:
-        return await self.db.games.find_one(
+        return await self._one(
             {
                 "$or": [{"messages.chat_id": chat_id}, {"chat_id": chat_id}],
                 "status": {"$in": ACTIVE_STATUSES},
@@ -326,7 +370,7 @@ class GameRepository:
         )
 
     async def get_latest_manageable(self) -> dict | None:
-        return await self.db.games.find_one(
+        return await self._one(
             {"status": {"$in": ACTIVE_STATUSES}},
             sort=[("created_at", -1)],
         )
@@ -355,7 +399,7 @@ class GameRepository:
         }
         if or_clauses:
             query["$or"] = or_clauses
-        game = await self.db.games.find_one(query, sort=[("created_at", -1)])
+        game = await self._one(query, sort=[("created_at", -1)])
         if game:
             return game
         # Fallback for legacy games that only stored top-level chat_id
@@ -365,7 +409,7 @@ class GameRepository:
         }
         if or_clauses:
             legacy_query["$or"] = or_clauses
-        return await self.db.games.find_one(legacy_query, sort=[("created_at", -1)])
+        return await self._one(legacy_query, sort=[("created_at", -1)])
 
     async def get_latest_manageable_by_user(
         self,
@@ -384,7 +428,7 @@ class GameRepository:
             if club_oids:
                 or_clauses.append({"club_id": {"$in": club_oids}})
             query["$or"] = or_clauses
-        return await self.db.games.find_one(query, sort=[("created_at", -1)])
+        return await self._one(query, sort=[("created_at", -1)])
 
     async def set_public(self, game_id: str, is_public: bool) -> bool:
         game_oid = _to_object_id(game_id)
@@ -592,16 +636,12 @@ class GameRepository:
     async def cancel_game(self, game_id: str, reason: str | None = None) -> bool:
         if not ObjectId.is_valid(game_id):
             return False
-        res = await self.db.games.update_one(
-            {"_id": ObjectId(game_id), "status": {"$ne": "closed"}},
-            {"$set": {
-                "status": "cancelled",
-                "friends_allowed": False,
-                "cancel_reason": reason or "без причины",
-                "updated_at": datetime.now(timezone.utc),
-            }},
-        )
-        return bool(getattr(res, "matched_count", 1) > 0)
+        return await terminate_game(self.db, ObjectId(game_id), {"$ne": "closed"}, {
+            "status": "cancelled",
+            "friends_allowed": False,
+            "cancel_reason": reason or "без причины",
+            "updated_at": datetime.now(timezone.utc),
+        })
 
     async def close_registration(self, game_id: str) -> bool:
         if not ObjectId.is_valid(game_id):
@@ -640,11 +680,9 @@ class GameRepository:
             update_data["media_items"] = media_items
         elif media_type and media_file_id:
             update_data["media_items"] = [{"type": media_type, "file_id": media_file_id}]
-        res = await self.db.games.update_one(
-            {"_id": ObjectId(game_id), "status": {"$nin": ["cancelled", "closed", "payment_collection"]}},
-            {"$set": update_data},
+        return await terminate_game(
+            self.db, ObjectId(game_id), {"$nin": ["cancelled", "closed", "payment_collection"]}, update_data
         )
-        return bool(getattr(res, "matched_count", 1) > 0)
 
     async def open_registration(self, game_id: str, *, confirmed_count: int | None = None) -> bool:
         if not ObjectId.is_valid(game_id):
@@ -661,7 +699,7 @@ class GameRepository:
         res = await self.db.games.update_one(
             {
                 "_id": ObjectId(game_id),
-                "status": {"$nin": ["payment_collection", "finished", "closed", "game_started"]},
+                "status": game["status"],
             },
             {"$set": {
                 "status": status,
@@ -725,30 +763,35 @@ class GameRepository:
             }},
         )
 
-    async def update_format(self, game_id: str, *, teams_count: int | None = None, players_per_team: int | None = None) -> dict | None:
-        game = await self.get(game_id)
-        if not game:
-            return None
-        new_teams_count = teams_count if teams_count is not None else int(game.get("teams_count") or 3)
-        new_players_per_team = players_per_team if players_per_team is not None else int(game.get("players_per_team") or 5)
-        max_players = new_teams_count * new_players_per_team
-        if not limits.min_players <= max_players <= limits.max_players:
-            raise ValueError(f"Лимит игроков должен быть от {limits.min_players} до {limits.max_players}.")
-        await self.db.games.update_one(
-            {"_id": ObjectId(game_id)},
-            {"$set": {
-                "teams_count": new_teams_count,
-                "players_per_team": new_players_per_team,
-                "max_players": max_players,
-                "updated_at": datetime.now(timezone.utc),
-            }},
-        )
-        return await self.get(game_id)
+    async def update_format(
+        self, game_id: str, *, teams_count: int | None = None, players_per_team: int | None = None,
+        fields: dict | None = None, max_players: int | None = None,
+    ) -> dict:
+        async with roster_lock(game_id):
+            game = await self.get(game_id)
+            if not game or game["status"] not in EDITABLE_REGISTRATION_STATUSES:
+                raise ValueError("После начала игры менять формат нельзя.")
+            changes = dict(fields or {})
+            teams = teams_count if teams_count is not None else int(game.get("teams_count") or 3)
+            players = players_per_team if players_per_team is not None else int(game.get("players_per_team") or 5)
+            maximum = max_players if max_players is not None else teams * players
+            if not limits.min_players <= maximum <= limits.max_players:
+                raise ValueError(f"Лимит игроков должен быть от {limits.min_players} до {limits.max_players}.")
+            changes.update(teams_count=teams, players_per_team=players, max_players=maximum,
+                           updated_at=datetime.now(timezone.utc))
+            result = await self.db.games.update_one(
+                {"_id": game["_id"], "status": {"$in": EDITABLE_REGISTRATION_STATUSES}},
+                {"$set": changes},
+            )
+            if not result.matched_count:
+                raise ValueError("Статус игры изменился.")
+            await ParticipantRepository(self.db)._normalize_roster_unlocked(game_id, maximum)
+            return await self.get(game_id)
 
     get_by_id = get
 
     async def list_active_games(self, limit: int = 100) -> list[dict]:
-        cursor = self.db.games.find(
+        cursor = self._list(
             {"status": {"$in": ACTIVE_STATUSES}}
         ).sort("start_at", -1)
         if hasattr(cursor, "limit"):
@@ -765,13 +808,56 @@ class GameRepository:
 
     count_active_games_by_user = count_active_by_owner
 
+    async def public_page(self, limit: int, cursor: str | None = None) -> tuple[list[dict], str | None]:
+        """Current/upcoming first, then recent past games. Freeze the time boundary across pages."""
+        now = datetime.now(timezone.utc)
+        bucket = 0
+        after = None
+        if cursor is not None:
+            try:
+                group, anchor, start, raw_id = cursor.split("|")
+                now = datetime.fromisoformat(anchor)
+                after = datetime.fromisoformat(start)
+                if (group not in ("0", "1") or not now.tzinfo or not after.tzinfo
+                        or not ObjectId.is_valid(raw_id)):
+                    raise ValueError
+                bucket = int(group)
+                last_id = ObjectId(raw_id)
+            except ValueError as exc:
+                raise ValueError("Некорректная страница матчей") from exc
+
+        groups = [
+            [{"status": "game_started"},
+             {"status": {"$in": EDITABLE_REGISTRATION_STATUSES}, "start_at": {"$gt": now}}],
+            [{"status": {"$in": ["finished", "payment_collection"]}},
+             {"status": {"$in": EDITABLE_REGISTRATION_STATUSES}, "start_at": {"$lte": now}}],
+        ]
+        rows = []
+        for index in range(bucket, len(groups)):
+            direction = 1 if index == 0 else -1
+            query = {"is_public": True, "$or": groups[index]}
+            if after is not None and index == bucket:
+                op = "$gt" if direction == 1 else "$lt"
+                query["$and"] = [{"$or": [
+                    {"start_at": {op: after}},
+                    {"start_at": after, "_id": {op: last_id}},
+                ]}]
+            games = self._list(query).sort([("start_at", direction), ("_id", direction)])
+            async for game in games.limit(limit + 1 - len(rows)):
+                if len(rows) == limit:
+                    last = rows[-1]
+                    start = last["start_at"]
+                    if start.tzinfo is None:
+                        start = start.replace(tzinfo=timezone.utc)
+                    token = f"{last_group}|{now.isoformat()}|{start.isoformat()}|{last['_id']}"
+                    return rows, token
+                rows.append(game)
+                last_group = index
+        return rows, None
+
     async def list_active_public(self, limit: int = 100) -> list[dict]:
-        cursor = self.db.games.find(
-            {"status": {"$in": ACTIVE_STATUSES}, "is_public": True}
-        ).sort("start_at", -1)
-        if hasattr(cursor, "limit"):
-            cursor = cursor.limit(limit)
-        return [doc async for doc in cursor]
+        rows, _ = await self.public_page(limit)
+        return rows
 
     list_public_games = list_active_public
 
@@ -788,7 +874,7 @@ class GameRepository:
         flt: dict = {"club_id": club_oid}
         if statuses is not None:
             flt["status"] = {"$in": list(statuses)}
-        cursor = self.db.games.find(flt).sort("start_at", 1)
+        cursor = self._list(flt).sort("start_at", 1)
         if hasattr(cursor, "limit"):
             cursor = cursor.limit(limit)
         return [doc async for doc in cursor]
@@ -823,7 +909,7 @@ class GameRepository:
         elif active_only:
             flt["status"] = {"$in": ACTIVE_STATUSES}
 
-        cursor = self.db.games.find(flt).sort("start_at", -1)
+        cursor = self._list(flt).sort("start_at", -1)
         if hasattr(cursor, "limit"):
             cursor = cursor.limit(limit)
         return [doc async for doc in cursor]
@@ -843,7 +929,7 @@ class GameRepository:
         if club_oids:
             or_clauses.append({"club_id": {"$in": club_oids}})
         cursor = (
-            self.db.games.find(
+            self._list(
                 {
                     "status": {"$in": ACTIVE_STATUSES},
                     "$or": or_clauses,
@@ -888,7 +974,7 @@ class GameRepository:
 
     async def games_to_open_friends(self) -> list[dict]:
         now = datetime.now(timezone.utc)
-        cursor = self.db.games.find({
+        cursor = self._list({
             "friends_allowed": False,
             "friends_auto_open_suppressed": {"$ne": True},
             "status": "registration_open",
@@ -898,7 +984,7 @@ class GameRepository:
 
     async def games_to_auto_start(self) -> list[dict]:
         now = datetime.now(timezone.utc)
-        cursor = self.db.games.find({
+        cursor = self._list({
             "status": {"$in": ["registration_open", "friends_allowed", "full", "registration_closed"]},
             "start_at": {"$lte": now},
         })

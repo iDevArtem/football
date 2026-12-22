@@ -1,5 +1,7 @@
 """Repository for ``club_memberships`` with last-owner invariant and shared-club queries."""
 
+import asyncio
+from functools import wraps
 from datetime import datetime, timezone
 
 from bson import ObjectId
@@ -42,6 +44,19 @@ def _normalize_roles(roles: list[str] | tuple[str, ...], *, require_non_empty: b
     if require_non_empty and not deduped:
         raise ValueError("Active membership must have at least one role")
     return deduped
+
+
+# A single writer owns all membership changes. Keep the last-owner check and
+# its write together, including transitions addressed by membership ID.
+_owner_lock = asyncio.Lock()
+
+
+def serialized_membership_change(method):
+    @wraps(method)
+    async def guarded(*args, **kwargs):
+        async with _owner_lock:
+            return await method(*args, **kwargs)
+    return guarded
 
 
 class ClubMembershipRepository:
@@ -208,6 +223,7 @@ class ClubMembershipRepository:
         )
         return {doc["user_id"] async for doc in cursor if doc.get("user_id") is not None}
 
+    @serialized_membership_change
     async def update_roles(
         self,
         club_id: ObjectId | str,
@@ -248,6 +264,7 @@ class ClubMembershipRepository:
             raise MembershipNotFoundError("Membership not found")
         return updated
 
+    @serialized_membership_change
     async def set_status(
         self,
         membership_id: ObjectId | str,
@@ -291,6 +308,8 @@ class ClubMembershipRepository:
             "status": status,
             "updated_at": datetime.now(timezone.utc),
         }
+        if existing.get("status") == "active" and status != "active":
+            set_fields["last_exit_at"] = set_fields["updated_at"]
         if normalized_roles is not None:
             set_fields["roles"] = normalized_roles
         elif status == "active" and not existing.get("roles"):
@@ -320,6 +339,7 @@ class ClubMembershipRepository:
             raise MembershipNotFoundError("Membership not found")
         return updated
 
+    @serialized_membership_change
     async def remove_member(
         self,
         club_id: ObjectId | str,
@@ -346,6 +366,7 @@ class ClubMembershipRepository:
             {
                 "$set": {
                     "status": new_status,
+                    "last_exit_at": datetime.now(timezone.utc),
                     "updated_at": datetime.now(timezone.utc),
                 }
             },

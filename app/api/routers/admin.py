@@ -28,13 +28,14 @@ from app.config.limits import limits
 from app.config.settings import Settings, get_settings
 from app.db import mongo as _mongo_mod
 from app.db.mongo import get_db as _orig_get_db
-from app.repositories.games import GameRepository
+from app.repositories.games import ActiveGameLimit, GameRepository, active_game_slot
 from app.repositories.participants import ParticipantRepository, roster_lock
 from app.repositories.payments import PaymentRepository
 from app.repositories.settings import SettingsRepository
 from app.repositories.users import UserRepository
 from app.services.activity_notifications import clear_activity_notifications
 from app.services.chat_access import list_accessible_chats, verify_user_can_publish_to_chat
+from app.services.live import LOCKED
 from app.services.payment_collection import CollectionConflict, payment_roster, start_collection
 from app.services.permissions import is_super_admin
 from app.services.privacy import serialize_roster_for_viewer
@@ -257,35 +258,7 @@ async def edit_game(
             hours=req.friends_open_after_hours
         )
         update_fields["friends_auto_open_suppressed"] = False
-    if req.teams_count is not None or req.players_per_team is not None:
-        new_teams = (
-            req.teams_count
-            if req.teams_count is not None
-            else int(game.get("teams_count") or 2)
-        )
-        new_ppt = (
-            req.players_per_team
-            if req.players_per_team is not None
-            else int(game.get("players_per_team") or 5)
-        )
-        new_max = (
-            req.max_players
-            if req.max_players is not None
-            else (new_teams * new_ppt)
-        )
-        if not limits.min_players <= new_max <= limits.max_players:
-            raise HTTPException(
-                status_code=400,
-                detail=f"Лимит игроков должен быть от {limits.min_players} до {limits.max_players}",
-            )
-        update_fields["teams_count"] = new_teams
-        update_fields["players_per_team"] = new_ppt
-        update_fields["max_players"] = new_max
-    elif req.max_players is not None:
-        update_fields["max_players"] = req.max_players
-        inferred_teams, inferred_ppt = infer_format_from_max_players(req.max_players)
-        update_fields["teams_count"] = inferred_teams
-        update_fields["players_per_team"] = inferred_ppt
+    format_changed = any(v is not None for v in (req.teams_count, req.players_per_team, req.max_players))
     if req.is_public is not None:
         update_fields["is_public"] = req.is_public
     if "city" in req.model_fields_set:
@@ -293,12 +266,21 @@ async def edit_game(
             req.city.strip() if isinstance(req.city, str) and req.city.strip() else None
         )
 
-    if update_fields:
+    if update_fields or format_changed:
         update_fields["updated_at"] = datetime.now(timezone.utc)
-        await db.games.update_one({"_id": ObjectId(game_id)}, {"$set": update_fields})
-        if "max_players" in update_fields:
-            part_repo = ParticipantRepository(db)
-            await part_repo.normalize_roster(game_id, update_fields["max_players"])
+        if format_changed:
+            teams, players = req.teams_count, req.players_per_team
+            if teams is None and players is None:
+                teams, players = infer_format_from_max_players(req.max_players)
+            try:
+                await GameRepository(db).update_format(
+                    game_id, fields=update_fields, teams_count=teams,
+                    players_per_team=players, max_players=req.max_players,
+                )
+            except ValueError as exc:
+                raise HTTPException(400, str(exc)) from exc
+        else:
+            await db.games.update_one({"_id": ObjectId(game_id)}, {"$set": update_fields})
         trigger_sync(game_id)
 
     return {"status": "updated"}
@@ -443,6 +425,8 @@ async def finish_game_endpoint(
     db = _get_db()
     game_repo = GameRepository(db)
 
+    if game.get("live", {}).get("state") in LOCKED:
+        raise HTTPException(409, "Сначала подтвердите итог в LIVE.")
     if not await game_repo.finish_game(game_id, finish_note=req.finish_note):
         raise HTTPException(status_code=409, detail="Статус игры изменился")
     trigger_sync(game_id)
@@ -500,7 +484,7 @@ async def _start_payment_locked(game_id: str, req: StartPaymentRequest, user: di
     try:
         roster = await payment_roster(
             db, game_id, participants, req.excluded_participant_ids,
-            req.expected_roster, req.expected_not_played_ids,
+            req.expected_roster, req.expected_not_played_ids, game.get("live"),
         )
     except CollectionConflict as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
@@ -914,19 +898,17 @@ async def transfer_ownership(
 
     game_repo = GameRepository(db)
 
-    if not is_super_admin(target_user):
-        active_count = await game_repo.count_active_by_owner(new_owner_oid)
-        if active_count >= settings.max_active_games_per_user:
-            raise HTTPException(
-                status_code=400,
-                detail=f"У нового владельца достигнут лимит активных игр ({settings.max_active_games_per_user})",
+    limit = None if is_super_admin(target_user) else settings.max_active_games_per_user
+    try:
+        async with active_game_slot(game_repo, new_owner_oid, limit):
+            updated = await game_repo.transfer_ownership(
+                game_id, new_owner_oid, max_co_organizers=settings.max_co_organizers_per_game,
             )
-
-    updated = await game_repo.transfer_ownership(
-        game_id,
-        new_owner_oid,
-        max_co_organizers=settings.max_co_organizers_per_game,
-    )
+    except ActiveGameLimit as exc:
+        raise HTTPException(
+            status_code=400,
+            detail=f"У нового владельца достигнут лимит активных игр ({limit})",
+        ) from exc
     if not updated:
         raise HTTPException(status_code=404, detail="Game not found")
 

@@ -13,7 +13,7 @@ export interface PlayerShieldCardClub {
 }
 
 export interface PlayerShieldCardFoilMode {
-  ovr: number;
+  meetings: number;
   mvp?: boolean;
   skills: [string, string, number][];
 }
@@ -94,9 +94,9 @@ export function PlayerShieldCard({
           <div className="pl-rank">
             {foilMode ? (
               <>
-                <strong>{foilMode.ovr}</strong>
-                <small>OVR</small>
-                <b>{primaryPosition || "MID"}</b>
+                <strong>{foilMode.meetings}</strong>
+                <small>Встречи</small>
+                <b>{primaryPosition || "—"}</b>
                 <span title={`Рабочая нога — ${footLabel}`}>
                   <Footprints
                     size={16}
@@ -153,7 +153,7 @@ export function PlayerShieldCard({
                 <div className="pl-cardstats">
                   {foilMode.skills.map(([code, , score]) => (
                     <span key={code}>
-                      <b>{score}</b> {code}
+                      <b>{score.toLocaleString("ru-RU")}</b> {code}
                     </span>
                   ))}
                 </div>

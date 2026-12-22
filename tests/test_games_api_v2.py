@@ -191,7 +191,7 @@ class InMemoryCollection:
         doc["_id"] = stored["_id"]
         return SimpleNamespace(inserted_id=stored["_id"])
 
-    async def find_one(self, flt: dict, sort=None):
+    async def find_one(self, flt: dict, sort=None, projection=None):
         matched = [doc for doc in self.docs if self._matches(doc, flt)]
         if not matched:
             return None
@@ -199,7 +199,7 @@ class InMemoryCollection:
             matched = self._sort_items(matched, sort)
         return _deep_copy(matched[0])
 
-    def find(self, flt: dict):
+    def find(self, flt: dict, projection=None):
         matched = [_deep_copy(doc) for doc in self.docs if self._matches(doc, flt)]
         collection = self
 

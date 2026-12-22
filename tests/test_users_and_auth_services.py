@@ -183,7 +183,7 @@ async def test_email_service_logs_link_in_dev_mode_when_smtp_unset(caplog):
     )
     with patch("app.services.email.get_settings", return_value=dev_settings):
         with caplog.at_level(logging.WARNING):
-            await send_verification_email("player@example.com", "raw-verify-tok")
+            assert await send_verification_email("player@example.com", "raw-verify-tok") is False
             await send_password_reset_email("player@example.com", "raw-reset-tok")
 
     assert "https://football.idev.wtf/verify-email?token=raw-verify-tok" in caplog.text
@@ -205,7 +205,7 @@ async def test_email_service_logs_link_in_dev_mode_when_smtp_unset(caplog):
     with patch("app.services.email.get_settings", return_value=smtp_settings), patch(
         "app.services.email.aiosmtplib.send", new_callable=AsyncMock
     ) as mock_send:
-        await send_email("player@example.com", "Hello", "Test body")
+        assert await send_email("player@example.com", "Hello", "Test body") is True
         mock_send.assert_awaited_once()
         kwargs = mock_send.await_args.kwargs
         assert kwargs["hostname"] == "smtp.example.com"

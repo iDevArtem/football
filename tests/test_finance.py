@@ -1,0 +1,306 @@
+"""Financial boundaries on standalone and replicated local MongoDB."""
+
+import asyncio
+from datetime import UTC, datetime
+
+import pytest
+import pytest_asyncio
+from bson import ObjectId
+from test_venues import instance, key, pilot
+
+from app.footbolink import PRODUCT
+from app.repositories.payments import PaymentRepository
+from app.repositories.venues import stamp
+from app.services.payment_collection import payment_roster, start_collection
+from app.shared import finance
+
+pytestmark = pytest.mark.asyncio
+
+
+class Desk:
+    def __init__(self, p):
+        self.p, self.db = p, p.db
+        self.club, self.game = ObjectId(), ObjectId()
+        self.ids = [x["_id"] for x in p.users]
+        self.url = f"/clubs/{self.club}"
+
+    async def get(self, path="", who=1, status=200):
+        res = await self.p.c.get("/finance" + path, headers={"test": str(who)})
+        assert res.status_code == status, res.text
+        return res.json()
+
+    async def send(self, path, who=1, status=200, **data):
+        res = await self.p.c.post("/finance" + path, headers={"test": str(who)}, json={"key": key(), **data})
+        assert res.status_code == status, res.text
+        return res.json()
+
+    async def club_op(self, action, who=1, status=200, **body):
+        version = (await self.get(self.url, who))["version"]
+        return await self.send(self.url, who, status, action=action, **{"version": version, **body})
+
+    async def setup_game(self):
+        game = {"_id": self.game, "created_by": self.ids[1], "status": "finished", "title": "Матч",
+                "club_id": self.club, "start_at": datetime.now(UTC)}
+        await self.db.games.insert_one(game)
+        people = [{"_id": ObjectId(), "game_id": self.game, "status": "confirmed", "type": "player",
+                   "position": i + 1, "user_id": self.ids[2] if i == 0 else ObjectId()} for i in range(14)]
+        await self.db.participants.insert_many(people)
+        repo = PaymentRepository(self.db)
+        roster = await payment_roster(self.db, str(self.game), people, None, None, None)
+        calc = await start_collection(self.db, game, roster, repo, minutes=90, hourly_rate=600,
+                                      card_number="", recipient="", actor_id=self.ids[1])
+        assert calc["rounding_minor"] == 1000 and calc["price_per_player"] == 65
+        return people, repo
+
+
+@pytest_asyncio.fixture
+async def desk(pilot, monkeypatch):
+    d = Desk(pilot)
+    for path in ("app.api.routers.games", "app.api.routers.finance"):
+        monkeypatch.setattr(path + ".trigger_all_paid_check", lambda *args: None)
+        monkeypatch.setattr(path + ".trigger_sync", lambda *args: None)
+    await d.db.clubs.insert_one({"_id": d.club, "is_active": True, "name": "Факел"})
+    await d.db.club_memberships.insert_many([
+        {"user_id": d.ids[i], "club_id": d.club, "status": "active", "roles": [role]}
+        for i, role in [(1, "owner"), (2, "manager"), (3, "player")]
+    ])
+    return d
+
+
+async def test_closed_without_collection_is_not_missing_payments(desk):
+    d = desk
+    await d.db.games.insert_one({"_id": d.game, "status": "closed", "created_by": d.ids[1],
+                                 "club_id": d.club, "total_cost": None})
+    people = [{"_id": ObjectId(), "game_id": d.game, "type": "player", "status": "confirmed",
+               "position": i, "user_id": d.ids[i]} for i in (2, 3)]
+    await d.db.participants.insert_many(people)
+    assert not (await d.get())["games"]
+    await d.db.payments.insert_one({"game_id": d.game, "participant_id": people[0]["_id"],
+                                    "status": "not_played", "amount": 0})
+    assert not (await d.get())["games"]
+    await d.club_op("rounding", target=str(d.game), amount=1000, status=409)
+    await d.db.games.update_one({"_id": d.game}, {"$set": {"total_cost": 900}})
+    row, = (await d.get())["games"]
+    assert row["missing"] and not row["eligible"]
+
+
+async def test_rounding_manual_only_and_exactly_once(desk):
+    d = desk
+    people, repo = await d.setup_game()
+    for p in people:
+        assert await repo.mark_paid_by_user(str(d.game), p["user_id"])
+    row = (await d.get())["games"][0]
+    assert (row["total"], row["net"], row["rounding"]) == (90000, 91000, 1000)
+    assert not row["eligible"] and (await d.get(d.url))["balance"] == 0
+    assert len((await d.get(who=2))["games"][0]["lines"]) == 1
+    assert not (await d.get(who=0))["games"]
+    cmd = dict(target=str(d.game), amount=1000)
+    await d.club_op("rounding", status=403, **cmd)
+    await d.db.games.update_one({"_id": d.game}, {"$set": {"status": "closed"}})
+    assert (await d.get())["games"][0]["eligible"]
+    await d.club_op("rounding", status=409, **{**cmd, "amount": 91000})
+    await d.club_op("rounding", who=2, status=403, **cmd)
+    req = {"action": "rounding", "version": 0, "key": key(), **cmd}
+    first = await d.send(d.url, **req)
+    assert first == await d.send(d.url, **req)
+    await d.club_op("rounding", status=409, **cmd)
+    assert (await d.get(d.url))["balance"] == 1000
+    assert (await d.get())["games"][0]["posted"]
+    await d.club_op("refund", target=first["id"], amount=1000, note="Возврат организатору")
+    assert (await d.get())["games"][0]["in_cash"] == 0
+    await d.club_op("rounding", status=409, **cmd)
+    assert not (await finance.read(d.db, "other", "club", str(d.club)))["entries"]
+
+
+async def test_direct_mark_partial_correction_exclusion_and_refund(desk):
+    d = desk
+    people, repo = await d.setup_game()
+    pid = str(people[0]["_id"])
+    path = f"/games/{d.game}/{pid}"
+
+    async def bill():
+        return (await d.get(who=2))["games"][0]["lines"][0]
+
+    async def toggle():
+        res = await d.p.c.post(f"/games/{d.game}/payment/status", headers={"test": "2"},
+                               json={"payment_method": "cash"})
+        assert res.status_code == 200, res.text
+    await toggle()
+    assert (await bill())["debt"] == 0
+    cmd = {"action": "correct", "amount": 2500, "version": (await bill())["version"], "method": "cash",
+           "note": "Исправление", "key": key()}
+    await d.send(path, 2, 403, **cmd)
+    await d.send(path, **cmd)
+    await d.send(path, **cmd)
+    assert (await bill())["debt"] == 2500
+    await toggle()
+    assert (await bill())["net"] == 6500
+    await toggle()
+    assert (await bill())["net"] == 4000
+    await d.send(path, action="receive", amount=2500, method="cash", version=(await bill())["version"])
+    assert await repo.mark_by_participant_id(str(d.game), pid, "not_played", d.ids[1], True)
+    row = await bill()
+    assert row["amount"] == 0 and row["refund_due"] == 6500
+    for amount in (2000, 4500):
+        await d.send(path, action="refund", amount=amount, method="cash", version=(await bill())["version"])
+    assert (await bill())["refund_due"] == 0 and (await bill())["returned"] == 6500
+    await d.send(path, status=409, action="refund", amount=1, method="cash", version=(await bill())["version"])
+
+
+async def test_club_rights_fees_receipts_and_exit(desk):
+    d = desk
+    uid = str(d.ids[2])
+    await d.get(d.url, who=0, status=403)
+    await d.club_op("expense", who=2, status=403, amount=100, note="Мячи")
+    await d.club_op("opening", amount=10000, note="Остаток")
+    await d.club_op("grant", member=uid, rights=["create"], until=stamp()+100000)
+    line = await d.club_op("inventory", who=2, amount=3000, note="Конусы")
+    assert (await d.get(d.url))["balance"] == 10000
+    await d.club_op("confirm", who=2, status=403, target=line["id"])
+    await d.club_op("confirm", target=line["id"])
+    fee = (await d.club_op("fee", member=str(d.ids[3]), amount=5000, note="Взнос"))["id"]
+    posted = (await d.club_op("receive", target=fee, amount=2000))["id"]
+    await d.club_op("receive", status=409, target=fee, amount=3001)
+    view = await d.get(d.url, 3)
+    assert len(view["fees"]) == 1 and not view["entries"] and "balance" not in view
+    await d.club_op("cancel", target=fee, note="Отмена")
+    await d.club_op("refund", amount=2000, target=posted, note="Вернули")
+    await d.club_op("refund", amount=1, target=posted, note="Ошибка", status=409)
+    await d.club_op("reconcile", amount=7100, note="Пересчитано")
+    data = await d.get(d.url)
+    assert data["balance"] == 7000 and data["reconciliation"]["expected"] == 7000
+    await d.db.club_memberships.update_one({"user_id": d.ids[2]}, {"$set": {"last_exit_at": datetime.now(UTC)}})
+    assert not (await d.get(d.url, 2))["rights"]
+    await d.club_op("grant", member=uid, rights=["read"], until=stamp()+100000)
+    await d.club_op("grant", member=uid, rights=[])
+    assert "balance" not in await d.get(d.url, 2)
+
+
+async def test_concurrent_cash_and_private_venue(desk):
+    d = desk
+    async def income():
+        return await d.p.c.post("/finance"+d.url, headers={"test": "1"}, json={
+            "key": key(), "version": 0, "amount": 5000, "action": "income", "note": "Поступление"
+        })
+    result = await asyncio.gather(income(), income())
+    assert sorted(r.status_code for r in result) == [200, 409]
+    assert (await d.get(d.url))["balance"] == 5000
+    sid = await d.p.space()
+    bid = await d.p.reserve(sid)
+    assert not (await d.get(who=3))["operations"]
+    row = (await d.get(who=2))["operations"][0]
+    assert row["id"] == bid and row["debt"] > 0 and row["mine"]
+    await d.p.command(bid, "cancel", 1, 2)
+    assert (await d.get(who=2))["operations"][0]["debt"] == 0
+
+
+async def test_plan_preview_replay_limits_and_reversal(desk):
+    d = desk
+    await d.get("/preview", status=403)
+
+    async def send(action, status=200, **body):
+        v = (await d.get("/preview", 0))["version"]
+        return await d.send("/preview", 0, status, action=action, **{"version": v, **body})
+
+    await send("create_code", plan="organizer", code="TEST")
+    await send("promo", code="test")
+    await send("promo", 409, code="test")
+    use = dict(version=2, feature="promotion", key=key())
+    first = await send("use", **use)
+    assert first == await send("use", **use)
+    await send("use", feature="promotion")
+    await send("use", feature="promotion")
+    await send("use", 409, feature="promotion")
+    await send("release", target=first["id"])
+    await send("use", feature="promotion")
+    await send("expire")
+    assert (await d.get("/preview", 0))["state"] == "expired"
+    await send("trial", plan="coach")
+    await send("renew", plan="coach")
+    await send("cancel")
+    assert (await d.get())["plan"]["features"]["promotion"] is None
+    result = await d.send("/preview/commission", 0, kind="service", side="provider", rate=500,
+                          amount=1010, returned=1010)
+    assert result["fee"] == result["reversal"] == 51 and result["remaining"] == 0
+    assert (await d.get(d.url))["balance"] == 0
+
+
+
+async def test_played_reserve_is_suggested_without_overriding_manual_review(desk):
+    d = desk
+    people = [{"_id": ObjectId(), "status": s} for s in ("confirmed", "reserve", "confirmed")]
+    live = {"schema_version": 1, "state": "final", "played": [str(p["_id"]) for p in people[1:]]}
+    roster = await payment_roster(d.db, str(d.game), people, None, None, None, live)
+    assert roster.excluded == {str(people[0]["_id"])}
+    manual = await payment_roster(d.db, str(d.game), people, [str(people[1]["_id"])], None, None, live)
+    assert manual.excluded == {str(people[1]["_id"])}
+    fallback = await payment_roster(d.db, str(d.game), people, None, None, None, {**live, "state": "review"})
+    assert fallback.excluded == manual.excluded
+
+
+async def test_split_methods_friend_visibility_and_removed_refund(desk):
+    from app.services.render import collected_for
+    d = desk
+    people, repo = await d.setup_game()
+    friend = people[1]["_id"]
+    await d.db.participants.update_one({"_id": friend}, {"$set": {
+        "type": "friend", "user_id": None, "added_by_user_id": d.ids[2]
+    }})
+    path = f"/games/{d.game}/{friend}"
+    await d.send(path, action="receive", version=1, amount=1050, method="cash")
+    row = await d.db.payments.find_one({"participant_id": friend})
+    assert "10.5" in collected_for([row], 65)
+    result = await repo.toggle_payment_method(str(d.game), str(friend), "card", d.ids[2])
+    assert result["status"] == "paid"
+    row = await d.db.payments.find_one({"participant_id": friend})
+    assert row["settlement"]["parts"] == {"cash": 1050, "other": 0, "card": 5450}
+    assert "65" in collected_for([row], 65)
+    await d.db.participants.update_one({"_id": friend}, {"$set": {"status": "removed"}})
+    lines = (await d.get(who=2))["games"][0]["lines"]
+    assert len(lines) == 2 and next(x for x in lines if x["id"] == str(friend))["refund_due"] == 6500
+    await d.send(path, action="refund", version=3, amount=6500, method="card")
+    assert not (await d.get(who=3))["games"]
+
+
+async def test_club_usage_and_replay(desk):
+    d = desk
+    await d.club_op("grant", member=str(d.ids[2]), rights=["read"], until=stamp()+100000)
+    await d.club_op("export", who=2, status=403)
+    req = dict(key=key(), version=1, action="export")
+    await d.send(d.url, **req)
+    await d.send(d.url, **req)
+    doc = await finance.read(d.db, PRODUCT, "club", str(d.club))
+    assert len(doc["usage"]) == 1 and not doc["entries"]
+    await d.send(d.url, status=409, **{**req, "action": "income", "note": "Другое", "amount": 1})
+
+
+async def test_training_snapshots_and_frozen_order(desk):
+    d = desk
+    owner = str(d.ids[1])
+    await d.db.users.update_many({}, {"$set": {"football.age_group": "25–34"}})
+    async def send(suffix, who=1, **params):
+        response = await d.p.c.post("/training" + suffix, headers={"test": str(who)}, json={"key":key(), **params})
+        assert response.status_code == 200, response.text
+        return response.json()["id"]
+    start = (stamp()//60000+100)*60000
+    await send("/profile", name="Тренер", city="Киев", experience="Опыт", description="Работа")
+    offer = await send("/offers", title="Судейство матча", category="organizer", place="Поле",
+                       city="Киев", starts=[start], price=12000, duration=60, description="Матч", field_required=False)
+    order = await send(f"/{owner}/orders", 2, offer=offer, start=start, revision=1)
+    path = f"/{owner}/orders/{order}"
+    await send(path, action="accept", revision=1)
+    await send(path, 2, action="confirm", revision=2)
+    await send("/payments", kind="order", id=order, revision=3, amount=4000)
+    await send(path, 2, action="dispute", revision=4, note="Перенос")
+    row = (await d.get(who=2))["operations"][0]
+    assert row["state"] == "disputed" and row["net"] == 4000 and row["debt"] == 0 and row["mine"]
+    assert not (await d.get(who=3))["operations"]
+    await send(path, 0, action="resolve_cancelled", revision=5, note="Отменён")
+    assert (await d.get(who=2))["operations"][0]["refund_due"] == 4000
+    lesson = await send("/lessons", title="Тренировка", city="Киев", place="Поле", start=start,
+                        zone="Europe/Kyiv", duration=60, price=1000, format="group", capacity=5)
+    await send(f"/{owner}/lessons/{lesson}", action="publish", revision=1)
+    ticket = await send("/tickets", player=str(d.ids[2]), price=3000, count=4, until=start+60000)
+    await send(f"/{owner}/lessons/{lesson}", 2, action="join", revision=2, ticket=ticket)
+    assert {r["kind"] for r in (await d.get(who=2))["operations"]} == {"ticket","order"}
+

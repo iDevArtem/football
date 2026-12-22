@@ -105,7 +105,7 @@ export function PitchPreviewPage() {
       <div className="row between wrap">
         <div className="row wrap">
           <SectionHeading as="h1">Расстановка</SectionHeading>
-          <Badge color="purple">Этап 3 · скоро</Badge>
+          <Badge color="purple">Демо</Badge>
         </div>
         <Link to="/cabinet/games" className="btn secondary">
           <ArrowLeft

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import {
   ArrowLeft,
@@ -29,7 +29,6 @@ import { CoachCard } from "../components/CoachCard";
 import { EmailVerifyTrigger } from "../components/EmailVerifyTrigger";
 import { PlayerShieldCard } from "../components/PlayerShieldCard";
 import { TacticalPitchSvg } from "../components/TacticalPitchSvg";
-import { PlayerRatingTeaser } from "../components/teasers/PlayerRatingTeaser";
 import {
   Badge,
   FOOT_LABELS,
@@ -53,6 +52,8 @@ import { cardNumberError } from "../utils/payment";
 import { formatAuthError, passwordHint, usernameHint, validUsername } from "../utils/authErrors";
 import { copyToClipboard } from "../utils/clipboard";
 
+const FootballProfile = lazy(() => import("../components/football/FootballProfile"));
+
 type ProfileTab = "player" | "coach" | "account" | "personal" | "rating";
 type UnlinkProvider = "telegram" | "google" | "email" | null;
 
@@ -62,7 +63,7 @@ const PROFILE_TABS: ReadonlyArray<{ key: ProfileTab; label: string }> = [
   { key: "coach", label: "Тренер" },
   { key: "account", label: "Доступ и уведомления" },
   { key: "personal", label: "Реквизиты и поле" },
-  { key: "rating", label: "Рейтинг · Этап 2" },
+  { key: "rating", label: "Статистика" },
 ];
 
 function isProfileTab(value: string | null): value is ProfileTab {
@@ -101,25 +102,13 @@ export function MyProfilePage() {
   const [searchParams, setSearchParams] = useSearchParams();
 
   const tabParam = searchParams.get("tab");
-  const [activeTab, setActiveTab] = useState<ProfileTab>(() =>
-    isProfileTab(tabParam) ? tabParam : "player"
-  );
-
-  useEffect(() => {
-    setActiveTab(isProfileTab(tabParam) ? tabParam : "player");
-  }, [tabParam]);
+  const activeTab = isProfileTab(tabParam) ? tabParam : "player";
 
   const handleSelectTab = (nextTab: ProfileTab) => {
-    setActiveTab(nextTab);
-    if (searchParams.has("tab")) {
-      const nextParams = new URLSearchParams(searchParams);
-      if (nextTab === "player") {
-        nextParams.delete("tab");
-      } else {
-        nextParams.set("tab", nextTab);
-      }
-      setSearchParams(nextParams, { replace: true });
-    }
+    const nextParams = new URLSearchParams(searchParams);
+    if (nextTab === "player") nextParams.delete("tab");
+    else nextParams.set("tab", nextTab);
+    setSearchParams(nextParams, { replace: true });
   };
   const [myProfile, setMyProfile] = useState<User | null>(user);
   const [clubs, setClubs] = useState<ClubSummary[]>([]);
@@ -686,7 +675,7 @@ export function MyProfilePage() {
 
     setEmailBusy(true);
     try {
-      const res = await apiRequest<{ ok: boolean; user?: User }>(
+      const res = await apiRequest<{ ok: boolean; user: User; verification_sent: boolean | null }>(
         "/auth/link/email",
         {
           method: "POST",
@@ -696,13 +685,14 @@ export function MyProfilePage() {
         }
       );
       await refreshUser();
-      hapticNotification("success");
       setEmailLinkModalOpen(false);
-      toast(
-        res?.user?.email_verified
-          ? "Почта сохранена"
-          : "Почта сохранена. Проверьте письмо для подтверждения."
-      );
+      const failed = !res.user.email_verified && res.verification_sent !== true;
+      const message = failed
+        ? "Почта сохранена, но письмо не отправлено. Нажмите «Отправить ещё раз»."
+        : res.user.email_verified ? "Почта сохранена" : "Письмо отправлено. Проверьте почту.";
+      hapticNotification(failed ? "error" : "success");
+      setLinkError(failed ? message : null);
+      toast(message);
     } catch (err: unknown) {
       hapticNotification("error");
       setEmailModalError(
@@ -1008,7 +998,7 @@ export function MyProfilePage() {
                   ? "ДОСТУП И УВЕДОМЛЕНИЯ"
                   : activeTab === "personal"
                     ? "РЕКВИЗИТЫ И ПОЛЕ"
-                    : "РЕЙТИНГ ИГРОКА"}
+                    : "СТАТИСТИКА ИГРОКА"}
             </h2>
             <i aria-hidden="true" />
           </div>
@@ -1283,7 +1273,7 @@ export function MyProfilePage() {
                     >
                       <span className="row" style={{ gap: 6 }}>
                         <Trophy size={14} strokeWidth={2} aria-hidden="true" />
-                        <span>Рейтинг · Этап 2</span>
+                        <span>Статистика</span>
                       </span>
                       <ChevronRight size={16} strokeWidth={2.2} aria-hidden="true" />
                     </button>
@@ -1479,6 +1469,17 @@ export function MyProfilePage() {
               </div>
             </div>
 
+            <div className="pl-provider">
+              <div>
+                <b>ID для организатора игры</b>
+                <p className="muted" style={{ overflowWrap: "anywhere" }}>{user.id}</p>
+              </div>
+              <button type="button" className="btn ghost" onClick={async () => {
+                const copied = await copyToClipboard(user.id);
+                toast(copied ? "ID скопирован" : "Выделите ID и скопируйте вручную");
+              }}>Скопировать</button>
+            </div>
+
             {/* Email (recovery & verification) */}
             <div className="pl-provider">
               <div className="row">
@@ -1541,7 +1542,7 @@ export function MyProfilePage() {
                     className="i"
                     aria-hidden="true"
                   />
-                  {resendBusy ? "Отправка..." : "Подтвердить почту"}
+                  {resendBusy ? "Отправка..." : "Отправить ещё раз"}
                 </button>
               </div>
             ) : null}
@@ -1913,11 +1914,16 @@ export function MyProfilePage() {
       ) : null}
 
       {activeTab === "rating" ? (
-        <PlayerRatingTeaser
-          user={profile}
-          primaryClub={primaryClub}
-          primaryClubRoles={primaryClubRoles}
-        />
+        <Suspense fallback={<p>Загружаем статистику…</p>}>
+          <Link className="btn secondary" to="/cabinet/finance">Финансы и клубные кассы</Link>
+          <Link className="btn secondary" to="/cabinet/community">Кличи и поиск игроков</Link>
+          <FootballProfile
+            key={profile.id}
+            user={profile}
+            primaryClub={primaryClub}
+            primaryClubRoles={primaryClubRoles}
+          />
+        </Suspense>
       ) : null}
 
       {/* Remove Coach Block Confirm Modal */}

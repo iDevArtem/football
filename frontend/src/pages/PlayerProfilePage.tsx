@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import {
   AlertCircle,
@@ -27,6 +27,8 @@ import { ClubCrest } from "../components/ui/ClubCrest";
 import { EmptyState } from "../components/ui/EmptyState";
 import { useAuth } from "../hooks/useAuth";
 import type { PublicPlayerProfile } from "../types/domain";
+
+const FootballProfile = lazy(() => import("../components/football/FootballProfile"));
 
 export function PlayerProfilePage() {
   const { userId } = useParams<{ userId: string }>();
@@ -337,6 +339,10 @@ export function PlayerProfilePage() {
               </span>
             </div>
           </section>
+
+          <Suspense fallback={null}>
+            <FootballProfile key={profile.id} userId={profile.id} />
+          </Suspense>
 
           <CoachCard
             specialization={coach?.specialization}

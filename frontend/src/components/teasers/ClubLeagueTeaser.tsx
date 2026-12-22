@@ -24,7 +24,7 @@ export function ClubLeagueTeaser({ club = null }: ClubLeagueTeaserProps) {
     <div className="cl-stack">
       <div className="row between wrap">
         <h2>Таблица клуба</h2>
-        <Badge color="blue">Этап 3 · скоро</Badge>
+        <Badge color="blue">Демо</Badge>
       </div>
 
       <p className="muted">

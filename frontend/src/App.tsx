@@ -1,5 +1,5 @@
 // frontend/src/App.tsx
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import {
   BrowserRouter,
   Navigate,
@@ -14,6 +14,7 @@ import {
 import { Shield } from "lucide-react";
 import { CabinetLayout } from "./components/CabinetLayout";
 import { ProfileArenaLayout } from "./components/ProfileArenaLayout";
+import { GameTopNavigation } from "./components/home/GameTopNavigation";
 import { GameBottomNavigation } from "./components/home/GameBottomNavigation";
 import { OfflineNotice, OfflinePage } from "./components/OfflineNotice";
 import { EmptyState } from "./components/ui/EmptyState";
@@ -40,8 +41,14 @@ import { PublicClubsPage } from "./pages/PublicClubsPage";
 import { RegisterPage } from "./pages/RegisterPage";
 import { ResetPasswordPage } from "./pages/ResetPasswordPage";
 import { VerifyEmailPage } from "./pages/VerifyEmailPage";
-import { VotesPreviewPage } from "./pages/VotesPreviewPage";
 import { isStandalonePwa } from "./utils/pwa";
+
+const FieldPage = lazy(() => import("./pages/FieldPage"));
+const FinancePage = lazy(() => import("./pages/FinancePage"));
+const TrainingPage = lazy(() => import("./pages/TrainingPage"));
+const VenuesPage = lazy(() => import("./pages/VenuesPage"));
+const CommunityPage = lazy(() => import("./pages/CommunityPage"));
+const VotesPage = lazy(() => import("./pages/VotesPage"));
 
 function parseQueryDeepLink(search: string): {
   gameId: string | null;
@@ -76,7 +83,11 @@ function parseStartParamDeepLink(startParam: string | null): {
 }
 
 function resolvePageTitle(pathname: string): string {
-  if (pathname === "/") return "Матчи";
+  if (pathname === "/") return "Поле";
+  if (pathname === "/games") return "Игры";
+  if (pathname.startsWith("/cabinet/live")) return "Live";
+  if (pathname.startsWith("/training")) return "Тренировки и услуги";
+  if (pathname.startsWith("/venues")) return "Площадки";
   if (pathname === "/games/new") return "Создать игру";
   if (pathname.startsWith("/clubs/")) return "Страница клуба";
   if (pathname.startsWith("/clubs")) return "Каталог клубов";
@@ -93,6 +104,8 @@ function resolvePageTitle(pathname: string): string {
   if (pathname.startsWith("/cabinet/games")) return "Матч";
   if (pathname.startsWith("/cabinet/players/")) return "Карточка игрока";
   if (pathname === "/cabinet/profile/edit") return "Изменить профиль";
+  if (pathname === "/cabinet/finance") return "Финансы";
+  if (pathname === "/cabinet/community") return "Сообщество";
   if (pathname === "/cabinet/profile/votes") return "Голосование";
   if (pathname.startsWith("/cabinet/profile")) return "Профиль";
   return "Матчи";
@@ -124,7 +137,7 @@ function HomeRoute({ onCreateGame }: { onCreateGame: () => void }) {
   );
 }
 
-function CabinetGameRoute() {
+function CabinetGameRoute({ liveOnly = false }: { liveOnly?: boolean }) {
   const { gameId } = useParams<{ gameId?: string }>();
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
@@ -132,10 +145,12 @@ function CabinetGameRoute() {
 
   return (
     <CabinetPage
+      key={liveOnly ? "live" : "games"}
+      liveOnly={liveOnly}
       initialGameId={gameId || null}
       inviteToken={inviteToken}
       onSelectGame={(id) => {
-        navigate(`/cabinet/games/${id}`);
+        navigate(`/cabinet/${liveOnly ? "live" : "games"}/${id}`);
       }}
     />
   );
@@ -314,12 +329,22 @@ function AppShell() {
     <>
       <div className="pwa-status-scrim" aria-hidden="true" />
       {!online && <OfflineNotice />}
+      <GameTopNavigation key={location.key} user={user} />
       <Routes>
-        {/* Home Route */}
-        <Route
-          path="/"
-          element={<HomeRoute onCreateGame={handleCreateGame} />}
-        />
+        <Route path="/" element={
+          <Suspense fallback={<p role="status">Открываем поле…</p>}><FieldPage /></Suspense>
+        } />
+
+        <Route path="/games" element={<HomeRoute onCreateGame={handleCreateGame} />} />
+
+        <Route element={<ProfileArenaLayout />}>
+          <Route path="/training" element={
+            <Suspense fallback={<p>Загружаем тренировки…</p>}><TrainingPage /></Suspense>
+          } />
+          <Route path="/venues/:id?" element={
+            <Suspense fallback={<p>Загружаем площадки…</p>}><VenuesPage /></Suspense>
+          } />
+        </Route>
 
         {/* Public & Auth Routes */}
         <Route element={<PublicLayout />}>
@@ -345,9 +370,23 @@ function AppShell() {
 
         {/* Shared Console Arena Layer for all Profile Routes */}
         <Route element={<RequireProfileArenaAuth />}>
+          <Route path="/cabinet/finance" element={
+            <Suspense fallback={<p>Открываем расчёты…</p>}><FinancePage /></Suspense>
+          } />
+          <Route
+            path="/cabinet/community"
+            element={<Suspense fallback={<p>Открываем сообщество…</p>}><CommunityPage /></Suspense>}
+          />
           <Route path="/cabinet/profile" element={<MyProfilePage />} />
           <Route path="/cabinet/profile/edit" element={<ProfileEditPage />} />
-          <Route path="/cabinet/profile/votes" element={<VotesPreviewPage />} />
+          <Route
+            path="/cabinet/profile/votes"
+            element={
+              <Suspense fallback={<p>Загружаем голосование…</p>}>
+                <VotesPage />
+              </Suspense>
+            }
+          />
           <Route path="/cabinet/players/:userId" element={<PlayerProfilePage />} />
         </Route>
 
@@ -356,6 +395,7 @@ function AppShell() {
           <Route index element={<Navigate to="/" replace />} />
           <Route path="clubs" element={<MyClubsPage />} />
           <Route path="clubs/:clubId" element={<ClubWorkspacePage />} />
+          <Route path="live/:gameId?" element={<CabinetGameRoute liveOnly />} />
           <Route path="games" element={<CabinetGameRoute />} />
           <Route path="games/history" element={<GamesHistoryPage />} />
           <Route path="games/pitch" element={<PitchPreviewPage />} />
@@ -366,7 +406,7 @@ function AppShell() {
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
 
-      <GameBottomNavigation user={user} onCreateGame={handleCreateGame} />
+      <GameBottomNavigation onCreateGame={handleCreateGame} />
     </>
   );
 }

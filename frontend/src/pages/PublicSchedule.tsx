@@ -1,4 +1,4 @@
-import { useGameData } from "../hooks/useGameData";
+import { usePublicGames } from "../hooks/useGameData";
 // frontend/src/pages/PublicSchedule.tsx
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
@@ -16,7 +16,6 @@ import { SectionHeading } from "../components/ui/SectionHeading";
 import { useAppConfig } from "../hooks/useAppConfig";
 import { useAuth } from "../hooks/useAuth";
 import { ALL_CITIES, useCityFilter } from "../hooks/useCityFilter";
-import type { GameSummary } from "../types/domain";
 import { parseUtcDate } from "../utils/dates";
 import { isStandalonePwa, openTelegramLink } from "../utils/pwa";
 
@@ -48,7 +47,8 @@ export function PublicSchedule({
 
   const listSectionRef = useRef<HTMLElement>(null);
 
-  const { data, loading, error: loadError } = useGameData<GameSummary[]>("/games/public");
+  const feed = usePublicGames();
+  const { data, loading, error: loadError } = feed;
   const games = data ?? [];
 
   useEffect(() => {
@@ -284,6 +284,11 @@ export function PublicSchedule({
               );
             })}
           </div>
+        )}
+        {feed.hasMore && (
+          <button type="button" className="btn secondary public-more" onClick={feed.more} disabled={feed.busy}>
+            {feed.moreLabel}
+          </button>
         )}
       </section>
 

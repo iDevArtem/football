@@ -1,7 +1,7 @@
 import unittest
 from unittest.mock import AsyncMock, MagicMock
 from datetime import datetime, timezone
-from bson import ObjectId
+from bson import BSON, ObjectId
 from app.repositories.games import GameRepository, ACTIVE_STATUSES
 
 
@@ -38,7 +38,11 @@ class TestGameRepositoryMultiGroup(unittest.IsolatedAsyncioTestCase):
         await repo.add_linked_message(game_id, -1001, 45, "Main Group")
         db.games.update_one.assert_called_once()
         call_filter, call_update = db.games.update_one.call_args[0]
-        self.assertEqual(call_filter, {"_id": ObjectId(game_id), "messages.chat_id": {"$ne": -1001}})
+        ceiling = 8 * 1024**2 - 256 * 1024 - len(BSON.encode(call_update["$push"]["messages"])) - 64
+        self.assertEqual(call_filter, {
+            "_id": ObjectId(game_id), "messages.chat_id": {"$ne": -1001},
+            "$or": [{"live": {"$exists": False}}, {"$expr": {"$lte": [{"$bsonSize": "$$ROOT"}, ceiling]}}],
+        })
         self.assertIn("$push", call_update)
         self.assertEqual(call_update["$push"]["messages"]["chat_id"], -1001)
         self.assertEqual(call_update["$push"]["messages"]["message_id"], 45)

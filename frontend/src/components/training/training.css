@@ -1,0 +1,33 @@
+.tr .cm-row .btn[aria-pressed="true"] {
+  background: var(--gm-gold-fill);
+  color: var(--gm-ground);
+}
+.tr :is(details, .cm-body, .cm-offer, form, .fb-inputs > label) {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.tr .fb-panel .fb-panel {
+  border: 0;
+  padding: 0;
+}
+.tr code {
+  user-select: all;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.tr .fb-check input {
+  flex: 0 0 20px;
+}
+.tr .cm-row .btn {
+  flex: 1 1 auto;
+}
+.tr .fb-action {
+  white-space: normal;
+  height: auto;
+  min-height: 44px;
+}
+@media (max-width: 480px) {
+  .tr .fb-inputs {
+    grid-template-columns: 1fr;
+  }
+}

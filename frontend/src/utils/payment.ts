@@ -25,3 +25,27 @@ export function paymentReview(participants: GameParticipant[]) {
   }
   return { expected_roster, expected_not_played_ids };
 }
+
+export function initialExclusions(
+  players: Pick<GameParticipant, "id" | "payment_status" | "status">[],
+  played?: string[]
+) {
+  return players
+    .filter((p) => p.payment_status === "not_played" ||
+      (played?.length ? !played.includes(p.id) : p.status === "reserve"))
+    .map((p) => p.id);
+}
+
+export function collectedMinor(
+  players: Pick<GameParticipant, "payment_parts" | "payment_status" | "payment_method" | "payment_amount">[],
+  method: "card" | "cash" | "other",
+  fallbackPrice: number
+) {
+  return players.reduce((sum, p) => {
+    if (p.payment_status === "not_played") return sum;
+    if (p.payment_parts) return sum + p.payment_parts[method];
+    return p.payment_status === "paid" && (p.payment_method || "other") === method
+      ? sum + (p.payment_amount ?? fallbackPrice) * 100
+      : sum;
+  }, 0);
+}

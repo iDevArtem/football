@@ -1,0 +1,119 @@
+.cm-page {
+  max-width: 720px;
+  margin: 0 auto;
+  padding: 18px 0 44px;
+  width: 100%;
+}
+.cm .cm-row,
+.cm h1 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.cm h1 {
+  font-size: clamp(23px, 4vw, 30px);
+  margin-right: auto;
+}
+.cm .cm-row > img {
+  object-fit: cover;
+  border-radius: 50%;
+}
+.cm .cm-row > .btn,
+.cm .btn {
+  max-width: 100%;
+  min-height: 43px;
+  height: auto;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.cm .cm-row > .cm-badge {
+  margin-right: auto;
+  color: var(--gm-gold-light);
+  padding: 5px 9px;
+  border: 1px solid #885c32;
+  border-radius: 8px;
+  background: #382536;
+  font-weight: 700;
+  font-size: 14px;
+}
+.cm small:has(a) {
+  display: block;
+}
+.cm fieldset.cm-body {
+  border: 0;
+  background: none;
+  padding: 0;
+  gap: 16px;
+}
+.cm .cm-offer {
+  padding: 14px;
+  background: var(--gm-ground);
+  border-radius: 14px;
+  gap: 8px;
+}
+.cm :is(input, select, textarea) {
+  min-width: 0;
+  width: 100%;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+.cm input[type="checkbox"] {
+  width: 20px;
+}
+.cm textarea {
+  background: var(--gm-ground);
+  color: var(--gm-ink);
+  border-radius: 12px;
+  padding: 10px;
+  border: 1px solid #71598b;
+  font: 500 16px var(--gm-body);
+}
+.cm summary {
+  cursor: pointer;
+  font-weight: 650;
+  color: var(--gm-gold-light);
+  padding: 10px 0;
+}
+.cm .cm-safety summary {
+  color: var(--gm-soft);
+  font-weight: 500;
+  font-size: 13px;
+}
+.cm .cm-event {
+  display: grid;
+  gap: 5px;
+  border-top: 1px solid var(--gm-edge);
+  padding-top: 12px;
+  text-decoration: none;
+}
+.cm details[open] > :not(summary) {
+  margin-top: 10px;
+}
+.cm .fb-panel > h2 {
+  text-transform: none;
+}
+.cm .fb-panel {
+  min-width: 0;
+}
+.cm details.fb-panel {
+  display: block;
+}
+.cm nav .btn[aria-pressed="true"] {
+  background: var(--gm-gold-fill);
+  color: var(--gm-ground);
+}
+.cm .cm-body:disabled {
+  opacity: 0.75;
+}
+@media (max-width: 460px) {
+  .cm nav.cm-row,
+  .cm .fb-inputs {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .cm .btn {
+    font-size: 14px;
+    padding: 10px 11px;
+  }
+}

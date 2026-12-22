@@ -83,6 +83,8 @@ class TestRosterAtomic(unittest.IsolatedAsyncioTestCase):
         db.participants.create_index = AsyncMock()
         db.payments.create_index = AsyncMock()
         db.media.create_index = AsyncMock()
+        for name in ("football_deliveries", "finance_spaces", "football_training", "venues", "club_teams", "club_seasons", "club_series", "calls", "contacts", "reports"):
+            getattr(db, name).create_index = AsyncMock()
 
         await create_indexes(db)
 

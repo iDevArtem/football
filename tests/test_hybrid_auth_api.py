@@ -251,8 +251,9 @@ def auth_env():
     sent_verify: list[tuple[str, str]] = []
     sent_reset: list[tuple[str, str]] = []
 
-    async def fake_send_verify(to_email: str, raw_token: str) -> None:
+    async def fake_send_verify(to_email: str, raw_token: str) -> bool:
         sent_verify.append((to_email, raw_token))
+        return True
 
     async def fake_send_reset(to_email: str, raw_token: str) -> None:
         sent_reset.append((to_email, raw_token))
@@ -379,6 +380,7 @@ def test_register_verify_login_and_unverified_gate(auth_env):
         headers=headers,
     )
     assert link_res.status_code == 200
+    assert link_res.json()["verification_sent"] is True
     assert len(auth_env.sent_verify) == 1
     assert auth_env.sent_verify[0][0] == "mixed@case.com"
     verify_token = auth_env.sent_verify[0][1]
@@ -1009,6 +1011,12 @@ def test_smtp_failure_handled_gracefully_on_register_link_email_and_forgot_passw
         assert link_smtp.status_code == 200, link_smtp.text
         assert link_smtp.json()["user"]["email"] == "smtpfail@example.com"
         assert link_smtp.json()["user"]["email_verified"] is False
+        assert link_smtp.json()["verification_sent"] is False
+        retry = client.post("/auth/resend-verification", headers=smtp_headers)
+        assert retry.status_code == 503
+        assert "SMTP" not in retry.text
+        with patch("app.api.routers.auth.send_verification_email", return_value=True):
+            assert client.post("/auth/resend-verification", headers=smtp_headers).status_code == 200
 
         # Forgot password still returns 200 {"ok": True} even when SMTP fails
         forgot = client.post(
