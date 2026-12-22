@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import {
-  ChartNoAxesColumn, CircleUserRound, Dumbbell, GraduationCap, ListChecks,
+  ChartNoAxesColumn, CircleUserRound, Dumbbell, Goal, GraduationCap, ListChecks,
   LogIn, MapPin, Menu, Settings, Shield, UserPlus, Users, Wallet, X,
   type LucideIcon,
 } from "lucide-react";
@@ -10,6 +10,7 @@ import { PlayerAvatar } from "../ui/PlayerAvatar";
 
 type Entry = [string, string, LucideIcon];
 const catalog: Entry[] = [
+  ["Моё поле", "/my-field", Goal],
   ["Клубы", "/clubs", Shield],
   ["Площадки", "/venues", MapPin],
   ["Игроки", "/cabinet/community?tab=players", Users],

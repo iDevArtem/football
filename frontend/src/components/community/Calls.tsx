@@ -19,7 +19,7 @@ import {
   type Run,
 } from "./shared";
 
-export function CallForm({ me, run, done }: { me: Me; run: Run; done: () => void }) {
+export function CallForm({ me, run, done, city }: { me: Me; run: Run; done: () => void; city?: string }) {
   const [id, setId] = useState("");
   const game = me.games.find((g) => g.id === id);
   if (!me.wide && !me.clubs.length)
@@ -98,7 +98,7 @@ export function CallForm({ me, run, done }: { me: Me; run: Run; done: () => void
       <div className="fb-inputs">
         <label>
           Город
-          <input name="city" required maxLength={64} defaultValue={me.card.city} />
+          <input name="city" required maxLength={64} defaultValue={city || me.card.city} />
         </label>
         <label>
           Район
@@ -169,7 +169,49 @@ export function CallForm({ me, run, done }: { me: Me; run: Run; done: () => void
     </form>
   );
 }
-export function CallItem({ row, run, me }: { row: Call; run: Run; me: Me }) {
+export function CallGameForm({ row, run }: { row: Call; run: Run }) {
+  return (
+    <form
+      className="fb"
+      onSubmit={(e) => {
+        e.preventDefault();
+        const f = new FormData(e.currentTarget);
+        void run("/calls/" + row.id + "/game", {
+          title: val(f, "title"),
+          capacity: Number(val(f, "capacity")),
+          hourly_rate: Number(val(f, "rate")),
+          field: val(f, "field"),
+        });
+      }}
+    >
+      <small>
+        Игра будет закрытой. Для клубного клича нужны права организатора. Участники подтверждают
+        запись сами.
+      </small>
+      <label>
+        Название
+        <input required name="title" defaultValue="Футбол" maxLength={64} />
+      </label>
+      <label>
+        Поле
+        <input required name="field" maxLength={64} />
+      </label>
+      <div className="fb-inputs">
+        <label>
+          Вместимость
+          <input name="capacity" type="number" required min={2} max={60} defaultValue={10} />
+        </label>
+        <label>
+          Аренда, ₴/ч
+          <input name="rate" type="number" required min={0} max={100000} defaultValue={0} />
+        </label>
+      </div>
+      <button className="fb-action">Создать встречу</button>
+    </form>
+  );
+}
+
+export function CallItem({ row, run, me, onField = false }: { row: Call; run: Run; me: Me; onField?: boolean }) {
   const path = "/calls/" + row.id;
   const action = (name: string, key?: string) => void run(path + "/action/" + name, { key });
   const active = ["filled", "open"].includes(row.state);
@@ -205,6 +247,13 @@ export function CallItem({ row, run, me }: { row: Call; run: Run; me: Me }) {
       <small>
         {row.mine ? "Ваш клич" : row.name} · до {date(row.expires)}
       </small>
+      {onField && (
+        <>
+          <b>На поле · {1 + row.places - row.left} из {row.places + 1}</b>
+          <div className="cm-row"><b>{row.mine ? "Вы" : row.name}</b><small>Автор · На поле</small></div>
+        </>
+      )}
+      {!onField && active && <Link to={"/?call=" + row.id}>Выйти на поле</Link>}
       {row.training && <Link to={"/training?lesson=" + row.training}>Открыть тренировку</Link>}
       {row.mine ? (
         <>
@@ -212,7 +261,7 @@ export function CallItem({ row, run, me }: { row: Call; run: Run; me: Me }) {
           {row.replies.map((r, i) => (
             <div className="fb cm-offer" key={r.key}>
               <b>
-                {r.name} · №{i + 1}
+                {r.name} · №{i + 1 + Number(onField)}
               </b>
               <small>{states[r.state]}</small>
               {active && r.state === "pending" && (
@@ -240,43 +289,7 @@ export function CallItem({ row, run, me }: { row: Call; run: Run; me: Me }) {
           {active && !row.linked && (
             <details>
               <summary>Создать игру из клича</summary>
-              <form
-                className="fb"
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  const f = new FormData(e.currentTarget);
-                  void run(path + "/game", {
-                    title: val(f, "title"),
-                    capacity: Number(val(f, "capacity")),
-                    hourly_rate: Number(val(f, "rate")),
-                    field: val(f, "field"),
-                  });
-                }}
-              >
-                <small>
-                  Игра будет закрытой. Для клубного клича нужны права организатора. Участники подтверждают
-                  запись сами.
-                </small>
-                <label>
-                  Название
-                  <input required name="title" defaultValue="Футбол" maxLength={64} />
-                </label>
-                <label>
-                  Поле
-                  <input required name="field" maxLength={64} />
-                </label>
-                <div className="fb-inputs">
-                  <label>
-                    Вместимость
-                    <input name="capacity" type="number" required min={2} max={60} defaultValue={10} />
-                  </label>
-                  <label>
-                    Аренда, ₴/ч
-                    <input name="rate" type="number" required min={0} max={100000} defaultValue={0} />
-                  </label>
-                </div>
-                <button className="fb-action">Создать встречу</button>
-              </form>
+              <CallGameForm row={row} run={run} />
             </details>
           )}
           {active && (

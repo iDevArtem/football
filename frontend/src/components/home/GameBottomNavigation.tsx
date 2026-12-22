@@ -20,7 +20,7 @@ export function GameBottomNavigation({ onCreateGame }: { onCreateGame: () => voi
         <Link
           to="/"
           className="dk-link"
-          aria-current={pathname === "/" ? "page" : undefined}
+          aria-current={pathname === "/my-field" ? "page" : undefined}
           onClick={() => window.scrollTo({ top: 0, behavior: pathname === "/" && !prefersReducedMotion() ? "smooth" : "instant" })}
         >
           <SoccerBallGlyph />

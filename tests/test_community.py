@@ -8,6 +8,7 @@ import test_live_api
 from bson import ObjectId
 
 from app.api.dependencies import get_current_user
+from app.api.routers.calls import Call
 from app.main import app
 from app.repositories.club_memberships import ClubMembershipRepository
 from app.repositories.participants import ParticipantRepository
@@ -136,6 +137,65 @@ async def test_call_last_place_conversion_and_reserve(group):
     confirmation = await c.post(url + "/action/join", json={"version": offer["version"], "reserve": True})
     assert confirmation.json()["status"] == "reserve"
     assert not await db.payments.count_documents({})
+
+
+@pytest.mark.asyncio
+async def test_field_call_uses_current_audience_and_only_author_sees_replies(group):
+    db, client, _, users, login, club = group
+    call = (await client.post(BASE + "/calls", json=example(club=club))).json()
+    path = BASE + "/calls/" + call["id"]
+    field = BASE + "/calls?field=true&focus=" + call["id"]
+    login(5)
+    assert (await client.get(field)).status_code == 404
+    login(1)
+    assert (await client.get(BASE + "/calls?field=true&city=Одесса")).json() == []
+    assert (await client.get(BASE + "/calls?field=true&city=киев")).json()[0]["id"] == call["id"]
+    assert (await client.get(field)).json()[0]["left"] == 1
+    assert (await client.post(path + "/action/reply", json={})).is_success
+    login(0)
+    owner = (await client.get(field)).json()[0]
+    assert owner == (await client.get(BASE + "/calls?mine=true")).json()[0]
+    reply = owner["replies"][0]
+    assert (await client.post(path + "/action/accept", json={"key": reply["key"]})).is_success
+    login(2)
+    assert (await client.get(field)).status_code == 404
+    login(1)
+    member = (await client.get(field)).json()[0]
+    assert member["response"] == "accepted" and member["left"] == 0
+    assert "replies" not in member and reply["key"] not in str(member)
+    await db.club_memberships.update_one({"user_id": users[1]["_id"]}, {"$set": {"status": "left"}})
+    assert (await client.get(field)).status_code == 404
+    login(0)
+    assert not (await client.get(field)).json()[0]["replies"]
+    await db.calls.update_one({}, {"$set": {"expires": 0}})
+    assert (await client.get(field)).status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_city_field_pages_keep_focus_without_changing_regular_feed(group):
+    db, client, _, users, login, _ = group
+    ids = []
+    for i in range(8):
+        row = {
+            **Call(**example(description=f"Нужна команда {i}")).model_dump(),
+            "owner": users[0]["_id"],
+            "at": datetime.now(UTC),
+            "club": None,
+            "game": None,
+            "responses": {},
+        }
+        ids.append(str((await db.calls.insert_one(row)).inserted_id))
+    login(4)
+    path = BASE + "/calls?field=true&focus=" + ids[0]
+    first = (await client.get(path)).json()
+    second = (await client.get(path + "&offset=6")).json()
+    assert len(first) == 7 and first[0]["id"] == ids[0]
+    assert [c["id"] for c in first[:6] + second] == [ids[0], *reversed(ids[1:])]
+    assert len((await client.get(BASE + "/calls")).json()) == 8
+    assert (await client.get(BASE + "/calls?field=true")).status_code == 422
+    await db.users.update_one({"_id": users[0]["_id"]}, {"$set": {"community_blocks": [users[4]["_id"]]}})
+    assert (await client.get(path)).status_code == 404
+    assert (await client.get(BASE + "/calls?field=true&city=Киев")).json() == []
 
 
 @pytest.mark.asyncio

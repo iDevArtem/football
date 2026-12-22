@@ -1,0 +1,190 @@
+.overhead {
+  --accent: #deff80;
+  --ink: #131b13;
+  --shade: 0 4px 18px #12270428;
+  --cut: to bottom;
+  --edge: clamp(15px, 3.5vw, 70px);
+  --gap: clamp(16px, 3dvh, 36px);
+  color-scheme: light;
+  color: var(--ink);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr) auto auto;
+  align-items: center;
+  height: var(--gm-viewport);
+  min-height: 470px;
+  padding-block: calc(var(--gm-safe-top) + clamp(10px, 2.3dvh, 26px))
+    calc(var(--gm-safe) + clamp(10px, 2.3dvh, 26px));
+  padding-inline: var(--edge);
+  background:
+    radial-gradient(ellipse at 45% 48%, transparent 45%, #102e0861 100%),
+    linear-gradient(115deg, #06300f5c, transparent 34%, #d8ff5415 64%, #0c361633),
+    radial-gradient(ellipse at 77% 25%, #d7fc4338, transparent 44%),
+    repeating-linear-gradient(var(--cut), #e0ff5930 0 5%, #103c1310 5% 10%),
+    url(/assets/grass.webp) center / 610px,
+    #4e8e24;
+}
+
+html:not(.intg) .overhead {
+  padding-inline: max(var(--edge), var(--gm-safe-left)) max(var(--edge), var(--gm-safe-right));
+}
+body:has(.overhead) .pwa-status-scrim { background: transparent; backdrop-filter: none; }
+
+.overhead :is(h1, h2) {
+  font: 700 21px/1.2 var(--gm-body);
+  letter-spacing: -.04em;
+  text-transform: none;
+}
+.overhead :focus-visible { outline: 3px solid #11220d; outline-offset: 2px; }
+.overhead .game-top {
+  grid-area: 1 / 1 / 2 / -1;
+  width: 100%;
+  top: auto;
+  height: 48px;
+  pointer-events: none;
+  --gm-gold: #345719;
+  --gm-gold-light: #304521;
+}
+.overhead .game-menu { pointer-events: auto; }
+.overhead .game-menu > button, .overhead .call-location, .overhead .game-menu .ava {
+  background: transparent;
+  color: white;
+  border: none;
+  box-shadow: none;
+  text-shadow: 0 1px 4px #102705aa;
+}
+.overhead .game-menu > button {
+  min-height: 48px;
+  min-width: 48px;
+}
+.overhead .game-menu > button > svg, .overhead .call-location svg {
+  filter: drop-shadow(0 1px 2px #10270599);
+}
+.overhead .game-menu > button:is(:hover, [aria-expanded=true]), .overhead .call-location:hover {
+  color: var(--accent);
+}
+.overhead .game-menu nav {
+  color: var(--ink);
+  background: white;
+  border-radius: 20px;
+  border: none;
+  box-shadow: 0 10px 30px #10280655;
+  max-height: calc(var(--gm-viewport) - var(--gm-safe-top) - var(--gm-safe) - 100px);
+}
+.overhead .game-menu nav a:is(:hover, :focus-visible) { background: #eaffae; }
+.overhead .game-menu .dk-face-dot { background: #ef7035; border-color: white; box-shadow: none; }
+.overhead > [role=status], .overhead > [role=alert] {
+  display: block;
+  grid-area: 2 / 1 / 3 / -1;
+  justify-self: center;
+  background: white;
+  padding: 16px;
+  border-radius: 20px;
+}
+
+/* Only the markings rotate. The players use the same depth along the other axis. */
+.overhead .field-turf.playground {
+  grid-area: 2 / 1 / 3 / -1;
+  align-self: stretch;
+  container-type: size;
+  margin: var(--gap) 0;
+  height: auto;
+  min-height: 0;
+  --paint: 2px solid #fffff5b8;
+}
+.over-lines {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 100cqw;
+  height: 100cqh;
+  transform: translate(-50%, -50%);
+  border: var(--paint);
+  pointer-events: none;
+  background:
+    radial-gradient(circle at 0 0, transparent 1.8cqmin, #fffff5ad 1.8cqmin calc(1.8cqmin + 2px), transparent 0),
+    radial-gradient(circle at 100% 0, transparent 1.8cqmin, #fffff5ad 1.8cqmin calc(1.8cqmin + 2px), transparent 0),
+    radial-gradient(circle at 0 100%, transparent 1.8cqmin, #fffff5ad 1.8cqmin calc(1.8cqmin + 2px), transparent 0),
+    radial-gradient(circle at 100% 100%, transparent 1.8cqmin, #fffff5ad 1.8cqmin calc(1.8cqmin + 2px), transparent 0);
+}
+.over-lines::before {
+  content: "";
+  position: absolute;
+  inset: calc(50% - 1px) 0 auto;
+  border-top: var(--paint);
+}
+.over-circle {
+  display: grid;
+  place-items: center;
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: 27cqmin;
+  aspect-ratio: 1;
+  border: var(--paint);
+  border-radius: 50%;
+}
+.over-box, .over-box::before, .over-box::after, .over-box i {
+  position: absolute;
+  border: var(--paint);
+  border-top: none;
+}
+.over-box {
+  left: 21%;
+  width: 58%;
+  height: 15.7%;
+  background: radial-gradient(circle at 50% 66%, #fffff5c9 0 .55cqmin, transparent .65cqmin);
+}
+.over-box:nth-child(2) { bottom: 0; transform: rotate(180deg); }
+.over-box::before { content: ""; left: 27%; width: 46%; height: 34%; }
+.over-box::after {
+  content: "";
+  width: 33%;
+  height: 26%;
+  left: 33.5%;
+  top: calc(100% + 2px);
+  border-radius: 0 0 50% 50% / 0 0 100% 100%;
+}
+.over-box i {
+  bottom: 100%;
+  height: min(2.4cqmin, 16px);
+  left: 40%;
+  width: 20%;
+  border: var(--paint);
+  border-bottom: none;
+  background:
+    repeating-linear-gradient(90deg, #ffffff59 0 1px, transparent 1px 4px),
+    repeating-linear-gradient(#ffffff59 0 1px, transparent 1px 4px);
+  box-shadow: -2px 3px 4px #14281240;
+}
+
+.over-action {
+  border-radius: 32px;
+  padding: 0 22px;
+  margin-left: 28px;
+  min-height: 50px;
+  font-weight: 700;
+  font-size: 15px;
+  flex: none;
+  color: white;
+  background: #101410;
+  white-space: nowrap;
+}
+.over-action:hover { background: #2d4223; }
+.overhead #sheet.over-info { color: var(--ink); background: white; border: 0; border-radius: 24px; }
+@media (orientation: landscape) {
+  .overhead { --cut: to right; min-height: 320px; }
+  .over-lines { width: 100cqh; height: 100cqw; transform: translate(-50%, -50%) rotate(-90deg); }
+}
+
+@media (max-width: 940px) {
+  .overhead .game-top { height: 44px; }
+  .overhead .game-menu > button { min-height: 44px; min-width: 44px; }
+}
+@media (max-width: 370px) {
+  .overhead { --edge: 10px; }
+}
+@media (max-height: 600px) {
+  .overhead { --gap: 13px; }
+}

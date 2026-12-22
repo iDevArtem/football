@@ -1,0 +1,114 @@
+import assert from "node:assert/strict";
+import { it } from "node:test";
+import type { Call } from "../../types/community";
+import { arrange, ballGroups, playBall, walk } from "./movement.ts";
+import { group, waiting } from "./players.ts";
+
+function call(props: Partial<Call>) {
+  return { id: "a", name: "Автор", places: 4, left: 4, ...props } as Call;
+}
+
+it("starts with the author and grows only when replies take a place", () => {
+  const replies = ["pending", "accepted", "withdrawn", "joining", "joined", "rejected"].map(state => ({
+    key: state, state, name: "Имя " + state,
+  }));
+  assert.deepEqual(group(call({ mine: true })).map(p => p.name), ["Вы"]);
+  const squad = group(call({ mine: true, left: 1, replies }));
+  assert.deepEqual(squad.map(p => p.name), ["Вы", "Имя accepted", "Имя joining", "Имя joined"]);
+  assert.ok(squad.every(p => p.call === "a"));
+});
+
+it("uses generic players for undisclosed replies and identifies only my own accepted response", () => {
+  assert.deepEqual(group(call({ left: 2, response: "pending" })).map(p => p.name),
+    ["Автор", "Игрок 2", "Игрок 3"]);
+  assert.deepEqual(group(call({ left: 2, response: "accepted" })).map(p => p.name),
+    ["Автор", "Вы", "Игрок 3"]);
+  assert.deepEqual(group(call({ mine: true, left: 2, replies: [] })).map(p => p.name),
+    ["Вы", "Игрок 2", "Игрок 3"]);
+});
+
+it("keeps walking players and the ball inside portrait and landscape fields", () => {
+  for (const [width, height] of [[300, 404], [785, 224], [1270, 561]]) {
+    for (const sizes of [[1], [3, 2, 1, 4], [1, 2, 3, 4, 5, 6], [61]]) {
+      const layout = arrange(sizes, width, height);
+      assert.equal(layout.length, sizes.reduce((n, size) => n + size));
+      for (let t = 0; t < 20; t += .125) {
+        layout.forEach(({ size }, i) => {
+          const { x, y } = walk(layout, i, t);
+          assert.ok(x >= size / 2 && x <= width - size / 2);
+          assert.ok(y >= size * .6 && y <= height - size * .6);
+        });
+        for (const team of ballGroups(sizes)) {
+          const ball = playBall(layout, t, team);
+          assert.ok(ball.x > 0 && ball.x < width && ball.y > 0 && ball.y < height);
+        }
+      }
+    }
+  }
+});
+
+it("passes to each moving player without jumping at the handover", () => {
+  const layout = arrange([3, 1, 2], 660, 420);
+  const teams = ballGroups([3, 1, 2]);
+  const kicks = teams.map(() => new Set<number>());
+  teams.forEach((team, i) => {
+    const start = i * 4.3;
+    for (let t = start; t < start + 20; t += .05) {
+      const frame = playBall(layout, t, team, start);
+      if (frame.kick >= 0) kicks[i].add(frame.kick);
+      const next = playBall(layout, t + .00001, team, start);
+      assert.ok(Math.hypot(next.x - frame.x, next.y - frame.y) < .02);
+    }
+  });
+  assert.deepEqual(kicks.map(set => [...set]), [[0, 1, 2], [3], [4, 5]]);
+});
+
+it("keeps the complete call on its author for a single expandable preview", () => {
+  const description = "Кто с нами? ".repeat(23);
+  const runners = group(call({ description, left: 2 }));
+  assert.deepEqual(runners.map(p => p.description), [description, undefined, undefined]);
+});
+
+it("keeps moving previews on the pitch and clear of each other", () => {
+  for (const [width, height] of [[300, 404], [360, 643], [688, 194], [1270, 561]]) {
+    for (const sizes of [[1], [3, 2, 1, 4], [15, 12, 3, 1, 1, 1], [1, 1, 1, 1, 1, 61]]) {
+      const layout = arrange(sizes, width, height);
+      for (let t = 0; t < 16; t += .25) {
+        const labels = layout.flatMap(({ preview, size }, index) => {
+          if (!preview) return [];
+          const { x, y, shift } = walk(layout, index, t);
+          const left = x + shift - preview.width / 2;
+          const bottom = y - size * .56 - 9;
+          return [{ left, right: left + preview.width, bottom, top: bottom - (preview.compact ? 24 : 38) }];
+        });
+        assert.equal(labels.length, sizes.length);
+        labels.forEach((a, i) => {
+          assert.ok(a.left >= 0 && a.right <= width && a.top >= 0 && a.bottom <= height);
+          for (const b of labels.slice(i + 1)) {
+            assert.ok(a.left >= b.right || b.left >= a.right || a.top >= b.bottom || b.top >= a.bottom);
+          }
+        });
+      }
+    }
+  }
+});
+
+it("moves an accepted reply from its seat without counting the bench in the group", () => {
+  const reply = { key: "r7", name: "Иван", state: "pending" };
+  const row = call({ mine: true, replies: [reply] });
+  const [seat] = waiting(row);
+  assert.equal(seat.name, "Иван");
+  assert.deepEqual(group(row).map(p => p.name), ["Вы"]);
+  const accepted = { ...row, left: 3, replies: [{ ...reply, state: "accepted" }] };
+  assert.deepEqual(waiting(accepted), []);
+  assert.equal(group(accepted)[1].key, seat.key);
+});
+
+it("shows only my pending seat and keeps anonymous players stable when I join", () => {
+  const row = call({ response: "pending", left: 3 });
+  const [seat] = waiting(row);
+  const joined = group({ ...row, response: "accepted", left: 2 });
+  assert.equal(joined[1].key, seat.key);
+  assert.equal(joined[2].key, group(row)[1].key);
+  assert.deepEqual(waiting(call({})), []);
+});

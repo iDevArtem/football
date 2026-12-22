@@ -7,6 +7,7 @@ import {
   Route,
   Routes,
   useLocation,
+  useMatch,
   useNavigate,
   useParams,
   useSearchParams,
@@ -43,6 +44,8 @@ import { ResetPasswordPage } from "./pages/ResetPasswordPage";
 import { VerifyEmailPage } from "./pages/VerifyEmailPage";
 import { isStandalonePwa } from "./utils/pwa";
 
+const CallField = lazy(() => import("./components/field/CallField"));
+const DemoField = lazy(() => import("./components/field/DemoField"));
 const FieldPage = lazy(() => import("./pages/FieldPage"));
 const FinancePage = lazy(() => import("./pages/FinancePage"));
 const TrainingPage = lazy(() => import("./pages/TrainingPage"));
@@ -84,6 +87,7 @@ function parseStartParamDeepLink(startParam: string | null): {
 
 function resolvePageTitle(pathname: string): string {
   if (pathname === "/") return "Поле";
+  if (pathname === "/my-field") return "Моё поле";
   if (pathname === "/games") return "Игры";
   if (pathname.startsWith("/cabinet/live")) return "Live";
   if (pathname.startsWith("/training")) return "Тренировки и услуги";
@@ -240,6 +244,7 @@ function RequireProfileArenaAuth() {
 }
 
 function AppShell() {
+  const overhead = useMatch("/");
   useTelegramShell();
   const { user } = useAuth();
   const { isTma, startParam } = useTelegram();
@@ -329,12 +334,17 @@ function AppShell() {
     <>
       <div className="pwa-status-scrim" aria-hidden="true" />
       {!online && <OfflineNotice />}
-      <GameTopNavigation key={location.key} user={user} />
+      {!overhead && <GameTopNavigation key={location.key} user={user} />}
       <Routes>
         <Route path="/" element={
+          <Suspense fallback={<p role="status">Открываем поле…</p>}>
+            {new URLSearchParams(location.search).get("mode") === "demo" ? <DemoField /> : <CallField />}
+          </Suspense>
+        } />
+        <Route path="/field" element={<Navigate to={{ pathname: "/", search: location.search, hash: location.hash }} replace />} />
+        <Route path="/my-field" element={
           <Suspense fallback={<p role="status">Открываем поле…</p>}><FieldPage /></Suspense>
         } />
-
         <Route path="/games" element={<HomeRoute onCreateGame={handleCreateGame} />} />
 
         <Route element={<ProfileArenaLayout />}>
@@ -406,7 +416,7 @@ function AppShell() {
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
 
-      <GameBottomNavigation onCreateGame={handleCreateGame} />
+      {!overhead && <GameBottomNavigation onCreateGame={handleCreateGame} />}
     </>
   );
 }

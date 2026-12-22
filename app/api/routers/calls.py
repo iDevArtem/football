@@ -188,6 +188,14 @@ async def render_call(ctx, row):
     return data
 
 
+def on_field(ctx, row):
+    # A full group stays accessible to the author and respondents, as in "My requests".
+    status = state(row)
+    return status == "open" or (
+        status == "filled" and (row["owner"] == ctx.uid or str(ctx.uid) in row["responses"])
+    )
+
+
 @router.get("")
 async def search_calls(
     ctx: Session,
@@ -202,8 +210,17 @@ async def search_calls(
     mine: bool = False,
     following: bool = False,
     offset: int = 0,
+    field: bool = False,
+    focus: str = "",
 ):
     check(not restricted(ctx.me))
+    if field:
+        check(not mine, "Выберите поле или свои заявки", 422)
+        if focus:
+            target = await read_call(ctx, focus)
+            check(on_field(ctx, target), "Клич недоступен", 404)
+            city = target["city"]
+        check(city.strip(), "Выберите город", 422)
     check((not start and not end) or 0 < start < end, "Проверьте время", 422)
     key = "responses." + str(ctx.uid)
     query = (
@@ -230,9 +247,14 @@ async def search_calls(
     rows = [
         r
         for r in rows
-        if ctx.visible(ctx.me, r) and matches(r, city, area, position, level) and (mine or state(r) == "open")
+        if ctx.visible(ctx.me, r)
+        and matches(r, city, area, position, level)
+        and (on_field(ctx, r) if field else (mine or state(r) == "open"))
     ]
-    return [await render_call(ctx, r) for r in rows[max(offset, 0) : max(offset, 0) + 31]]
+    if field and focus:
+        rows.sort(key=lambda r: r["_id"] != target["_id"])
+    limit = 6 if field else 30
+    return [await render_call(ctx, r) for r in rows[max(offset, 0) : max(offset, 0) + limit + 1]]
 
 
 class Decision(Confirm):

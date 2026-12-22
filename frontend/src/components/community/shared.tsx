@@ -56,7 +56,14 @@ export function stamp(f: FormData, k: string) {
 }
 export const base = "/community";
 export type Run = (path: string, body?: object, method?: "POST" | "DELETE" | "PUT") => Promise<boolean>;
-export function useActions(refresh: () => Promise<void>) {
+interface ActionResult {
+  id?: string;
+  game?: string;
+  notice?: string;
+  status?: string;
+  created?: string[];
+}
+export function useActions(refresh: () => Promise<void>, onSuccess?: (path: string, result: ActionResult) => void | Promise<void>) {
   const { toast } = useToast();
   const [busy, setBusy] = useState(false);
   const lock = useRef(false);
@@ -65,7 +72,7 @@ export function useActions(refresh: () => Promise<void>) {
     lock.current = true;
     setBusy(true);
     try {
-      const r = await apiRequest<{ notice?: string; status?: string; created?: string[] }>(base + path, {
+      const r = await apiRequest<ActionResult>(base + path, {
         method,
         body: method === "DELETE" ? undefined : JSON.stringify(body),
       });
@@ -79,6 +86,7 @@ export function useActions(refresh: () => Promise<void>) {
                 ? "Вы в составе"
                 : "Готово"),
       );
+      await onSuccess?.(path, r);
       await refresh();
       return true;
     } catch (e) {
