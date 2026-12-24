@@ -8,6 +8,55 @@ export function hasTelegramLaunchParams(url: Pick<Location, "search" | "hash">):
   return /[?#&]tgWebApp(?:Data|Version|Platform|StartParam)=/.test(url.search + url.hash);
 }
 
+const MINI_APP_KEY = "football_tma";
+
+// Older builds marked both Mini Apps and regular iOS links as "webview":
+// TelegramWebviewProxy exists in both. Use the SDK's old launch parameters
+// only to keep a Mini App isolated if the SDK fails to reload.
+function hasLegacyMiniAppLaunch(storage: Storage): boolean {
+  const raw = storage.getItem("__telegram__initParams");
+  if (!raw) return false;
+  const params = JSON.parse(raw);
+  return Boolean(params?.tgWebAppData || params?.tgWebAppPlatform || params?.tgWebAppVersion);
+}
+
+export function getTelegramLaunchMode(
+  win: Window & { Telegram?: Telegram } = window
+): "browser" | "probe" | "miniapp" {
+  let marker: string | null = null;
+  try {
+    marker = win.sessionStorage.getItem(MINI_APP_KEY);
+    if (marker === "webview" && hasLegacyMiniAppLaunch(win.sessionStorage)) {
+      return "miniapp";
+    }
+  } catch {
+    // Storage may be unavailable or contain invalid SDK data.
+  }
+
+  if (
+    win.Telegram?.WebApp?.initData ||
+    /[#&]tgWebApp(?:Data|Platform|Version)=/.test(win.location.hash) ||
+    marker === "miniapp"
+  ) {
+    return "miniapp";
+  }
+
+  // Let the SDK try to restore initData without requiring it for a regular link.
+  if (marker === "webview" || win.parent !== win || hasTelegramLaunchParams(win.location)) {
+    return "probe";
+  }
+  return "browser";
+}
+
+export function rememberMiniAppLaunch(win: Window = window): void {
+  // React Router can remove the launch fragment before a WebView reload.
+  try {
+    win.sessionStorage.setItem(MINI_APP_KEY, "miniapp");
+  } catch {
+    // The current launch can still use initData.
+  }
+}
+
 export function isStandalonePwa(win?: Window): boolean {
   const target = win ?? (typeof window !== "undefined" ? window : undefined);
   if (!target) return false;

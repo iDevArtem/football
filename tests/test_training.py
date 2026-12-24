@@ -199,6 +199,8 @@ async def test_concurrent_last_seat_and_alerts(desk, monkeypatch):
     await training_notifications.training_job(None)
     await training_notifications.training_job(None)
     dm.assert_awaited_once()
+    link = dm.await_args.kwargs["link"]
+    assert (link.start_param, link.path) == ("training_mine", "/training?tab=mine")
     assert d.ids[2] not in str(dm.call_args)
 
 

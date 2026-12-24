@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { MapPin, Map, CalendarDays, ChevronLeft } from "lucide-react";
 import { useGameData } from "../hooks/useGameData";
 import { useAuth } from "../hooks/useAuth";
@@ -118,7 +118,8 @@ function Facility({ id }: { id: string }) {
   const feed = useGameData<Detail>(path, 30000);
   const { error, busy, run } = useVenueActions(path, feed.refresh);
   const { user } = useAuth();
-  const [tab, setTab] = useState("calendar");
+  const [params] = useSearchParams();
+  const [tab, setTab] = useState(user && params.get("tab") === "bookings" ? "bookings" : "calendar");
   const [move, setMove] = useState<Booking>();
   const data = feed.data;
   if (!data) return <p role="status">{feed.error || "Открываем объект…"}</p>;

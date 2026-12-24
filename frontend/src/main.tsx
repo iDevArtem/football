@@ -12,15 +12,16 @@ import { startMiniAppSession } from "./api/client";
 import { OfflinePage } from "./components/OfflineNotice";
 import { EmptyState } from "./components/ui/EmptyState";
 import { registerPwa } from "./pwa/registerPwa";
-import { getTelegramWebApp, hasTelegramLaunchParams } from "./utils/pwa";
+import { getTelegramLaunchMode, getTelegramWebApp, rememberMiniAppLaunch } from "./utils/pwa";
 
 const root = ReactDOM.createRoot(document.getElementById("root")!);
 
 function renderApp(expectTelegram: boolean) {
   if (getTelegramWebApp()) {
+    rememberMiniAppLaunch();
     startMiniAppSession();
   } else if (expectTelegram) {
-    // A WebView with missing launch data must not inherit the browser session.
+    // A Mini App with missing launch data must not inherit the browser session.
     root.render(
       <main className="layout offline-start">
         <EmptyState
@@ -48,20 +49,9 @@ function renderApp(expectTelegram: boolean) {
 function startApp() {
   registerPwa();
 
-  // React Router may remove the launch fragment before a WebView reload.
-  let expectTelegram =
-    Boolean(getTelegramWebApp()) ||
-    "TelegramWebviewProxy" in window ||
-    /[#&]tgWebApp(?:Data|Platform|Version)=/.test(location.hash);
-  try {
-    if (expectTelegram) sessionStorage.setItem("football_tma", "webview");
-    else expectTelegram = sessionStorage.getItem("football_tma") === "webview";
-  } catch {
-    // Storage can be unavailable in an embedded browser.
-  }
-
-  const loadSdk = expectTelegram || window.parent !== window || hasTelegramLaunchParams(location);
-  if (!window.Telegram?.WebApp && loadSdk) {
+  const mode = getTelegramLaunchMode();
+  const expectTelegram = mode === "miniapp";
+  if (!window.Telegram?.WebApp && mode !== "browser") {
     // useTelegram reads initData on its first render.
     const sdk = document.createElement("script");
     sdk.src = "https://telegram.org/js/telegram-web-app.js";

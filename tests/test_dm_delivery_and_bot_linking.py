@@ -25,6 +25,7 @@ from app.repositories.participants import ParticipantRepository
 from app.repositories.payments import PaymentRepository
 from app.repositories.users import UserRepository
 from app.services.dm_notifications import (
+    MiniAppLink,
     broadcast_club_game_cards,
     notify_user_dm,
     update_dm_game_cards,
@@ -528,6 +529,27 @@ async def test_bot_join_decline_friend_payment_uses_canonical_user_id():
         assert friend_payment["status"] == "paid"
         assert friend_payment["payment_method"] == "cash"
         assert friend_payment["updated_by_user_id"] == player_db["_id"]
+
+
+@pytest.mark.asyncio
+async def test_private_notification_opens_main_app_or_direct_web_app(monkeypatch):
+    monkeypatch.setenv("WEBAPP_URL", "https://football.test/")
+    db = _make_db()
+    user = await UserRepository(db).upsert_from_telegram(_make_tg_user(7002, "Ok"), mark_bot_started=True)
+    bot = AsyncMock()
+    bot.me.return_value = SimpleNamespace(username="test_bot", has_main_web_app=True)
+    link = MiniAppLink("Открыть", "community", "/cabinet/community")
+    assert await notify_user_dm(bot, db, user["_id"], "События.", link=link)
+    msg = bot.send_message.await_args.kwargs
+    assert msg["text"] == 'События. <a href="https://t.me/test_bot?startapp=community">Открыть</a>'
+    assert msg["reply_markup"] is None and msg["link_preview_options"].is_disabled
+
+    bot.me.return_value.has_main_web_app = None
+    assert await notify_user_dm(bot, db, user["_id"], "События.", link=link)
+    msg = bot.send_message.await_args.kwargs
+    assert msg["text"] == "События."
+    button = msg["reply_markup"].inline_keyboard[0][0]
+    assert button.text == "Открыть" and button.web_app.url == "https://football.test/cabinet/community"
 
 
 @pytest.mark.asyncio

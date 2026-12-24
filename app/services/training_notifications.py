@@ -1,15 +1,12 @@
 """Training reminders and deadlines. No participant, location or payment details in Telegram."""
 
-from html import escape
-
-from app.config.settings import get_settings
 from app.db import mongo
 from app.repositories.training import refresh_calendar
 from app.repositories.venues import stamp
 from app.services.booking import uid
 from app.services.community import Audience, paired, restricted
 from app.services.delivery import deliver
-from app.services.dm_notifications import notify_user_dm
+from app.services.dm_notifications import MiniAppLink, notify_user_dm
 from app.services.training import MIN, advance
 from app.shared.contracts import oid
 
@@ -30,7 +27,6 @@ def reminders(doc, now):
 async def training_job(bot):
     db = mongo.get_db()
     now = stamp()
-    url = escape(get_settings().webapp_url.rstrip("/") + "/training?tab=mine")
     pending = {"$or": [{"due": {"$lte": now}}, {"outbox": {"$ne": {}}}]}
     async for doc in db.football_training.find(pending):
         owner = doc["_id"]
@@ -60,9 +56,10 @@ async def training_job(bot):
                     return True
                 if not await db.football_training.find_one(match, {"_id": 1}):
                     return True
-                return await notify_user_dm(bot, db, oid(actor),
-                                            f'Тренировки и услуги · изменения или начало в течение часа. '
-                                            f'<a href="{url}">Открыть расписание</a>')
+                return await notify_user_dm(
+                    bot, db, oid(actor), "Тренировки и услуги · изменения или начало в течение часа.",
+                    link=MiniAppLink("Открыть расписание", "training_mine", "/training?tab=mine"),
+                )
 
             if await deliver(db, "training", owner, actor, tag, send):
                 await db.football_training.update_one(match, {"$unset": {field: ""}, "$inc": {"version": 1}})

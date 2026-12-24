@@ -328,6 +328,8 @@ async def test_optional_city_calls_expiry_dm_and_masked_reply(group, monkeypatch
     await community_job(None)
     await community_job(None)
     assert mock.await_count == 1
+    link = mock.await_args.kwargs["link"]
+    assert (link.start_param, link.path) == ("community", "/cabinet/community")
     await db.calls.update_one({}, {"$set": {"expires": 0}})
     assert not (await c.get(BASE + "/calls")).json()
     assert (

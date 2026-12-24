@@ -224,6 +224,9 @@ async def test_request_and_payments(pilot, monkeypatch):
     await venue_notifications.venue_job(None)
     await venue_notifications.venue_job(None)
     assert dm.await_count == 1
+    link = dm.await_args.kwargs["link"]
+    assert link.start_param == "bookings_" + p.url.split("/")[-1]
+    assert link.path == p.url + "?tab=bookings"
     assert not await p.db.payments.count_documents({})
 
 

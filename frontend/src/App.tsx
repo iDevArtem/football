@@ -43,6 +43,7 @@ import { RegisterPage } from "./pages/RegisterPage";
 import { ResetPasswordPage } from "./pages/ResetPasswordPage";
 import { VerifyEmailPage } from "./pages/VerifyEmailPage";
 import { isStandalonePwa } from "./utils/pwa";
+import { telegramStartPath } from "./utils/telegramLinks";
 
 const CallField = lazy(() => import("./components/field/CallField"));
 const DemoField = lazy(() => import("./components/field/DemoField"));
@@ -63,24 +64,6 @@ function parseQueryDeepLink(search: string): {
 
   if (queryGameId) {
     return { gameId: queryGameId, inviteToken: queryInvite };
-  }
-  return { gameId: null, inviteToken: null };
-}
-
-function parseStartParamDeepLink(startParam: string | null): {
-  gameId: string | null;
-  inviteToken: string | null;
-} {
-  if (!startParam) {
-    return { gameId: null, inviteToken: null };
-  }
-  const withToken = startParam.match(/^game_([a-f0-9]{24})_([A-Za-z0-9_-]+)$/i);
-  if (withToken) {
-    return { gameId: withToken[1], inviteToken: withToken[2] };
-  }
-  const idOnly = startParam.match(/^game_([a-f0-9]{24})$/i);
-  if (idOnly) {
-    return { gameId: idOnly[1], inviteToken: null };
   }
   return { gameId: null, inviteToken: null };
 }
@@ -309,18 +292,8 @@ function AppShell() {
     if (!startParam || handledStartParamRef.current === startParam) return;
     handledStartParamRef.current = startParam;
 
-    // The SDK restores the original start_param on WebView reload. Keep an
-    // explicit destination, including a new invitation, ahead of that value.
-    if (parseQueryDeepLink(location.search).gameId) return;
-    if (location.pathname !== "/" && location.pathname !== "/app") return;
-    const { gameId, inviteToken } = parseStartParamDeepLink(startParam);
-    if (gameId) {
-      const targetPath = `/cabinet/games/${gameId}`;
-      const targetSearch = inviteToken
-        ? `?invite=${encodeURIComponent(inviteToken)}`
-        : "";
-      navigate(`${targetPath}${targetSearch}`, { replace: true });
-    }
+    const target = telegramStartPath(startParam, location);
+    if (target) navigate(target, { replace: true });
   }, [startParam, location.pathname, location.search, navigate]);
 
   if (!online && location !== loadedLocation) {

@@ -1,12 +1,76 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
+  getTelegramLaunchMode,
   hasTelegramLaunchParams,
   isStandalonePwa,
+  rememberMiniAppLaunch,
   toAppleMapsUrl,
   toTelegramNativeUrl,
   shareOrOpenTelegram,
 } from "./pwa.ts";
+
+describe("Telegram launch mode", () => {
+  function browser(path = "/cabinet/community") {
+    const storage = new Map<string, string>();
+    const win = {
+      location: new URL(path, "https://app.test"),
+      sessionStorage: {
+        getItem: (key: string) => storage.get(key) ?? null,
+        setItem: (key: string, value: string) => storage.set(key, value),
+      },
+    };
+    return Object.assign(win, { parent: win }) as unknown as Window;
+  }
+
+  it("opens ordinary links in Telegram's in-app browser without requiring the SDK", () => {
+    const win = browser();
+    Object.assign(win, { TelegramWebviewProxy: { postEvent() {} } });
+    assert.equal(getTelegramLaunchMode(win), "browser");
+    assert.equal(win.sessionStorage.getItem("football_tma"), null);
+    Object.assign(win, { Telegram: { WebApp: { initData: "" } } });
+    assert.equal(getTelegramLaunchMode(win), "browser");
+  });
+
+  it("only probes the SDK for a legacy marker, then remembers a real Mini App reload", () => {
+    const win = browser();
+    win.sessionStorage.setItem("football_tma", "webview");
+    assert.equal(getTelegramLaunchMode(win), "probe");
+    Object.assign(win, { Telegram: { WebApp: { initData: "test" } } });
+    assert.equal(getTelegramLaunchMode(win), "miniapp");
+    rememberMiniAppLaunch(win);
+    Reflect.deleteProperty(win, "Telegram");
+    assert.equal(getTelegramLaunchMode(win), "miniapp");
+  });
+
+  it("keeps old Mini Apps isolated even if the SDK fails to reload", () => {
+    const win = browser();
+    win.sessionStorage.setItem("football_tma", "webview");
+    for (const value of ["{}", "invalid"]) {
+      win.sessionStorage.setItem("__telegram__initParams", value);
+      assert.equal(getTelegramLaunchMode(win), "probe");
+    }
+    win.sessionStorage.setItem("__telegram__initParams", JSON.stringify({ tgWebAppData: "test" }));
+    assert.equal(getTelegramLaunchMode(win), "miniapp");
+  });
+
+  it("requires Telegram with a launch fragment even if the SDK or storage fails", () => {
+    for (const param of ["Data", "Platform", "Version"]) {
+      const win = browser("/#other=1&tgWebApp" + param + "=");
+      Object.defineProperty(win, "sessionStorage", { get() { throw new Error("blocked"); } });
+      assert.equal(getTelegramLaunchMode(win), "miniapp");
+      assert.doesNotThrow(() => rememberMiniAppLaunch(win));
+    }
+  });
+
+  it("keeps start links and frames as SDK hints only", () => {
+    assert.equal(getTelegramLaunchMode(browser("/?tgWebAppStartParam=game")), "probe");
+    const frame = browser();
+    Object.assign(frame, { parent: browser() });
+    assert.equal(getTelegramLaunchMode(frame), "probe");
+    assert.equal(getTelegramLaunchMode(browser()), "browser");
+  });
+});
 
 describe("hasTelegramLaunchParams", () => {
   it("recognizes Telegram launch data in the fragment or query", () => {

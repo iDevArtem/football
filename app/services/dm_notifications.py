@@ -2,14 +2,18 @@
 
 import asyncio
 from collections import OrderedDict
+from dataclasses import dataclass
+from html import escape
 import inspect
 import logging
 
-from aiogram.exceptions import TelegramBadRequest, TelegramForbiddenError, TelegramRetryAfter
-from aiogram.types import LinkPreviewOptions
+from aiogram.exceptions import TelegramAPIError, TelegramBadRequest, TelegramForbiddenError, TelegramRetryAfter
+from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup, LinkPreviewOptions, WebAppInfo
+from aiogram.utils.link import create_telegram_link
 from bson import ObjectId
 
 from app.bot.keyboards import game_keyboard
+from app.config.settings import get_settings
 from app.repositories.club_memberships import ClubMembershipRepository
 from app.repositories.games import GameRepository
 from app.repositories.participants import ParticipantRepository
@@ -314,7 +318,33 @@ async def update_dm_game_cards(bot, db, game: dict, text: str, reply_markup) -> 
     await asyncio.gather(*(_update_entry(entry) for entry in dm_messages), return_exceptions=True)
 
 
-async def notify_user_dm(bot, db, user_id: ObjectId | str, text: str) -> bool:
+@dataclass(frozen=True)
+class MiniAppLink:
+    label: str
+    start_param: str
+    path: str
+
+
+async def _notification_action(bot, text: str, link: MiniAppLink) -> tuple[str, InlineKeyboardMarkup | None]:
+    # aiogram caches the bot profile used by polling. Without a Main Mini App
+    # a startapp link would open the bot chat instead of the requested screen.
+    try:
+        profile = await bot.me()
+    except TelegramAPIError:
+        profile = None
+    if profile and profile.has_main_web_app and profile.username:
+        url = create_telegram_link(profile.username, startapp=link.start_param)
+    else:
+        url = get_settings().webapp_url.rstrip("/") + link.path
+        if url.startswith("https://"):
+            button = InlineKeyboardButton(text=link.label, web_app=WebAppInfo(url=url))
+            return text, InlineKeyboardMarkup(inline_keyboard=[[button]])
+    return f'{text} <a href="{escape(url)}">{escape(link.label)}</a>', None
+
+
+async def notify_user_dm(
+    bot, db, user_id: ObjectId | str, text: str, *, link: MiniAppLink | None = None
+) -> bool:
     """Send a plain/HTML DM notification to a canonical user if they started the bot."""
     if bot is None or user_id is None:
         return False
@@ -331,11 +361,14 @@ async def notify_user_dm(bot, db, user_id: ObjectId | str, text: str) -> bool:
         return False
 
     async def _attempt():
+        message, keyboard = await _notification_action(bot, text, link) if link else (text, None)
         return await _maybe_await(
             bot.send_message(
                 chat_id=tg_id,
-                text=text,
+                text=message,
                 parse_mode="HTML",
+                reply_markup=keyboard,
+                link_preview_options=LinkPreviewOptions(is_disabled=True) if link else None,
             )
         )
 

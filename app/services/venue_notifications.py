@@ -1,18 +1,14 @@
 """Deliver private calendar changes only after an explicit opt-in, outside calendar writes."""
 
-from html import escape
-
-from app.config.settings import get_settings
 from app.db import mongo
 from app.footbolink import CALENDAR
 from app.services.delivery import deliver
-from app.services.dm_notifications import notify_user_dm
+from app.services.dm_notifications import MiniAppLink, notify_user_dm
 from app.shared.contracts import oid
 
 
 async def venue_job(bot):
     db = mongo.get_db()
-    base = escape(get_settings().webapp_url.rstrip("/"))
     prefix = CALENDAR.channel + "."
     pending = {"$exists": True, "$ne": {}}
     query = {"$or": [
@@ -32,8 +28,10 @@ async def venue_job(bot):
                 if not await db.venues.find_one(match, {"_id": 1}):
                     return True
                 return await notify_user_dm(
-                    bot, db, oid(actor),
-                    f'Изменения в календаре площадки. <a href="{base}/venues/{doc["_id"]}">Проверить бронирования</a>',
+                    bot, db, oid(actor), "Изменения в календаре площадки.",
+                    link=MiniAppLink(
+                        "Проверить бронирования", f'bookings_{doc["_id"]}', f'/venues/{doc["_id"]}?tab=bookings'
+                    ),
                 )
 
             if await deliver(db, "venue", doc["_id"], actor, tag, send):

@@ -1,14 +1,13 @@
 """Opt-in community digest. Resolve visibility at delivery time, including quiet hours."""
 
 from datetime import timedelta
-from html import escape
 from zoneinfo import ZoneInfo
 
 from app.config.settings import get_settings
 from app.db import mongo
 from app.services.community import Audience, matches, now, permitted, restricted
 from app.services.delivery import deliver
-from app.services.dm_notifications import notify_user_dm
+from app.services.dm_notifications import MiniAppLink, notify_user_dm
 from app.shared.contracts import oid
 
 
@@ -100,9 +99,9 @@ async def community_job(bot):
             async def send():
                 if not await db.users.find_one({**query, **match}, {"_id": 1}):
                     return True
-                link = escape(settings.webapp_url.rstrip("/") + "/cabinet/community")
                 return await notify_user_dm(
-                    bot, db, uid, f'Новые события в футбольном сообществе. <a href="{link}">Открыть</a>'
+                    bot, db, uid, "Новые события в футбольном сообществе.",
+                    link=MiniAppLink("Открыть", "community", "/cabinet/community"),
                 )
 
             if not await deliver(db, "community", uid, uid, account.get("community_digest"), send):
