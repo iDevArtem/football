@@ -222,7 +222,7 @@ export function Playground({ rows, paused, selected, select, closeTeam, speech =
             runner.pose = pose;
             const column = pose % 8;
             const row = Math.floor(pose / 8);
-            sprite.style.setProperty("--pose", `${column * 100 / 7}% ${row * 100 / 17}%`);
+            sprite.style.setProperty("--pose", `${column * 100 / 7}% ${row * 100 / 21}%`);
           }
         });
       });

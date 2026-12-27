@@ -46,7 +46,7 @@ const playing = new Map<string, { url: Promise<string>; users: number; model: nu
 function loadMotion(team: number, model: number, close: boolean) {
   const key = [team, model, close].join("-");
   if (!playing.has(key)) {
-    // Both sheets have 8×18 frames. The close-up uses 168px instead of 96px.
+    // Both sheets have 8×22 frames. The close-up uses 168px instead of 96px.
     const src = close
       ? closeUps[model]
       : new URL(`../../../assets/field-small-${model}.webp`, import.meta.url).href;

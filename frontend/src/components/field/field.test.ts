@@ -66,9 +66,13 @@ it("walks around the pitch alone, pausing to kick and catching up after each tou
       const speed = Math.hypot(dx, dy) / home.size * 60;
       assert.ok(speed < .6);
       assert.ok(Math.hypot(ball.x - last.x, ball.y - last.y) < home.size * .04);
-      if (player.frame >= 88 && player.frame < 120) seen.add("rest");
+      if (player.pivot) {
+        assert.ok(player.frame >= 36 && player.frame < 72);
+        assert.deepEqual([ball.x, ball.y], [last.x, last.y]);
+        assert.ok(Math.abs(Math.hypot(player.x - ball.x, player.y + home.size * .39 - ball.y) / home.size - .21) < 1e-6);
+      } else if (player.frame >= 88 && player.frame < 120) seen.add("rest");
       else if (player.frame >= 72) {
-        assert.ok(player.frame >= 120 && player.frame < 128);
+        assert.ok((player.frame >= 120 && player.frame < 128) || (player.frame >= 144 && player.frame < 160));
         if (ball.kick === 0 && last.kick < 0) kicks++;
         assert.equal(speed, 0);
       } else {
@@ -157,6 +161,24 @@ it("keeps a busy player planted, skips them in passes and resumes the same strid
     const next = stepTeam(layout, team, 1 / 60, free).poses[i];
     assert.deepEqual(next, walk(layout, i, .73 * i + .98 + 1 / 60));
     assert.ok(Math.hypot(next.x - held.x, next.y - held.y) < layout[i].size * .025);
+  }
+});
+
+it("freezes the support foot when a gesture starts during a pass", () => {
+  for (const i of [0, 1]) {
+    const layout = arrange([3], 780, 510);
+    const [team] = ballGroups([3]);
+    const free = new Set<number>();
+    const busy = new Set([i]);
+    const at = i === 0 ? 1.8 : 2.1;
+    while (team.elapsed < at) stepTeam(layout, team, 1 / 60, free);
+    const held = stepTeam(layout, team, 0, free).poses[i];
+    for (let n = 0; n < 90; n++) {
+      const p = stepTeam(layout, team, 1 / 60, busy).poses[i];
+      assert.deepEqual([p.x, p.y], [held.x, held.y]);
+    }
+    const p = stepTeam(layout, team, 1 / 60, free).poses[i];
+    assert.ok(Math.hypot(p.x - held.x, p.y - held.y) < layout[i].size * .04);
   }
 });
 

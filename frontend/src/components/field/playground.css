@@ -56,13 +56,21 @@ body.pwa-standalone .call-field {
   position: absolute;
   inset: 16% 9% 20%;
 }
-/* A lone guest can now reach the lower and right touchlines. */
+/* Leave the near goal and the player's approach clear of guest controls. */
 .field-guest ~ .field-park .playground {
   bottom: max(20%, calc(50cqh - 30dvh + 60px));
 }
+@media (orientation: portrait) {
+  .call-field .field-guest { bottom: calc(var(--bottom) + clamp(56px, 15vw, 68px) + 10px); }
+  .field-guest ~ .field-park {
+    /* The bottom of the net is at 86% of the portrait pitch. */
+    --park-bottom: max(0px, calc((var(--edge) + clamp(56px, 15vw, 68px) + 70px -
+      (var(--gm-viewport) - var(--gm-safe-top) - var(--gm-safe)) * .14) / .86));
+  }
+}
 @media (orientation: landscape) and (max-height: 540px) {
+  .field-guest ~ .field-park { --park-right: max(0px, calc(var(--right) + 148px - 5vw)); }
   .field-guest ~ .field-park .playground {
-    right: max(9%, calc(50cqw - 50vw + 152px));
     bottom: max(19%, 62px);
   }
 }
@@ -148,7 +156,7 @@ body.pwa-standalone .call-field {
 .pitch-person .field-actor[data-playing]:not([data-gesture]) { --flip: 1; }
 .pitch-person .field-actor[data-playing]:not([data-gesture])::before,
 .pitch-person .field-actor[data-playing]:not([data-gesture])::after {
-  background-size: 800% 1800%;
+  background-size: 800% 2200%;
   background-position: var(--pose);
 }
 .pitch-person[data-leader=true] { z-index: 2; }

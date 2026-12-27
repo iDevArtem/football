@@ -38,11 +38,12 @@ export function onScreen(p: Pitch, point: { a: number; b: number }) {
   return p.vertical ? { x: across, y: along } : { x: along, y: across };
 }
 
-// Aim only at release. There is no destination or receiver in the simulation.
-export function aim(p: Pitch, shot: Shot, foot: Point) {
-  const { a, b } = relative(p, foot);
+// Both goals have the same lateral coordinate. Pick the nearer one from
+// the ball, not the support foot, which can be across the halfway line.
+export function aim(p: Pitch, shot: Shot, ball: Point) {
+  const { a, b } = relative(p, ball);
   const target = shot === "goal"
-    ? { a: a < .5 ? 1 : 0, b: (p.goal - p.sideLow) / (p.sideHigh - p.sideLow) }
+    ? { a: a < .5 ? 0 : 1, b: (p.goal - p.sideLow) / (p.sideHigh - p.sideLow) }
     : { a: a + (a < .5 ? .16 : -.16), b: b < .5 ? 1 : 0 };
   return onScreen(p, target);
 }
@@ -52,8 +53,9 @@ export function releaseBall(p: Pitch, shot: Shot, start: Point, target: Point) {
   const direction = relative(p, target);
   const length = p.high - p.low;
   const width = p.sideHigh - p.sideLow;
-  const speed = shot === "goal" ? length * 1.12 : width * 1.86;
-  const scale = speed / Math.max(1, Math.hypot(target.x - start.x, target.y - start.y));
+  const distance = Math.max(1, Math.hypot(target.x - start.x, target.y - start.y));
+  const speed = shot === "goal" ? Math.sqrt(length * distance * 1.4) : width * 1.86;
+  const scale = speed / distance;
   return {
     ...position,
     va: (direction.a - position.a) * scale,
@@ -116,13 +118,29 @@ export function moveBall(p: Pitch, ball: Ball, dt: number, radius: number) {
   return { ...onScreen(p, ball), lift: ball.height * width, inNet: ball.inNet };
 }
 
+const bootReach = .21;
+const bootAngle = .48;
+
+// The route describes the contact point. Keep the support foot behind it,
+// slightly off the line of the shot. Interpolate angles, never a chord
+// through the ball, even on a full reversal.
+export function turnBy(from: number, to: number) {
+  return Math.atan2(Math.sin(to - from), Math.cos(to - from));
+}
+
+export function stance(actor: Point, size: number, heading: number, weight = 1) {
+  const reach = size * bootReach * weight;
+  actor.x -= Math.cos(heading + bootAngle) * reach;
+  actor.y -= Math.sin(heading + bootAngle) * reach;
+}
+
 export function startRetrieval(p: Pitch, shot: Shot, feet: Point, start: Point, nextLeg?: number) {
-  const target = aim(p, shot, feet);
+  const target = aim(p, shot, start);
   return {
     ball: releaseBall(p, shot, start, target),
     feet: relative(p, feet), nextLeg, shot,
     target: relative(p, target),
-    elapsed: 0, strides: 0, collected: false, pause: 0,
+    elapsed: 0, strides: 0, collected: false, pause: 0, returnAngle: 0, arc: 0,
   };
 }
 
@@ -144,10 +162,12 @@ export function retrieve(p: Pitch, state: Retrieval, home: Point, size: number, 
   const { ball } = state;
   const loose = moveBall(p, ball, dt, radius);
   let feet = onScreen(p, state.feet);
-  const target = state.collected ? home : loose.inNet ? pickupSpot(p, loose, size) : loose;
+  const target = state.collected ? { ...home } : loose.inNet ? pickupSpot(p, loose, size) : loose;
+  if (state.collected) stance(target, size, state.returnAngle);
   const dx = target.x - feet.x;
   const dy = target.y - feet.y;
-  const distance = Math.hypot(dx, dy);
+  const gap = Math.hypot(dx, dy);
+  const distance = !state.collected && !ball.inNet ? Math.max(0, gap - size * bootReach) : gap;
   const running = state.shot !== "goal" && !ball.inNet && !state.collected && distance > size * .95;
   const speed = running ? 2.15 : state.collected ? 1.12 : 1;
   let done = false;
@@ -157,8 +177,8 @@ export function retrieve(p: Pitch, state: Retrieval, home: Point, size: number, 
     if (state.elapsed > .35 && state.pause <= 0) {
       const travel = Math.min(distance, size * speed * dt);
       if (travel > 0) {
-        feet.x += dx * travel / distance;
-        feet.y += dy * travel / distance;
+        feet.x += dx * travel / gap;
+        feet.y += dy * travel / gap;
         state.feet = relative(p, feet);
         feet = onScreen(p, state.feet);
         state.strides += travel / (size * (running ? 1.06 : .63));
@@ -167,27 +187,44 @@ export function retrieve(p: Pitch, state: Retrieval, home: Point, size: number, 
         if (state.collected) done = true;
         else {
           state.collected = true;
-          state.pause = .32;
+          state.returnAngle = Math.atan2(home.y - loose.y, home.x - loose.x);
+          const approach = Math.atan2(loose.y - feet.y, loose.x - feet.x) - bootAngle;
+          state.arc = turnBy(approach, state.returnAngle);
+          state.pause = ball.inNet ? .36 : Math.abs(state.arc) / 4 + .12;
         }
       }
     } else state.pause = Math.max(0, state.pause - dt);
   }
   if (!state.collected) return { feet, ball: loose, dx, dy, running, moving, done };
-  // Draw the ball out with the foot during the planted part of the turn.
-  // Keep the resting ball as the start point, including across a resize.
+  if (!ball.inNet && state.pause > 0) {
+    // Circle the resting ball before dribbling back. The player turns,
+    // the ball does not follow the pivot or cut across the support leg.
+    const remaining = Math.max(0, state.pause - .12) * 4;
+    const angle = state.returnAngle - Math.sign(state.arc) * remaining;
+    feet = { x: loose.x, y: loose.y };
+    stance(feet, size, angle);
+    state.feet = relative(p, feet);
+    state.strides = (Math.abs(state.arc) - remaining) * .42;
+    return { feet, ball: loose, dx: Math.cos(angle), dy: Math.sin(angle),
+      running: false, moving: remaining > 0 && !busy, done };
+  }
+  const atFeet = { ...feet, lift: 0, inNet: false };
+  stance(atFeet, size, state.returnAngle, -1);
+  // At the net, hook the ball around the planted foot from the turf side.
   if (ball.inNet && state.pause > 0) {
-    const t = Math.min(1, state.pause / .26);
+    const t = Math.min(1, state.pause / .32);
     const pull = t * t * (3 - 2 * t);
-    const x = feet.x + (loose.x - feet.x) * pull;
-    const y = feet.y + (loose.y - feet.y) * pull;
+    const side = (p.vertical ? loose.x - feet.x : loose.y - feet.y) || 1;
+    const hook = Math.sign(side) * size * .21 * Math.sin(pull * Math.PI);
+    const x = atFeet.x + (loose.x - atFeet.x) * pull + (p.vertical ? hook : 0);
+    const y = atFeet.y + (loose.y - atFeet.y) * pull + (p.vertical ? 0 : hook);
     const along = p.vertical ? y : x;
     return { feet, ball: { x, y, lift: 0, inNet: along < p.low || along > p.high },
       dx: loose.x - feet.x, dy: loose.y - feet.y, running, moving: false, done };
   }
-  const atFeet = { ...feet, lift: 0, inNet: false };
-  if (!state.pause && distance > 0 && !done) {
+  if (distance > 0 && !done) {
     // Short controlled touches as the player walks the ball out.
-    const lead = Math.min(Math.hypot(home.x - feet.x, home.y - feet.y), size * .15 * Math.sin(state.strides * Math.PI) ** 2);
+    const lead = Math.min(Math.hypot(home.x - atFeet.x, home.y - atFeet.y), size * .15 * Math.sin(state.strides * Math.PI) ** 2);
     atFeet.x += dx * lead / distance;
     atFeet.y += dy * lead / distance;
   }
