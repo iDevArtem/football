@@ -40,7 +40,8 @@
   transition: transform .24s cubic-bezier(.2,.78,.25,1);
 }
 .city-surface:active { cursor: grabbing; }
-.city-surface[data-demo=true] { background: url(/assets/city-demo.webp) center/100% 100%; cursor: auto; }
+.city-surface[data-demo=true] { background: #435f35 center/100% 100%; cursor: auto; }
+.city-surface[data-art=square] { background-image:url(/assets/city-demo.webp); }
 .city-surface[data-art=tall] { background-image:url(/assets/city-tall.webp); }
 .city-surface[data-art=wide] { background-image:url(/assets/city-wide.webp); }
 .city-surface[data-empty=true] { background: #45692b url(/assets/field-wide.webp) center/cover; }

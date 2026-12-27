@@ -117,7 +117,7 @@ export function MapSurface({ spots, visible, demo, favorites, pick, cluster, bro
       className="city-surface"
       ref={root}
       data-demo={demo}
-      data-art={demo ? demoLayout(size) : undefined}
+      data-art={demo && width && height ? demoLayout(size) : undefined}
       data-empty={!spots.length}
       data-zooming={!!active}
       style={{ transformOrigin: focus ? focus.x + "px " + focus.y + "px" : undefined }}

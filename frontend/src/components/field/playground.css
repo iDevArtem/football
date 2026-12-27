@@ -127,7 +127,6 @@ body.pwa-standalone .call-field {
 .pitch-person .field-actor[data-playing]:not([data-gesture]) { --flip: 1; }
 .pitch-person .field-actor[data-playing]:not([data-gesture])::before,
 .pitch-person .field-actor[data-playing]:not([data-gesture])::after {
-  background-image: var(--motion);
   background-size: 800% 800%;
   background-position: var(--pose);
 }

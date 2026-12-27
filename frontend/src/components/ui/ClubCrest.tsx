@@ -52,6 +52,8 @@ export function ClubCrest({
         width={size}
         height={size}
         src={resolvedUrl}
+        loading="lazy"
+        decoding="async"
         alt=""
         style={{ objectFit: "contain" }}
         onError={() => setImgError(true)}

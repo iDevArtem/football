@@ -47,6 +47,8 @@ export function PlayerAvatar({
       {resolvedUrl && !imgError ? (
         <img
           src={resolvedUrl}
+          loading="lazy"
+          decoding="async"
           alt=""
           onError={() => setImgError(true)}
         />
