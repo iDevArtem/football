@@ -6,7 +6,7 @@ import { Presence, useExitProps } from "../ui/Presence";
 import { prefersReducedMotion } from "../home/homeUtils";
 import { rememberSeats, runToGroup, type Positions } from "./arrivals";
 import { chatAppearance, placeSpeech, type Speech } from "./chat";
-import { Footballer } from "./Footballer";
+import { Footballer, warmField } from "./Footballer";
 import { startFieldClock } from "./fieldClock";
 import { actionFrame, arrange, ballGroups, behindPlayer, occupied, placePreview, rollBall, stepTeam, type Box } from "./movement";
 import { pitchBounds } from "./shots";
@@ -97,6 +97,10 @@ export function Playground({ rows, paused, selected, select, closeTeam, speech =
   }, [queue]);
   const keys = players.map((p) => p.key).join(",");
   const sizes = groups.map((g) => g.length).join(",");
+  const hasCalls = visible.length > 0;
+  useEffect(() => {
+    if (!close && hasCalls) return warmField();
+  }, [close, hasCalls, keys, sizes]);
   const pitch = useRef<HTMLDivElement>(null);
   const seats = useRef<HTMLDivElement>(null);
   const last = useRef<{ keys: string; active: Set<string>; participant?: string; points: Positions }>();
@@ -173,8 +177,9 @@ export function Playground({ rows, paused, selected, select, closeTeam, speech =
     function draw(dt = 0) {
       if (!layout) return;
       busy.clear();
-      runners.forEach(({ actor }, i) => {
-        if (occupied(actor.dataset)) busy.add(i);
+      runners.forEach(({ actor, sprite }, i) => {
+        // Keep the first pose planted until this player's stride is ready.
+        if (!sprite.dataset.playing || occupied(actor.dataset)) busy.add(i);
       });
       let roaming = -1;
       balls.forEach(item => {

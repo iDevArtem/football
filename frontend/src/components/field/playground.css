@@ -141,6 +141,10 @@ body.pwa-standalone .call-field {
   bottom: -1%;
 }
 /* Both the cutout and its cast shadow use the exact same frame. */
+.pitch-person .field-actor[data-motion]:not([data-playing]):not([data-gesture])::before,
+.pitch-person .field-actor[data-motion]:not([data-playing]):not([data-gesture])::after {
+  background: url(/assets/field-ready.webp) var(--ready) / 400% 600% no-repeat;
+}
 .pitch-person .field-actor[data-playing]:not([data-gesture]) { --flip: 1; }
 .pitch-person .field-actor[data-playing]:not([data-gesture])::before,
 .pitch-person .field-actor[data-playing]:not([data-gesture])::after {

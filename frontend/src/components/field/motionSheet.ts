@@ -1,5 +1,7 @@
 /// <reference types="vite/client" />
 import { tintKit } from "../home/kitArt";
+import { appVersion } from "../../pwa/registerPwa";
+import { cachedSprite } from "./spriteCache";
 import KitWorker from "./kit.worker?worker&inline";
 
 // Share one worker across the visible teams, releasing it after the batch.
@@ -39,10 +41,12 @@ async function paintInWorker(image: HTMLImageElement, color: string) {
   }
 }
 
-export async function motionSheet(image: HTMLImageElement, color: string) {
+async function paint(src: string, color: string) {
+  const image = new Image();
+  image.src = src;
   await image.decode();
   const blob = await paintInWorker(image, color).catch(() => null);
-  if (blob) return URL.createObjectURL(blob);
+  if (blob) return blob;
 
   const canvas = document.createElement("canvas");
   canvas.width = image.naturalWidth;
@@ -50,7 +54,29 @@ export async function motionSheet(image: HTMLImageElement, color: string) {
   const ctx = canvas.getContext("2d", { willReadFrequently: true })!;
   ctx.drawImage(image, 0, 0);
   tintKit(ctx, [color, color]);
-  return new Promise<string>((resolve, reject) => {
-    canvas.toBlob(result => result ? resolve(URL.createObjectURL(result)) : reject());
+  return new Promise<Blob>((resolve, reject) => {
+    canvas.toBlob(result => {
+      canvas.width = 0;
+      if (result) resolve(result);
+      else reject(new Error("Cannot encode player atlas"));
+    });
   });
+}
+
+// Keep the previous pose until the browser can paint the replacement.
+async function decode(blob: Blob) {
+  const image = new Image();
+  const url = URL.createObjectURL(blob);
+  image.src = url;
+  try {
+    await image.decode();
+    return url;
+  } catch (error) {
+    URL.revokeObjectURL(url);
+    throw error;
+  }
+}
+
+export function motionSheet(key: string, src: string, color: string) {
+  return cachedSprite(key, appVersion(), () => paint(src, color), decode);
 }
