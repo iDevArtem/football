@@ -76,6 +76,12 @@ export function arrange(groups: number[], width: number, height: number, close =
             ? 3
             : 2;
   const areas = cells(groups.length, width, height, Math.min(columns, groups.length));
+  // The close-up has no goals. A deflected pass still needs ground friction
+  // and a playable boundary while its owner runs to pick it up.
+  const ground = pitch ?? {
+    vertical: false, low: 0, high: width, sideLow: 0, sideHigh: height,
+    frontLow: 0, frontHigh: width, netLow: 0, netHigh: width, goal: 0, halfMouth: -1,
+  };
   // Choose one scale for the scene, including lone authors. A crowded
   // formation may reduce this limit for everyone, never enlarge a player.
   const formations = areas.map((area, team) => {
@@ -108,7 +114,7 @@ export function arrange(groups: number[], width: number, height: number, close =
         reachX,
         reachY,
         inward: Math.sign(-x) || Math.sign(spots[(i + 1) % spots.length].x - x) || 1,
-        pitch,
+        pitch, ground,
         solo: spots.length === 1,
         route: route(reachX, reachY, size, spots.length === 1, team * 3 + i, !!pitch),
       };
@@ -329,12 +335,18 @@ export function ballGroups(sizes: number[]) {
 }
 
 type Team = ReturnType<typeof ballGroups>[number];
+const flightTime = 1.15;
+
+export function passProgress(team: Team) {
+  const t = Math.max(0, (team.elapsed - (team.turn - flightTime)) / flightTime);
+  return t * (1.38 - .38 * t);
+}
 
 // Freeze only the local clocks of occupied players. A pass already in flight
 // completes, but a new one waits for a free passer and receiver.
 function advance(team: Team, dt: number, busy: Set<number>, shot?: Shot) {
   const { first, count, from, turn } = team;
-  const release = turn - 1.15;
+  const release = turn - flightTime;
   if (count > 1) {
     if (team.elapsed < release) {
       const previous = team.to;
@@ -408,7 +420,8 @@ function chase(layout: Layout, team: Team, p: Pitch, poses: ReturnType<typeof wa
   return { poses, kick: !held && state.elapsed < .1 ? team.from : -1, ...ball };
 }
 
-export function stepTeam(layout: Layout, team: Team, dt: number, busy: Set<number>, radius = 0, clear = true) {
+export function stepTeam(layout: Layout, team: Team, dt: number, busy: Set<number>, radius = 0, clear = true,
+  last?: { x: number; y: number; poses: { x: number; y: number }[] }) {
   const { pitch } = layout[team.first];
   // Commit to a short or long kick before winding up. A team that
   // missed its window completes a normal touch, even if the net clears.
@@ -429,9 +442,16 @@ export function stepTeam(layout: Layout, team: Team, dt: number, busy: Set<numbe
     return pose;
   });
   const { from, to, count, turn, elapsed } = team;
-  if (pitch && team.retrieval) return chase(layout, team, pitch, poses, dt, busy, radius);
+  if (team.retrieval) return chase(layout, team, layout[team.first].ground, poses, dt, busy, radius);
   const a = poses[from - team.first];
-  const release = turn - 1.15;
+  // A sidestep can shift the release point. Start at the actual ball and
+  // boots from the last planted frame, including when aiming across halfway.
+  function strikeBall(kind: Shot, x: number, y: number, nextLeg?: number) {
+    const owner = last?.poses[from - team.first] ?? a;
+    const feet = { x: owner.x, y: owner.y + layout[from].size * .39 };
+    team.retrieval = startRetrieval(pitch, kind, feet, last ?? { x, y }, nextLeg);
+  }
+  const release = turn - flightTime;
   const sinceKick = elapsed - release;
   const preparing = count === 1 ? a.shotWindow : scheduled;
   team.shooting = preparing ? canShoot : undefined;
@@ -439,8 +459,7 @@ export function stepTeam(layout: Layout, team: Team, dt: number, busy: Set<numbe
     if (a.contact) team.heading = undefined;
     const kick = a.contact && !busy.has(from) ? from : -1;
     if (pitch && a.strike) {
-      const foot = { x: a.x, y: a.y + layout[from].size * .39 };
-      team.retrieval = startRetrieval(pitch, a.strike.shot, foot, { x: a.ballX, y: a.ballY }, a.strike.nextLeg);
+      strikeBall(a.strike.shot, a.ballX, a.ballY, a.strike.nextLeg);
       return chase(layout, team, pitch, poses, a.strike.seconds, busy, radius);
     }
     return { poses, x: a.ballX, y: a.ballY, kick, lift: 0, inNet: false };
@@ -490,8 +509,7 @@ export function stepTeam(layout: Layout, team: Team, dt: number, busy: Set<numbe
     } else a.frame = ready(elapsed, Math.cos(angle), Math.sin(angle));
   }
   if (pitch && shot && sinceKick >= 0) {
-    const feet = { x: a.x, y: a.y + size * .39 };
-    team.retrieval = startRetrieval(pitch, shot, feet, start);
+    strikeBall(shot, start.x, start.y);
     return chase(layout, team, pitch, poses, sinceKick, busy, radius);
   }
   if (receiving && !busy.has(to) && elapsed > turn - .26) {
@@ -499,8 +517,8 @@ export function stepTeam(layout: Layout, team: Team, dt: number, busy: Set<numbe
     b.facing = Math.sign(-dx) || b.facing;
     b.away = -dy < -Math.abs(dx) * .9;
   }
-  const t = Math.max(0, sinceKick / 1.15);
-  const travel = t * (1.38 - .38 * t);
+  const t = Math.max(0, sinceKick / flightTime);
+  const travel = passProgress(team);
   return {
     poses,
     inNet: false,
@@ -513,10 +531,10 @@ export function stepTeam(layout: Layout, team: Team, dt: number, busy: Set<numbe
 
 // The turf is viewed from above. A ball at the far boot must pass
 // underneath the silhouette, even while the actor is turning or speaking.
-export function behindPlayer(layout: Layout, first: number, ball: ReturnType<typeof stepTeam>) {
-  return ball.poses.some((pose, j) => {
+export function behindPlayer(layout: Layout, first: number, ball: ReturnType<typeof stepTeam>, poses = ball.poses) {
+  return poses.some((pose, j) => {
     const size = layout[first + j].size;
-    return Math.abs(pose.x - ball.x) < size * .45 &&
+    return Math.abs(pose.x - ball.x) < size * .45 && ball.y > pose.y - size * .55 &&
       ball.y <= pose.y + size * (pose.away ? .48 : .32);
   });
 }

@@ -25,7 +25,7 @@ interface Point { x: number; y: number }
 
 // Store positions in pitch coordinates so turning the phone or opening chat
 // also transforms a loose ball, its velocity and the player pursuing it.
-function relative(p: Pitch, point: Point) {
+export function relative(p: Pitch, point: Point) {
   return {
     a: ((p.vertical ? point.y : point.x) - p.low) / (p.high - p.low),
     b: ((p.vertical ? point.x : point.y) - p.sideLow) / (p.sideHigh - p.sideLow),
@@ -134,13 +134,16 @@ export function stance(actor: Point, size: number, heading: number, weight = 1) 
   actor.y -= Math.sin(heading + bootAngle) * reach;
 }
 
-export function startRetrieval(p: Pitch, shot: Shot, feet: Point, start: Point, nextLeg?: number) {
-  const target = aim(p, shot, start);
+export function startRetrieval(p: Pitch, shot: Shot | "pass", feet: Point, start: Point, nextLeg?: number) {
+  const target = shot === "pass" ? start : aim(p, shot, start);
   return {
-    ball: releaseBall(p, shot, start, target),
+    ball: shot === "pass" ? { ...relative(p, start), va: 0, vb: 0, height: 0, vz: 0, inNet: false }
+      : releaseBall(p, shot, start, target),
     feet: relative(p, feet), nextLeg, shot,
     target: relative(p, target),
-    elapsed: 0, strides: 0, collected: false, pause: 0, returnAngle: 0, arc: 0,
+    // A blocked pass has already left the boot. Skip the shot follow-through.
+    elapsed: shot === "pass" ? .35 : 0, strides: 0, collected: false, pause: 0, returnAngle: 0, arc: 0,
+    deflected: false,
   };
 }
 
@@ -168,7 +171,7 @@ export function retrieve(p: Pitch, state: Retrieval, home: Point, size: number, 
   const dy = target.y - feet.y;
   const gap = Math.hypot(dx, dy);
   const distance = !state.collected && !ball.inNet ? Math.max(0, gap - size * bootReach) : gap;
-  const running = state.shot !== "goal" && !ball.inNet && !state.collected && distance > size * .95;
+  const running = (state.deflected || state.shot !== "goal") && !ball.inNet && !state.collected && distance > size * .95;
   const speed = running ? 2.15 : state.collected ? 1.12 : 1;
   let done = false;
   const moving = !busy && state.elapsed + dt > .35 && state.pause <= 0 && distance > 0;

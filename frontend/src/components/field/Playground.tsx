@@ -4,11 +4,12 @@ import type { Call } from "../../types/community";
 import { getTelegramWebApp } from "../../utils/pwa";
 import { Presence, useExitProps } from "../ui/Presence";
 import { prefersReducedMotion } from "../home/homeUtils";
-import { rememberSeats, runToGroup, type Positions } from "./arrivals";
+import { finishRun, rememberSeats, runToGroup, type Positions } from "./arrivals";
+import { stepField, type FieldFrame } from "./contacts";
 import { chatAppearance, placeSpeech, type Speech } from "./chat";
 import { Footballer, warmField } from "./Footballer";
 import { startFieldClock } from "./fieldClock";
-import { actionFrame, arrange, ballGroups, behindPlayer, occupied, placePreview, rollBall, stepTeam, type Box } from "./movement";
+import { actionFrame, arrange, ballGroups, behindPlayer, occupied, placePreview, rollBall, type Box } from "./movement";
 import { pitchBounds } from "./shots";
 import { fieldPage, group, waiting } from "./players";
 
@@ -107,6 +108,8 @@ export function Playground({ rows, paused, selected, select, closeTeam, speech =
   const benchKeys = bench.map((p) => p.key).join(",");
   const time = useRef(0);
   const game = useRef(new Map<string, ReturnType<typeof ballGroups>[number]>());
+  const scene = useRef<{ keys: string; width: number; height: number; field?: FieldFrame;
+    arriving: Map<number, number>; newcomers: Set<number> }>();
   const writer = typing && players.find(p => p.self);
   const [aiming, setAiming] = useState<string>();
   const target = [...players, ...bench].find((p) => p.key === aiming);
@@ -127,7 +130,13 @@ export function Playground({ rows, paused, selected, select, closeTeam, speech =
       return { id, team, ball, icon, diameter: 0, x: 0, y: 0, lift: 0, frame: -1 };
     });
     game.current = new Map(balls.map(b => [b.id, b.team]));
+    const teamsInPlay = balls.map(item => item.team);
     const before = last.current;
+    if (scene.current?.keys !== keys) {
+      scene.current = { keys, width: 0, height: 0, arriving: new Map(), newcomers: new Set() };
+      actors.forEach(actor => { delete actor.dataset.running; });
+    }
+    const view = scene.current;
     const points: Positions = new Map();
     const active = new Set(players.map((p) => p.key));
     const participant = players.find((p) => p.self && p.key !== p.call)?.key;
@@ -182,12 +191,19 @@ export function Playground({ rows, paused, selected, select, closeTeam, speech =
         if (!sprite.dataset.playing || occupied(actor.dataset)) busy.add(i);
       });
       let roaming = -1;
-      balls.forEach(item => {
+      view.field = stepField(layout, teamsInPlay, dt, busy, balls[0].diameter / 2, view.field, view.arriving);
+      view.arriving.forEach((_, i) => {
+        const offset = view.field.offsets[i];
+        if (Math.hypot(offset.x, offset.y) < 2) {
+          view.arriving.delete(i);
+          finishRun(actors[i], view.newcomers.delete(i));
+        }
+      });
+      balls.forEach((item, index) => {
         const { team, ball, icon } = item;
-        const clear = !balls.some(other => other.team !== team && other.team.shooting);
-        const pass = stepTeam(layout, team, dt, busy, item.diameter / 2, clear);
+        const pass = view.field.frames[index];
         if (team.retrieval) roaming = team.from;
-        ball.toggleAttribute("data-behind", behindPlayer(layout, team.first, pass));
+        ball.toggleAttribute("data-behind", behindPlayer(layout, 0, pass, view.field.poses));
         ball.toggleAttribute("data-net", pass.inNet);
         const field = layout[team.first].pitch;
         const covered = field && (field.vertical
@@ -235,6 +251,11 @@ export function Playground({ rows, paused, selected, select, closeTeam, speech =
       if (!w || !h) return;
       width = w;
       height = h;
+      if (view.width !== width || view.height !== height) {
+        view.field = undefined;
+        view.width = width;
+        view.height = height;
+      }
       const ground = root.parentElement;
       const bounds = close ? undefined
         : pitchBounds(ground.clientWidth, ground.clientHeight, root.offsetLeft, root.offsetTop);
@@ -269,14 +290,22 @@ export function Playground({ rows, paused, selected, select, closeTeam, speech =
         if (before.active.has(p.call)) {
           const previousRun =
             p.self && before.participant ? before.points.get(before.participant) : undefined;
-          runToGroup(
+          const run = runToGroup(
             actor,
             before.points.get(p.key) ?? previousRun,
             !before.active.has(p.key),
-            paused || prefersReducedMotion(),
+            stopped || prefersReducedMotion(),
           );
+          if (run) {
+            const pose = view.field.poses[i];
+            pose.x += run.dx;
+            pose.y += run.dy;
+            view.arriving.set(i, Math.max(run.speed, layout[i].size * 1.5));
+            if (run.newcomer) view.newcomers.add(i);
+          }
         }
       });
+      if (view.arriving.size) draw();
     }
     const stop = stopped ? undefined : startFieldClock(compact, (elapsed) => {
       time.current += elapsed;
