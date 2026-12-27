@@ -155,12 +155,12 @@ export function Playground({ rows, paused, selected, select, closeTeam, speech =
       const label = actor.querySelector<HTMLElement>(".call-preview");
       return label ? [{ label, i, w: 0, h: 0 }] : [];
     });
-    function positionPreviews(roaming: number) {
+    function positionPreviews(roaming: Set<number>) {
       const placed: Box[] = [];
-      // Reserve the path through other groups for the player and the ball.
-      if (roaming >= 0) {
-        const { x, y } = runners[roaming];
-        const r = layout[roaming].size / 2;
+      // After two balls collide, both owners can be crossing other groups.
+      for (const i of roaming) {
+        const { x, y } = runners[i];
+        const r = layout[i].size / 2;
         placed.push({ left: x - r * .45, right: x + r * .45, top: y - r, bottom: y + r * 1.2 });
       }
       function position({ label, i, w, h }: typeof previews[number]) {
@@ -173,10 +173,9 @@ export function Playground({ rows, paused, selected, select, closeTeam, speech =
         label.style.transform = `translate(${(box.left - x).toFixed(2)}px, ${(box.top - y).toFixed(2)}px)`;
         label.style.setProperty("--pointer", arrow.toFixed(2) + "px");
       }
-      const visitor = previews.find(item => item.i === roaming);
-      for (const item of previews) if (item !== visitor) position(item);
-      if (visitor) position(visitor);
-      if (roaming >= 0) placed.shift();
+      for (const item of previews) if (!roaming.has(item.i)) position(item);
+      for (const item of previews) if (roaming.has(item.i)) position(item);
+      placed.splice(0, roaming.size);
       for (const { ball, x, y, lift, diameter } of balls) {
         const r = diameter / 2;
         ball.toggleAttribute("data-under-preview", placed.some(b => x + r > b.left && x - r < b.right &&
@@ -190,7 +189,7 @@ export function Playground({ rows, paused, selected, select, closeTeam, speech =
         // Keep the first pose planted until this player's stride is ready.
         if (!sprite.dataset.playing || occupied(actor.dataset)) busy.add(i);
       });
-      let roaming = -1;
+      const roaming = new Set<number>();
       view.field = stepField(layout, teamsInPlay, dt, busy, balls[0].diameter / 2, view.field, view.arriving);
       view.arriving.forEach((_, i) => {
         const offset = view.field.offsets[i];
@@ -202,7 +201,7 @@ export function Playground({ rows, paused, selected, select, closeTeam, speech =
       balls.forEach((item, index) => {
         const { team, ball, icon } = item;
         const pass = view.field.frames[index];
-        if (team.retrieval) roaming = team.from;
+        if (team.retrieval) roaming.add(team.from);
         ball.toggleAttribute("data-behind", behindPlayer(layout, 0, pass, view.field.poses));
         ball.toggleAttribute("data-net", pass.inNet);
         const field = layout[team.first].pitch;

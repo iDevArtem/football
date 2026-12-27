@@ -115,3 +115,83 @@ it("keeps an arriving player outside the footprint of a stationary teammate", ()
   }
   assert.deepEqual({ x: view.poses[1].x, y: view.poses[1].y }, target);
 });
+
+function movingBalls(balls: [number, number, number, number, number?][], dt: number) {
+  const sizes = balls.map(() => 1);
+  const layout = arrange(sizes, 480, 280, true);
+  const teams = ballGroups(sizes);
+  const busy = new Set(teams.map(t => t.from));
+  const { ground } = layout[0];
+  teams.forEach((team, i) => {
+    const [x, y, vx, vy, lift = 0] = balls[i];
+    const feet = { x: 40 + 100 * i, y: 50 };
+    const state = startRetrieval(ground, "pass", feet, { x, y });
+    Object.assign(state.ball, { va: vx / 480, vb: vy / 280, height: lift / 280 });
+    team.retrieval = state;
+  });
+  const start = stepField(layout, teams, 0, busy, 5);
+  const view = stepField(layout, teams, dt, busy, 5, start);
+  return teams.map((team, i) => {
+    const { va, vb } = team.retrieval!.ball;
+    return { vx: va * 480, vy: vb * 280, hit: team.retrieval!.deflected, ...view.frames[i] };
+  });
+}
+
+it("bounces fast balls head-on without swapping sides or adding energy", () => {
+  for (const dt of [1 / 60, 1 / 30, .064]) {
+    const [a, b] = movingBalls([[220, 140, 1200, 0], [260, 140, -1200, 0]], dt);
+    assert.ok(a.hit && b.hit);
+    assert.ok(a.x + 10 <= b.x && a.vx < 0 && b.vx > 0);
+    assert.ok(Math.abs(a.vx + b.vx) < .001);
+    assert.ok(b.vx > 890 && b.vx < 940);
+  }
+});
+
+it("transfers speed to a stationary ball and resolves a second impact in the same frame", () => {
+  const [a, b, c] = movingBalls([[180, 140, 1500, 0], [205, 140, 0, 0], [230, 140, 0, 0]], 1 / 30);
+  assert.ok(a.hit && b.hit && c.hit);
+  assert.ok(a.x + 10 <= b.x && b.x + 10 <= c.x);
+  assert.ok(a.vx > 0 && b.vx > 0 && c.vx > 1100 && c.vx < 1300);
+});
+
+it("keeps tangential motion on an oblique impact and ignores separating or high balls", () => {
+  const [a, b] = movingBalls([[200, 140, 900, 0], [220, 146, 0, 0]], 1 / 30);
+  assert.ok(a.hit && b.hit && a.vx > 0 && b.vx > 0 && a.vy < 0 && b.vy > 0);
+  assert.ok(Math.abs(a.vy + b.vy) < 10);
+  assert.ok(Math.abs(b.vy / b.vx - .75) < .001);
+  const leaving = movingBalls([[200, 140, -300, 0], [210, 140, 200, 0]], 1 / 30);
+  const over = movingBalls([[200, 140, 900, 0, 20], [220, 140, 0, 0]], 1 / 30);
+  assert.ok([...leaving, ...over].every(ball => !ball.hit));
+});
+
+it("knocks a ball away from a busy player, then lets both owners retrieve and resume", () => {
+  const layout = arrange([1, 1], 500, 300, true);
+  const teams = ballGroups([1, 1]);
+  const busy = new Set([0, 1]);
+  const dt = 1 / 60;
+  const size = layout[0].size;
+  const initial = stepField(layout, teams, 0, busy, 5);
+  const target = initial.frames[1], owner = initial.poses[1];
+  const angle = Math.atan2(target.y - owner.y - size * .39, target.x - owner.x);
+  const dx = Math.cos(angle), dy = Math.sin(angle);
+  const start = { x: target.x + dx * 32, y: target.y + dy * 32 };
+  const first = { x: initial.poses[0].x, y: initial.poses[0].y + size * .39 };
+  const shot = startRetrieval(layout[0].ground, "pass", first, start, 1);
+  shot.ball.va = -dx * 250 / 500;
+  shot.ball.vb = -dy * 250 / 300;
+  teams[0].retrieval = shot;
+  let view = stepField(layout, teams, 0, busy, 5);
+  for (let n = 0; n < 12; n++) {
+    view = stepField(layout, teams, dt, busy, 5, view);
+    assert.deepEqual([view.poses[1].x, view.poses[1].y], [owner.x, owner.y]);
+  }
+  assert.ok(teams.every(t => t.retrieval?.deflected));
+  assert.ok(Math.hypot(view.frames[1].x - target.x, view.frames[1].y - target.y) > 10);
+  busy.clear();
+  for (let n = 0; n < 900 && teams.some(t => !t.passes); n++) {
+    view = stepField(layout, teams, dt, busy, 5, view);
+    const [a, b] = view.frames;
+    assert.ok(Math.hypot(a.x - b.x, a.y - b.y, a.lift - b.lift) >= 9.99);
+  }
+  assert.ok(teams.every(t => t.passes && !t.retrieval));
+});
