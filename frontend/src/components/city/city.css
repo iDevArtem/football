@@ -283,6 +283,18 @@
   gap:4px 10px; margin-top:14px; font-size:clamp(15px,2.2vmin,18px);
 }
 .city-people strong { color:var(--pine); }
+.city-body button.city-people {
+  width:100%; min-height:44px; margin-top:2px; gap:5px;
+  border-radius:12px; text-align:left;
+}
+button.city-people span { display:flex; align-items:center; gap:6px; }
+button.city-people strong { margin-left:auto; }
+button.city-people svg { color:var(--pine); }
+button.city-people:focus-visible { outline-offset:-2px; }
+button.city-people ~ progress { margin-top:0; }
+@media (hover:hover) {
+  button.city-people:hover { background:var(--ui-mist); }
+}
 .city-body progress {
   display:block; appearance:none; width:100%; height:6px; margin:8px 0 2px;
   border:0; border-radius:6px; overflow:hidden; background:#e4ebe4;
@@ -294,6 +306,7 @@
 .city-create > * { min-height:40px; gap:4px; color:var(--pine); font-size:16px; }
 .city-create svg { width:18px; }
 .city-map #sheet.city-sheet {
+  --mist:var(--ui-mist);
   width:min(455px,calc(100% - var(--left) - var(--right)));
   max-height:calc(var(--gm-viewport) - var(--top) - var(--bottom));
   margin:auto; border:0; border-radius:30px; background:var(--paper);
@@ -306,7 +319,9 @@
 #sheet.city-sheet .sheetBody h2:first-child { padding:0 34px 8px 0; font-size:25px; overflow-wrap:anywhere; }
 .city-sheet .sheetBody > :is(button,a) { min-height:48px; padding:7px 4px; justify-content:flex-start; text-align:left; color:var(--pine); gap:12px; overflow-wrap:anywhere; }
 .city-sheet .sheetBody > :is(button,a):hover { background:#f2f5ee; border-radius:16px; }
-.city-sheet .sheetBody span { flex:1; }
+.city-sheet .sheetBody > button > span { flex:1; }
+.city-sheet .games-roster .memberId { justify-content:flex-start; }
+.city-sheet .games-roster h3 { margin-top:16px; }
 .city-sheet .sheetBody > :is(button,a) svg:last-child { margin-left:auto; }
 .city-sheet small { display:block; margin-top:4px; font-size:14px; }
 .city-sheet input { width:100%; height:48px; background:#eff1ec; font:500 16px var(--gm-body); border-radius:22px; border:0; padding:0 15px; color:inherit; }
@@ -378,6 +393,7 @@
 }
 @media (max-height:350px) {
   .city-card { padding-block:9px; }
+  .city-body button.city-people { min-height:36px; margin-block:-2px -3px; }
   .city-flag { top:32%; }
 }
 @media (orientation:landscape) and (max-height:440px) {

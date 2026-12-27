@@ -90,6 +90,21 @@ it("keeps registration on the selected pitch and time, including shared links", 
   assert.equal(spotSchedule(spot, "a", "removed").activity, undefined);
 });
 
+it("shows only the selected game's viewer-specific roster, including masked players and reserves", () => {
+  const participants = [
+    { id: "hidden", type: "player", status: "confirmed", display_name: "Игрок 1", is_masked: true, user_id: null },
+    { id: "waiting", type: "player", status: "reserve", display_name: "Иван", is_masked: false, user_id: "u" },
+  ] as GameSummary["participants"];
+  const later = {
+    ...game, id: "later", start_at: new Date(now + 7200000).toISOString(),
+    participants, confirmed_count: 1, reserve_count: 1,
+  };
+  const [spot] = cityData(city, [venue], [{ ...game, participants: [] }, later], [call], now, "u").spots;
+  assert.deepEqual(spotSchedule(spot, "a", later.id).activity?.game?.participants, participants);
+  assert.deepEqual(spotSchedule(spot, "a", game.id).activity?.game?.participants, []);
+  assert.equal(spotSchedule(spot, "a", call.id).activity?.game, undefined);
+});
+
 it("joins exact catalog coordinates and explicitly chosen pitches, keeping the layers independent", () => {
   const data = cityData(" " + city.toUpperCase() + " ", [venue], [game], [call], now);
   assert.equal(data.spots.length, 1);
@@ -199,6 +214,7 @@ it("keeps the demo registration separate from the real roster and its local call
     first = demoCity(rows, [], now),
     again = demoCity(rows, ["park-game"], now);
   assert.equal(first.spots[0].activities[0].count, 8);
+  assert.equal(first.spots[0].activities[0].game, undefined);
   assert.equal(again.spots[0].activities[0].count, 9);
   assert.equal(first.spots[0].activities[0].entry.action, "Записаться");
   assert.deepEqual(again.spots[0].activities[0].entry, {

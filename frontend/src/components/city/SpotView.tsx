@@ -12,6 +12,7 @@ import {
   Route,
   Share2,
   Star,
+  Users,
 } from "lucide-react";
 import { useAuth } from "../../hooks/useAuth";
 import { useGameData } from "../../hooks/useGameData";
@@ -27,6 +28,8 @@ import { CallForm } from "../community/Calls";
 import { catalogField } from "../create-game/draft";
 import { callTime } from "../field/players";
 import { SoccerBallGlyph } from "../home/MatchEventCard";
+import { MatchRoster } from "../home/MatchPreview";
+import "../../styles/games.css";
 import { venueLink } from "../venues/catalog";
 import { money } from "../venues/shared";
 import { spotSchedule, type EventInfo, type Spot } from "./map";
@@ -44,6 +47,41 @@ type Props = {
   goTo: (a: EventInfo) => void;
   change: (values: Record<string, string>, replace?: boolean) => void;
 };
+
+function Occupancy({ activity }: { activity: EventInfo }) {
+  const { user } = useAuth();
+  const [open, setOpen] = useState(false);
+  const { game, count, capacity, entry } = activity;
+  const occupied = `Занято ${count} из ${capacity}`;
+  if (!game) {
+    return (
+      <div className="city-people">
+        <span>{occupied}</span>
+        <strong>{entry.note}</strong>
+      </div>
+    );
+  }
+  return (
+    <>
+      <button
+        className="city-people"
+        aria-label={`${occupied} · ${entry.note} · Показать состав`}
+        aria-haspopup="dialog"
+        onClick={() => setOpen(true)}
+      >
+        <span><Users size={17} />{occupied}</span>
+        <strong>{entry.note}</strong>
+        <ChevronRight size={18} />
+      </button>
+      <ModalSheet open={open} className="city-sheet" title="Состав" onClose={() => setOpen(false)}>
+        {game.participants?.some((p) => p.is_masked) && (
+          <p>{user ? "Закрытые профили отмечены замком." : "Гостям имена игроков не видны."}</p>
+        )}
+        <MatchRoster game={game} uid={user?.id} />
+      </ModalSheet>
+    </>
+  );
+}
 
 function LeaveButton({
   activity,
@@ -325,10 +363,7 @@ export function SpotView({
                 {" · "}
                 {activity.cost || (activity.price ? activity.price + " ₴ с игрока" : "Бесплатно")}
               </p>
-              <div className="city-people">
-                <span>Занято {activity.count} из {activity.capacity}</span>
-                <strong>{activity.entry.note}</strong>
-              </div>
+              <Occupancy key={activity.id} activity={activity} />
               <progress aria-hidden="true" value={activity.count} max={activity.capacity} />
             </>
           ) : (

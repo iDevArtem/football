@@ -21,6 +21,7 @@ export type EventInfo = {
   cost?: string;
   format?: string;
   space?: string;
+  game?: GameSummary;
   entry: { note: string; action: string; join?: boolean; leave?: "confirmed" | "reserve" };
 };
 export type Spot = {
@@ -135,6 +136,7 @@ export function cityData(
     const activity: EventInfo = {
       id: game.id,
       kind: "game",
+      game,
       title: game.title,
       start,
       live,
