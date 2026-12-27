@@ -82,6 +82,12 @@ body.pwa-standalone .call-field {
   overflow: visible;
   touch-action: manipulation;
 }
+/* Keep the small sprites easy to tap without enlarging the artwork. */
+.playground button.pitch-person::after {
+  content: "";
+  position: absolute;
+  inset: min(0px, calc(50% - 24px));
+}
 .group-face {
   display: block;
   height: clamp(38px, 5.5vmin, 56px);
@@ -138,7 +144,7 @@ body.pwa-standalone .call-field {
 .pitch-person .field-actor[data-playing]:not([data-gesture]) { --flip: 1; }
 .pitch-person .field-actor[data-playing]:not([data-gesture])::before,
 .pitch-person .field-actor[data-playing]:not([data-gesture])::after {
-  background-size: 800% 1300%;
+  background-size: 800% 1800%;
   background-position: var(--pose);
 }
 .pitch-person[data-leader=true] { z-index: 2; }
@@ -175,6 +181,8 @@ body.pwa-standalone .call-field {
 .pitch-person[data-leader=true] {
   --bubble-anchor: clamp(calc(100% - var(--preview-right)), 50%, var(--preview-left));
 }
+.pitch-person[data-away] .call-preview { translate: var(--anchor-offset); }
+.pitch-person[data-away] .call-preview::after { display: none; }
 .call-preview {
   pointer-events: auto;
   transform: translateX(calc(-1 * var(--bubble-anchor)));

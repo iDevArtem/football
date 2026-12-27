@@ -16,68 +16,154 @@ export function pitchBounds(width: number, height: number, left: number, top: nu
 
 export type Pitch = ReturnType<typeof pitchBounds>;
 export type Shot = "bank" | "goal";
-export const flightTime = 2.35;
 
 interface Point { x: number; y: number }
-export interface Strike { shot: Shot; seconds: number; start: Point; end: Point }
 
-function boardSide(pitch: Pitch, across: number, target: number) {
-  const middle = (pitch.sideLow + pitch.sideHigh) / 2;
-  // In midfield, play off the board on the side of the next step.
-  return Math.abs(across - middle) < (pitch.sideHigh - pitch.sideLow) * .08
-    ? Math.sign(target - across) || 1 : Math.sign(middle - across);
-}
-
-export function shotFacing(pitch: Pitch, shot: Shot, start: Point, end: Point) {
-  if (shot === "bank") {
-    return pitch.vertical ? boardSide(pitch, start.x, end.x) : Math.sign(end.x - start.x);
-  }
-  return pitch.vertical ? Math.sign(pitch.goal - start.x) : Math.sign((pitch.low + pitch.high) / 2 - start.x);
-}
-
-export function longShot(
-  pitch: Pitch, shot: Shot, start: Point, end: Point, seconds: number, radius: number,
-) {
-  const { vertical, low, high, netLow, netHigh, sideLow, sideHigh, goal, halfMouth } = pitch;
-  const along = vertical ? start.y : start.x;
-  const across = vertical ? start.x : start.y;
-  const finish = vertical ? end.y : end.x;
-  const target = vertical ? end.x : end.y;
-  const toScreen = (a: number, b: number) => vertical ? { x: b, y: a } : { x: a, y: b };
-  const t = Math.min(1, Math.max(0, seconds / flightTime));
-
-  if (shot === "bank") {
-    // Mirror the destination across the board so the incidence and
-    // reflection angles agree. The ball loses speed on impact and rolls out.
-    const wall = boardSide(pitch, across, target) < 0 ? sideLow + radius : sideHigh - radius;
-    const unfolded = 2 * wall - target;
-    const impact = (wall - across) / (unfolded - across);
-    const hit = impact / (impact + (1 - impact) * 2.3);
-    const back = (t - hit) / (1 - hit);
-    const p = t < hit ? impact * t / hit : impact + (1 - impact) * back * (1.7 - .7 * back);
-    const b = across + (unfolded - across) * p;
-    return {
-      ...toScreen(along + (finish - along) * p, t < hit ? b : 2 * wall - b),
-      lift: t < hit ? radius * 2 * Math.sin(Math.PI * t / hit) : 0,
-      inNet: false,
-    };
-  }
-
-  const far = along < (low + high) / 2;
-  const line = far ? high : low;
-  const depth = Math.max(0, Math.abs((far ? netHigh : netLow) - line) - radius);
-  const net = line + (far ? depth : -depth);
-  const aim = goal + Math.sign(across - goal) * Math.max(0, halfMouth - radius) * .36;
-  // A low shot, a brief settle against the net, then a slower roll back.
-  const out = Math.min(1, t / .35);
-  const back = Math.max(0, (t - .46) / .54);
-  const p = out * (1.18 - .18 * out);
-  const q = back * (1.76 - .76 * back);
-  const a = along + (net - along) * p + (finish - net) * q;
-  const b = across + (aim - across) * p + (target - aim) * q;
+// Store positions in pitch coordinates so turning the phone or opening chat
+// also transforms a loose ball, its velocity and the player pursuing it.
+function relative(p: Pitch, point: Point) {
   return {
-    ...toScreen(a, b),
-    lift: 2.6 * radius * Math.sin(Math.PI * out),
-    inNet: far ? a > line : a < line,
+    a: ((p.vertical ? point.y : point.x) - p.low) / (p.high - p.low),
+    b: ((p.vertical ? point.x : point.y) - p.sideLow) / (p.sideHigh - p.sideLow),
   };
+}
+
+export function onScreen(p: Pitch, point: { a: number; b: number }) {
+  const along = p.low + point.a * (p.high - p.low);
+  const across = p.sideLow + point.b * (p.sideHigh - p.sideLow);
+  return p.vertical ? { x: across, y: along } : { x: along, y: across };
+}
+
+// Aim only at release. There is no destination or receiver in the simulation.
+export function aim(p: Pitch, shot: Shot, foot: Point) {
+  const { a, b } = relative(p, foot);
+  const target = shot === "goal"
+    ? { a: a < .5 ? 1 : 0, b: (p.goal - p.sideLow) / (p.sideHigh - p.sideLow) }
+    : { a: a + (a < .5 ? .16 : -.16), b: b < .5 ? 1 : 0 };
+  return onScreen(p, target);
+}
+
+export function releaseBall(p: Pitch, shot: Shot, start: Point, target: Point) {
+  const position = relative(p, start);
+  const direction = relative(p, target);
+  const length = p.high - p.low;
+  const width = p.sideHigh - p.sideLow;
+  const speed = shot === "goal" ? length * 1.12 : width * 1.86;
+  const scale = speed / Math.max(1, Math.hypot(target.x - start.x, target.y - start.y));
+  return {
+    ...position,
+    va: (direction.a - position.a) * scale,
+    vb: (direction.b - position.b) * scale,
+    height: 0, vz: .15, inNet: false,
+  };
+}
+
+type Ball = ReturnType<typeof releaseBall>;
+
+// Use short substeps even on a slow frame. Friction works on ground speed,
+// while boards reverse the normal component and dissipate some energy.
+export function moveBall(p: Pitch, ball: Ball, dt: number, radius: number) {
+  const length = p.high - p.low;
+  const width = p.sideHigh - p.sideLow;
+  const edge = radius / width;
+  const line = radius / length;
+  for (let left = dt; left > 0; left -= 1 / 120) {
+    const h = Math.min(left, 1 / 120);
+    if (!ball.height && !ball.va && !ball.vb && !ball.vz) break;
+    const speed = Math.hypot(ball.va * length, ball.vb * width);
+    if (!ball.height && speed) {
+      const factor = Math.max(0, 1 - width * 1.05 * h / speed);
+      ball.va = factor ? ball.va * factor : 0;
+      ball.vb = factor ? ball.vb * factor : 0;
+    }
+    ball.a += ball.va * h;
+    ball.b += ball.vb * h;
+    ball.vz -= 1.3 * h;
+    ball.height += ball.vz * h;
+    if (ball.height <= 0) {
+      ball.height = 0;
+      ball.vz = ball.vz < -.09 ? -ball.vz * .36 : 0;
+    }
+    if (ball.b < edge || ball.b > 1 - edge) {
+      ball.b = ball.b < edge ? edge : 1 - edge;
+      ball.vb *= -.56;
+      ball.va *= .87;
+    }
+    const mouth = Math.abs(p.sideLow + ball.b * width - p.goal) + radius <= p.halfMouth;
+    if (!mouth && !ball.inNet && (ball.a < line || ball.a > 1 - line)) {
+      ball.a = ball.a < line ? line : 1 - line;
+      ball.va *= -.56;
+      ball.vb *= .87;
+    } else if (ball.a < 0 || ball.a > 1) {
+      // The net absorbs the shot. Only a player can move the ball again.
+      const depth = ball.a < 0 ? p.low - p.netLow : p.netHigh - p.high;
+      const inset = Math.max(0, depth - radius) / length;
+      if (!ball.inNet) {
+        ball.inNet = true;
+        ball.va *= .4;
+        ball.vb = ball.vz = ball.height = 0;
+      }
+      if (ball.a <= -inset || ball.a >= 1 + inset) {
+        ball.a = ball.a < 0 ? -inset : 1 + inset;
+        ball.va = 0;
+      }
+    }
+  }
+  return { ...onScreen(p, ball), lift: ball.height * width, inNet: ball.inNet };
+}
+
+export function startRetrieval(p: Pitch, shot: Shot, feet: Point, start: Point, nextLeg?: number) {
+  const target = aim(p, shot, feet);
+  return {
+    ball: releaseBall(p, shot, start, target),
+    feet: relative(p, feet), nextLeg, shot,
+    target: relative(p, target),
+    elapsed: 0, strides: 0, collected: false, pause: 0,
+  };
+}
+
+export type Retrieval = ReturnType<typeof startRetrieval>;
+
+export function retrieve(p: Pitch, state: Retrieval, home: Point, size: number, radius: number,
+  dt: number, busy: boolean) {
+  const { ball } = state;
+  const loose = moveBall(p, ball, dt, radius);
+  const feet = onScreen(p, state.feet);
+  const target = state.collected ? home : loose;
+  const dx = target.x - feet.x;
+  const dy = target.y - feet.y;
+  const distance = Math.hypot(dx, dy);
+  const running = state.shot !== "goal" && !ball.inNet && !state.collected && distance > size * .95;
+  const speed = running ? 2.15 : state.collected ? 1.12 : 1;
+  let done = false;
+  const moving = !busy && state.elapsed + dt > .35 && state.pause <= 0 && distance > 0;
+  if (!busy) {
+    state.elapsed += dt;
+    if (state.elapsed > .35 && state.pause <= 0) {
+      const travel = Math.min(distance, size * speed * dt);
+      if (travel > 0) {
+        feet.x += dx * travel / distance;
+        feet.y += dy * travel / distance;
+        state.feet = relative(p, feet);
+        state.strides += travel / (size * (running ? 1.06 : .63));
+      }
+      if (distance <= travel && loose.lift <= radius && !ball.va && !ball.vb) {
+        if (state.collected) done = true;
+        else {
+          state.collected = true;
+          state.pause = .32;
+        }
+      }
+    } else state.pause = Math.max(0, state.pause - dt);
+  }
+  const atFeet = state.collected
+    ? { ...feet, lift: 0, inNet: state.feet.a < 0 || state.feet.a > 1 }
+    : loose;
+  if (state.collected && !atFeet.inNet && !state.pause && distance > 0 && !done) {
+    // Short controlled touches as the player walks the ball out.
+    const lead = Math.min(Math.hypot(home.x - feet.x, home.y - feet.y), size * .15 * Math.sin(state.strides * Math.PI) ** 2);
+    atFeet.x += dx * lead / distance;
+    atFeet.y += dy * lead / distance;
+  }
+  return { feet: onScreen(p, state.feet), ball: atFeet, dx, dy, running, moving, done };
 }

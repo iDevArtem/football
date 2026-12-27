@@ -66,8 +66,9 @@ it("walks around the pitch alone, pausing to kick and catching up after each tou
       const speed = Math.hypot(dx, dy) / home.size * 60;
       assert.ok(speed < .6);
       assert.ok(Math.hypot(ball.x - last.x, ball.y - last.y) < home.size * .04);
-      if (player.frame >= 88) seen.add("rest");
+      if (player.frame >= 88 && player.frame < 120) seen.add("rest");
       else if (player.frame >= 72) {
+        assert.ok(player.frame >= 120 && player.frame < 128);
         if (ball.kick === 0 && last.kick < 0) kicks++;
         assert.equal(speed, 0);
       } else {
@@ -325,4 +326,21 @@ it("interrupts a shot for speech without losing the ball or restarting the group
   assert.deepEqual(stepTeam(layout, team, 0, free).poses[0], start.poses[0]);
   for (let n = 0; n < 16; n++) stepTeam(layout, team, 1 / 60, free);
   assert.equal(stepTeam(layout, team, 0, free).kick, 0);
+});
+
+it("waits in profile and with the back to the camera, and uses a slower short swing for light touches", () => {
+  const layout = arrange([1], 320, 520);
+  const { legs } = layout[0].route;
+  const idle = legs.map(leg => walk(layout, 0, leg.start + .06));
+  assert.ok(idle.some(p => p.frame >= 104 && p.frame < 112));
+  assert.ok(idle.some(p => p.frame >= 112 && p.frame < 120));
+  const touch = legs[0].rest - .28;
+  const sample = (at: number) => walk(layout, 0, touch + at);
+  const a = sample(-.19);
+  const b = sample(.01);
+  const c = sample(.21);
+  assert.deepEqual([a.frame, b.frame, c.frame], [122, 124, 126]);
+  assert.equal(a.x, c.x);
+  assert.equal(a.y, c.y);
+  assert.ok(b.contact);
 });

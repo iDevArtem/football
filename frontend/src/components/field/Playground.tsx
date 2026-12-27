@@ -145,7 +145,8 @@ export function Playground({ rows, paused, selected, select, closeTeam, speech =
       });
       balls.forEach(item => {
         const { team, ball, icon } = item;
-        const pass = stepTeam(layout, team, dt, busy, item.diameter / 2);
+        const clear = !balls.some(other => other.team !== team && other.team.shooting);
+        const pass = stepTeam(layout, team, dt, busy, item.diameter / 2, clear);
         ball.toggleAttribute("data-behind", behindPlayer(layout, team.first, pass));
         ball.toggleAttribute("data-net", pass.inNet);
         const frame = rollBall(team.spin, dt ? pass.x - item.x : 0, dt ? pass.y - item.y : 0, item.diameter);
@@ -158,8 +159,20 @@ export function Playground({ rows, paused, selected, select, closeTeam, speech =
           icon.style.backgroundPosition = `${frame % 32 * 100 / 31}% ${Math.floor(frame / 32) * 100 / 7}%`;
         }
         pass.poses.forEach(({ x, y, facing, frame }, j) => {
-          const runner = runners[team.first + j];
+          const index = team.first + j;
+          const runner = runners[index];
           const { actor, sprite, point } = runner;
+          const home = layout[index];
+          if (home.preview && (team.retrieval || actor.hasAttribute("data-away"))) {
+            // Keep the call reachable in its own cell when its author goes
+            // all the way to the net. Only the avatar leaves the cell.
+            const dx = home.x - x;
+            const dy = home.y - y;
+            const offsetX = dx - Math.max(-home.reachX, Math.min(dx, home.reachX));
+            const offsetY = dy - Math.max(-home.reachY, Math.min(dy, home.reachY));
+            actor.toggleAttribute("data-away", Math.abs(offsetX) + Math.abs(offsetY) > 1);
+            actor.style.setProperty("--anchor-offset", offsetX + "px " + offsetY + "px");
+          }
           point.x = origin.left + x;
           point.y = origin.top + y;
           actor.style.transform = `translate3d(${x}px, ${y}px, 0) translate(-50%, -50%)`;
@@ -172,7 +185,7 @@ export function Playground({ rows, paused, selected, select, closeTeam, speech =
             runner.pose = pose;
             const column = pose % 8;
             const row = Math.floor(pose / 8);
-            sprite.style.setProperty("--pose", `${column * 100 / 7}% ${row * 100 / 12}%`);
+            sprite.style.setProperty("--pose", `${column * 100 / 7}% ${row * 100 / 17}%`);
           }
         });
       });
