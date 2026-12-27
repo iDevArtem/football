@@ -119,6 +119,7 @@ INDEXES = [
     ("field_messages", [("city", 1), ("at", -1), ("_id", -1)], {}),
     ("calls", [("owner", 1), ("expires", 1)], {}),
     ("calls", [("expires", 1), ("at", -1)], {}),
+    ("calls", [("city_key", 1), ("at", -1), ("_id", -1), ("expires", 1)], {}),
     ("contacts", [("recipient", 1), ("state", 1)], {}),
     ("contacts", [("sender", 1), ("state", 1)], {}),
     ("reports", "erase_at", {"expireAfterSeconds": 0}),

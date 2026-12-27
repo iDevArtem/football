@@ -1,5 +1,6 @@
 import { useId } from "react";
 import type { PositionCode } from "../types/domain";
+import "../styles/players.css";
 
 const PITCH_POSITIONS: ReadonlyArray<readonly [PositionCode, number, number]> = [
   ["FWD", 105, 38],

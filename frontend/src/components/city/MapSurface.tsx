@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Clock3, Crosshair, MapPin, Megaphone, Minus, Plus, Star } from "lucide-react";
 import { fit, markers, tiles, type Point, type Size, type Spot, type View } from "./map";
 import { demoLayout, demoPin } from "./demo";
-import { SoccerBallGlyph } from "../home/MatchEventCard";
+import { SoccerBallGlyph } from "../ui/SoccerBallGlyph";
 
 export function pinTime(at: number) {
   return new Date(at).toLocaleTimeString("ru", { hour: "2-digit", minute: "2-digit" });

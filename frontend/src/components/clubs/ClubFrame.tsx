@@ -3,6 +3,7 @@ import { ChevronLeft, UsersRound } from "lucide-react";
 import { useAuth } from "../../hooks/useAuth";
 import { playersPath } from "../home/navigation";
 import { BoardFrame, type BoardProps } from "../home/BoardFrame";
+import "../../styles/clubs.css";
 import "./arena.css";
 
 export function ClubFrame({ city, location, ...props }: BoardProps) {

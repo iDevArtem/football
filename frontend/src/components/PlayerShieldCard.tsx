@@ -5,6 +5,7 @@ import type { ClubRole, PositionCode, PreferredFoot } from "../types/domain";
 import { Badge, FOOT_LABELS, RoleBadge } from "./ui/Badges";
 import { ClubCrest } from "./ui/ClubCrest";
 import { getInitials } from "./ui/PlayerAvatar";
+import "../styles/players.css";
 
 export interface PlayerShieldCardClub {
   id?: string | null;

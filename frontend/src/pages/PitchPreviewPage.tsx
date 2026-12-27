@@ -1,3 +1,4 @@
+import "../styles/cabinet.css";
 import { useState, type DragEvent } from "react";
 import { Link } from "react-router-dom";
 import { ArrowLeft, Minus, Plus, Shuffle } from "lucide-react";

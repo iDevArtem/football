@@ -122,5 +122,13 @@ export default defineConfig({
   },
   build: {
     outDir: "dist",
+    rollupOptions: {
+      output: {
+        // Keep the framework cacheable across releases and avoid one request per shared icon.
+        manualChunks: {
+          vendor: ["react", "react-dom", "react-router-dom", "lucide-react"],
+        },
+      },
+    },
   },
 });

@@ -1,4 +1,5 @@
 import { Badge } from "./ui/Badges";
+import "../styles/players.css";
 
 export interface CoachCardProps {
   specialization?: string | null;

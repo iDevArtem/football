@@ -1,5 +1,6 @@
 import asyncio
 from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
@@ -9,10 +10,11 @@ from bson import ObjectId
 
 from app.api.dependencies import get_current_user
 from app.api.routers.calls import Call
+from app.api.routers.community import terms
 from app.main import app
 from app.repositories.club_memberships import ClubMembershipRepository
 from app.repositories.participants import ParticipantRepository
-from app.services.community import overlaps
+from app.services.community import Audience, overlaps
 from app.services.community_notifications import community_job
 
 local_mongo = test_live_api.local_mongo
@@ -320,6 +322,69 @@ async def test_field_call_uses_current_audience_and_only_author_sees_replies(gro
     assert not (await client.get(field)).json()[0]["replies"]
     await db.calls.update_one({}, {"$set": {"expires": 0}})
     assert (await client.get(field)).status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_managed_games_share_counts_and_keep_join_terms(group, monkeypatch):
+    db, client, _, _, _, cid = group
+    await db.games.update_one({}, {"$set": {"max_players": 1}})
+    full = await db.games.find_one({})
+    later = {
+        **full, "_id": ObjectId(), "start_at": full["start_at"] + timedelta(hours=2),
+        "max_players": 2, "location": {"title": "Арена"}, "price": 150,
+    }
+    empty = {**full, "_id": ObjectId(), "start_at": full["start_at"] + timedelta(hours=4), "city": "Киев"}
+    await db.games.insert_many([empty, later, {**full, "_id": ObjectId(), "start_at": datetime.now(UTC)}])
+    await db.participants.insert_many([
+        {"game_id": later["_id"], "type": "friend", "status": status}
+        for status in ("confirmed", "reserve", "removed")
+    ])
+    expected = [
+        {**await terms(SimpleNamespace(db=db), game), "club": cid, "public": True}
+        for game in (full, later, empty)
+    ]
+    assert [g["reserve"] for g in expected] == [True, False, False]
+    single = AsyncMock(side_effect=AssertionError("unexpected per-game count"))
+    monkeypatch.setattr(ParticipantRepository, "count_confirmed", single)
+    assert (await client.get(BASE + "/me")).json()["games"] == expected
+
+
+@pytest.mark.asyncio
+async def test_city_pages_mix_legacy_and_indexed_calls_after_visibility_checks(group, monkeypatch):
+    db, client, _, users, login, _ = group
+    url = BASE + "/calls"
+    created = (await client.post(url, json=example(city="  КиЕв  ", price=100))).json()["id"]
+    original = await db.calls.find_one({"_id": ObjectId(created)})
+    assert original.pop("city_key") == "киев"
+    original.pop("_id")
+    rows = [
+        {**original, "_id": ObjectId(), "price": 0, **({"city_key": "киев"} if i % 2 else {})}
+        for i in range(36)
+    ]
+    await db.calls.insert_many([
+        *rows,
+        *[{**original, "owner": users[1]["_id"]} for _ in range(33)],
+        {**original, "owner": users[6]["_id"], "city": "Одесса"},
+        {**original, "owner": users[6]["_id"], "city": "Одесса", "city_key": "одесса"},
+    ])
+    login(5)
+    loaded = set()
+    load = Audience.load
+
+    async def track(self, ids):
+        loaded.update(ids)
+        await load(self, ids)
+
+    monkeypatch.setattr(Audience, "load", track)
+    expected = [str(row["_id"]) for row in reversed(rows)] + [created]
+    first = (await client.get(url, params={"city": " КИЕВ "})).json()
+    second = (await client.get(url, params={"city": "киев", "offset": 30})).json()
+    assert [r["id"] for r in first] == expected[:31]
+    assert [r["id"] for r in second] == expected[30:]
+    assert all("city_key" not in row for row in first + second)
+    assert users[6]["_id"] not in loaded
+    params = {"field": True, "focus": created, "city": "Одесса", "budget": 0, "offset": 6}
+    assert [r["id"] for r in (await client.get(url, params=params)).json()] == expected[6:13]
 
 
 @pytest.mark.asyncio

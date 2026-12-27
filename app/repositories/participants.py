@@ -125,6 +125,15 @@ class ParticipantRepository:
             return 0
         return await self.db.participants.count_documents({"game_id": game_oid, "status": "confirmed"})
 
+    async def confirmed_counts(self, game_ids: list[ObjectId]) -> dict[ObjectId, int]:
+        if not game_ids:
+            return {}
+        rows = await self.db.participants.aggregate([
+            {"$match": {"game_id": {"$in": game_ids}, "status": "confirmed"}},
+            {"$group": {"_id": "$game_id", "count": {"$sum": 1}}},
+        ])
+        return {row["_id"]: row["count"] async for row in rows}
+
     async def count_friends_by_user(self, game_id: str | ObjectId, user_id: ObjectId | str) -> int:
         game_oid = _to_object_id(game_id)
         user_oid = _extract_user_id(user_id)

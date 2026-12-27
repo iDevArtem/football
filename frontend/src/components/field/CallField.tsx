@@ -1,6 +1,6 @@
 import { Presence } from "../ui/Presence";
 import { ErrorState, LoadingState } from "../ui/Feedback";
-import { useEffect, useRef, useState } from "react";
+import { lazy, Suspense, type ReactNode, useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import {
   Bell,
@@ -24,21 +24,33 @@ import type { Call, Me } from "../../types/community";
 import { canCreateFromCall } from "../../utils/createGame";
 import { GameGuide } from "../entry/GameGuide";
 import { canIntroduce, finishGuide, guideSeen } from "../entry/entry";
-import { CallForm, CallItem } from "../community/Calls";
-import { Settings } from "../community/People";
+import { CallForm } from "../create-call/CallForm";
 import { base, date, states, useActions } from "../community/shared";
 import { DockLinks } from "../home/GameBottomNavigation";
 import { GameTopNavigation } from "../home/GameTopNavigation";
 import { prefersReducedMotion } from "../home/homeUtils";
 import { ModalSheet } from "../ui/ModalSheet";
-import { GroupView } from "./GroupView";
 import { Portrait } from "./Footballer";
-import { FieldChat } from "./FieldChat";
 import { useFieldChat } from "./useFieldChat";
 import { FieldPark, Playground } from "./Playground";
 import { defaultFieldCity } from "./players";
 import "../../styles/overhead.css";
 import "./playground.css";
+import "./chat.css";
+
+const CallItem = lazy(() => import("../community/Calls").then(m => ({ default: m.CallItem })));
+const Settings = lazy(() => import("../community/People").then(m => ({ default: m.Settings })));
+export const GroupView = lazy(() => import("./GroupView").then(m => ({ default: m.GroupView })));
+export const FieldChat = lazy(() => import("./FieldChat").then(m => ({ default: m.FieldChat })));
+
+// Keep the pitch mounted while a panel and its styles load.
+export function FieldPanel({ children }: { children: ReactNode }) {
+  return (
+    <Suspense fallback={<LoadingState />}>
+      <Presence>{children}</Presence>
+    </Suspense>
+  );
+}
 
 type Panel = "chat" | "list" | "new" | "card" | "details" | "game";
 const pageSize = 6;
@@ -251,8 +263,11 @@ export default function CallField() {
     params.get("city") || (selectedCity !== ALL_CITIES ? selectedCity : "") || defaultFieldCity;
   const query = new URLSearchParams({ field: "true", city, offset: String(offset) });
   if (focus) query.set("focus", focus);
-  const feed = useGameData<Call[]>(enabled && (city || focus) ? base + "/calls?" + query : null, 10000);
-  const rows = feed.data?.slice(0, pageSize) ?? [];
+  // Both endpoints check access. Wait for the account before exposing any group or action.
+  const loadCalls = user && !account?.limited && !me.error && (city || focus);
+  const feed = useGameData<Call[]>(loadCalls ? base + "/calls?" + query : null, 10000);
+  const calls = enabled ? feed.data : undefined;
+  const rows = calls?.slice(0, pageSize) ?? [];
   const currentCity = rows[0]?.city || city;
   const row = rows.find((c) => c.id === selected);
   const error = me.error || feed.error;
@@ -310,7 +325,7 @@ export default function CallField() {
   }
 
   const canCreate = canCreateFromCall(row, account);
-  const more = (feed.data?.length ?? 0) > pageSize;
+  const more = (calls?.length ?? 0) > pageSize;
 
   return (
     <main className="overhead call-field" data-chat={showChat || undefined}>
@@ -358,7 +373,7 @@ export default function CallField() {
           />
         )}
       </FieldPark>
-      <Presence>{row && (
+      <FieldPanel>{row && (
         <GroupView
           key={row.id}
           row={row}
@@ -377,7 +392,7 @@ export default function CallField() {
             } else void run("/calls/" + row.id + "/action/" + name, { key });
           }}
         />
-      )}</Presence>
+      )}</FieldPanel>
       <CallDock
         city={currentCity}
         unread={chat.unread}
@@ -386,7 +401,7 @@ export default function CallField() {
         loading={me.loading || !!account?.limited || !!me.error}
         busy={busy}
       />
-      <Presence>{showChat && (
+      <FieldPanel>{showChat && (
         <FieldChat
           key={user.id + currentCity}
           city={currentCity}
@@ -396,7 +411,7 @@ export default function CallField() {
           run={run}
           busy={busy}
         />
-      )}</Presence>
+      )}</FieldPanel>
       <Presence>{creating && (
         <CallForm
           key={user.id}
@@ -468,7 +483,9 @@ export default function CallField() {
               </>
             )}
             {panel === "card" && account && (
-              <Settings me={account} run={run} done={() => setPanel(afterCard)} />
+              <Suspense fallback={<LoadingState />}>
+                <Settings me={account} run={run} done={() => setPanel(afterCard)} />
+              </Suspense>
             )}
             {panel === "new" && !account?.card && (
               <button className="fb-action" onClick={refresh}>
@@ -488,7 +505,9 @@ export default function CallField() {
                     Заполнить карточку для отклика
                   </button>
                 )}
-                <CallItem row={row} me={account} run={run} />
+                <Suspense fallback={<LoadingState />}>
+                  <CallItem row={row} me={account} run={run} />
+                </Suspense>
               </>
             )}
             {panel === "details" && !row && (

@@ -75,6 +75,10 @@ async def create_once(db, account, key, req, team_id=None):
 
 async def terms(ctx, game):
     count = await ParticipantRepository(ctx.db).count_confirmed(game["_id"])
+    return game_terms(game, count)
+
+
+def game_terms(game, count):
     data = {
         "id": str(game["_id"]),
         "title": game["title"],
@@ -146,22 +150,26 @@ async def me(ctx: Session):
         {"id": str(cid), "name": ctx.clubs[cid]["name"], "manage": ctx.manages(ctx.me, cid)}
         for cid in ctx.members[ctx.uid]
     ]
-    games = []
-    async for game in ctx.db.games.find(managed_games(ctx), {"live": 0}).sort("start_at", 1):
-        games.append(
-            {
-                **await terms(ctx, game),
-                "club": str(game["club_id"]) if game.get("club_id") else None,
-                "public": game.get("is_public", False),
-            }
-        )
+    fields = {
+        "title": 1, "start_at": 1, "duration_minutes": 1, "hourly_rate": 1, "price": 1,
+        "max_players": 1, "location.title": 1, "city": 1, "club_id": 1, "is_public": 1,
+    }
+    games = await ctx.db.games.find(managed_games(ctx), fields).sort("start_at", 1).to_list()
+    counts = await ParticipantRepository(ctx.db).confirmed_counts([g["_id"] for g in games])
     return {
         "card": ctx.me.get("community"),
         "city": ctx.account.get("city"),
         "wide": adult(ctx.me),
         "age_missing": not (ctx.me.get("football") or {}).get("age_group"),
         "clubs": clubs,
-        "games": games,
+        "games": [
+            {
+                **game_terms(game, counts.get(game["_id"], 0)),
+                "club": str(game["club_id"]) if game.get("club_id") else None,
+                "public": game.get("is_public", False),
+            }
+            for game in games
+        ],
         "limited": restricted(ctx.me),
         "blocked": list(ctx.me.get("block_tokens", {}).values()),
     }

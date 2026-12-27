@@ -10,7 +10,6 @@ import { ModalSheet } from "../ui/ModalSheet";
 import { Portrait } from "./Footballer";
 import { chatAppearance, reactions, type ChatPage, type Message, type Reaction } from "./chat";
 import { chatPath, type useFieldChat } from "./useFieldChat";
-import "./chat.css";
 
 interface Props {
   city: string;

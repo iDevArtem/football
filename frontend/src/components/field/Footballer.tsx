@@ -1,7 +1,8 @@
 import { useEffect, useRef } from "react";
-import { dress, tintKit } from "../home/kitArt";
+import { dress } from "../home/kitArt";
 import { prefersReducedMotion } from "../home/homeUtils";
 import { reactions, type Reaction } from "./chat";
+import { motionSheet } from "./motionSheet";
 
 const shirts = ["yellow", "blue", "red", "purple", "green", "white"];
 const frames = [2, 0, 1];
@@ -44,17 +45,7 @@ function loadMotion(team: number, model: number, close: boolean) {
     image.src = close
       ? new URL(`../../../assets/field-play-${model}.webp`, import.meta.url).href
       : new URL(`../../../assets/field-small-${model}.webp`, import.meta.url).href;
-    const url = image.decode().then(() => {
-      const canvas = document.createElement("canvas");
-      canvas.width = image.naturalWidth;
-      canvas.height = image.naturalHeight;
-      const ctx = canvas.getContext("2d", { willReadFrequently: true })!;
-      ctx.drawImage(image, 0, 0);
-      tintKit(ctx, [shirts[team], shirts[team]]);
-      return new Promise<string>((resolve, reject) => {
-        canvas.toBlob(blob => blob ? resolve(URL.createObjectURL(blob)) : reject());
-      });
-    });
+    const url = motionSheet(image, shirts[team]);
     playing.set(key, { url, users: 0 });
   }
   const sheet = playing.get(key)!;

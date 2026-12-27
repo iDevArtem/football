@@ -133,6 +133,7 @@ async def create(body: Call, ctx: Session):
     )
     row = {
         **body.model_dump(),
+        "city_key": body.city.casefold(),
         "owner": ctx.uid,
         "club": club,
         "game": game["_id"] if game else None,
@@ -227,6 +228,7 @@ async def search_calls(
     focus: str = "",
 ):
     check(not restricted(ctx.me))
+    target = None
     if field:
         check(not mine, "Выберите поле или свои заявки", 422)
         if focus:
@@ -241,33 +243,59 @@ async def search_calls(
         if mine
         else {"expires": {"$gt": millis()}, "hidden": {"$ne": True}, "cancelled": {"$ne": True}}
     )
+    if city:
+        # Older calls lack the key. Keep them in the same ordered stream and
+        # apply the original Unicode comparison before loading their authors.
+        query["city_key"] = {"$in": [city.strip().casefold(), None]}
+    filters = {}
     if budget is not None:
-        query["price"] = {"$lte": budget}
+        filters["price"] = {"$lte": budget}
     if club:
-        query["club"] = oid(club)
+        filters["club"] = oid(club)
     if following:
-        query["owner"] = {
+        filters["owner"] = {
             "$in": await ctx.db.contacts.distinct(
                 "recipient", {"sender": ctx.uid, "kind": "follow", "state": "active"}
             )
         }
     if start:
-        query.update(start={"$lt": end}, end={"$gt": start})
-    rows = await ctx.db.calls.find(query).sort([("at", -1), ("_id", -1)]).to_list()
-    await ctx.load(
-        [r["owner"] for r in rows] + [oid(i) for r in rows if r["owner"] == ctx.uid for i in r["responses"]]
-    )
-    rows = [
-        r
-        for r in rows
-        if ctx.visible(ctx.me, r)
-        and matches(r, city, area, position, level)
-        and (on_field(ctx, r) if field else (mine or state(r) == "open"))
-    ]
-    if field and focus:
-        rows.sort(key=lambda r: r["_id"] != target["_id"])
-    limit = 6 if field else 30
-    return [await render_call(ctx, r) for r in rows[max(offset, 0) : max(offset, 0) + limit + 1]]
+        filters.update(start={"$lt": end}, end={"$gt": start})
+    query.update(filters)
+
+    rows = []
+    if target:
+        # Count the pinned call once, before applying the visible offset.
+        query["_id"] = {"$ne": target["_id"]}
+        if matches(target, city, area, position, level) and (
+            not filters or await ctx.db.calls.find_one({**filters, "_id": target["_id"]}, {"_id": 1})
+        ):
+            if offset > 0:
+                offset -= 1
+            else:
+                rows.append(target)
+
+    limit = 7 if field else 31  # One extra visible call signals the next page.
+    # Fetch ahead for legacy and filtered rows, but load profiles a page at a time.
+    cursor = ctx.db.calls.find(query).sort([("at", -1), ("_id", -1)]).batch_size(32)
+    async with cursor:
+        while len(rows) < limit and (batch := await cursor.to_list(limit)):
+            candidates = [
+                r for r in batch
+                if matches(r, city, area, position, level)
+                and (on_field(ctx, r) if field else (mine or state(r) == "open"))
+            ]
+            await ctx.load([r["owner"] for r in candidates])
+            for row in candidates:
+                if not ctx.visible(ctx.me, row):
+                    continue
+                if offset > 0:
+                    offset -= 1
+                    continue
+                rows.append(row)
+                if len(rows) == limit:
+                    break
+    await ctx.load([oid(uid) for row in rows if row["owner"] == ctx.uid for uid in row["responses"]])
+    return [await render_call(ctx, row) for row in rows]
 
 
 class Decision(Confirm):

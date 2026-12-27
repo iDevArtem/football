@@ -1,8 +1,4 @@
-import { SceneLoading } from "../ui/Feedback";
 import { Link } from "react-router-dom";
-import { lazy, Suspense } from "react";
-import { createPortal } from "react-dom";
-import type { CallFormProps } from "../create-call/CreateCall";
 import { Clock3, MapPin } from "lucide-react";
 import type { Me, Call } from "../../types/community";
 import { levels } from "../../types/football";
@@ -10,17 +6,6 @@ import { callStatus } from "./feed";
 import { accessHelp, CallAccess } from "./CallAccess";
 import { canCreateFromCall } from "../../utils/createGame";
 import { GameLink, GameOffer, Safety, date, intents, positions, states, type Run } from "./shared";
-
-const CreateCall = lazy(() => import("../create-call/CreateCall"));
-
-export function CallForm(props: CallFormProps) {
-  return createPortal(
-    <Suspense fallback={<SceneLoading label="Открываем клич…" />}>
-      <CreateCall {...props} />
-    </Suspense>,
-    document.body,
-  );
-}
 
 interface Props {
   row: Call;

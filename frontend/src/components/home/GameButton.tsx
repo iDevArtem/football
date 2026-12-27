@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { Link } from "react-router-dom";
+import "../../styles/home-arena.css";
 
 export interface GameButtonProps {
   variant?: "primary" | "ghost" | "card";

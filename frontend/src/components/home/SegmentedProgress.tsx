@@ -1,3 +1,5 @@
+import "../../styles/home-arena.css";
+
 export interface SegmentedProgressProps {
   confirmed: number;
   maxPlayers: number;

@@ -1,3 +1,4 @@
+import "../styles/cabinet.css";
 import { Presence } from "../components/ui/Presence";
 import { ErrorState, LoadingState } from "../components/ui/Feedback";
 import { useGameData } from "../hooks/useGameData";

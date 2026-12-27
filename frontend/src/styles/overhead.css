@@ -130,6 +130,7 @@ body:has(.overhead) .pwa-status-scrim { background: transparent; backdrop-filter
   min-height: 40px;
   padding: 8px 14px;
 }
+.call-field > .ui-loading,
 .field-ground > :is([role=status],[role=alert],.field-error) {
   position: absolute;
   top: 50%;

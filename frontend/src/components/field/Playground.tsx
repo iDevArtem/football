@@ -1,12 +1,14 @@
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ChevronRight } from "lucide-react";
 import type { Call } from "../../types/community";
+import { getTelegramWebApp } from "../../utils/pwa";
 import { Presence, useExitProps } from "../ui/Presence";
-import { SoccerBallGlyph } from "../home/MatchEventCard";
+import { SoccerBallGlyph } from "../ui/SoccerBallGlyph";
 import { prefersReducedMotion } from "../home/homeUtils";
 import { rememberSeats, runToGroup, type Positions } from "./arrivals";
 import { chatAppearance, placeSpeech, type Speech } from "./chat";
 import { Footballer } from "./Footballer";
+import { startFieldClock } from "./fieldClock";
 import { arrange, ballGroups, playBall, strideFrame, walk } from "./movement";
 import { fieldPage, group, waiting } from "./players";
 
@@ -124,29 +126,39 @@ export function Playground({ rows, paused, selected, select, closeTeam, speech =
     last.current = { keys, active, points, participant };
     let origin: DOMRect;
     let layout: ReturnType<typeof arrange>;
-    let animation = 0;
-    let previous = 0;
+    const strikes = new Map<number, number>();
+    const runners = Array.from(actors, (actor, i) => {
+      const point = { x: 0, y: 0 };
+      points.set(players[i].key, point);
+      const sprite = actor.querySelector<HTMLElement>(".field-actor")!;
+      return { actor, sprite, point, facing: 0, pose: -1 };
+    });
     function draw() {
       if (!layout) return;
       const t = time.current;
-      const strikes = new Map<number, number>();
+      strikes.clear();
       balls.forEach(({ team, start, ball, radius, icon }) => {
         const pass = playBall(layout, t, team, start);
         if (pass.strike) strikes.set(pass.strike.player, pass.strike.frame);
         ball.style.transform = `translate3d(${pass.x}px, ${pass.y}px, 0) translate(-50%, -50%)`;
         icon.style.transform = `translateY(${-pass.lift}px) rotate(${pass.x / radius}rad)`;
       });
-      actors.forEach((actor, i) => {
+      runners.forEach((runner, i) => {
+        const { actor, sprite, point } = runner;
         const { x, y, facing, frame } = walk(layout, i, t);
-        points.set(players[i].key, { x: origin.left + x, y: origin.top + y });
+        point.x = origin.left + x;
+        point.y = origin.top + y;
         actor.style.transform = `translate3d(${x}px, ${y}px, 0) translate(-50%, -50%)`;
-        actor.style.setProperty("--turn", String(facing));
+        if (runner.facing !== facing) {
+          runner.facing = facing;
+          actor.style.setProperty("--turn", String(facing));
+        }
         const pose = actor.dataset.running ? strideFrame(t * 1.45) : strikes.get(i) ?? frame;
-        if (actor.dataset.pose !== String(pose)) {
-          actor.dataset.pose = String(pose);
+        if (runner.pose !== pose) {
+          runner.pose = pose;
           const column = pose % 8;
           const row = Math.floor(pose / 8);
-          actor.style.setProperty("--pose", `${column * 100 / 7}% ${row * 100 / 7}%`);
+          sprite.style.setProperty("--pose", `${column * 100 / 7}% ${row * 100 / 7}%`);
         }
       });
     }
@@ -174,13 +186,6 @@ export function Playground({ rows, paused, selected, select, closeTeam, speech =
       });
       draw();
     }
-    function tick(now: number) {
-      animation = requestAnimationFrame(tick);
-      if (previous && now - previous < 15) return;
-      if (previous) time.current += Math.min(64, now - previous) / 1000;
-      previous = now;
-      draw();
-    }
     const resize = new ResizeObserver(measure);
     resize.observe(root);
     measure();
@@ -199,12 +204,15 @@ export function Playground({ rows, paused, selected, select, closeTeam, speech =
         }
       });
     }
-    if (!stopped) animation = requestAnimationFrame(tick);
+    const stop = stopped ? undefined : startFieldClock(compact, (elapsed) => {
+      time.current += elapsed;
+      draw();
+    }, getTelegramWebApp());
     return () => {
       resize.disconnect();
-      cancelAnimationFrame(animation);
+      stop?.();
     };
-  }, [keys, benchKeys, sizes, stopped, close]);
+  }, [keys, benchKeys, sizes, stopped, close, compact]);
 
   return (
     <>

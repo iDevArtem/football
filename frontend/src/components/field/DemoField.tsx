@@ -1,14 +1,12 @@
 import { Presence } from "../ui/Presence";
 import { lazy, useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import { CallForm } from "../community/Calls";
+import { CallForm } from "../create-call/CallForm";
 import { date, val } from "../community/shared";
 import { prefersReducedMotion } from "../home/homeUtils";
 import { ModalSheet } from "../ui/ModalSheet";
-import { CallChoices, CallDock, CallHeader } from "./CallField";
+import { CallChoices, CallDock, CallHeader, FieldChat, FieldPanel, GroupView } from "./CallField";
 import { demoCalls, publishDemoCall, replyInDemo, type DemoCall } from "./demo";
-import { GroupView } from "./GroupView";
-import { FieldChat } from "./FieldChat";
 import { useFieldChat } from "./useFieldChat";
 import { FieldPark, Playground } from "./Playground";
 import { group } from "./players";
@@ -67,7 +65,7 @@ export default function DemoField() {
           paused={paused || (!!panel && !chatting)}
         />
       </FieldPark>
-      <Presence>{row && (
+      <FieldPanel>{row && (
         <GroupView
           key={row.id}
           demo
@@ -84,9 +82,9 @@ export default function DemoField() {
             else setRows(rows.map((c) => (c === row || c === playing ? replyInDemo(c) : c)));
           }}
         />
-      )}</Presence>
+      )}</FieldPanel>
       <CallDock demo city={rows[0].city} count={String(rows.length)} open={open} unread={false} />
-      <Presence>{chatting && <FieldChat demo city={rows[0].city} chat={chat} close={() => open(undefined)} />}</Presence>
+      <FieldPanel>{chatting && <FieldChat demo city={rows[0].city} chat={chat} close={() => open(undefined)} />}</FieldPanel>
       <Presence>{panel === "new" && rows.length < 6 && (
         <CallForm
           demo

@@ -3,7 +3,7 @@ import { ProfileArenaLayout } from "../components/ProfileArenaLayout";
 import { ErrorState, LoadingState } from "../components/ui/Feedback";
 import { useGameData } from "../hooks/useGameData";
 import type { Me, Report } from "../types/community";
-import { CallForm } from "../components/community/Calls";
+import { CallForm } from "../components/create-call/CallForm";
 import { CallFeed } from "../components/community/CallFeed";
 import { PlayerDirectory } from "../components/community/PlayerDirectory";
 import { communityTab, isDirectory, isFeed, type Tab } from "../components/community/feed";

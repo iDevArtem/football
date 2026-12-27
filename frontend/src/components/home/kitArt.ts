@@ -34,7 +34,7 @@ export function dress(
   tintKit(ctx, colors);
 }
 
-export function tintKit(ctx: CanvasRenderingContext2D, colors: string[]) {
+export function tintKit(ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D, colors: string[]) {
   const { canvas } = ctx;
   const rgb = colors.map((color) =>
     kits[color]
@@ -45,6 +45,7 @@ export function tintKit(ctx: CanvasRenderingContext2D, colors: string[]) {
   const pixels = ctx.getImageData(0, 0, canvas.width, canvas.height);
   const data = pixels.data;
   for (let i = 0; i < data.length; i += 4) {
+    if (!data[i + 3]) continue;
     const r = data[i],
       g = data[i + 1],
       b = data[i + 2];

@@ -1,17 +1,17 @@
 @font-face {
   font-family: Inter;
-  src: url(/assets/Inter_400Regular.woff);
+  src: url(/assets/Inter_400Regular.woff2) format("woff2");
   font-display: swap;
 }
 @font-face {
   font-family: Inter;
-  src: url(/assets/Inter_700Bold.woff);
+  src: url(/assets/Inter_700Bold.woff2) format("woff2");
   font-weight: 600 950;
   font-display: swap;
 }
 @font-face {
   font-family: Oswald;
-  src: url(/assets/Oswald_700Bold.woff);
+  src: url(/assets/Oswald_700Bold.woff2) format("woff2");
   font-weight: 600 950;
   font-display: swap;
 }
