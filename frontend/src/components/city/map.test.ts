@@ -4,7 +4,7 @@ import type { GameSummary } from "../../types/domain";
 import type { Summary } from "../../types/venues";
 import { demoCalls } from "../field/demo.ts";
 import { demoCity, demoPin, demoLayout } from "./demo.ts";
-import { cityData, filterMap, fit, markers, project, tiles, type Spot } from "./map.ts";
+import { cityData, filterMap, fit, markers, project, spotSchedule, tiles, type Spot } from "./map.ts";
 
 const now = +new Date(2030, 3, 4, 9);
 const city = "Кропивницкий";
@@ -31,6 +31,43 @@ const game = {
 } as GameSummary;
 const call = { ...demoCalls()[1], expires: now + 120000, pitch: { venue: "park", space: "a" } };
 
+it("shows the full registration count and the next step for a three-team game", () => {
+  const match = { ...game, teams_count: 3, confirmed_count: 1, max_players: 15 };
+  const preview = (changes: Partial<GameSummary>, uid?: string) =>
+    cityData(city, [venue], [{ ...match, ...changes }], [], now, uid).spots[0].activities[0];
+  const guest = preview({});
+  assert.deepEqual([guest.format, guest.count, guest.capacity], ["3 команды по 5", 1, 15]);
+  assert.deepEqual(guest.entry, { note: "Свободно 14", action: "Войти для записи" });
+  assert.deepEqual(preview({}, "u").entry, {
+    note: "Свободно 14", action: "Записаться на игру", join: true,
+  });
+  assert.deepEqual(preview({ can_manage: true }, "u").entry, {
+    note: "Свободно 14", action: "Открыть игру",
+  });
+  assert.deepEqual(preview({ confirmed_count: 15 }, "u").entry, {
+    note: "Набор в резерв", action: "Встать в резерв", join: true,
+  });
+  assert.deepEqual(preview({ status: "registration_closed" }, "u").entry, {
+    note: "Запись закрыта", action: "Открыть игру",
+  });
+  assert.equal(preview({ status: "game_started" }, "u").entry.action, "Открыть матч");
+  const participants = [{ type: "player", user_id: "u", status: "confirmed" }] as GameSummary["participants"];
+  assert.deepEqual(preview({ participants }, "u").entry, { note: "Вы в игре", action: "Открыть игру" });
+});
+
+it("keeps registration on the selected pitch and time, including shared links", () => {
+  const multi = { ...venue, spaces: { ...venue.spaces, b: { ...venue.spaces.b, published: true } } };
+  const next = { ...game, id: "later", start_at: new Date(now + 7200000).toISOString() };
+  const other = { ...game, id: "other", location: { ...game.location, title: "Парк · Малое" } };
+  const [spot] = cityData(city, [multi], [next, game, other], [], now, "u").spots;
+  assert.equal(spotSchedule(spot, "a").activity?.id, game.id);
+  assert.equal(spotSchedule(spot, "a", next.id).activity?.id, next.id);
+  assert.equal(spotSchedule(spot, null, other.id).sid, "b");
+  assert.equal(spotSchedule(spot, "b").activity?.id, other.id);
+  assert.equal(spotSchedule(spot, "a", other.id).activity, undefined);
+  assert.equal(spotSchedule(spot, "a", "removed").activity, undefined);
+});
+
 it("joins exact catalog coordinates and explicitly chosen pitches, keeping the layers independent", () => {
   const data = cityData(" " + city.toUpperCase() + " ", [venue], [game], [call], now);
   assert.equal(data.spots.length, 1);
@@ -45,6 +82,9 @@ it("joins exact catalog coordinates and explicitly chosen pitches, keeping the l
   );
   assert.equal(filterMap(data, "fields").spots[0].activities.length, 0);
   assert.equal(data.spots[0].activities.length, 2);
+  assert.deepEqual(filterMap(data, "calls").spots[0].activities[0].entry, {
+    note: "Свободно " + call.left, action: "Открыть клич",
+  });
 });
 it("keeps missing, hidden and ambiguous positions out of the venue schedule", () => {
   const closed = { ...venue, id: "closed", venue: { ...venue.venue, published: false } };
@@ -138,6 +178,10 @@ it("keeps the demo registration separate from the real roster and its local call
     again = demoCity(rows, ["park-game"], now);
   assert.equal(first.spots[0].activities[0].count, 8);
   assert.equal(again.spots[0].activities[0].count, 9);
+  assert.equal(first.spots[0].activities[0].entry.action, "Записаться");
+  assert.deepEqual(again.spots[0].activities[0].entry, {
+    note: "Свободно 1", action: "Отменить запись",
+  });
   assert.equal(filterMap(first, "fields").spots.length, 6);
   assert.equal(filterMap(first, "calls").spots.length, 4);
 });

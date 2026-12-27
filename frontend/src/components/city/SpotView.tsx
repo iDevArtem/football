@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import { useAuth } from "../../hooks/useAuth";
 import { useGameData } from "../../hooks/useGameData";
+import { joinGame } from "../../api/gameRoster";
 import { resolveMediaUrl } from "../../api/client";
 import type { Me } from "../../types/community";
 import { copyToClipboard } from "../../utils/clipboard";
@@ -24,19 +25,17 @@ import { ModalSheet } from "../ui/ModalSheet";
 import { useActions } from "../community/shared";
 import { CallForm } from "../community/Calls";
 import { catalogField } from "../create-game/draft";
-import { Footballer } from "../field/Footballer";
-import { Portrait } from "../field/Footballer";
 import { callTime } from "../field/players";
 import { SoccerBallGlyph } from "../home/MatchEventCard";
 import { venueLink } from "../venues/catalog";
 import { money } from "../venues/shared";
-import type { EventInfo, Spot } from "./map";
+import { spotSchedule, type EventInfo, type Spot } from "./map";
 import type { Demo } from "./CityMap";
 
 type Props = {
   spot: Spot;
   loading?: boolean;
-  field: boolean;
+  refreshGames?: () => Promise<void>;
   favorite: boolean;
   star: () => void;
   city: string;
@@ -46,57 +45,10 @@ type Props = {
   change: (values: Record<string, string>, replace?: boolean) => void;
 };
 
-const five = [
-  [7, 50],
-  [26, 23],
-  [22, 74],
-  [40, 44],
-  [40, 82],
-];
-
-// The miniatures show occupancy only. Team selection still happens in preparation.
-function Pitch({ activity }: { activity?: EventInfo }) {
-  const slots = Math.min(22, activity?.capacity ?? 0);
-  return (
-    <div className="city-pitch" aria-hidden="true">
-      {Array.from({ length: slots }, (_, i) => {
-        const side = i % 2;
-        const total = Math.ceil((slots - side) / 2),
-          index = Math.floor(i / 2);
-        const lanes = total > 7 ? 4 : total > 3 ? 3 : 2;
-        const row = Math.floor((index * lanes) / total);
-        const first = Math.ceil((row * total) / lanes),
-          length = Math.ceil(((row + 1) * total) / lanes) - first;
-        const [x, y] =
-          slots === 10
-            ? five[index]
-            : [12 + (row * 30) / (lanes - 1), ((index - first + 1) * 100) / (length + 1)];
-        return (
-          <div
-            key={i}
-            className="city-player"
-            style={
-              {
-                "--x": (side ? 100 - x : x) + "%",
-                "--y": (side ? 100 - y : y) + "%",
-                "--turn": side ? -1 : 1,
-                "--delay": -0.38 * i + "s",
-              } as React.CSSProperties
-            }
-          >
-            {i < activity.count ? <Footballer team={side} index={index} /> : <Plus />}
-          </div>
-        );
-      })}
-      <SoccerBallGlyph size={20} />
-    </div>
-  );
-}
-
 export function SpotView({
   spot,
   city,
-  field,
+  refreshGames,
   favorite,
   star,
   demo,
@@ -110,6 +62,7 @@ export function SpotView({
   const { toast } = useToast();
   const { user } = useAuth();
   const [schedule, setSchedule] = useState(false);
+  const [joining, setJoining] = useState(false);
   const [creating, setCreating] = useState(false);
   const me = useGameData<Me>(creating ? "/community/me" : null);
   const { run } = useActions(me.refresh, (_, result) => {
@@ -120,12 +73,8 @@ export function SpotView({
   const v = site?.venue;
   const spaces = Object.entries(site?.spaces ?? {});
   const eventId = params.get("event");
-  const preferred = spot.activities.find((a) => a.id === eventId);
-  const requested = params.get("space") || preferred?.space;
-  const sid = spaces.find(([id]) => id === requested)?.[0] ?? spaces[0]?.[0];
+  const { sid, events, activity } = spotSchedule(spot, params.get("space"), eventId);
   const space = site?.spaces[sid];
-  const events = spot.activities.filter((a) => !a.space || a.space === sid);
-  const activity = eventId ? events.find((a) => a.id === eventId) : events[0];
   const missing = eventId && !activity;
   const isCall = activity?.kind === "call";
   const rentalPath = site ? venueLink(site.id, sid) : "/venues";
@@ -143,17 +92,26 @@ export function SpotView({
         .join(" · ")
     : demo
       ? "Газон · Освещение · 5×5"
-      : activity?.format;
+      : undefined;
   const login = "/login?next=" + encodeURIComponent("/venues?" + params);
   const showWhen = (a: EventInfo) => (a.live ? "LIVE" : callTime(a.start));
-  const isJoined = demo?.joined.includes(activity?.id);
+  const amenities = (
+    <>
+      {details && <p>{details}</p>}
+      {(space || demo) && <p>Аренда от {money(space?.rate ?? 100000)}/ч</p>}
+    </>
+  );
 
   useEffect(() => {
     card.current?.focus({ preventScroll: true });
-  }, [field]);
+  }, []);
 
   async function share() {
-    const url = window.location.href;
+    const link = new URL(window.location.href);
+    link.searchParams.delete("field");
+    if (sid) link.searchParams.set("space", sid);
+    if (activity) link.searchParams.set("event", activity.id);
+    const url = link.href;
     if (navigator.share) {
       try {
         await navigator.share({ title: spot.name, url });
@@ -165,10 +123,25 @@ export function SpotView({
     const copied = await copyToClipboard(url);
     toast(copied ? "Ссылка скопирована" : "Не удалось скопировать ссылку", copied ? "info" : "error");
   }
-  function openActivity() {
-    if (isCall || !demo) goTo(activity);
-    else if (activity.live) setSchedule(true);
-    else demo.toggle(activity.id);
+  async function openActivity() {
+    if (joining || !activity) return;
+    if (isCall) return goTo(activity);
+    if (demo) {
+      if (activity.live) setSchedule(true);
+      else demo.toggle(activity.id);
+      return;
+    }
+    if (!user || !activity.entry.join) return goTo(activity);
+    setJoining(true);
+    try {
+      const result = await joinGame(activity.id);
+      toast(result.status === "reserve" ? "Вы в резерве" : "Вы в основном составе");
+    } catch (err) {
+      toast(err instanceof Error ? err.message : "Ошибка записи", "error");
+    } finally {
+      await refreshGames?.();
+      setJoining(false);
+    }
   }
   const openSchedule = (
     <Link to={rentalPath}>
@@ -186,46 +159,39 @@ export function SpotView({
         Создать игру
       </Link>
       {user ? (
-        <button onClick={() => setCreating(true)}>
+        <button onClick={() => { setSchedule(false); setCreating(true); }}>
           <Megaphone />
           Дать клич
         </button>
       ) : (
-        <Link to={login}>Войти</Link>
+        !activity && <Link to={login}>Войти</Link>
       )}
     </div>
   );
 
   return (
-    <section {...useExitProps()} className="city-detail" data-field={field} aria-label={spot.name} ref={card} tabIndex={-1}>
-      <div className="city-scenery" key={field ? "pitch" : "view"}>
-        {field ? (
-          <Pitch activity={activity} />
-        ) : (
-          <>
-            {hasPhoto && (
-              <img
-                className="city-photo"
-                src={resolveMediaUrl(photo)}
-                alt={spot.name}
-                onError={() => setFailed(photo)}
-              />
-            )}
-            <div className="city-flag">
-              <SoccerBallGlyph size={23} />
-            </div>
-          </>
+    <section {...useExitProps()} className="city-detail" aria-label={spot.name} ref={card} tabIndex={-1}>
+      <div className="city-scenery">
+        {hasPhoto && (
+          <img
+            className="city-photo"
+            src={resolveMediaUrl(photo)}
+            alt={spot.name}
+            onError={() => setFailed(photo)}
+          />
         )}
+        <div className="city-flag">
+          <SoccerBallGlyph size={23} />
+        </div>
       </div>
       <div className="city-top">
         <button className="city-circle" onClick={back} aria-label="К карте">
           <ArrowLeft />
-          {field && "Карта"}
         </button>
         {demo && <span className="city-mode">Демо</span>}
-        {!demo && !field && !hasPhoto && <span className="city-mode">Иллюстрация</span>}
+        {!demo && !hasPhoto && <span className="city-mode">Иллюстрация</span>}
         <div className="city-tools">
-          {!field && (site || demo) && (
+          {(site || demo) && (
             <button
               aria-label="Избранное"
               className="city-circle"
@@ -235,7 +201,7 @@ export function SpotView({
               <Star fill={favorite ? "currentColor" : "none"} />
             </button>
           )}
-          {!field && v && (
+          {v && (
             <button
               className="city-circle"
               aria-label="Построить маршрут"
@@ -249,118 +215,82 @@ export function SpotView({
               <Route />
             </button>
           )}
-          {(field || !v) && (
-            <button className="city-circle" aria-label="Поделиться" onClick={share}>
-              <Share2 />
-            </button>
-          )}
+          <button className="city-circle" aria-label="Поделиться" onClick={share}>
+            <Share2 />
+          </button>
         </div>
       </div>
-      <div className="city-card" key={field ? "field" : "place"}>
+      <div className="city-card">
         <div className="city-body">
-          {field && activity && (
-            <small>{[showWhen(activity), activity.format].filter(Boolean).join(" · ")}</small>
-          )}
           <h1>{spot.name}</h1>
-          {missing && (loading ? (
-            <LoadingState>Загружаем встречу…</LoadingState>
-          ) : (
-            <p role="status">Эта встреча недоступна</p>
-          ))}
-          {!field && (
-            <>
-              {!demo && <p>{spot.address}</p>}
-              {spaces.length > 1 && (
-                <label className="city-choice">
-                  <select
-                    aria-label="Выбрать поле"
-                    value={sid}
-                    onChange={(e) => change({ space: e.target.value, event: "" }, true)}
-                  >
-                    {spaces.map(([id, s]) => (
-                      <option value={id} key={id}>
-                        {s.name}
-                      </option>
-                    ))}
-                  </select>
-                  <ChevronRight />
-                </label>
-              )}
-              {details && <p>{details}</p>}
-              {(space || demo) && <p>Аренда от {money(space?.rate ?? 100000)}/ч</p>}
-              <button className="city-line" onClick={() => setSchedule(true)}>
+          {!demo && spot.address && <p>{spot.address}</p>}
+          {activity ? <div className="city-amenities">{amenities}</div> : amenities}
+          <div className="city-options">
+            {spaces.length > 1 && (
+              <label className="city-choice">
+                <select
+                  aria-label="Выбрать поле"
+                  value={sid}
+                  disabled={joining}
+                  onChange={(e) => {
+                    const space = e.target.value;
+                    const next = spotSchedule(spot, space);
+                    change({ space, event: next.activity?.id || "" }, true);
+                  }}
+                >
+                  {spaces.map(([id, s]) => (
+                    <option value={id} key={id}>{s.name}</option>
+                  ))}
+                </select>
+                <ChevronRight />
+              </label>
+            )}
+            {activity && !(demo && activity.live) && (
+              <button className="city-line" onClick={() => setSchedule(true)} disabled={joining}>
                 Расписание
                 <ChevronRight />
               </button>
-              {activity && (
-                <button className="city-line" onClick={() => setSchedule(true)}>
-                  {isCall ? <Megaphone /> : <Clock3 />}
-                  <span>
-                    {isCall ? "Клич · " : ""}
-                    {showWhen(activity)}
-                  </span>
-                  <small>
-                    {activity.count} из {activity.capacity}
-                  </small>
-                </button>
-              )}
-            </>
-          )}
-          {field && activity && (
+            )}
+          </div>
+          {!activity && loading ? (
+            <LoadingState>Загружаем встречу…</LoadingState>
+          ) : missing ? (
+            <p role="status">Эта встреча недоступна</p>
+          ) : activity ? (
             <>
-              {!demo && (
-                <p>{[spaces.length > 1 && space?.name, activity.title].filter(Boolean).join(" · ")}</p>
-              )}
-              <div className="city-people">
-                <span aria-hidden="true">
-                  {Array.from({ length: Math.min(activity.count, 3) }, (_, i) => (
-                    <Portrait key={i} team={i % 2} index={i} />
-                  ))}
-                </span>
-                <b>
-                  {activity.count} из {activity.capacity}
-                </b>
-                <small>
-                  {activity.cost || (activity.price ? activity.price + " ₴ с игрока" : "Бесплатно")}
-                </small>
+              <div className="city-when">
+                {isCall ? <Megaphone /> : <Clock3 />}
+                {[isCall && "Клич", showWhen(activity), activity.format].filter(Boolean).join(" · ")}
               </div>
+              <p>
+                {activity.entry.join ? (
+                  <Link to={"/cabinet/games/" + activity.id}>{activity.title}</Link>
+                ) : activity.title}
+                {" · "}
+                {activity.cost || (activity.price ? activity.price + " ₴ с игрока" : "Бесплатно")}
+              </p>
+              <div className="city-people">
+                <span>Занято {activity.count} из {activity.capacity}</span>
+                <strong>{activity.entry.note}</strong>
+              </div>
+              <progress aria-hidden="true" value={activity.count} max={activity.capacity} />
+            </>
+          ) : (
+            <>
+              <p>Пока нет сборов</p>
+              {actions}
             </>
           )}
-          {field && !eventId && !activity && <p>{space?.name || spot.address} · Пока нет сборов</p>}
-          {field && events.length > 1 && activity && !(demo && activity.live) && (
-            <button className="city-line" onClick={() => setSchedule(true)}>
-              Другие встречи
-              <ChevronRight />
-            </button>
-          )}
-          {field && actions}
         </div>
         {missing ? (
           <button className="city-action" onClick={() => setSchedule(true)}>
             Расписание
             <ChevronRight />
           </button>
-        ) : !field ? (
-          <button
-            className="city-action"
-            onClick={() => change({ field: "1", space: sid || "", event: activity?.id || "" })}
-          >
-            На поле <ArrowRight />
-          </button>
         ) : activity ? (
-          <button className="city-action" onClick={openActivity}>
-            {isCall
-              ? "Открыть клич"
-              : activity.live
-                ? demo
-                  ? "Расписание"
-                  : "Открыть матч"
-                : demo
-                  ? isJoined
-                    ? "Отменить запись"
-                    : "Записаться"
-                  : "Открыть игру"}
-            {!demo && <ArrowRight />}
+          <button className="city-action" onClick={openActivity} disabled={joining}>
+            {joining ? "Записываем…" : activity.entry.action}
+            {!demo && !activity.entry.join && <ArrowRight />}
           </button>
         ) : site ? (
           <Link className="city-action" to={rentalPath}>
@@ -378,26 +308,28 @@ export function SpotView({
           <p>
             {spot.name} · {space?.name || spot.address}
           </p>
+          {activity && <div className="city-amenities">{amenities}</div>}
           {!events.length && <p>Нет предстоящих игр или кличей.</p>}
           {events.map((a) => (
             <button
               key={a.id}
               onClick={() => {
                 setSchedule(false);
-                change({ field: "1", event: a.id, space: sid || "" }, field);
+                change({ event: a.id, space: sid || "" }, true);
               }}
             >
               {a.kind === "call" ? <Megaphone /> : <Clock3 />}
               <span>
                 {a.title}
                 <small>
-                  {showWhen(a)} · {a.count} из {a.capacity}
+                  {showWhen(a)} · {a.entry.note}
                 </small>
               </span>
               <ChevronRight />
             </button>
           ))}
           {site && openSchedule}
+          {actions}
         </ModalSheet>
       )}</Presence>
       <Presence>{creating &&

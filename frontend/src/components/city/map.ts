@@ -3,6 +3,7 @@ import type { GameSummary } from "../../types/domain";
 import type { Summary } from "../../types/venues";
 import { callTitle } from "../field/players.ts";
 import { gameTerms, registrationStatuses } from "../game/lobby.ts";
+import { getHomeMatchCta } from "../home/homeUtils.ts";
 
 export type Layer = "all" | "games" | "calls" | "fields";
 export type Point = { x: number; y: number };
@@ -20,6 +21,7 @@ export type EventInfo = {
   cost?: string;
   format?: string;
   space?: string;
+  entry: { note: string; action: string; join?: boolean };
 };
 export type Spot = {
   id: string;
@@ -31,6 +33,15 @@ export type Spot = {
   activities: EventInfo[];
 };
 export type City = { spots: Spot[]; unplaced: EventInfo[] };
+
+export function spotSchedule(spot: Spot, spaceId?: string | null, eventId?: string | null) {
+  const preferred = spot.activities.find((a) => a.id === eventId);
+  const sid = spaceId || preferred?.space || Object.keys(spot.venue?.spaces ?? {})[0];
+  const events = spot.activities.filter((a) => !a.space || a.space === sid);
+  // A stale link must never turn into a registration for another game.
+  const activity = eventId ? events.find((a) => a.id === eventId) : events[0];
+  return { sid, events, activity };
+}
 
 export const normalize = (s?: string | null) => s?.trim().toLowerCase() || "";
 
@@ -53,10 +64,24 @@ export function callInfo(c: Call): EventInfo {
     start: c.start,
     count: c.places - c.left + 1,
     capacity: c.places + 1,
+    entry: { note: "Свободно " + c.left, action: "Открыть клич" },
     price: c.price,
     space: c.pitch?.space,
     cost: c.price && c.payer === "organizer" ? c.price + " ₴ от организатора" : undefined,
   };
+}
+
+function gameEntry(game: GameSummary, userId?: string) {
+  if (game.status === "game_started")
+    return { note: "Идёт матч", action: userId ? "Открыть матч" : "Войти и открыть матч" };
+  const player = getHomeMatchCta(game, userId);
+  if (player.isJoined) return { note: player.label, action: "Открыть игру" };
+  if (game.status === "registration_closed")
+    return { note: "Запись закрыта", action: userId ? "Открыть игру" : "Войти и открыть игру" };
+  const note = player.isFull ? "Набор в резерв" : "Свободно " + (game.max_players - game.confirmed_count);
+  if (game.can_manage) return { note, action: "Открыть игру" };
+  if (!userId) return { note, action: "Войти для записи" };
+  return { note, action: player.isFull ? "Встать в резерв" : "Записаться на игру", join: true };
 }
 
 export function cityData(
@@ -65,6 +90,7 @@ export function cityData(
   games: GameSummary[],
   calls: Call[],
   now = Date.now(),
+  userId?: string,
 ): City {
   const key = normalize(city);
   const spots: Spot[] = [];
@@ -110,6 +136,7 @@ export function cityData(
       count: game.confirmed_count,
       capacity: game.max_players,
       price: game.price,
+      entry: gameEntry(game, userId),
       ...gameTerms(game),
     };
     if (!point) {

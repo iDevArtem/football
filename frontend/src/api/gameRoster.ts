@@ -1,5 +1,13 @@
-import { apiRequest } from "./client";
+import { apiRequest } from "./client.ts";
 import type { GameParticipant } from "../types/domain";
+
+export function joinGame(gameId: string, invite?: string | null) {
+  const query = invite ? `?invite=${encodeURIComponent(invite)}` : "";
+  return apiRequest<{ status: "confirmed" | "reserve" }>(
+    `/games/${gameId}/join${query}`,
+    { method: "POST" },
+  );
+}
 
 export function addParticipant(
   gameId: string,

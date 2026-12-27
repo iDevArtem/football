@@ -27,7 +27,6 @@ import { cityData, filterMap, normalize, type City, type EventInfo, type Layer, 
 import { MapSurface } from "./MapSurface";
 import { SpotView } from "./SpotView";
 import "../../styles/overhead.css";
-import "../field/playground.css";
 import "./city.css";
 
 const layers: Record<Layer, string> = { all: "Все", games: "Игры", calls: "Кличи", fields: "Поля" };
@@ -62,8 +61,10 @@ export default function CityMap() {
   );
   const calls = useGameData(user ? path : null, 15000, load);
   const data = useMemo(
-    () => cityData(city, venues.data?.items ?? [], games.data ?? [], calls.data?.items ?? []),
-    [city, venues.data, games.data, calls.data],
+    () => cityData(
+      city, venues.data?.items ?? [], games.data ?? [], calls.data?.items ?? [], Date.now(), user?.id,
+    ),
+    [city, venues.data, games.data, calls.data, user?.id],
   );
   const choices = [
     city,
@@ -81,6 +82,7 @@ export default function CityMap() {
       key={city + ":" + user?.id}
       city={city}
       data={data}
+      refreshGames={games.refresh}
       cities={cities}
       loading={loading}
       error={error}
@@ -116,7 +118,6 @@ export function DemoMap({ rows, close }: { rows: Call[]; close: (call?: string) 
       data={demoCity(rows, joined, now)}
       demo={{
         close,
-        joined,
         toggle: (id) =>
           setJoined((ids) => (ids.includes(id) ? ids.filter((k) => k !== id) : [...ids, id])),
       }}
@@ -124,8 +125,9 @@ export function DemoMap({ rows, close }: { rows: Call[]; close: (call?: string) 
   );
 }
 
-export type Demo = { close: (id?: string) => void; joined: string[]; toggle: (id: string) => void };
+export type Demo = { close: (id?: string) => void; toggle: (id: string) => void };
 type SceneProps = {
+  refreshGames?: () => Promise<void>;
   city: string;
   cities: string[];
   data: City;
@@ -137,7 +139,7 @@ type SceneProps = {
   demo?: Demo;
 };
 
-function CityScene({ city, cities, data, loading, error, retry, more, hasMore, demo }: SceneProps) {
+function CityScene({ city, cities, data, loading, error, retry, more, hasMore, demo, refreshGames }: SceneProps) {
   const [params, setParams] = useSearchParams();
   const navigate = useNavigate();
   const { state } = useLocation();
@@ -157,9 +159,10 @@ function CityScene({ city, cities, data, loading, error, retry, more, hasMore, d
   const {favorites,star}=useFavorites(!!demo);
   function change(values: Record<string, string>, replace = false) {
     const next = new URLSearchParams(params);
+    next.delete("field");
     for (const [key, value] of Object.entries(values)) value ? next.set(key, value) : next.delete(key);
     // Only pop history entries created by this map. Shared links can start at any level.
-    const cityDepth = replace ? depth : values.pin ? 1 : values.field && depth ? 2 : 0;
+    const cityDepth = replace ? depth : values.pin ? 1 : 0;
     const nextSteps = mapSteps && !replace && values.city ? mapSteps + 1 : mapSteps;
     setParams(next, { replace, state: { cityDepth, mapSteps: nextSteps } });
   }
@@ -169,7 +172,7 @@ function CityScene({ city, cities, data, loading, error, retry, more, hasMore, d
   }
   function select(spot: Spot) {
     browse(undefined);
-    change({ pin: spot.id, event: spot.activities[0]?.id || "", field: "", space: "" });
+    change({ pin: spot.id, event: spot.activities[0]?.id || "", space: "" });
   }
   function goTo(a: EventInfo) {
     if (demo) {
@@ -180,18 +183,15 @@ function CityScene({ city, cities, data, loading, error, retry, more, hasMore, d
   }
   function back() {
     if (selection && depth) navigate(-depth);
-    else if (selection) change({ pin: "", event: "", space: "", field: "" }, true);
+    else if (selection) change({ pin: "", event: "", space: "" }, true);
     else if (mapSteps > 0 && window.history.state?.idx >= mapSteps) navigate(-mapSteps);
     else if (demo) demo.close();
     else navigate("/?" + new URLSearchParams({ city }), { replace: true });
   }
-  const field = params.get("field") === "1";
   useEffect(() => {
     function key(e: KeyboardEvent) {
       if (e.key !== "Escape" || document.querySelector("dialog[open]")) return;
-      if (field && depth === 2) navigate(-1);
-      else if (field) change({ field: "" }, true);
-      else back();
+      back();
     }
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
@@ -325,7 +325,7 @@ function CityScene({ city, cities, data, loading, error, retry, more, hasMore, d
                 key={k}
                 aria-pressed={layer === k}
                 onClick={() =>
-                  change({ layer: k === "all" ? "" : k, pin: "", field: "", event: "", space: "" }, true)
+                  change({ layer: k === "all" ? "" : k, pin: "", event: "", space: "" }, true)
                 }
               >
                 {layers[k]}
@@ -345,7 +345,7 @@ function CityScene({ city, cities, data, loading, error, retry, more, hasMore, d
           demo={demo}
           city={city}
           change={change}
-          field={field}
+          refreshGames={refreshGames}
           star={() => star(selected.id)}
           favorite={favorites.includes(selected.id)}
           back={back}

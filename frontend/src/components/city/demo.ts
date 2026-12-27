@@ -58,13 +58,19 @@ export function demoCity(calls: Call[], joined: string[], now: number): City {
     date.setHours(hour, minute, 0, 0);
     if (!live && +date <= now) date.setDate(date.getDate() + 1);
     const id = spots[index].id + "-game";
+    const isJoined = joined.includes(id);
+    const occupied = count + Number(isJoined);
     const activity: EventInfo = {
       id,
       title: "Мини-футбол",
       kind: "game",
       start: live ? now - 600000 : +date,
-      count: count + Number(joined.includes(id)),
+      count: occupied,
       capacity: 10,
+      entry: {
+        note: live ? "Идёт матч" : "Свободно " + (10 - occupied),
+        action: live ? "Расписание" : isJoined ? "Отменить запись" : "Записаться",
+      },
       price: 100,
       format: "5×5",
       live,

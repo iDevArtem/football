@@ -18,6 +18,7 @@ import {
   X,
 } from "lucide-react";
 import { apiRequest } from "../api/client";
+import { joinGame } from "../api/gameRoster";
 import { FriendsModal } from "../components/FriendsModal";
 import { beforeKickoff, gameRoster, placeLabel, registrationStatuses } from "../components/game/lobby";
 import { GameHeroBanner } from "../components/GameHeroBanner";
@@ -165,12 +166,7 @@ export function CabinetPage({
     setErrorMsg(null);
     hapticImpact("medium");
     try {
-      const token = activeInviteFor(game.id);
-      const query = token ? `?invite=${encodeURIComponent(token)}` : "";
-      const res = await apiRequest<{ status?: string }>(
-        `/games/${game.id}/join${query}`,
-        { method: "POST" }
-      );
+      const res = await joinGame(game.id, activeInviteFor(game.id));
       setDeclinedByGameId((prev) => ({ ...prev, [game.id]: false }));
       hapticNotification("success");
       toast(
