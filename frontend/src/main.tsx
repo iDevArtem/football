@@ -17,6 +17,8 @@ import { getTelegramLaunchMode, getTelegramWebApp, rememberMiniAppLaunch } from 
 const root = ReactDOM.createRoot(document.getElementById("root")!);
 
 function renderApp(expectTelegram: boolean) {
+  // Attach the update watcher after the Telegram SDK can report activation.
+  registerPwa();
   if (getTelegramWebApp()) {
     rememberMiniAppLaunch();
     startMiniAppSession();
@@ -40,8 +42,6 @@ function renderApp(expectTelegram: boolean) {
 }
 
 function startApp() {
-  registerPwa();
-
   const mode = getTelegramLaunchMode();
   const expectTelegram = mode === "miniapp";
   if (!window.Telegram?.WebApp && mode !== "browser") {

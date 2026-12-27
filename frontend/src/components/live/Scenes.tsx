@@ -31,7 +31,9 @@ export const Backdrop = memo(function Backdrop({
     const prep = scene in preparation;
     const frame = prep ? preparation[scene] : frames[scene];
     art.onload = () => dress(canvas.current, art, frame, [first, second], prep ? 2 : 3);
-    art.src = prep ? "/assets/preparation.webp" : "/assets/live-scenes.webp";
+    art.src = prep
+      ? new URL("../../../assets/preparation.webp", import.meta.url).href
+      : new URL("../../../assets/live-scenes.webp", import.meta.url).href;
     return () => {
       art.onload = null;
     };
@@ -44,7 +46,7 @@ export function Player({ frame, color }: { frame: number; color: string }) {
   useEffect(() => {
     const art = new Image();
     art.onload = () => dress(canvas.current, art, frame, [color, color], 2);
-    art.src = "/assets/live-players.webp";
+    art.src = new URL("../../../assets/live-players.webp", import.meta.url).href;
     return () => {
       art.onload = null;
     };

@@ -127,6 +127,12 @@ async function handleApiResponse<T>(
   return res.json();
 }
 
+let pendingWrites = 0;
+
+export function hasPendingWrites() {
+  return pendingWrites > 0;
+}
+
 export async function apiRequest<T = any>(
   endpoint: string,
   options: RequestInit = {}
@@ -144,9 +150,15 @@ export async function apiRequest<T = any>(
     headers["Authorization"] = `Bearer ${token}`;
   }
 
-  const res = await fetchWithLiveReader(API_BASE, LIVE_READ, normalizedEndpoint, { ...options, headers })
-    .catch(connectionError);
-  return handleApiResponse<T>(res, token);
+  const writing = !/^(GET|HEAD)$/i.test(options.method ?? "GET");
+  if (writing) pendingWrites++;
+  try {
+    const res = await fetchWithLiveReader(API_BASE, LIVE_READ, normalizedEndpoint, { ...options, headers })
+      .catch(connectionError);
+    return await handleApiResponse<T>(res, token);
+  } finally {
+    if (writing) pendingWrites--;
+  }
 }
 
 export function resolveMediaUrl(url?: string | null): string | null {
@@ -170,11 +182,15 @@ export async function uploadMedia(
   }
 
   const url = `${API_BASE}/media/upload?scope=${encodeURIComponent(scope)}`;
-  const res = await fetch(url, {
-    method: "POST",
-    headers,
-    body: blob,
-  }).catch(connectionError);
-
-  return handleApiResponse<MediaUploadResponse>(res, token);
+  pendingWrites++;
+  try {
+    const res = await fetch(url, {
+      method: "POST",
+      headers,
+      body: blob,
+    }).catch(connectionError);
+    return await handleApiResponse<MediaUploadResponse>(res, token);
+  } finally {
+    pendingWrites--;
+  }
 }

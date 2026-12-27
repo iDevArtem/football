@@ -7,7 +7,7 @@ const shirts = ["yellow", "blue", "red", "purple", "green", "white"];
 const frames = [2, 0, 1];
 
 // Reuse each cutout for the field, its shadow and the close-up. Load gestures on demand.
-const atlases = ["field-players", "field-players-alt", "field-gestures", "field-gestures-alt"];
+const atlases = ["players", "players-alt", "gestures", "gestures-alt"];
 const cutouts = new Map<string, Promise<string>>();
 const sheets: HTMLImageElement[] = [];
 function cutout(team: number, frame: number, sheet: number) {
@@ -16,7 +16,7 @@ function cutout(team: number, frame: number, sheet: number) {
   if (!cutouts.has(key)) {
     if (!sheets[sheet]) {
       const image = new Image();
-      image.src = "/assets/" + atlases[sheet] + ".webp";
+      image.src = new URL(`../../../assets/field-${atlases[sheet]}.webp`, import.meta.url).href;
       sheets[sheet] = image;
     }
     const atlas = sheets[sheet];
@@ -40,7 +40,7 @@ function loadMotion(team: number, model: number, close: boolean) {
   const key = [team, model, close].join("-");
   if (!playing.has(key)) {
     const image = new Image();
-    image.src = "/assets/field-play-" + model + ".webp";
+    image.src = new URL(`../../../assets/field-play-${model}.webp`, import.meta.url).href;
     const url = image.decode().then(() => {
       const canvas = document.createElement("canvas");
       canvas.width = canvas.height = close ? image.naturalWidth : 8 * 128;

@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#123c2a">
+    <title>Нет соединения · Футбол</title>
+    <style>
+      body { margin: 0; min-height: 100vh; min-height: 100dvh; display: grid; place-items: center;
+        background: #123c2a; color: white; text-align: center; font: 1rem/1.5 system-ui, sans-serif; }
+      main { padding: 24px; max-width: 22rem; }
+      h1 { font-size: 1.5rem; }
+      button { background: #d0ff79; color: #123c2a; border: 0; padding: 12px 24px;
+        border-radius: 24px; font: inherit; font-weight: 700; cursor: pointer; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>Нет соединения</h1>
+      <p>Как только появится интернет, эта страница откроется автоматически.</p>
+      <button type="button" onclick="location.reload()">Повторить</button>
+    </main>
+    <script>
+      // Some WebViews report online even while the server is unreachable.
+      async function reconnect() {
+        if (document.hidden || !navigator.onLine) return;
+        try {
+          const response = await fetch("/version.json", { cache: "no-store" });
+          if (response.ok && (await response.json()).version) location.reload();
+        } catch {}
+      }
+      addEventListener("online", reconnect);
+      document.addEventListener("visibilitychange", reconnect);
+      setInterval(reconnect, 10000);
+    </script>
+  </body>
+</html>

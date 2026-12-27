@@ -35,7 +35,7 @@ export const DEMO_PLAYERS: DemoPlayer[] = DEMO_PLAYER_SPECS.map(
     id: index,
     name,
     pos,
-    avatarUrl: index < 9 ? `/assets/face${index}.webp` : null,
+    avatarUrl: index < 9 ? new URL(`../../../assets/face${index}.webp`, import.meta.url).href : null,
   })
 );
 
@@ -109,7 +109,7 @@ export const DEMO_ECONOMY_OFFERS: ReadonlyArray<DemoEconomyOffer> = [
     name: "Максим Бондарь",
     service: "Тренировка вратарей",
     price: "450 ₴ / час",
-    avatarUrl: "/assets/face1.webp",
+    avatarUrl: new URL("../../../assets/face1.webp", import.meta.url).href,
     terms:
       "По договорённости в Кропивницком, по будням после 18:00. Бронирование и оплата пока недоступны.",
   },

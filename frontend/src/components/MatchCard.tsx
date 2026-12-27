@@ -12,14 +12,14 @@ import { ClubCrest } from "./ui/ClubCrest";
 import { MatchProgress } from "./ui/MatchMeter";
 
 export function getPitchAsset(gameId: string): string {
-  if (!gameId) return "/assets/pitch0.webp";
+  if (!gameId) return new URL("../../assets/pitch0.webp", import.meta.url).href;
   let hash = 2166136261;
   for (let i = 0; i < gameId.length; i += 1) {
     hash ^= gameId.charCodeAt(i);
     hash = Math.imul(hash, 16777619);
   }
   const index = (hash >>> 0) % 3;
-  return `/assets/pitch${index}.webp`;
+  return new URL(`../../assets/pitch${index}.webp`, import.meta.url).href;
 }
 
 export function getLocalDayDiff(

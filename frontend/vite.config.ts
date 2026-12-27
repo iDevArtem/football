@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import { VitePWA } from "vite-plugin-pwa";
@@ -5,11 +6,25 @@ import { VitePWA } from "vite-plugin-pwa";
 export default defineConfig({
   plugins: [
     react(),
+    {
+      name: "footbolink-build-version",
+      apply: "build",
+      enforce: "post",
+      generateBundle(_, bundle) {
+        // The entry hashes in the final HTML include lazy imports. Identical
+        // builds on different replicas must advertise the same version.
+        const page = bundle["index.html"];
+        if (page?.type !== "asset" || typeof page.source !== "string") this.error("Missing index.html");
+        const version = createHash("sha256").update(page.source).digest("hex").slice(0, 12);
+        page.source = page.source.replace("</head>", `  <meta name="app-version" content="${version}">\n  </head>`);
+        this.emitFile({ type: "asset", fileName: "version.json", source: JSON.stringify({ version }) });
+      },
+    },
     VitePWA({
       registerType: "autoUpdate",
       injectRegister: false,
       manifestFilename: "manifest.webmanifest",
-      // The PNG icons are already included by the Workbox glob below.
+      // Icons are downloaded on demand and must not block worker installation.
       includeManifestIcons: false,
       manifest: {
         id: "/",
@@ -67,19 +82,19 @@ export default defineConfig({
         ],
       },
       workbox: {
-        globPatterns: ["**/*.{js,css,html,woff,svg,png,webp,ico}"],
-        globIgnores: ["**/pwa/splash/**"],
-        // Only Vite bundles are fingerprinted. Public fonts and artwork need revisions.
-        dontCacheBustURLsMatching: /^assets\/.+-[\w-]{8}\.(?:js|css)$/,
+        // Keep the same scope and precache name so activation evicts the old shell.
+        globPatterns: ["offline.html"],
+        inlineWorkboxRuntime: true,
         cleanupOutdatedCaches: true,
         clientsClaim: true,
         skipWaiting: true,
-        navigateFallback: "/index.html",
-        navigateFallbackDenylist: [/^\/api(?:[/?]|$)/, /^\/healthz(?:\?|$)/],
+        navigateFallback: null,
         runtimeCaching: [
           {
-            urlPattern: ({ url }) => url.pathname.startsWith("/api/"),
+            urlPattern: ({ request, url, sameOrigin }) =>
+              sameOrigin && request.mode === "navigate" && !/^\/(api|healthz)(\/|$)/.test(url.pathname),
             handler: "NetworkOnly",
+            options: { precacheFallback: { fallbackURL: "/offline.html" } },
           },
           {
             urlPattern: /^https:\/\/telegram\.org\/js\/telegram-web-app\.js/,

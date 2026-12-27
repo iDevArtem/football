@@ -1,4 +1,5 @@
 import { ErrorState, LoadingState } from "../components/ui/Feedback";
+import { appVersion } from "../pwa/registerPwa";
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import {
@@ -797,6 +798,7 @@ export function MyProfilePage({ activeTab }: { activeTab: AccountTab }) {
                     Выйти из аккаунта
                   </button>
                 )}
+                <small>Версия приложения · {appVersion() ?? "локальная"}</small>
               </>
             )}
             {activeTab === "notifications" && (

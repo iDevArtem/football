@@ -17,7 +17,7 @@ export interface ClubLeagueTeaserProps {
 
 export function ClubLeagueTeaser({ club = null }: ClubLeagueTeaserProps) {
   const heroStyle = {
-    "--pic": "url(/assets/pitch1.webp)",
+    "--pic": `url(${new URL("../../../assets/pitch1.webp", import.meta.url).href})`,
   } as CSSProperties;
 
   return (

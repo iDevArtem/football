@@ -19,7 +19,7 @@ export function ClubEconomyTeaser({ club = null }: ClubEconomyTeaserProps) {
   const [activeOffer, setActiveOffer] = useState<DemoEconomyOffer | null>(null);
 
   const heroStyle = {
-    "--pic": "url(/assets/pitch0.webp)",
+    "--pic": `url(${new URL("../../../assets/pitch0.webp", import.meta.url).href})`,
   } as CSSProperties;
 
   const clubName = club?.name || DEMO_CLUB.name;
