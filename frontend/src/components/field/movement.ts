@@ -1,4 +1,4 @@
-import { aim, onScreen, retrieve, stance, startRetrieval, turnBy, type Pitch, type Shot, type Retrieval } from "./shots.ts";
+import { aim, approachAngle, onScreen, relative, retrieve, stance, startRetrieval, turnBy, type Pitch, type Shot, type Retrieval } from "./shots.ts";
 
 // Keep one cell per call, independent of the number of accepted replies.
 function cells(count: number, width: number, height: number, columns: number) {
@@ -203,7 +203,7 @@ function route(rx: number, ry: number, size: number, solo: boolean, seed: number
 
 // 12 poses per stride, side / toward the camera / away from the camera.
 // Walking starts at 36, shots at 72 (contact at 81), weight shifts at 88.
-function strideFrame(cycle: number, dx: number, dy: number, run = true) {
+export function strideFrame(cycle: number, dx: number, dy: number, run = true) {
   const direction = Math.abs(dy) > Math.abs(dx) * .9 ? (dy > 0 ? 12 : 24) : 0;
   return (run ? 0 : 36) + direction + Math.floor((cycle % 1) * 12);
 }
@@ -324,6 +324,7 @@ export function ballGroups(sizes: number[]) {
     const group = {
       first, count, turn: 2.4 + team * .19, from: first, to: first, elapsed: 0, releasedAt: 0,
       heading: undefined as number | undefined, incoming: undefined as number | undefined,
+      reception: undefined as ReturnType<typeof relative> | undefined,
       passes: 0, shooting: undefined as boolean | undefined, retrieval: undefined as Retrieval | undefined,
       spin: { row: 0, phase: 0 },
       footing: Array.from({ length: count }, (_, i) => ({ angle: undefined as number | undefined, weight: i ? 0 : 1 })),
@@ -336,6 +337,20 @@ export function ballGroups(sizes: number[]) {
 
 type Team = ReturnType<typeof ballGroups>[number];
 const flightTime = 1.15;
+
+// Plant at the actual point of interception. The next pass starts here,
+// even if the receiver has run a long way from their usual route.
+export function receive(team: Team, player: number, ground: Pitch, feet: { x: number; y: number },
+  ball: { x: number; y: number }) {
+  team.reception = relative(ground, ball);
+  team.from = team.to = player;
+  team.heading = approachAngle(feet, ball);
+  team.footing[player - team.first] = { angle: team.heading, weight: 1 };
+  team.retrieval = undefined;
+  team.shooting = undefined;
+  team.elapsed = 0;
+  team.passes++;
+}
 
 export function passProgress(team: Team) {
   const t = Math.max(0, (team.elapsed - (team.turn - flightTime)) / flightTime);
@@ -366,6 +381,7 @@ function advance(team: Team, dt: number, busy: Set<number>, shot?: Shot) {
     }
     if (team.elapsed >= turn) {
       team.elapsed -= turn;
+      team.reception = undefined;
       team.from = team.to;
       team.passes++;
       team.heading = team.incoming;
@@ -379,8 +395,7 @@ function advance(team: Team, dt: number, busy: Set<number>, shot?: Shot) {
   });
 }
 
-// Suspend the shooter's route at contact. The next leg starts only
-// after the player has retrieved the ball and dribbled it back into play.
+// Only the player pursuing the loose ball leaves their route.
 function chase(layout: Layout, team: Team, p: Pitch, poses: ReturnType<typeof walk>[],
   dt: number, busy: Set<number>, radius: number) {
   const state = team.retrieval!;
@@ -426,7 +441,7 @@ export function stepTeam(layout: Layout, team: Team, dt: number, busy: Set<numbe
   // Commit to a short or long kick before winding up. A team that
   // missed its window completes a normal touch, even if the net clears.
   const canShoot = team.shooting ?? clear;
-  const scheduled = pitch && team.count > 1 && team.passes % 4 === 3;
+  const scheduled = pitch && !team.reception && team.count > 1 && team.passes % 4 === 3;
   const shot = canShoot && scheduled
     ? (team.passes % 8 === 3 ? "goal" : "bank") : undefined;
   if (team.retrieval) {
@@ -467,14 +482,19 @@ export function stepTeam(layout: Layout, team: Team, dt: number, busy: Set<numbe
   const b = poses[to - team.first];
   // Keep the release point fixed even when the passer starts their next run.
   const origin = sinceKick >= 0 ? walk(layout, from, team.releasedAt) : a;
-  const start = { x: origin.ballX, y: origin.ballY };
+  const start = team.reception ? onScreen(layout[from].ground, team.reception) : { x: origin.ballX, y: origin.ballY };
+  if (team.reception && sinceKick < .4) {
+    a.x = a.ballX = start.x;
+    a.ballY = start.y;
+    a.y = start.y - layout[from].size * .39;
+  }
   const target = pitch && shot ? aim(pitch, shot, start) : { x: b.ballX, y: b.ballY };
   const dx = target.x - start.x;
   const dy = target.y - start.y;
   const heading = Math.atan2(dy, dx);
   const size = layout[from].size;
   team.heading ??= a.direction;
-  if (from !== to && !busy.has(from) && sinceKick < -.45) {
+  if (from !== to && !busy.has(from) && sinceKick < -.45 && (!team.reception || elapsed > .15)) {
     const arc = turnBy(team.heading, heading);
     const step = Math.min(Math.abs(arc), dt * 4.6);
     team.heading += Math.sign(arc) * step;
@@ -523,7 +543,7 @@ export function stepTeam(layout: Layout, team: Team, dt: number, busy: Set<numbe
     poses,
     inNet: false,
     x: start.x + (b.ballX - start.x) * travel,
-    y: origin.ballY + (b.ballY - origin.ballY) * travel,
+    y: start.y + (b.ballY - start.y) * travel,
     kick: sinceKick >= 0 && t < .19 && !busy.has(from) ? from : -1,
     lift: 4 * t * (1 - t) * layout[from].size * (from % 2 ? .23 : .08),
   };

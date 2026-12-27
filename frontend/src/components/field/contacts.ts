@@ -1,5 +1,5 @@
-import { type arrange, type ballGroups, passProgress, stepTeam } from "./movement.ts";
-import { moveBall, relative, startRetrieval } from "./shots.ts";
+import { type arrange, type ballGroups, passProgress, receive, stepTeam, strideFrame } from "./movement.ts";
+import { contactReach, moveBall, relative, startRetrieval } from "./shots.ts";
 
 type Layout = ReturnType<typeof arrange>;
 type Team = ReturnType<typeof ballGroups>[number];
@@ -83,7 +83,7 @@ export function firstContact(start: Point, end: Point, before: Point[], after: P
     const dx = end.x - start.x - (after[i].x - before[i].x) * remaining;
     const dy = end.y - start.y - (after[i].y - before[i].y) * remaining;
     const contact = sweep(end.x - after[i].x - dx, end.y - after[i].y - size * .39 - dy,
-      0, dx, dy, 0, size * .15 + radius);
+      0, dx, dy, 0, contactReach(size, radius));
     if (contact && (!hit || contact.t < hit.t)) hit = { index: i, ...contact };
   }
   return hit;
@@ -106,9 +106,11 @@ function release(layout: Layout, team: Team, frame: Frame, point: Position,
       next = time < leg.start + leg.rest ? leg.index : leg.nextLeg;
     }
     team.retrieval = startRetrieval(ground, "pass", feet, point, next);
+    team.reception = undefined;
   }
   const state = team.retrieval;
   state.deflected = true;
+  state.ball.rebounds++;
   const width = ground.sideHigh - ground.sideLow;
   const length = ground.high - ground.low;
   Object.assign(state.ball, relative(ground, point), {
@@ -136,7 +138,13 @@ function resolveContacts(layout: Layout, teams: Team[], frames: Frame[], poses: 
         // A boot can push a ball for the entire tick. Do not keep resolving
         // the same resting contact at t=0 and starve a later ball impact.
         const receiver = blockers[i] ?? (!state && !busy.has(team.to) ? team.to : -1);
-        const foot = firstContact(a, end, previous.poses, poses, size, radius, team.from, receiver, remaining);
+        // Once the ball changes direction it can roll back to the kicker
+        // or straight into the path of the player chasing it.
+        const owner = poses[team.from];
+        const incoming = state?.ball.rebounds && !busy.has(team.from) && a.lift <= radius * .1 &&
+          (end.x - a.x) * (owner.x - a.x) + (end.y - a.y) * (owner.y + size * .39 - a.y) > 0;
+        const skip = incoming ? -1 : team.from;
+        const foot = firstContact(a, end, previous.poses, poses, size, radius, skip, receiver, remaining);
         if (foot && (!hit || foot.t < hit.t)) hit = { i, other: foot.index, player: true, nz: 0, ...foot };
       }
       for (let j = i + 1; j < frames.length; j++) {
@@ -167,11 +175,23 @@ function resolveContacts(layout: Layout, teams: Team[], frames: Frame[], poses: 
     if (hit.player) {
       blockers[i] = other;
       const foot = poses[other];
+      const team = teams[i];
+      const own = other >= team.first && other < team.first + team.count;
+      if (own && !busy.has(other) && starts[i].lift <= radius * .1 && a.x * nx + a.y * ny < 0) {
+        // Cushion a rolling ball at contact instead of waiting for friction
+        // to stop it. Solo players keep their existing dribbling circuit.
+        if (team.count === 1) rebound(i, 0, 0, 0);
+        else {
+          const feet = { x: foot.x, y: foot.y + size * .39 };
+          receive(team, other, layout[other].ground, feet, starts[i]);
+          Object.assign(frames[i], starts[i], { lift: 0, inNet: false, kick: -1 });
+        }
+        continue;
+      }
       const ux = (foot.x - previous.poses[other].x) / dt, uy = (foot.y - previous.poses[other].y) / dt;
       const normal = (a.x - ux) * nx + (a.y - uy) * ny;
-      starts[i].x = foot.x - ux * dt * remaining + (size * .15 + radius) * nx;
-      starts[i].y = foot.y - uy * dt * remaining + size * .39 + (size * .15 + radius) * ny;
-      starts[i].lift *= .4;
+      // Keep the exact point of contact even in a crowd. Snapping the ball
+      // to the edge of a boot can push it through a second ball.
       rebound(i, ux + .68 * (a.x - ux) - 1.14 * normal * nx, uy + .68 * (a.y - uy) - 1.14 * normal * ny, 0);
     } else {
       // Equal masses, restitution 0.78. Exchange momentum along the line
@@ -192,6 +212,41 @@ function resolveContacts(layout: Layout, teams: Team[], frames: Frame[], poses: 
       rebound(other, b.x - impulse * nx, b.y - impulse * ny, b.z - impulse * nz);
     }
   }
+}
+
+function assignPursuit(layout: Layout, team: Team, frame: Frame, busy: Set<number>) {
+  const state = team.retrieval;
+  if (team.count < 2 || !state?.ball.rebounds || state.ball.inNet || frame.inNet) return;
+  const { size, ground } = layout[team.first];
+  if (state.collected) {
+    // Play from the pickup spot. Dribbling two resting balls back through
+    // each other can otherwise restart the same collision indefinitely.
+    const actor = frame.poses[team.from - team.first];
+    receive(team, team.from, ground, { x: actor.x, y: actor.y + size * .39 }, frame);
+    return;
+  }
+  const distance = (pose: Pose) => Math.hypot(frame.x - pose.x, frame.y - pose.y - size * .39);
+  let nearest = team.from;
+  // Re-evaluate from scratch on every bounce. While rolling, keep a small
+  // margin for nearly equidistant teammates to avoid trading places each tick.
+  const margin = state.pursuedRebound === state.ball.rebounds ? size * .1 : 0;
+  state.pursuedRebound = state.ball.rebounds;
+  let best = busy.has(nearest) ? Infinity : distance(frame.poses[nearest - team.first]) - margin;
+  frame.poses.forEach((pose, j) => {
+    const index = team.first + j;
+    if (busy.has(index)) return;
+    const gap = distance(pose);
+    if (gap < best) {
+      nearest = index;
+      best = gap;
+    }
+  });
+  if (nearest === team.from) return;
+  const actor = frame.poses[nearest - team.first];
+  team.from = team.to = nearest;
+  state.feet = relative(ground, { x: actor.x, y: actor.y + size * .39 });
+  state.elapsed = Math.max(.35, state.elapsed);
+  state.strides = 0;
 }
 
 export interface FieldFrame {
@@ -233,6 +288,18 @@ export function stepField(layout: Layout, teams: Team[], dt: number, busy: Set<n
     const state = team.retrieval;
     const progress = !state && team.count > 1 ? passProgress(team) : 0;
     const origin = progress && previous ? previous.origins[i] : offsets[team.from];
+    // A relieved chaser or passer may be far from their regular route.
+    // Animate the actual return run while separation steers them back.
+    if (previous && dt) frame.poses.forEach((pose, j) => {
+      const k = team.first + j;
+      if (busy.has(k) || (k === team.from && (!team.reception || progress < .45))) return;
+      if (Math.hypot(offsets[k].x, offsets[k].y) < size * .05) return;
+      const dx = pose.x - previous.poses[k].x, dy = pose.y - previous.poses[k].y;
+      if (Math.hypot(dx, dy) < size * dt * 1.5) return;
+      pose.frame = strideFrame(team.clocks[j] * 2.6, dx, dy);
+      pose.facing = Math.sign(dx) || pose.facing;
+      pose.away = dy < -Math.abs(dx) * .9;
+    });
     if (!state) {
       frame.x += origin.x + (offsets[team.to].x - origin.x) * progress;
       frame.y += origin.y + (offsets[team.to].y - origin.y) * progress;
@@ -247,6 +314,9 @@ export function stepField(layout: Layout, teams: Team[], dt: number, busy: Set<n
     }
     return origin;
   });
-  if (dt && previous) resolveContacts(layout, teams, frames, poses, previous, busy, dt, radius);
+  if (dt && previous) {
+    resolveContacts(layout, teams, frames, poses, previous, busy, dt, radius);
+    teams.forEach((team, i) => assignPursuit(layout, team, frames[i], busy));
+  }
   return { frames, poses, offsets, origins };
 }

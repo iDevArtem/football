@@ -60,11 +60,35 @@ export function releaseBall(p: Pitch, shot: Shot, start: Point, target: Point) {
     ...position,
     va: (direction.a - position.a) * scale,
     vb: (direction.b - position.b) * scale,
-    height: 0, vz: .15, inNet: false,
+    height: 0, vz: .15, inNet: false, rebounds: 0,
   };
 }
 
 type Ball = ReturnType<typeof releaseBall>;
+
+function rollingDeceleration(p: Pitch) {
+  return (p.sideHigh - p.sideLow) * 1.05;
+}
+
+export function contactReach(size: number, radius: number) {
+  return size * .15 + radius;
+}
+
+// Wait only if the ball will actually reach the boots within half a second.
+// A short or off-axis roll still needs a player to step out to meet it.
+function arrivingAtFeet(p: Pitch, ball: Ball, dx: number, dy: number, reach: number) {
+  if (!ball.rebounds || ball.height || ball.vz || ball.inNet) return false;
+  const along = ball.va * (p.high - p.low), across = ball.vb * (p.sideHigh - p.sideLow);
+  const vx = p.vertical ? across : along, vy = p.vertical ? along : across;
+  const speed = Math.hypot(vx, vy);
+  if (!speed) return false;
+  const toward = -(vx * dx + vy * dy) / speed;
+  const acrossPath = (vx * dy - vy * dx) / speed;
+  if (toward <= 0 || Math.abs(acrossPath) >= reach) return false;
+  const time = Math.min(.5, speed / rollingDeceleration(p));
+  const travel = time * (speed - .5 * rollingDeceleration(p) * time);
+  return toward - Math.sqrt(reach * reach - acrossPath * acrossPath) < travel;
+}
 
 // Use short substeps even on a slow frame. Friction works on ground speed,
 // while boards reverse the normal component and dissipate some energy.
@@ -78,7 +102,7 @@ export function moveBall(p: Pitch, ball: Ball, dt: number, radius: number) {
     if (!ball.height && !ball.va && !ball.vb && !ball.vz) break;
     const speed = Math.hypot(ball.va * length, ball.vb * width);
     if (!ball.height && speed) {
-      const factor = Math.max(0, 1 - width * 1.05 * h / speed);
+      const factor = Math.max(0, 1 - rollingDeceleration(p) * h / speed);
       ball.va = factor ? ball.va * factor : 0;
       ball.vb = factor ? ball.vb * factor : 0;
     }
@@ -91,12 +115,14 @@ export function moveBall(p: Pitch, ball: Ball, dt: number, radius: number) {
       ball.vz = ball.vz < -.09 ? -ball.vz * .36 : 0;
     }
     if (ball.b < edge || ball.b > 1 - edge) {
+      ball.rebounds++;
       ball.b = ball.b < edge ? edge : 1 - edge;
       ball.vb *= -.56;
       ball.va *= .87;
     }
     const mouth = Math.abs(p.sideLow + ball.b * width - p.goal) + radius <= p.halfMouth;
     if (!mouth && !ball.inNet && (ball.a < line || ball.a > 1 - line)) {
+      ball.rebounds++;
       ball.a = ball.a < line ? line : 1 - line;
       ball.va *= -.56;
       ball.vb *= .87;
@@ -121,6 +147,10 @@ export function moveBall(p: Pitch, ball: Ball, dt: number, radius: number) {
 const bootReach = .21;
 const bootAngle = .48;
 
+export function approachAngle(feet: Point, ball: Point) {
+  return Math.atan2(ball.y - feet.y, ball.x - feet.x) - bootAngle;
+}
+
 // The route describes the contact point. Keep the support foot behind it,
 // slightly off the line of the shot. Interpolate angles, never a chord
 // through the ball, even on a full reversal.
@@ -137,13 +167,13 @@ export function stance(actor: Point, size: number, heading: number, weight = 1) 
 export function startRetrieval(p: Pitch, shot: Shot | "pass", feet: Point, start: Point, nextLeg?: number) {
   const target = shot === "pass" ? start : aim(p, shot, start);
   return {
-    ball: shot === "pass" ? { ...relative(p, start), va: 0, vb: 0, height: 0, vz: 0, inNet: false }
+    ball: shot === "pass" ? { ...relative(p, start), va: 0, vb: 0, height: 0, vz: 0, inNet: false, rebounds: 0 }
       : releaseBall(p, shot, start, target),
     feet: relative(p, feet), nextLeg, shot,
     target: relative(p, target),
     // A blocked pass has already left the boot. Skip the shot follow-through.
     elapsed: shot === "pass" ? .35 : 0, strides: 0, collected: false, pause: 0, returnAngle: 0, arc: 0,
-    deflected: false,
+    deflected: false, pursuedRebound: 0,
   };
 }
 
@@ -171,7 +201,11 @@ export function retrieve(p: Pitch, state: Retrieval, home: Point, size: number, 
   const dy = target.y - feet.y;
   const gap = Math.hypot(dx, dy);
   const distance = !state.collected && !ball.inNet ? Math.max(0, gap - size * bootReach) : gap;
-  const running = (state.deflected || state.shot !== "goal") && !ball.inNet && !state.collected && distance > size * .95;
+  if (!busy && !state.collected && arrivingAtFeet(p, ball, dx, dy, contactReach(size, radius))) {
+    state.elapsed = Math.max(.35, state.elapsed + dt);
+    return { feet, ball: loose, dx, dy, running: false, moving: false, done: false };
+  }
+  const running = (ball.rebounds || state.shot !== "goal") && !ball.inNet && !state.collected && distance > size * .95;
   const speed = running ? 2.15 : state.collected ? 1.12 : 1;
   let done = false;
   const moving = !busy && state.elapsed + dt > .35 && state.pause <= 0 && distance > 0;
@@ -191,7 +225,7 @@ export function retrieve(p: Pitch, state: Retrieval, home: Point, size: number, 
         else {
           state.collected = true;
           state.returnAngle = Math.atan2(home.y - loose.y, home.x - loose.x);
-          const approach = Math.atan2(loose.y - feet.y, loose.x - feet.x) - bootAngle;
+          const approach = approachAngle(feet, loose);
           state.arc = turnBy(approach, state.returnAngle);
           state.pause = ball.inNet ? .36 : Math.abs(state.arc) / 4 + .12;
         }

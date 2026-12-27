@@ -201,7 +201,7 @@ export function Playground({ rows, paused, selected, select, closeTeam, speech =
       balls.forEach((item, index) => {
         const { team, ball, icon } = item;
         const pass = view.field.frames[index];
-        if (team.retrieval) roaming.add(team.from);
+        if (team.retrieval || team.reception) roaming.add(team.from);
         ball.toggleAttribute("data-behind", behindPlayer(layout, 0, pass, view.field.poses));
         ball.toggleAttribute("data-net", pass.inNet);
         const field = layout[team.first].pitch;

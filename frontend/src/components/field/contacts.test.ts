@@ -195,3 +195,77 @@ it("knocks a ball away from a busy player, then lets both owners retrieve and re
   }
   assert.ok(teams.every(t => t.passes && !t.retrieval));
 });
+
+it("sends the nearest free member of the right group after a board rebound", () => {
+  const layout = arrange([1, 3], 600, 360, true);
+  const { ground, size } = layout[0];
+  const teams = ballGroups([1, 3]);
+  const team = teams[1];
+  const busy = new Set([0]);
+  // The player in the other group is closer to the board than any teammate.
+  layout.forEach((p, i) => {
+    p.x = [240, 70, 240, 335][i];
+    p.y = [45, 210, 120, 95][i] - size * .39;
+    for (const leg of p.route.legs) leg.x = leg.y = leg.dx = leg.dy = 0;
+  });
+  const state = startRetrieval(ground, "bank", { x: 70, y: 210 }, { x: 240, y: 8 });
+  Object.assign(state.ball, { va: 0, vb: -240 / 360, vz: 0 });
+  team.retrieval = state;
+  let view = stepField(layout, teams, 0, busy, 6);
+  const start = view.poses[2].y;
+  view = stepField(layout, teams, 1 / 60, busy, 6, view);
+  assert.equal(state.ball.rebounds, 1);
+  assert.equal(team.from, 2);
+  view = stepField(layout, teams, 1 / 60, busy, 6, view);
+  assert.ok(view.poses[2].y < start && view.poses[2].frame < 36);
+  const paused = view.poses[2];
+  busy.add(2);
+  for (let n = 0; n < 8; n++) {
+    view = stepField(layout, teams, 1 / 60, busy, 6, view);
+    assert.equal(team.from, 3);
+    assert.deepEqual([view.poses[2].x, view.poses[2].y], [paused.x, paused.y]);
+  }
+});
+
+it("controls a rolling ball and plays the next pass from the reception point", () => {
+  for (const hz of [30, 60]) {
+    const layout = arrange([3], 520, 300, true);
+    const { ground, size } = layout[0];
+    const teams = ballGroups([3]);
+    const [team] = teams;
+    const busy = new Set<number>();
+    layout.forEach((p, i) => {
+      p.x = [55, 260, 445][i];
+      p.y = [210, 120, 185][i] - size * .39;
+      for (const leg of p.route.legs) leg.x = leg.y = leg.dx = leg.dy = 0;
+    });
+    const state = startRetrieval(ground, "pass", { x: 55, y: 210 }, { x: 155, y: 120 });
+    state.ball.va = 425 / 520;
+    state.ball.rebounds = 1;
+    team.retrieval = state;
+    let view = stepField(layout, teams, 0, busy, 7);
+    for (let n = 0; n < hz && !team.reception; n++) {
+      view = stepField(layout, teams, 1 / hz, busy, 7, view);
+    }
+    assert.ok(team.reception && !team.retrieval);
+    assert.equal(team.from, 1);
+    const contact = view.frames[0];
+    assert.ok(Math.abs(contact.x - (260 - size * .15 - 7)) < .01);
+    assert.equal(view.poses[1].x, 260);
+    assert.ok(Math.abs(contact.y - 120) < .01);
+    let passed = false;
+    for (let n = 0; n < hz * 4 && team.from === 1; n++) {
+      const last = view.frames[0];
+      view = stepField(layout, teams, 1 / hz, busy, 7, view);
+      const ball = view.frames[0];
+      assert.ok(Math.hypot(last.x - ball.x, last.y - ball.y) < 410 / hz);
+      if (!passed) {
+        assert.ok(Math.hypot(last.x - contact.x, last.y - contact.y) < 4);
+        if (ball.kick === 1) passed = true;
+      }
+    }
+    assert.ok(passed);
+    assert.equal(team.from, 2);
+    assert.equal(team.reception, undefined);
+  }
+});
