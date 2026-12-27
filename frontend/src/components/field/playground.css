@@ -1,16 +1,7 @@
 .field-park {
   position: absolute;
-  inset: var(--gm-safe-top) 0 var(--gm-safe);
+  inset: var(--gm-safe-top) var(--park-right, 0px) calc(var(--gm-safe) + var(--park-bottom, 0px)) 0;
   container: park / size;
-}
-/* Only the out-of-focus scenery fills unused space. The scene, bench and
-   playing area share the original artwork's coordinates. */
-.call-field::before {
-  content: "";
-  position: absolute;
-  inset: -32px;
-  background: url(/assets/field-wide.webp) center / cover;
-  filter: blur(22px) brightness(.73);
 }
 .field-ground {
   position: absolute;
@@ -25,10 +16,19 @@
   content: "";
   position: absolute;
   inset: 0;
-  background: url(/assets/field-wide.webp) center / contain no-repeat;
-  mask-image: linear-gradient(90deg, transparent, black 4% 96%, transparent),
-              linear-gradient(transparent, black 8% 96%, transparent);
-  mask-composite: intersect;
+  pointer-events: none;
+  /* Keep the pitch and benches in the centre slice. Only the surrounding
+     park extends past the viewport and under the chat panel. */
+  --park-x: 29cqw;
+  --park-y: 43cqh;
+  --margin-x: calc(50vw - 50cqw + 2px);
+  --margin-y: calc((var(--gm-viewport) - var(--park-bottom, 0px) - 100cqh) / 2 + 2px);
+  --scenery:
+    max(var(--park-y), var(--margin-y) + var(--gm-safe-top) / 2)
+    max(var(--park-x), var(--margin-x) + var(--park-right, 0px) / 2)
+    max(var(--park-y), var(--margin-y) + var(--gm-safe) / 2)
+    max(var(--park-x), var(--margin-x));
+  border-image: url(/assets/park-wide.webp) 232 282 245 282 fill / var(--scenery) / var(--scenery);
 }
 .playground {
   position: absolute;
@@ -231,7 +231,12 @@
 .pitch-bench button b { top: auto; bottom: 100%; }
 @container park (aspect-ratio <= 1) {
   .field-ground { width: min(100cqw, 50cqh); aspect-ratio: 1 / 2; }
-  .field-ground::before { background-image: url(/assets/field-portrait.webp); }
+  .field-ground::before {
+    --park-x: 52cqw;
+    --park-y: 18cqh;
+    border-image-source: url(/assets/park-portrait.webp);
+    border-image-slice: 223 281 165 275 fill;
+  }
   .field-park .playground { inset: max(15%, calc(var(--tap) + 18px)) 15% max(17%, calc(var(--dock) + 22px)); }
   .field-park:has(.field-more) .playground { bottom: max(20%, calc(var(--dock) + 68px)); }
   .field-park .pitch-bench { left: 94%; top: 30%; bottom: auto; flex-direction: column; gap: 6cqh; }

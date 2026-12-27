@@ -29,7 +29,18 @@
   box-shadow: 0 0 0 2px white;
 }
 .call-field[data-chat] .chat-toggle { color: white; background: #005226; }
-.call-field[data-chat] .field-park { right: calc(var(--chat-w) + var(--right)); }
+.call-field[data-chat] .field-park { --park-right: calc(var(--chat-w) + var(--right)); }
+/* Keep detailed foliage in the narrow gaps around the sheet and during
+   its exit, even while the pitch is scaled down to half the screen. */
+.call-field:has(.field-chat) .field-park::before {
+  content: "";
+  position: absolute;
+  top: calc(-1 * var(--gm-safe-top));
+  width: 100vw;
+  height: var(--gm-viewport);
+  background: url(/assets/park-wide.webp) center / cover;
+  pointer-events: none;
+}
 .call-field[data-chat] .field-more { visibility: hidden; }
 @media (orientation: landscape) and (min-width: 1021px) and (min-height: 541px) {
   .call-field[data-chat] .field-dock { right: calc(var(--chat-w) + var(--right)); }
@@ -264,7 +275,8 @@
     width: calc(100% - var(--left) - var(--right));
     height: var(--chat-h);
   }
-  .call-field[data-chat] .field-park { right: 0; bottom: calc(var(--chat-h) + var(--gm-safe)); }
+  .call-field[data-chat] .field-park { --park-right: 0px; --park-bottom: var(--chat-h); }
+  .call-field:has(.field-chat) .field-park::before { background-image: url(/assets/park-portrait.webp); }
   .call-field[data-chat] .field-park .playground { inset: max(17%, 60px) 15% 18%; }
   .call-field[data-chat] .field-park:has(.field-sideline) .playground { bottom: 29%; }
   .call-field[data-chat] .field-sideline { bottom: 5%; }
