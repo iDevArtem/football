@@ -1,3 +1,4 @@
+import { Presence, PreviewCard, PreviewSlot } from "../ui/Presence";
 import { ErrorState, LoadingState } from "../ui/Feedback";
 import { useEffect, useRef, useState } from "react";
 import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
@@ -160,9 +161,9 @@ export function PlayerDirectory({ me, tab }: { me: ReturnType<typeof useGameData
         {...controls}
       />
     ) : contact && detail.loading ? (
-      <article className="games-preview directory-preview">
+      <PreviewCard className="games-preview directory-preview">
         <LoadingState>Загружаем карточку…</LoadingState>
-      </article>
+      </PreviewCard>
     ) : contact ? (
       <ContactPreview key={contact.id} contact={contact} {...controls} />
     ) : null);
@@ -369,8 +370,8 @@ export function PlayerDirectory({ me, tab }: { me: ReturnType<typeof useGameData
           )}
         </div>
       </section>
-      {!narrow && preview}
-      {narrow && !!preview && !panel && (
+      <PreviewSlot>{!narrow && preview}</PreviewSlot>
+      <Presence>{narrow && !!preview && !panel && (
         <ModalSheet
           open
           className="games-sheet games-picked"
@@ -379,8 +380,8 @@ export function PlayerDirectory({ me, tab }: { me: ReturnType<typeof useGameData
         >
           {preview}
         </ModalSheet>
-      )}
-      {enabled && (panel === "city" || panel === "filters" || panel === "dates") && (
+      )}</Presence>
+      <Presence>{enabled && (panel === "city" || panel === "filters" || panel === "dates") && (
         <FeedFilterSheet
           panel={panel}
           value={selection}
@@ -389,8 +390,8 @@ export function PlayerDirectory({ me, tab }: { me: ReturnType<typeof useGameData
           close={close}
           players
         />
-      )}
-      {enabled && panel === "search" && (
+      )}</Presence>
+      <Presence>{enabled && panel === "search" && (
         <ModalSheet
           open
           className="games-sheet calls-sheet directory-sheet"
@@ -418,8 +419,8 @@ export function PlayerDirectory({ me, tab }: { me: ReturnType<typeof useGameData
             <button className="games-action">Найти</button>
           </form>
         </ModalSheet>
-      )}
-      {profile && (tab === "settings" || panel === "settings") && (
+      )}</Presence>
+      <Presence>{profile && (tab === "settings" || panel === "settings") && (
         <ModalSheet
           open
           className="games-sheet calls-sheet directory-sheet"
@@ -436,8 +437,8 @@ export function PlayerDirectory({ me, tab }: { me: ReturnType<typeof useGameData
             />
           </fieldset>
         </ModalSheet>
-      )}
-      {preview &&
+      )}</Presence>
+      <Presence>{preview &&
         (panel === "invite" || panel === "terms" || panel === "safety" || panel === "remove") && (
           <PlayerSheet
             key={"panel:" + chosen}
@@ -450,7 +451,7 @@ export function PlayerDirectory({ me, tab }: { me: ReturnType<typeof useGameData
             busy={busy}
             run={run}
           />
-        )}
+        )}</Presence>
     </main>
   );
 }

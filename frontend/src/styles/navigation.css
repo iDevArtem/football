@@ -96,7 +96,7 @@
   font: 700 16px/1.18 var(--gm-body);
   letter-spacing: -.035em;
 }
-#sheet.game-switcher[open] { display: flex; animation: none; }
+#sheet.game-switcher[open] { display: flex; }
 #sheet.game-switcher::backdrop {
   background: #071e15a3;
   backdrop-filter: blur(7px);
@@ -261,24 +261,4 @@
   #sheet.game-switcher { --pad: 10px; --gap: 5px; }
   .switcher-links a { min-height: 40px; }
   .switcher-extra a { min-height: 36px; }
-}
-@media (prefers-reduced-motion:no-preference) {
-  #sheet.game-switcher[open] { animation: switcher-in .2s cubic-bezier(.2,.7,.2,1); }
-  .switcher-body { animation: switcher-in .16s ease-out; }
-}
-@keyframes switcher-in { from { opacity: .45; translate: 0 9px; } }
-
-.scene-loading {
-  display: grid;
-  place-items: center;
-  height: var(--gm-viewport);
-  background: #264a20 url(/assets/field-wide.webp) center / cover;
-}
-.scene-loading .ui-loading {
-  border-radius: 40px;
-  padding: 14px 22px;
-  background: #fffefa;
-  color: #14351b;
-  font: 700 16px/1.2 var(--gm-body);
-  box-shadow: 0 4px 24px #091a1647;
 }

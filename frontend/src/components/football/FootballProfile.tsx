@@ -1,3 +1,4 @@
+import { Presence } from "../ui/Presence";
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { ChevronRight, LockKeyhole, Trophy, Clock3, Check, History } from "lucide-react";
@@ -207,7 +208,7 @@ export function Statistics({ data, own }: { data: Football; own: boolean }) {
           </div>
         </>
       )}
-      {selected && <MeetingDetail row={selected} own={own} close={() => pick(undefined)} />}
+      <Presence>{selected && <MeetingDetail row={selected} own={own} close={() => pick(undefined)} />}</Presence>
     </>
   );
 }
@@ -257,7 +258,7 @@ export function Achievements({ data, own }: { data: Football; own: boolean }) {
           встречу.
         </p>
       )}
-      {item && (
+      <Presence>{item && (
         <ModalSheet
           open
           className="games-sheet pf-sheet"
@@ -286,7 +287,7 @@ export function Achievements({ data, own }: { data: Football; own: boolean }) {
             </Link>
           )}
         </ModalSheet>
-      )}
+      )}</Presence>
     </>
   );
 }

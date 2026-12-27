@@ -959,10 +959,6 @@ small {
   box-shadow: var(--ui-shadow);
 }
 
-@media (prefers-reduced-motion: no-preference) {
-  #sheet[open] { animation: appear .18s ease-out; }
-}
-
 #sheet.wide {
   width: min(820px, calc(100% - 28px));
 }

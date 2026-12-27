@@ -1,3 +1,4 @@
+import { Presence } from "../ui/Presence";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ArrowLeft, CircleHelp, Gamepad2 } from "lucide-react";
 import { Link, Outlet, useLocation } from "react-router-dom";
@@ -67,7 +68,7 @@ export function EntryScene() {
           </Link>
         )}
       </div>
-      {guide && <GameGuide onClose={() => openGuide(false)} />}
+      <Presence>{guide && <GameGuide onClose={() => openGuide(false)} />}</Presence>
     </main>
   );
 }

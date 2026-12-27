@@ -1,3 +1,4 @@
+import { PreviewCard } from "../ui/Presence";
 import { LoadingState } from "../ui/Feedback";
 import { Link } from "react-router-dom";
 import { ArrowRight, ChevronRight, MapPin, Route, Shirt, Users } from "lucide-react";
@@ -93,7 +94,7 @@ export function MatchPreview({
   const venue = getMatchVenue(game);
   const faces = base.filter(isPubliclyVisiblePlayer).slice(0, 3);
   return (
-    <article className="games-preview" aria-label="Выбранная игра">
+    <PreviewCard className="games-preview" aria-label="Выбранная игра">
       <div className="games-meta">
         {live && (
           <strong>
@@ -175,7 +176,7 @@ export function MatchPreview({
           </button>
         )}
       </div>
-    </article>
+    </PreviewCard>
   );
 }
 

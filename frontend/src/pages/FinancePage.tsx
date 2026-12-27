@@ -1,3 +1,4 @@
+import { Presence } from "../components/ui/Presence";
 import { ErrorState, LoadingState } from "../components/ui/Feedback";
 import { useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
@@ -406,7 +407,7 @@ function Workspace() {
           </div>
         </section>
       </div>
-      {preview ? (
+      <Presence>{preview ? (
         <ModalSheet
           open
           title="Для администратора"
@@ -441,7 +442,7 @@ function Workspace() {
             </button>
           </ModalSheet>
         ))
-      )}
+      )}</Presence>
     </>
   );
 }

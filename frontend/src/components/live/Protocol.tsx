@@ -1,3 +1,4 @@
+import { Presence } from "../ui/Presence";
 import { useState } from "react";
 import { Pencil } from "lucide-react";
 import type { Goal, LiveControls, Match } from "../../types/live";
@@ -236,9 +237,9 @@ export function Protocol(props: LiveControls & { expanded?: boolean }) {
           ))}
         </details>
       )}
-      {edit && editable && (
+      <Presence>{edit && editable && (
         <Credits {...props} goal={edit === "new" ? undefined : edit} close={() => setEdit(null)} />
-      )}
+      )}</Presence>
     </>
   );
 }

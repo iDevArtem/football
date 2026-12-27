@@ -1,3 +1,4 @@
+import { Presence, PreviewCard, PreviewSlot } from "../components/ui/Presence";
 import { ErrorState, LoadingState } from "../components/ui/Feedback";
 import { useEffect, useRef, useState } from "react";
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
@@ -90,7 +91,7 @@ export default function ClubsPage({ mine = false }: { mine?: boolean }) {
   const card = selected ? (
     <ClubPreview key={selected.id + selected.my_status} club={selected} refresh={refresh} />
   ) : slug ? (
-    <article className="games-preview">
+    <PreviewCard className="games-preview">
       {direct.loading ? (
         <LoadingState>Загружаем клуб…</LoadingState>
       ) : (
@@ -107,7 +108,7 @@ export default function ClubsPage({ mine = false }: { mine?: boolean }) {
           </div>
         </>
       )}
-    </article>
+    </PreviewCard>
   ) : null;
   const catalog = "?city=" + encodeURIComponent(city);
   return (
@@ -239,8 +240,8 @@ export default function ClubsPage({ mine = false }: { mine?: boolean }) {
           )}
         </div>
       </section>
-      {!compact && card}
-      {compact && card && !panel && (
+      <PreviewSlot>{!compact && card}</PreviewSlot>
+      <Presence>{compact && card && !panel && (
         <ModalSheet
           open
           className="games-sheet games-picked"
@@ -249,13 +250,13 @@ export default function ClubsPage({ mine = false }: { mine?: boolean }) {
         >
           {card}
         </ModalSheet>
-      )}
-      {panel === "city" && (
+      )}</Presence>
+      <Presence>{panel === "city" && (
         <ModalSheet open className="games-sheet" title="Город" onClose={close}>
           <CityPicker city={city} suggested={[user?.city]} onPick={(city) => change({ city })} />
         </ModalSheet>
-      )}
-      {panel === "search" && (
+      )}</Presence>
+      <Presence>{panel === "search" && (
         <ModalSheet open className="games-sheet" title="Найти клуб" onClose={close}>
           <form
             onSubmit={(e) => {
@@ -277,8 +278,8 @@ export default function ClubsPage({ mine = false }: { mine?: boolean }) {
             <button className="games-action">Найти</button>
           </form>
         </ModalSheet>
-      )}
-      {panel === "create" && (
+      )}</Presence>
+      <Presence>{panel === "create" && (
         <CreateClubModal
           isOpen
           onClose={close}
@@ -286,7 +287,7 @@ export default function ClubsPage({ mine = false }: { mine?: boolean }) {
             navigate(workspacePath(club.id));
           }}
         />
-      )}
+      )}</Presence>
     </ClubFrame>
   );
 }

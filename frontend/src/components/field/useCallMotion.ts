@@ -15,15 +15,15 @@ export function useCallMotion(paused: boolean) {
     // Only transform the scenery. The native dialog and the sheet stay in viewport coordinates.
     const surface = park.querySelector<HTMLElement>(".field-park");
     const zoom = surface.animate(
-      [{ transform: "scale(1)" }, { transform: "scale(2.6)", transformOrigin: x + "px " + y + "px" }],
-      { duration: 380, easing: "ease-in" },
+      [{ transform: "scale(1)" }, { transform: "scale(1.45)", transformOrigin: x + "px " + y + "px" }],
+      { duration: 215, easing: "ease-in" },
     );
     const appear = el.animate(
       [
-        { opacity: 0, transform: "scale(.85)" },
+        { opacity: 0, transform: "scale(.95)" },
         { opacity: 1, transform: "scale(1)" },
       ],
-      { duration: 340, easing: "ease-out", delay: 70, fill: "backwards" },
+      { duration: 200, easing: "ease-out", delay: 20, fill: "backwards" },
     );
     return () => {
       zoom.cancel();

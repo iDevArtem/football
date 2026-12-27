@@ -1,3 +1,4 @@
+import { Presence } from "../components/ui/Presence";
 import { ErrorState, LoadingState } from "../components/ui/Feedback";
 import { useRef, useState, type FormEvent } from "react";
 import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
@@ -325,7 +326,7 @@ function CreateGameForm({
           </button>
         </form>
       </div>
-      {panel === "review" && (
+      <Presence>{panel === "review" && (
         <ModalSheet open title="Перед созданием" onClose={() => setPanel(undefined)}>
           <GameReview
             draft={draft}
@@ -338,8 +339,8 @@ function CreateGameForm({
             К условиям игры
           </button>
         </ModalSheet>
-      )}
-      {(panel === "catalog" || panel === "bookings") && (
+      )}</Presence>
+      <Presence>{(panel === "catalog" || panel === "bookings") && (
         <FieldPicker
           mode={panel}
           fixedCity={fixedCity}
@@ -350,7 +351,7 @@ function CreateGameForm({
             setPanel(undefined);
           }}
         />
-      )}
+      )}</Presence>
     </ArenaDialog>
   );
 }

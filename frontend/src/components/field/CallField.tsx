@@ -1,3 +1,4 @@
+import { Presence } from "../ui/Presence";
 import { ErrorState, LoadingState } from "../ui/Feedback";
 import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
@@ -170,35 +171,33 @@ export function CallDock({
             ref={toggle}
             aria-label="Действия на поле"
             aria-expanded={expanded}
-            aria-controls={expanded ? "field-options" : undefined}
+            aria-controls="field-options"
             onClick={() => setExpanded(!expanded)}
           >
             <Plus size={30} />
           </button>
-          {expanded && (
-            <nav id="field-options" aria-label="Действия на поле">
-              <button
-                disabled={busy || loading}
-                aria-haspopup="dialog"
-                onClick={() => {
-                  setExpanded(false);
-                  toggle.current?.focus();
-                  open("new");
-                }}
-              >
-                <Megaphone size={19} />
-                Дать клич
-              </button>
-              <Link to="/games/new">
-                <Plus size={20} />
-                Создать игру
-              </Link>
-              <Link to="/cabinet/live">
-                <Radio size={19} />
-                LIVE
-              </Link>
-            </nav>
-          )}
+          <nav id="field-options" {...(!expanded ? { inert: "" } : {})} aria-hidden={!expanded} aria-label="Действия на поле">
+            <button
+              disabled={busy || loading}
+              aria-haspopup="dialog"
+              onClick={() => {
+                setExpanded(false);
+                toggle.current?.focus();
+                open("new");
+              }}
+            >
+              <Megaphone size={19} />
+              Дать клич
+            </button>
+            <Link to="/games/new">
+              <Plus size={20} />
+              Создать игру
+            </Link>
+            <Link to="/cabinet/live">
+              <Radio size={19} />
+              LIVE
+            </Link>
+          </nav>
         </div>
         <button
           type="button"
@@ -259,6 +258,7 @@ export default function CallField() {
   const error = me.error || feed.error;
   const pending = loading || me.loading || feed.loading;
   const chatting = panel === "chat";
+  const showChat = chatting && enabled && !pending && !error;
   const chat = useFieldChat(
     currentCity,
     rows,
@@ -313,7 +313,7 @@ export default function CallField() {
   const more = (feed.data?.length ?? 0) > pageSize;
 
   return (
-    <main className="overhead call-field">
+    <main className="overhead call-field" data-chat={showChat || undefined}>
       <CallHeader city={currentCity} frozen={paused} toggle={() => setPaused(!paused)} onGuide={() => setGuide(true)} />
       {!user && !loading && (
         <div className="field-guest">
@@ -323,7 +323,7 @@ export default function CallField() {
           </button>
         </div>
       )}
-      {guide && (
+      <Presence>{guide && (
         <GameGuide
           city={currentCity}
           chooseCity={(name) => {
@@ -335,7 +335,7 @@ export default function CallField() {
             setGuide(false);
           }}
         />
-      )}
+      )}</Presence>
       <FieldPark>
         {pending ? (
           <LoadingState>Открываем поле…</LoadingState>
@@ -358,7 +358,7 @@ export default function CallField() {
           />
         )}
       </FieldPark>
-      {row && (
+      <Presence>{row && (
         <GroupView
           key={row.id}
           row={row}
@@ -377,7 +377,7 @@ export default function CallField() {
             } else void run("/calls/" + row.id + "/action/" + name, { key });
           }}
         />
-      )}
+      )}</Presence>
       <CallDock
         city={currentCity}
         unread={chat.unread}
@@ -386,7 +386,7 @@ export default function CallField() {
         loading={me.loading || !!account?.limited || !!me.error}
         busy={busy}
       />
-      {chatting && enabled && !pending && !error && (
+      <Presence>{showChat && (
         <FieldChat
           key={user.id + currentCity}
           city={currentCity}
@@ -396,8 +396,8 @@ export default function CallField() {
           run={run}
           busy={busy}
         />
-      )}
-      {creating && (
+      )}</Presence>
+      <Presence>{creating && (
         <CallForm
           key={user.id}
           me={account}
@@ -411,7 +411,7 @@ export default function CallField() {
           run={run}
           publish={(body) => run("/calls", body)}
         />
-      )}
+      )}</Presence>
       <ModalSheet
         open={!!panel && !chatting && !!enabled && !creating}
         onClose={close}

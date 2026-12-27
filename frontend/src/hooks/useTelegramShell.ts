@@ -37,7 +37,8 @@ export function useTelegramShell() {
       const dialog = document.activeElement?.closest<HTMLDialogElement>("dialog[open]") ??
         dialogs[dialogs.length - 1];
       if (dialog) {
-        dialog.close();
+        // Use the same cancellable dismissal as Escape, including the exit transition.
+        if (dialog.dispatchEvent(new Event("cancel", { cancelable: true }))) dialog.close();
       } else if (window.history.state?.idx > 0) {
         navigate(-1);
       } else {

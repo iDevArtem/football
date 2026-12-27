@@ -1,3 +1,4 @@
+import { Disclosure } from "../ui/Presence";
 import { ErrorState, LoadingState } from "../ui/Feedback";
 import { useState } from "react";
 import { CalendarDays, ChevronRight, Map, MapPin, Search } from "lucide-react";
@@ -149,7 +150,7 @@ export function FieldPicker({ mode, city, fixedCity, choose, close }: Props) {
                 </span>
                 <ChevronRight />
               </button>
-              {detail === item.id && <Rentals id={item.id} choose={choose} />}
+              <Disclosure open={detail === item.id}><Rentals id={item.id} choose={choose} /></Disclosure>
             </div>
           ))
         ) : mapped ? (

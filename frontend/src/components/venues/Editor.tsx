@@ -1,3 +1,4 @@
+import { Disclosure } from "../ui/Presence";
 import { useState } from "react";
 import { resizeAndCompressImage } from "../ui/ImageUploadField";
 import { uploadMedia } from "../../api/client";
@@ -415,7 +416,7 @@ export function Management({ data, run }: Props) {
           >
             {label}
           </button>
-          {open === id && (
+          <Disclosure open={open === id}>
             <Editor
               key={data.config}
               data={data}
@@ -423,7 +424,7 @@ export function Management({ data, run }: Props) {
               sid={id === "venue" ? undefined : id}
               done={() => setOpen("")}
             />
-          )}
+          </Disclosure>
         </div>
       ))}
     </section>

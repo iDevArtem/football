@@ -3,6 +3,7 @@ import React from "react";
 import ReactDOM from "react-dom/client";
 import "./styles/game-tokens.css";
 import "./styles/base.css";
+import "./styles/motion.css";
 import "./styles/clubs.css";
 import "./styles/players.css";
 import "./styles/home-arena.css";

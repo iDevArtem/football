@@ -1,3 +1,4 @@
+import { PreviewCard } from "../ui/Presence";
 import { useState, type CSSProperties } from "react";
 import { Link } from "react-router-dom";
 import { ChevronRight, Globe, Link2, Lock, MapPin, UsersRound } from "lucide-react";
@@ -69,7 +70,7 @@ export function ClubPreview({
     }
   }
   return (
-    <article
+    <PreviewCard
       className="games-preview club-card"
       style={{ "--club-color": getClubColor(club.id) } as CSSProperties}
     >
@@ -148,6 +149,6 @@ export function ClubPreview({
           </div>
         </>
       )}
-    </article>
+    </PreviewCard>
   );
 }

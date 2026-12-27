@@ -1,3 +1,4 @@
+import { Presence } from "../ui/Presence";
 import { LoadingState } from "../ui/Feedback";
 import {useFavorites} from "./useFavorites";
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -336,7 +337,7 @@ function CityScene({ city, cities, data, loading, error, retry, more, hasMore, d
           </button>
         </div>
       </div>
-      {selected && (
+      <Presence>{selected && (
         <SpotView
           key={selected.id}
           spot={selected}
@@ -350,8 +351,8 @@ function CityScene({ city, cities, data, loading, error, retry, more, hasMore, d
           back={back}
           goTo={goTo}
         />
-      )}
-      {panel && (
+      )}</Presence>
+      <Presence>{panel && (
         <ModalSheet
           open
           onClose={() => browse(undefined)}
@@ -459,7 +460,7 @@ function CityScene({ city, cities, data, loading, error, retry, more, hasMore, d
             </>
           )}
         </ModalSheet>
-      )}
+      )}</Presence>
     </main>
   );
 }

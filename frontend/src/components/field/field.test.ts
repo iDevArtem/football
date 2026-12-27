@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { it } from "node:test";
 import type { Call } from "../../types/community";
+import { runToGroup } from "./arrivals.ts";
 import { arrange, ballGroups, playBall, walk } from "./movement.ts";
 import { callTime, callTitle, fieldPage, group, waiting } from "./players.ts";
 
@@ -220,4 +221,13 @@ it("keeps the entire group in the close-up without duplicate bubbles", () => {
       });
     }
   }
+});
+
+it("skips both the run and the greeting when motion is reduced", () => {
+  const actor = {
+    getBoundingClientRect: () => ({ left: 10, top: 10, width: 32, height: 32 }),
+    animate: () => assert.fail("unexpected player motion"),
+    querySelector: () => ({ animate: () => assert.fail("unexpected greeting") }),
+  };
+  runToGroup(actor as unknown as HTMLElement, { x: 90, y: 60 }, true, true);
 });

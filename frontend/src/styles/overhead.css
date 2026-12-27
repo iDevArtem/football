@@ -171,10 +171,26 @@ body:has(.overhead) .pwa-status-scrim { background: transparent; backdrop-filter
 }
 @media (prefers-reduced-motion: no-preference) {
   .field-plus svg { transition: transform .18s; }
-  .field-actions nav { animation: field-options .18s ease-out; transform-origin: 95% 100%; }
+  .field-actions nav {
+    transform-origin: 95% 100%;
+    transition: opacity var(--ui-in), transform var(--ui-in) var(--ui-ease), visibility 0s;
+  }
+  .field-actions nav[aria-hidden=true] {
+    transition-duration: var(--ui-out), var(--ui-out), 0s;
+    transition-delay: 0s, 0s, var(--ui-out);
+  }
+  .call-field .field-park::after { transition: opacity var(--ui-in); }
 }
-@keyframes field-options { from { opacity: 0; transform: translateY(8px) scale(.95); } }
-.call-field:has(.field-plus[aria-expanded=true]) .field-park::after {
+.field-actions nav[aria-hidden=true] {
+  visibility: hidden;
+  opacity: 0;
+  transform: translateY(8px) scale(.95);
+  pointer-events: none;
+}
+.call-field:has(.field-plus[aria-expanded=true]) .field-park::after { opacity: 1; }
+.call-field .field-park::after {
+  opacity: 0;
+  pointer-events: none;
   content: "";
   position: absolute;
   inset: 0;

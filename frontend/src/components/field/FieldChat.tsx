@@ -98,7 +98,7 @@ export function FieldChat({ city, chat, close, me, demo, run, busy }: Props) {
     const el = scroll.current;
     if (el && pinned) el.scrollTop = el.scrollHeight;
   }, [last?.id, pinned, selected?.id]);
-  // The native sheet becomes visible after the first layout pass.
+  // Start each history page at its latest message.
   useEffect(() => {
     const el = scroll.current;
     if (el) el.scrollTop = el.scrollHeight;

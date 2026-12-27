@@ -1,3 +1,4 @@
+import { Presence } from "../ui/Presence";
 import { ErrorState, LoadingState } from "../ui/Feedback";
 import { useState, type ReactNode } from "react";
 import { Link, useNavigate } from "react-router-dom";
@@ -45,7 +46,7 @@ export function ClubBoard({
   const card = <ClubPreview club={club} workspace />;
   return (
     <ClubFrame city={club.city} action={create}>
-      {!compact && card}
+      <Presence>{!compact && card}</Presence>
       <section className="games-board club-board">
         <header className="games-heading">
           {compact ? (
@@ -103,7 +104,7 @@ export function ClubBoard({
           {children}
         </div>
       </section>
-      {compact && info && (
+      <Presence>{compact && info && (
         <ModalSheet
           open
           className="games-sheet games-picked"
@@ -112,7 +113,7 @@ export function ClubBoard({
         >
           {card}
         </ModalSheet>
-      )}
+      )}</Presence>
     </ClubFrame>
   );
 }
@@ -163,7 +164,7 @@ function ClubGames({ club, create }: { club: string; create?: () => void }) {
           Создать игру
         </button>
       )}
-      {selected && (
+      <Presence>{selected && (
         <ModalSheet
           open
           className="games-sheet games-picked"
@@ -184,7 +185,7 @@ function ClubGames({ club, create }: { club: string; create?: () => void }) {
             />
           )}
         </ModalSheet>
-      )}
+      )}</Presence>
     </>
   );
 }

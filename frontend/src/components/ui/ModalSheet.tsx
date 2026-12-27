@@ -1,5 +1,6 @@
-import { useEffect, useId, useRef, type ReactNode } from "react";
+import { useLayoutEffect, useId, useRef, type ReactNode } from "react";
 import { X } from "lucide-react";
+import { Presence, useLeaving } from "./Presence";
 
 export interface ModalSheetProps {
   open: boolean;
@@ -25,8 +26,11 @@ function isOutsideDialog(
   );
 }
 
-export function ModalSheet({
-  open,
+export function ModalSheet(props: ModalSheetProps) {
+  return <Presence>{props.open && <Sheet {...props} />}</Presence>;
+}
+
+function Sheet({
   onClose,
   wide = false,
   className,
@@ -36,15 +40,12 @@ export function ModalSheet({
 }: ModalSheetProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const titleId = useId();
-  const openRef = useRef(open);
-  const unmountedRef = useRef(false);
+  const leaving = useLeaving();
   const closingRef = useRef(false);
   const pointerStartedInsideRef = useRef(false);
 
-  openRef.current = open;
-
   const requestClose = () => {
-    if (closingRef.current) return;
+    if (leaving || closingRef.current) return;
     closingRef.current = true;
     queueMicrotask(() => {
       closingRef.current = false;
@@ -52,29 +53,10 @@ export function ModalSheet({
     onClose();
   };
 
-  useEffect(() => {
-    unmountedRef.current = false;
+  useLayoutEffect(() => {
     const dialog = dialogRef.current;
-    if (!dialog) return;
-
-    if (open) {
-      if (!dialog.open) {
-        dialog.showModal();
-      }
-      dialog.scrollTop = 0;
-    } else if (dialog.open) {
-      dialog.close();
-    }
-  }, [open]);
-
-  useEffect(() => {
-    const dialog = dialogRef.current;
-    return () => {
-      unmountedRef.current = true;
-      if (dialog?.open) {
-        dialog.close();
-      }
-    };
+    dialog.showModal();
+    return () => dialog.close();
   }, []);
 
   const handlePointerDown = (e: React.PointerEvent<HTMLDialogElement>) => {
@@ -105,7 +87,9 @@ export function ModalSheet({
 
   return (
     <dialog
-      id={open ? "sheet" : undefined}
+      id="sheet"
+      data-leaving={leaving || undefined}
+      {...(leaving ? { inert: "" } : {})}
       ref={dialogRef}
       className={[wide ? "wide" : "", className || ""].filter(Boolean).join(" ") || undefined}
       aria-labelledby={title ? titleId : undefined}
@@ -114,38 +98,33 @@ export function ModalSheet({
       onPointerDown={handlePointerDown}
       onClick={handleDialogClick}
       onCancel={(e) => {
+        if (e.target !== e.currentTarget) return;
         e.preventDefault();
         requestClose();
       }}
-      onClose={() => {
-        if (
-          !unmountedRef.current &&
-          openRef.current &&
-          !dialogRef.current?.open
-        ) {
-          requestClose();
-        }
+      onClose={(event) => {
+        const dialog = event.currentTarget;
+        if (event.target !== dialog || leaving || dialog.open || !dialog.isConnected) return;
+        // A direct native close must also respect guarded dismissals.
+        dialog.showModal();
+        requestClose();
       }}
     >
-      {open ? (
-        <>
-          <div className="dismiss">
-            <button
-              type="button"
-              className="ib"
-              aria-label="Закрыть"
-              title="Закрыть"
-              onClick={requestClose}
-            >
-              <X size={20} strokeWidth={1.85} className="i" aria-hidden="true" />
-            </button>
-          </div>
-          <section className="sheetBody">
-            {title ? <h2 id={titleId}>{title}</h2> : null}
-            {children}
-          </section>
-        </>
-      ) : null}
+      <div className="dismiss">
+        <button
+          type="button"
+          className="ib"
+          aria-label="Закрыть"
+          title="Закрыть"
+          onClick={requestClose}
+        >
+          <X size={20} strokeWidth={1.85} className="i" aria-hidden="true" />
+        </button>
+      </div>
+      <section className="sheetBody">
+        {title ? <h2 id={titleId}>{title}</h2> : null}
+        {children}
+      </section>
     </dialog>
   );
 }

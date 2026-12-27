@@ -1,11 +1,21 @@
 import { useState, type ReactNode } from "react";
-import { CircleAlert, LoaderCircle } from "lucide-react";
+import { CircleAlert } from "lucide-react";
 import "./feedback.css";
+
+// Same first frame as index.html while the initial route chunk loads.
+export function SceneLoading({ label = "Загрузка" }: { label?: string }) {
+  return (
+    <div className="pwa-boot" role="status" aria-label={label}>
+      <div className="boot-pitch" aria-hidden="true"><span className="loading-ball" /></div>
+      <span>ФУТБОЛ</span>
+    </div>
+  );
+}
 
 export function LoadingState({ children = "Загружаем…" }: { children?: ReactNode }) {
   return (
     <p className="ui-loading" role="status">
-      <LoaderCircle size={20} aria-hidden="true" />
+      <span className="loading-ball" aria-hidden="true" />
       {children}
     </p>
   );

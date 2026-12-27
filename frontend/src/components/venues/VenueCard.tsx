@@ -1,3 +1,4 @@
+import { Presence, PreviewCard } from "../ui/Presence";
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import {
@@ -117,43 +118,42 @@ export function VenueCard({
   const s = fields.find(([id]) => id === sid)?.[1];
   const photos = venuePhotos(item, s);
   const num = index ?? 0;
-  if (index != null && photos.length)
-    return (
-      <ModalSheet
-        open
-        key="gallery"
-        className="games-sheet vn-gallery"
-        title={s?.name || v.name}
-        onClose={() => setIndex(undefined)}
-      >
-        <div className="vn-full">
-          <Photo url={photos[num % photos.length]} alt={v.name + " · " + ((num % photos.length) + 1)} />
+  const gallery = index != null && photos.length > 0 && (
+    <ModalSheet
+      open
+      key="gallery"
+      className="games-sheet vn-gallery"
+      title={s?.name || v.name}
+      onClose={() => setIndex(undefined)}
+    >
+      <div className="vn-full">
+        <Photo url={photos[num % photos.length]} alt={v.name + " · " + ((num % photos.length) + 1)} />
+      </div>
+      {photos.length > 1 && (
+        <div className="games-buttons">
+          <button
+            className="games-secondary"
+            aria-label="Предыдущее фото"
+            onClick={() => setIndex((num + photos.length - 1) % photos.length)}
+          >
+            <ChevronLeft />
+          </button>
+          <span aria-live="polite">
+            {(num % photos.length) + 1} / {photos.length}
+          </span>
+          <button
+            className="games-secondary"
+            aria-label="Следующее фото"
+            onClick={() => setIndex((num + 1) % photos.length)}
+          >
+            <ChevronRight />
+          </button>
         </div>
-        {photos.length > 1 && (
-          <div className="games-buttons">
-            <button
-              className="games-secondary"
-              aria-label="Предыдущее фото"
-              onClick={() => setIndex((num + photos.length - 1) % photos.length)}
-            >
-              <ChevronLeft />
-            </button>
-            <span aria-live="polite">
-              {(num % photos.length) + 1} / {photos.length}
-            </span>
-            <button
-              className="games-secondary"
-              aria-label="Следующее фото"
-              onClick={() => setIndex((num + 1) % photos.length)}
-            >
-              <ChevronRight />
-            </button>
-          </div>
-        )}
-      </ModalSheet>
-    );
+      )}
+    </ModalSheet>
+  );
   const card = (
-    <article className="games-preview vn-card">
+    <PreviewCard className="games-preview vn-card">
       <div className="vn-identity">
         {!!photos.length && (
           <button className="vn-cover" onClick={() => setIndex(0)} aria-label="Смотреть фотографии">
@@ -250,14 +250,19 @@ export function VenueCard({
           </Link>
         )}
       </div>
-    </article>
+    </PreviewCard>
   );
-  return compact ? (
-    <ModalSheet open className="games-sheet games-picked" ariaLabel={v.name} onClose={close}>
-      {card}
-    </ModalSheet>
-  ) : (
-    card
+  return (
+    <>
+      {compact ? (
+        <Presence>{!gallery && (
+          <ModalSheet open className="games-sheet games-picked" ariaLabel={v.name} onClose={close}>
+            {card}
+          </ModalSheet>
+        )}</Presence>
+      ) : card}
+      <Presence>{gallery}</Presence>
+    </>
   );
 }
 

@@ -23,7 +23,7 @@ export interface ToastContextValue {
 export const ToastContext = createContext<ToastContextValue | null>(null);
 
 function resolvePortalTarget(): Element {
-  return document.activeElement?.closest("dialog[open]") ?? document.querySelector("dialog[open]") ?? document.body;
+  return document.activeElement?.closest("dialog[open]:not([data-leaving])") ?? document.querySelector("dialog[open]:not([data-leaving])") ?? document.body;
 }
 
 export function ToastProvider({ children }: { children: ReactNode }) {
@@ -92,7 +92,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     observer.observe(document.body, {
       subtree: true,
       attributes: true,
-      attributeFilter: ["open"],
+      attributeFilter: ["open", "data-leaving"],
       childList: true,
     });
 

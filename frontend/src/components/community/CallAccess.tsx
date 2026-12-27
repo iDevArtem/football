@@ -39,9 +39,9 @@ export function CallAccess({ reason, run, className }: {
       <button type="button" className={className} aria-haspopup="dialog" onClick={() => setOpen(true)}>
         {chooseAge ? "Указать возрастную группу" : "Настроить приглашения"}
       </button>
-      {open && createPortal(
+      {createPortal(
         <ModalSheet
-          open
+          open={open}
           title={chooseAge ? "Возрастная группа" : "Приглашения на игры"}
           onClose={() => { if (!saving) setOpen(false); }}
         >

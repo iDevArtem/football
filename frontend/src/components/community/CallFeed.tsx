@@ -1,3 +1,4 @@
+import { Presence, PreviewSlot } from "../ui/Presence";
 import { ErrorState, LoadingState } from "../ui/Feedback";
 import { useEffect, useRef, useState } from "react";
 import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
@@ -267,8 +268,8 @@ export function CallFeed({ me }: { me: ReturnType<typeof useGameData<Me>> }) {
           )}
         </div>
       </section>
-      {!narrow && preview}
-      {narrow && !!preview && !panel && (
+      <PreviewSlot>{!narrow && preview}</PreviewSlot>
+      <Presence>{narrow && !!preview && !panel && (
         <ModalSheet
           open
           className="games-sheet games-picked"
@@ -277,14 +278,14 @@ export function CallFeed({ me }: { me: ReturnType<typeof useGameData<Me>> }) {
         >
           {preview}
         </ModalSheet>
-      )}
-      {enabled && (panel === "city" || panel === "dates" || panel === "filters") && (
+      )}</Presence>
+      <Presence>{enabled && (panel === "city" || panel === "dates" || panel === "filters") && (
         <FeedFilterSheet value={value} panel={panel} me={profile} change={change} close={close} />
-      )}
-      {item && (panel === "members" || panel === "options" || panel === "offer") && (
+      )}</Presence>
+      <Presence>{item && (panel === "members" || panel === "options" || panel === "offer") && (
         <CallDetailSheet {...item} panel={panel} close={close} />
-      )}
-      {panel === "menu" && (
+      )}</Presence>
+      <Presence>{panel === "menu" && (
         <ModalSheet open title="Сообщество" className="games-sheet calls-sheet" onClose={close}>
           <nav>
             {(
@@ -305,7 +306,7 @@ export function CallFeed({ me }: { me: ReturnType<typeof useGameData<Me>> }) {
             )}
           </nav>
         </ModalSheet>
-      )}
+      )}</Presence>
     </main>
   );
 }

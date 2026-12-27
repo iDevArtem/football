@@ -1,3 +1,4 @@
+import { Presence } from "../ui/Presence";
 import { ErrorState, LoadingState } from "../ui/Feedback";
 import { useState } from "react";
 import { History, Plus, Scale, Users, ChevronRight } from "lucide-react";
@@ -494,7 +495,7 @@ export default function ClubCash({
           <ChevronRight size={16} />
         </Link>
       )}
-      {canOpen && (
+      <Presence>{canOpen && (
         <ModalSheet
           open
           className="games-sheet fn-sheet board-form"
@@ -529,7 +530,7 @@ export default function ClubCash({
               ))}
           </fieldset>
         </ModalSheet>
-      )}
+      )}</Presence>
     </section>
   );
 }

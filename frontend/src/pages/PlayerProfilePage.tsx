@@ -1,3 +1,4 @@
+import { Presence } from "../components/ui/Presence";
 import { ErrorState, LoadingState } from "../components/ui/Feedback";
 import { useCallback, useState, useEffect } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
@@ -222,7 +223,7 @@ function Profile({ id, own }: { id: string; own: boolean }) {
           </section>
         </div>
       )}
-      {own && panel === "menu" && (
+      <Presence>{own && panel === "menu" && (
         <ModalSheet open title="Мой профиль" className="games-sheet pf-sheet" onClose={close}>
           <div className="pf-links">
             <Link to="/cabinet/profile/edit">
@@ -273,10 +274,10 @@ function Profile({ id, own }: { id: string; own: boolean }) {
             </Link>
           </div>
         </ModalSheet>
-      )}
-      {own && panel === "settings" && settings && (
+      )}</Presence>
+      <Presence>{own && panel === "settings" && settings && (
         <FootballSettings settings={settings} clubs={data.clubs} refresh={sport.refresh} close={close} />
-      )}
+      )}</Presence>
     </ProfileFrame>
   );
 }

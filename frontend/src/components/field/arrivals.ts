@@ -10,12 +10,13 @@ export function rememberSeats(bench: HTMLElement | null, positions: Positions) {
 
 // Use the previous screen position even when the bench disappears and the pitch resizes.
 export function runToGroup(actor: HTMLElement, from: Point | undefined, newcomer: boolean, reduced: boolean) {
+  if (reduced) return;
   const box = actor.getBoundingClientRect();
   const x = box.left + box.width / 2;
   const y = box.top + box.height / 2;
   const dx = (from?.x ?? (x < innerWidth / 2 ? -box.width : innerWidth + box.width)) - x;
   const dy = (from?.y ?? y) - y;
-  const duration = reduced || Math.hypot(dx, dy) < 4 ? 0 : newcomer ? 1250 : 650;
+  const duration = Math.hypot(dx, dy) < 4 ? 0 : newcomer ? 1250 : 650;
   if (duration) {
     actor.animate([{ translate: dx + "px " + dy + "px" }, { translate: "0px 0px" }],
       { duration, easing: "ease-in-out" });

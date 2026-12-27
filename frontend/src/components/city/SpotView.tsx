@@ -1,3 +1,4 @@
+import { Presence, useExitProps } from "../ui/Presence";
 import { ErrorState, LoadingState } from "../ui/Feedback";
 import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
@@ -196,7 +197,7 @@ export function SpotView({
   );
 
   return (
-    <section className="city-detail" data-field={field} aria-label={spot.name} ref={card} tabIndex={-1}>
+    <section {...useExitProps()} className="city-detail" data-field={field} aria-label={spot.name} ref={card} tabIndex={-1}>
       <div className="city-scenery" key={field ? "pitch" : "view"}>
         {field ? (
           <Pitch activity={activity} />
@@ -372,7 +373,7 @@ export function SpotView({
           </button>
         )}
       </div>
-      {schedule && (
+      <Presence>{schedule && (
         <ModalSheet open className="city-sheet" title="Расписание" onClose={() => setSchedule(false)}>
           <p>
             {spot.name} · {space?.name || spot.address}
@@ -398,8 +399,8 @@ export function SpotView({
           ))}
           {site && openSchedule}
         </ModalSheet>
-      )}
-      {creating &&
+      )}</Presence>
+      <Presence>{creating &&
         (me.data?.card && !me.data.limited && space ? (
           <CallForm
             key={sid}
@@ -425,7 +426,7 @@ export function SpotView({
               <Link to="/cabinet/community?tab=settings">Заполнить игровую карточку</Link>
             )}
           </ModalSheet>
-        ))}
+        ))}</Presence>
     </section>
   );
 }

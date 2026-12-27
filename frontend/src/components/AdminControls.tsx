@@ -1,3 +1,4 @@
+import { Disclosure } from "./ui/Presence";
 import { ErrorState, LoadingState } from "./ui/Feedback";
 // frontend/src/components/AdminControls.tsx
 import { useEffect, useMemo, useState, type FormEvent } from "react";
@@ -502,8 +503,7 @@ export function AdminControls({
         )}
       </button>
 
-      {open ? (
-        <>
+      <Disclosure open={open}>
           {actionError ? (
             <ErrorState>{actionError}</ErrorState>
           ) : null}
@@ -671,8 +671,7 @@ export function AdminControls({
               ) : null}
             </div>
           ) : null}
-        </>
-      ) : null}
+      </Disclosure>
 
       {/* Phase Transition Modal */}
       <ModalSheet

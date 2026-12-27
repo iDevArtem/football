@@ -1,3 +1,4 @@
+import { Presence } from "../ui/Presence";
 import { useState } from "react";
 import { ChevronRight } from "lucide-react";
 import { ModalSheet } from "../ui/ModalSheet";
@@ -478,7 +479,7 @@ export function Desk(props: DeskProps) {
         </button>
       ))}
       {ticket && !selected && <p role="status">Бронь недоступна. Проверьте список бронирований.</p>}
-      {selected && (
+      <Presence>{selected && (
         <ModalSheet
           open
           className="games-sheet vn-sheet"
@@ -499,7 +500,7 @@ export function Desk(props: DeskProps) {
             <Ticket {...props} key={selected.id + selected.revision} b={selected} games={games.data ?? []} />
           </fieldset>
         </ModalSheet>
-      )}
+      )}</Presence>
     </>
   );
 }

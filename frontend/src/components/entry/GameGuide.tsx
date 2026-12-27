@@ -46,7 +46,7 @@ export function GameGuide({
 
   return (
     <ModalSheet open className="game-guide" ariaLabel="Как играть" onClose={onClose}>
-      <div className="guide-picture" data-step={step} aria-hidden="true">
+      <div key={step} className="guide-picture" data-step={step} aria-hidden="true">
         <span>{info.tag}</span>
         {last && <MapPin size={40} fill="currentColor" />}
       </div>

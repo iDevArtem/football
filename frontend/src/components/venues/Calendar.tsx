@@ -1,3 +1,4 @@
+import { Presence } from "../ui/Presence";
 import { ErrorState } from "../ui/Feedback";
 import { useEffect, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
@@ -256,7 +257,7 @@ export function Calendar({ data, run, move, done, sid, entries, onSpace, busy, e
           {!!s.holidays.length && <p>Выходные · {s.holidays.join(", ")}</p>}
         </details>
       </section>
-      {slot?.sid === sid && user && (
+      <Presence>{slot?.sid === sid && user && (
         <ModalSheet
           open
           className="games-sheet vn-sheet"
@@ -500,7 +501,7 @@ export function Calendar({ data, run, move, done, sid, entries, onSpace, busy, e
             </fieldset>
           </div>
         </ModalSheet>
-      )}
+      )}</Presence>
     </>
   );
 }

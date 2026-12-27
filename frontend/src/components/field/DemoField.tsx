@@ -1,3 +1,4 @@
+import { Presence } from "../ui/Presence";
 import { lazy, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { CallForm } from "../community/Calls";
@@ -55,7 +56,7 @@ export default function DemoField() {
     );
   }
   return (
-    <main className="overhead call-field">
+    <main className="overhead call-field" data-chat={chatting || undefined}>
       <CallHeader demoCalls={() => open("list")} frozen={paused} toggle={() => setPaused(!paused)} />
       <FieldPark>
         <Playground
@@ -66,7 +67,7 @@ export default function DemoField() {
           paused={paused || (!!panel && !chatting)}
         />
       </FieldPark>
-      {row && (
+      <Presence>{row && (
         <GroupView
           key={row.id}
           demo
@@ -83,10 +84,10 @@ export default function DemoField() {
             else setRows(rows.map((c) => (c === row || c === playing ? replyInDemo(c) : c)));
           }}
         />
-      )}
+      )}</Presence>
       <CallDock demo city={rows[0].city} count={String(rows.length)} open={open} unread={false} />
-      {chatting && <FieldChat demo city={rows[0].city} chat={chat} close={() => open(undefined)} />}
-      {panel === "new" && rows.length < 6 && (
+      <Presence>{chatting && <FieldChat demo city={rows[0].city} chat={chat} close={() => open(undefined)} />}</Presence>
+      <Presence>{panel === "new" && rows.length < 6 && (
         <CallForm
           demo
           me={{ wide: true, clubs: [], games: [] }}
@@ -100,7 +101,7 @@ export default function DemoField() {
             return true;
           }}
         />
-      )}
+      )}</Presence>
       <ModalSheet
         open={!!panel && !chatting && (panel !== "new" || rows.length === 6)}
         onClose={() => open(undefined)}

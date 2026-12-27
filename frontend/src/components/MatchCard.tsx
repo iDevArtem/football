@@ -1,3 +1,4 @@
+import { Disclosure } from "./ui/Presence";
 import { LoadingState } from "./ui/Feedback";
 // frontend/src/components/MatchCard.tsx
 import { gameLabel } from "./game/lobby";
@@ -220,7 +221,7 @@ export function MatchCard({
           onToggle={onToggleExpand}
         />
 
-        {expanded ? (
+        <Disclosure open={expanded}>
           <div className="brief">
             {game.participants === undefined ? (
               <LoadingState>Загрузка состава…</LoadingState>
@@ -239,7 +240,7 @@ export function MatchCard({
               ))
             )}
           </div>
-        ) : null}
+        </Disclosure>
 
         <div className="row foot between">
           <b className="fee">

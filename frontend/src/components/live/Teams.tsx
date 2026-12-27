@@ -1,3 +1,4 @@
+import { Presence } from "../ui/Presence";
 import { useState } from "react";
 import { Pin } from "lucide-react";
 import type { Live, LiveControls, Team } from "../../types/live";
@@ -232,7 +233,7 @@ export function Teams(props: LiveControls & { edit: boolean }) {
           </div>
         </>
       )}
-      {editor && <EditTeam {...props} team={editor} close={() => setEditor(null)} />}
+      <Presence>{editor && <EditTeam {...props} team={editor} close={() => setEditor(null)} />}</Presence>
     </section>
   );
 }

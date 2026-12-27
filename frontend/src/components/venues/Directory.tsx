@@ -1,3 +1,4 @@
+import { Presence, PreviewSlot } from "../ui/Presence";
 import { ErrorState, LoadingState } from "../ui/Feedback";
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
@@ -188,7 +189,7 @@ export function Directory() {
           )}
         </div>
       </section>
-      {selected && (!compact || !panel) && (
+      <PreviewSlot>{selected && (!compact || !panel) && (
         <VenueCard
           key={selected.item.id}
           {...selected}
@@ -200,13 +201,13 @@ export function Directory() {
           starred={favorites.includes(selected.item.id)}
           star={() => star(selected.item.id)}
         />
-      )}
-      {panel === "city" && (
+      )}</PreviewSlot>
+      <Presence>{panel === "city" && (
         <ModalSheet open className="games-sheet" title="Город" onClose={close}>
           <CityPicker city={city} suggested={[user?.city]} onPick={(city) => change({ city })} />
         </ModalSheet>
-      )}
-      {panel === "filters" && (
+      )}</Presence>
+      <Presence>{panel === "filters" && (
         <ModalSheet open className="games-sheet" title="Поиск и фильтры" onClose={close}>
           <form
             className="vn-filters"
@@ -269,8 +270,8 @@ export function Directory() {
             </div>
           </form>
         </ModalSheet>
-      )}
-      {panel === "map" && (
+      )}</Presence>
+      <Presence>{panel === "map" && (
         <ModalSheet open className="games-sheet" title="Площадки на карте" onClose={close}>
           <div className="fb cm vn board-form">
             {mapFailed && <p role="status">Карта недоступна. Выберите объект в списке под картой.</p>}
@@ -287,8 +288,8 @@ export function Directory() {
             {!mapped.length && <p>Нет подходящих площадок.</p>}
           </div>
         </ModalSheet>
-      )}
-      {panel === "add" && admin && (
+      )}</Presence>
+      <Presence>{panel === "add" && admin && (
         <ModalSheet open className="games-sheet" title="Добавить объект" onClose={() => !busy && close()}>
           <div className="fb cm vn board-form">
             <fieldset disabled={busy}>
@@ -297,7 +298,7 @@ export function Directory() {
             </fieldset>
           </div>
         </ModalSheet>
-      )}
+      )}</Presence>
     </BoardFrame>
   );
 }

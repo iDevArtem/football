@@ -2,11 +2,10 @@
   position: absolute;
   inset: var(--gm-safe-top) 0 var(--gm-safe);
   container: park / size;
-  overflow: clip;
 }
 /* Only the out-of-focus scenery fills unused space. The scene, bench and
    playing area share the original artwork's coordinates. */
-.field-park::before {
+.call-field::before {
   content: "";
   position: absolute;
   inset: -32px;
@@ -131,7 +130,8 @@
   pointer-events: none;
 }
 .player-name, .pitch-bench button b {
-  display: none;
+  visibility: hidden;
+  opacity: 0;
   top: 100%;
   bottom: auto;
   overflow: hidden;
@@ -139,7 +139,7 @@
   max-width: 105px;
 }
 .pitch-person[data-highlight=true] .player-name,
-.pitch-bench button[data-highlight=true] b { display: block; }
+.pitch-bench button[data-highlight=true] b { visibility: visible; opacity: 1; }
 .pitch-person[data-leader=true] {
   --bubble-anchor: clamp(calc(100% - var(--preview-right)), 50%, var(--preview-left));
 }
@@ -332,5 +332,5 @@
   max-width:min(36vw,calc(100% - var(--left) - var(--right) - 4 * var(--tap) - 32px));
 }
 @media (orientation:landscape) and (min-width:1021px) and (min-height:541px) {
-  .call-field:has(.field-chat[open]) .field-inbox { right:calc(var(--chat-w) + 2 * var(--right) + 2 * var(--tap) + 16px); }
+  .call-field[data-chat] .field-inbox { right:calc(var(--chat-w) + 2 * var(--right) + 2 * var(--tap) + 16px); }
 }

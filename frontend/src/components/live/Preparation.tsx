@@ -1,3 +1,4 @@
+import { Presence } from "../ui/Presence";
 import { useState, type ReactNode } from "react";
 import {
   ArrowLeftRight,
@@ -561,7 +562,7 @@ export function Preparation(props: Props) {
           {content()}
         </section>
       </div>
-      {panel && (
+      <Presence>{panel && (
         <ModalSheet open onClose={closePanel} title={panels[panel]}>
           <div className="lv">
             {notices}
@@ -637,7 +638,7 @@ export function Preparation(props: Props) {
             )}
           </div>
         </ModalSheet>
-      )}
+      )}</Presence>
     </ArenaDialog>
   );
 }

@@ -1,3 +1,4 @@
+import { PreviewCard } from "../ui/Presence";
 import {
   BadgeCheck,
   ChevronRight,
@@ -126,7 +127,7 @@ export function TrainingPreview({ entry, open }: { entry: Entry; open: () => voi
   if (entry.kind === "offer") {
     const x = entry.row;
     return (
-      <article className="games-preview tr-preview">
+      <PreviewCard className="games-preview tr-preview">
         <div className="tr-person">
           <Initials name={x.provider.name} />
           <div>
@@ -152,13 +153,13 @@ export function TrainingPreview({ entry, open }: { entry: Entry; open: () => voi
           {x.mine ? "Моя услуга" : x.slots.length ? "Время и запись" : "Об услуге"}
           <ChevronRight size={18} />
         </button>
-      </article>
+      </PreviewCard>
     );
   }
   if (entry.kind === "order") {
     const x = entry.row;
     return (
-      <article className="games-preview tr-preview">
+      <PreviewCard className="games-preview tr-preview">
         <div className="games-meta">
           <Ticket size={19} />
           {status[x.state]}
@@ -177,12 +178,12 @@ export function TrainingPreview({ entry, open }: { entry: Entry; open: () => voi
           Открыть заказ
           <ChevronRight size={18} />
         </button>
-      </article>
+      </PreviewCard>
     );
   }
   const x = entry.row;
   return (
-    <article className="games-preview tr-preview">
+    <PreviewCard className="games-preview tr-preview">
       <div className="games-meta">
         <UsersRound size={18} />
         {formats[x.format]} · {statuses[x.state]}
@@ -212,6 +213,6 @@ export function TrainingPreview({ entry, open }: { entry: Entry; open: () => voi
         <FileText size={18} />
         {x.mine ? "Управлять занятием" : x.my || !x.can_join ? "Открыть занятие" : "Программа и запись"}
       </button>
-    </article>
+    </PreviewCard>
   );
 }

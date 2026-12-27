@@ -1,3 +1,4 @@
+import { Presence, PreviewSlot } from "../components/ui/Presence";
 import { ErrorState, LoadingState } from "../components/ui/Feedback";
 import { useEffect, useState } from "react";
 import { Link, useSearchParams, useNavigate } from "react-router-dom";
@@ -189,8 +190,8 @@ export default function MyGamesPage({ history = false }: { history?: boolean }) 
           )}
         </div>
       </section>
-      {!compact && card}
-      {panel === "filters" && (
+      <PreviewSlot>{!compact && card}</PreviewSlot>
+      <Presence>{panel === "filters" && (
         <GamesFilterSheet
           value={filters}
           change={update}
@@ -199,13 +200,13 @@ export default function MyGamesPage({ history = false }: { history?: boolean }) 
           archive={history}
           close={close}
         />
-      )}
-      {panel === "roster" && selected && (
+      )}</Presence>
+      <Presence>{panel === "roster" && selected && (
         <ModalSheet open title="Состав" className="games-sheet" onClose={close}>
           <MatchRoster game={selected} uid={user.id} />
         </ModalSheet>
-      )}
-      {compact && card && !panel && (
+      )}</Presence>
+      <Presence>{compact && card && !panel && (
         <ModalSheet
           open
           ariaLabel="Карточка игры"
@@ -214,7 +215,7 @@ export default function MyGamesPage({ history = false }: { history?: boolean }) 
         >
           {card}
         </ModalSheet>
-      )}
+      )}</Presence>
     </BoardFrame>
   );
 }

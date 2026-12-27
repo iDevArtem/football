@@ -1,4 +1,5 @@
-import { type ReactNode, useEffect, useRef } from "react";
+import { type ReactNode, useLayoutEffect, useRef } from "react";
+import { useLeaving } from "../ui/Presence";
 
 export function ArenaDialog({
   label,
@@ -9,8 +10,9 @@ export function ArenaDialog({
   back: () => void;
   children: ReactNode;
 }) {
+  const leaving = useLeaving();
   const dialog = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
+  useLayoutEffect(() => {
     const el = dialog.current;
     el.showModal();
     return () => el.close();
@@ -18,19 +20,21 @@ export function ArenaDialog({
   return (
     <dialog
       ref={dialog}
+      data-leaving={leaving || undefined}
+      {...(leaving ? { inert: "" } : {})}
       className="arena-dialog lv"
       aria-label={label}
       onClose={(e) => {
         const el = e.currentTarget;
-        if (e.target !== el || el.open || !el.isConnected) return;
-        // Telegram's back button may close a native dialog directly.
+        if (leaving || e.target !== el || el.open || !el.isConnected) return;
+        // Restore the dialog if the owner keeps it open after a native close.
         el.showModal();
         back();
       }}
       onCancel={(e) => {
         if (e.target === e.currentTarget) {
           e.preventDefault();
-          back();
+          if (!leaving) back();
         }
       }}
     >

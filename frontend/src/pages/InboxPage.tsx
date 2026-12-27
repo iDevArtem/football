@@ -1,3 +1,4 @@
+import { Presence } from "../components/ui/Presence";
 import { ErrorState, LoadingState } from "../components/ui/Feedback";
 import { useRef, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
@@ -248,7 +249,7 @@ function Messages() {
           </>
         )}
       </section>
-      {selected && (
+      <Presence>{selected && (
         <NoticeDetails
           key={selected}
           row={current}
@@ -259,8 +260,8 @@ function Messages() {
             if (!busy) pick(undefined);
           }}
         />
-      )}
-      {all && (
+      )}</Presence>
+      <Presence>{all && (
         <ModalSheet
           open
           title="Прочитать все?"
@@ -296,7 +297,7 @@ function Messages() {
             Отмена
           </button>
         </ModalSheet>
-      )}
+      )}</Presence>
     </>
   );
 }

@@ -1,4 +1,4 @@
-import { LoadingState } from "../ui/Feedback";
+import { SceneLoading } from "../ui/Feedback";
 import { Link } from "react-router-dom";
 import { lazy, Suspense } from "react";
 import { createPortal } from "react-dom";
@@ -15,7 +15,7 @@ const CreateCall = lazy(() => import("../create-call/CreateCall"));
 
 export function CallForm(props: CallFormProps) {
   return createPortal(
-    <Suspense fallback={<div className="scene-loading"><LoadingState>Открываем клич…</LoadingState></div>}>
+    <Suspense fallback={<SceneLoading label="Открываем клич…" />}>
       <CreateCall {...props} />
     </Suspense>,
     document.body,

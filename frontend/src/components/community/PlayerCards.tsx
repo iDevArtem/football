@@ -1,3 +1,4 @@
+import { PreviewCard } from "../ui/Presence";
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import {
@@ -145,7 +146,7 @@ export function PlayerPreview({
   const send = (kind: "friend" | "follow") => void run("/contacts", { kind, target: p.id });
   const existing = friend || follow;
   return (
-    <article className="games-preview directory-preview" data-role={p.position}>
+    <PreviewCard className="games-preview directory-preview" data-role={p.position}>
       <div className="games-meta">
         <span>{contact ? connectionLabel(contact) : "Карточка игрока"}</span>
         <button aria-label="Действия с игроком" aria-haspopup="dialog" onClick={() => open("safety")}>
@@ -258,7 +259,7 @@ export function PlayerPreview({
           </button>
         )}
       </div>
-    </article>
+    </PreviewCard>
   );
 }
 
@@ -266,7 +267,7 @@ export function ContactPreview({ contact: c, run, busy, open }: Actions & { cont
   const pending = c.state === "pending";
   const game = c.game;
   return (
-    <article className="games-preview directory-preview">
+    <PreviewCard className="games-preview directory-preview">
       <div className="games-meta">
         <span>
           {pending ? (c.incoming ? "Входящая заявка" : "Исходящая заявка") : connectionLabel(c)}
@@ -310,7 +311,7 @@ export function ContactPreview({ contact: c, run, busy, open }: Actions & { cont
           {closeLabel(c)}
         </button>
       </div>
-    </article>
+    </PreviewCard>
   );
 }
 

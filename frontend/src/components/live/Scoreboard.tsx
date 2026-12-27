@@ -1,3 +1,4 @@
+import { Presence, useLeaving } from "../ui/Presence";
 import { type ReactNode, useEffect, useState } from "react";
 import { Timer, Undo2, Volume2, VolumeX } from "lucide-react";
 import type { ClockName, LiveControls } from "../../types/live";
@@ -121,7 +122,8 @@ export function Scoreboard(props: BoardProps) {
   const operate = live.allowed_actions.includes("RecordGoal");
   const canEnd = live.allowed_actions.includes("EndSession");
   const match = current ?? matches[matches.length - 1];
-  const { sound, toggleSound } = useMatchSignals(live, now, active, props.reconnect);
+  const leaving = useLeaving();
+  const { sound, toggleSound } = useMatchSignals(live, now, active && !leaving, props.reconnect);
   const overall = remaining(live.clocks.overall, now);
   const last = goals.filter((g) => !g.void).slice(-1)[0];
   const canCorrect =
@@ -175,7 +177,7 @@ export function Scoreboard(props: BoardProps) {
         finalize={finalize}
         timer={() => setEdit(true)}
       />
-      {panel && (
+      <Presence>{panel && (
         <ModalSheet
           open
           title={panel === "menu" ? "Меню матча" : "Протокол матча"}
@@ -303,11 +305,11 @@ export function Scoreboard(props: BoardProps) {
             )}
           </div>
         </ModalSheet>
-      )}
-      {edit && operate && active && (
+      )}</Presence>
+      <Presence>{edit && operate && active && (
         <TimerSettings key={state} {...props} close={() => setEdit(false)} />
-      )}
-      {confirm && (
+      )}</Presence>
+      <Presence>{confirm && (
         <ModalSheet open title={confirm.title} onClose={dismiss}>
           <form
             className="lv lv-form"
@@ -337,7 +339,7 @@ export function Scoreboard(props: BoardProps) {
             </button>
           </form>
         </ModalSheet>
-      )}
+      )}</Presence>
     </ArenaDialog>
   );
 }

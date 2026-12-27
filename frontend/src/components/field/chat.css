@@ -28,23 +28,16 @@
   background: #0b8d44;
   box-shadow: 0 0 0 2px white;
 }
-.call-field:has(.field-chat[open]) .chat-toggle { color: white; background: #005226; }
-.call-field:has(.field-chat[open]) .field-park { right: calc(var(--chat-w) + var(--right)); }
-.call-field:has(.field-chat[open])::before {
-  content: "";
-  position: absolute;
-  inset: -16px;
-  background: url(/assets/field-wide.webp) center/cover;
-  filter: blur(10px) brightness(.8);
-}
-.call-field:has(.field-chat[open]) .field-dock { right: calc(var(--chat-w) + var(--right)); }
-.call-field:has(.field-chat[open]) .field-more { visibility: hidden; }
+.call-field[data-chat] .chat-toggle { color: white; background: #005226; }
+.call-field[data-chat] .field-park { right: calc(var(--chat-w) + var(--right)); }
+.call-field[data-chat] .field-more { visibility: hidden; }
 @media (orientation: landscape) and (min-width: 1021px) and (min-height: 541px) {
-  .call-field:has(.field-chat[open]) .game-top { right: calc(var(--chat-w) + 2 * var(--right)); }
-  .call-field:has(.field-chat[open]) .field-motion { right: calc(var(--chat-w) + 2 * var(--right) + var(--tap) + 8px); }
+  .call-field[data-chat] .field-dock { right: calc(var(--chat-w) + var(--right)); }
+  .call-field[data-chat] .game-top { right: calc(var(--chat-w) + 2 * var(--right)); }
+  .call-field[data-chat] .field-motion { right: calc(var(--chat-w) + 2 * var(--right) + var(--tap) + 8px); }
 }
 @media (orientation: landscape) {
-  .call-field:has(.field-chat[open]) .field-park .call-preview {
+  .call-field[data-chat] .field-park .call-preview {
     font-size: clamp(13px, 2cqw, 18px);
     padding: 7px 10px;
   }
@@ -73,7 +66,15 @@
   --gm-ground: #f1f3ed;
   --gm-edge: transparent;
 }
-.call-field #sheet.field-chat::backdrop { background: transparent; }
+/* The players and their speech bubbles stay visible beside the chat. */
+.call-field #sheet.field-chat::backdrop {
+  background: transparent;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+@media (orientation: landscape) {
+  .call-field #sheet.field-chat { --sheet-offset: 18px 0; }
+}
 #sheet.field-chat .sheetBody {
   display: grid;
   height: 100%;
@@ -228,6 +229,12 @@
 .field-park:has(.field-sideline) .playground { bottom: 30%; }
 .field-park:has(.field-sideline) .field-more { left: var(--left); transform: none; }
 @media (prefers-reduced-motion: no-preference) {
+  .call-field :is(.field-dock, .game-top, .field-motion) {
+    transition: right var(--ui-in) var(--ui-ease), opacity var(--ui-out), background-color 140ms ease;
+  }
+  .player-name, .pitch-bench button b {
+    transition: opacity var(--ui-out), visibility var(--ui-out);
+  }
   .field-park .field-actor[data-gesture] { --flip: 1; }
   .field-park .field-actor[data-gesture]::after,
   .pitch-person .field-actor[data-gesture]::before { background-image: var(--gesture); animation: none; }
@@ -246,6 +253,10 @@
 @keyframes chat-beat { 50% { scale:1.18 } }
 @keyframes chat-pop { 0% { scale:.6; opacity:0 } 70% { scale:1.1 } }
 
+@media (orientation: portrait), (max-width: 1020px), (max-height: 540px) {
+  /* Keep the trigger focusable until showModal captures it for focus restoration. */
+  .call-field[data-chat] .field-dock { opacity: 0; }
+}
 @media (orientation: portrait) {
   .call-field #sheet.field-chat {
     inset: auto var(--right) var(--chat-bottom) var(--left);
@@ -253,12 +264,11 @@
     width: calc(100% - var(--left) - var(--right));
     height: var(--chat-h);
   }
-  .call-field:has(.field-chat[open]) .field-park { right: 0; bottom: calc(var(--chat-h) + var(--gm-safe)); }
-  .call-field:has(.field-chat[open]) .field-dock { display: none; }
-  .call-field:has(.field-chat[open]) .field-park .playground { inset: max(17%, 60px) 15% 18%; }
-  .call-field:has(.field-chat[open]) .field-park:has(.field-sideline) .playground { bottom: 29%; }
-  .call-field:has(.field-chat[open]) .field-sideline { bottom: 5%; }
-  .call-field:has(.field-chat[open]) .field-demo { visibility: hidden; }
+  .call-field[data-chat] .field-park { right: 0; bottom: calc(var(--chat-h) + var(--gm-safe)); }
+  .call-field[data-chat] .field-park .playground { inset: max(17%, 60px) 15% 18%; }
+  .call-field[data-chat] .field-park:has(.field-sideline) .playground { bottom: 29%; }
+  .call-field[data-chat] .field-sideline { bottom: 5%; }
+  .call-field[data-chat] .field-demo { visibility: hidden; }
   .field-sideline { bottom: max(12%, calc(var(--dock) + 16px)); }
   .field-park:has(.field-sideline) .field-more { top: 21%; bottom: auto; left: 3%; }
   .field-sideline > div { height: clamp(30px, 11cqw, 66px); }
@@ -266,13 +276,13 @@
 @media (orientation: landscape) and (max-width: 1020px), (orientation: landscape) and (max-height: 540px) {
   .call-field { --chat-w: clamp(274px, 35vw, 342px); }
   .field-dock .field-actions { margin-left: auto; }
-  .call-field:has(.field-chat[open]) .field-dock, .call-field:has(.field-chat[open]) :is(.field-motion,.field-demo,.game-menu:last-child) { visibility: hidden; }
+  .call-field[data-chat] :is(.field-motion,.field-demo,.game-menu:last-child) { visibility: hidden; }
   .field-sideline { bottom: max(13%, calc(var(--dock) + 16px)); }
   .field-park:has(.field-sideline) .playground { bottom: max(30%, calc(var(--dock) + 95px)); }
   .field-park:has(.field-sideline) .field-more { left: calc(var(--left) + 204px); }
-  .call-field:has(.field-chat[open]) .field-park .playground { inset: max(16%, 62px) 15% 18%; }
-  .call-field:has(.field-chat[open]) .field-park:has(.field-sideline) .playground { bottom: 32%; }
-  .call-field:has(.field-chat[open]) .field-sideline { bottom: 7%; }
+  .call-field[data-chat] .field-park .playground { inset: max(16%, 62px) 15% 18%; }
+  .call-field[data-chat] .field-park:has(.field-sideline) .playground { bottom: 32%; }
+  .call-field[data-chat] .field-sideline { bottom: 7%; }
   .field-chat header { padding: 11px 52px 6px 14px; }
   .field-chat header h2 { font-size: 19px; }
   .field-chat footer { padding: 0 10px 8px; gap: 2px; }

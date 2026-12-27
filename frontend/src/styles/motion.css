@@ -1,0 +1,116 @@
+/* Keep transforms on the surfaces, away from drag targets and fixed controls. */
+:root {
+  --ui-ease: cubic-bezier(.2,.78,.24,1);
+  --ui-in: 180ms;
+  --ui-out: 130ms;
+}
+
+@keyframes ui-rise {
+  from { opacity: 0; translate: 0 8px; }
+}
+@keyframes ui-fade {
+  from { opacity: 0; }
+}
+@keyframes ui-away {
+  to { opacity: 0; translate: var(--sheet-offset, 0 8px); }
+}
+@keyframes ui-clear {
+  to { opacity: 0; }
+}
+@keyframes ui-sheet {
+  from { opacity: 0; translate: var(--sheet-offset, 0 14px); scale: .985; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  #sheet[open] { animation: ui-sheet var(--ui-in) var(--ui-ease); }
+  dialog[open]::backdrop, .arena-dialog[open]:not(:has(.group-stage)) {
+    animation: ui-fade var(--ui-in) ease-out;
+  }
+  #sheet[open][data-leaving] { animation: ui-away var(--ui-out) ease-out both; }
+  dialog[open][data-leaving]::backdrop, .arena-dialog[open][data-leaving],
+  .city-detail[data-leaving] { animation: ui-clear var(--ui-out) ease-out both; }
+  .games-page > .games-preview[data-leaving], .field-speech[data-leaving] {
+    animation: ui-away var(--ui-out) ease-out both;
+  }
+  .games-page > .games-preview, .group-panel, .arena-card:not(.prep-card),
+  .switcher-body, .pf-scroll, .fn-scroll, .games-list, .guide-picture,
+  .cm-body, .field-player, .field-board, .field-guest, .city-notice,
+  .call-preview, .field-speech, .ui-error, .games-empty {
+    animation: ui-rise var(--ui-in) var(--ui-ease);
+  }
+  :where(.games-row, .ib-row, .fn-row, .fn-entry, .fb-panel, .cm-offer, .ac-card,
+    .match, .cl-tile, .call-choice, .chat-row, .ib-preview) {
+    animation: ui-fade 150ms ease-out;
+  }
+  :where(.games-row, .ib-row, .fn-row, .games-tabs button, .games-days button, .scene-links > *,
+    .switcher-tabs button, .city-dock button, .field-plus, .games-action, .games-secondary,
+    .field-motion, .chat-toggle, .game-menu > button, .call-location, .call-preview,
+    .switcher-body :is(a,button), .games-cities button, .pf-panel nav button) {
+    transition: background-color 140ms ease, color 140ms ease, scale 100ms ease-out;
+  }
+  :where(.games-row, .ib-row, .fn-row, .games-tabs button, .scene-links > *, .field-plus,
+    .games-action, .games-secondary, .chat-toggle, .game-menu > button, .call-location,
+    .switcher-body :is(a,button), .games-cities button):active:not(:disabled) { scale: .97; }
+
+  summary svg { transition: transform var(--ui-in) var(--ui-ease); }
+  @supports selector(details::details-content) {
+    details::details-content {
+      opacity: 0;
+      transition: opacity var(--ui-out), content-visibility var(--ui-out) allow-discrete;
+    }
+    details[open]::details-content { opacity: 1; }
+  }
+  @supports (interpolate-size: allow-keywords) and selector(details::details-content) {
+    details::details-content {
+      interpolate-size: allow-keywords;
+      block-size: 0;
+      overflow: clip;
+      transition: block-size var(--ui-out) var(--ui-ease), opacity var(--ui-out),
+        content-visibility var(--ui-out) allow-discrete;
+    }
+    details[open]::details-content {
+      block-size: auto;
+      transition-duration: var(--ui-in);
+    }
+  }
+  @supports (appearance: base-select) and selector(select:open::picker(select)) {
+    select:not([multiple], [size])::picker(select) {
+      opacity: 0;
+      translate: 0 -5px;
+      transition: opacity var(--ui-out), translate var(--ui-out) var(--ui-ease),
+        display var(--ui-out) allow-discrete, overlay var(--ui-out) allow-discrete;
+    }
+    select:not([multiple], [size]):open::picker(select) {
+      opacity: 1;
+      translate: none;
+      transition-duration: var(--ui-in);
+    }
+    @starting-style {
+      select:not([multiple], [size]):open::picker(select) { opacity: 0; translate: 0 -5px; }
+    }
+    select::picker-icon { transition: rotate 150ms var(--ui-ease); }
+    select:open::picker-icon { rotate: 180deg; }
+  }
+}
+
+.ui-fold, .ui-fold > div {
+  display: grid;
+  gap: inherit;
+}
+.ui-fold > div { min-height: 0; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .ui-fold {
+    grid-template-rows: 1fr;
+    transition: grid-template-rows var(--ui-in) var(--ui-ease), opacity var(--ui-in);
+  }
+  .ui-fold > div { overflow: clip; overflow-clip-margin: 4px; }
+  .ui-fold[data-leaving] {
+    grid-template-rows: 0fr;
+    opacity: 0;
+    transition-duration: var(--ui-out);
+  }
+  @starting-style {
+    .ui-fold { grid-template-rows: 0fr; opacity: 0; }
+  }
+}

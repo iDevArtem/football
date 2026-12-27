@@ -58,7 +58,6 @@
   letter-spacing: -.03em;
   scrollbar-width: thin;
 }
-#sheet.game-guide[open] { animation: none; }
 #sheet.game-guide::backdrop {
   background: #0621148c;
   backdrop-filter: blur(6px);
@@ -162,7 +161,3 @@
   #sheet.game-guide h2 { font-size: 22px; }
   #sheet.game-guide p { font-size: 14px; }
 }
-@media (prefers-reduced-motion:no-preference) {
-  #sheet.game-guide[open] { animation: guide-enter .2s ease-out; }
-}
-@keyframes guide-enter { from { opacity: .3; translate: 0 10px; } }

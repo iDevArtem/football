@@ -1,3 +1,4 @@
+import { Presence } from "../ui/Presence";
 import { useRef, useState, type FormEvent } from "react";
 import { ArrowRight, ChevronLeft } from "lucide-react";
 import { useAuth } from "../../hooks/useAuth";
@@ -164,7 +165,7 @@ export default function CreateCall({ me, city, area, pitch, demo = false, close,
           </form>
         )}
       </div>
-      {panel && (
+      <Presence>{panel && (
         <CallSheet
           d={draft}
           update={update}
@@ -173,7 +174,7 @@ export default function CreateCall({ me, city, area, pitch, demo = false, close,
           me={me}
           close={() => setPanel(undefined)}
         />
-      )}
+      )}</Presence>
     </ArenaDialog>
   );
 }

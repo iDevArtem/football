@@ -1,3 +1,4 @@
+import { Presence } from "../components/ui/Presence";
 import { ErrorState, LoadingState } from "../components/ui/Feedback";
 import { useGameData } from "../hooks/useGameData";
 // frontend/src/pages/CabinetPage.tsx
@@ -521,22 +522,7 @@ export function CabinetPage({
         </ErrorState>
       )}
 
-      {(loading || (!selectedGameId && (gamesLoading || games.length > 0))) && !game ? (
-        <LoadingState>{liveOnly && !selectedGameId ? "Загружаем табло…" : "Загружаем матч…"}</LoadingState>
-      ) : !game && errorMsg ? null : !game ? (
-        <EmptyState
-          icon={CalendarPlus}
-          title={liveOnly ? "Табло пока нет" : "Активных игр пока нет"}
-          description={liveOnly
-            ? "Здесь появятся ваши матчи, когда организатор начнёт подготовку в LIVE."
-            : "Выберите открытый матч поблизости или организуйте свой."}
-          action={
-            <Link to="/games" className="btn primary">
-              Найти игру
-            </Link>
-          }
-        />
-      ) : lobbyOpen && canManage && created === game.id ? (
+      <Presence>{game && lobbyOpen && (canManage && created === game.id ? (
         <Suspense fallback={<LoadingState>Игра создана…</LoadingState>}>
           <GameCreated
             game={game}
@@ -546,7 +532,7 @@ export function CabinetPage({
             venueId={location.state.bookingVenue}
           />
         </Suspense>
-      ) : lobbyOpen ? (
+      ) : (
         <Suspense fallback={<LoadingState>Открываем поле…</LoadingState>}>
           <GameLobby
             key={user.id + game.id}
@@ -575,7 +561,24 @@ export function CabinetPage({
             {dialogs}
           </GameLobby>
         </Suspense>
-      ) : (
+      ))}</Presence>
+
+      {(loading || (!selectedGameId && (gamesLoading || games.length > 0))) && !game ? (
+        <LoadingState>{liveOnly && !selectedGameId ? "Загружаем табло…" : "Загружаем матч…"}</LoadingState>
+      ) : !game && errorMsg ? null : !game ? (
+        <EmptyState
+          icon={CalendarPlus}
+          title={liveOnly ? "Табло пока нет" : "Активных игр пока нет"}
+          description={liveOnly
+            ? "Здесь появятся ваши матчи, когда организатор начнёт подготовку в LIVE."
+            : "Выберите открытый матч поблизости или организуйте свой."}
+          action={
+            <Link to="/games" className="btn primary">
+              Найти игру
+            </Link>
+          }
+        />
+      ) : lobbyOpen ? null : (
         <>
           {game.live_summary && (
             <Suspense fallback={<LoadingState>Загружаем табло…</LoadingState>}>

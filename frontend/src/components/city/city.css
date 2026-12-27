@@ -37,7 +37,7 @@
   touch-action: none;
   user-select: none;
   -webkit-user-select: none;
-  transition: transform .5s cubic-bezier(.2,.78,.25,1);
+  transition: transform .24s cubic-bezier(.2,.78,.25,1);
 }
 .city-surface:active { cursor: grabbing; }
 .city-surface[data-demo=true] { background: url(/assets/city-demo.webp) center/100% 100%; cursor: auto; }
@@ -51,7 +51,7 @@
   backdrop-filter: blur(6px) brightness(.8);
 }
 .city-surface[data-zooming=true] { transform: scale(2.6); }
-.city-overview[aria-hidden=true] { visibility: hidden; transition: visibility 0s .55s; }
+.city-overview[aria-hidden=true] { visibility: hidden; transition: visibility 0s .25s; }
 .city-tiles { filter: saturate(1.24) contrast(1.04); pointer-events: none; }
 .city-tiles img { position:absolute; width:256px; height:256px; max-width:none; }
 .city-top, .city-dock {
@@ -398,15 +398,15 @@
   .city-flag { top:32%; }
 }
 @media (prefers-reduced-motion:no-preference) {
-  .city-detail { animation:city-arrive .44s ease-out both; }
-  .city-scenery { animation:city-focus .5s cubic-bezier(.22,.8,.28,1) both; }
-  .city-card { animation:city-card-in .33s .12s ease-out both; }
+  .city-detail { animation:city-arrive .18s ease-out both; }
+  .city-scenery { animation:city-focus .24s cubic-bezier(.22,.8,.28,1) both; }
+  .city-card { animation:city-card-in .19s .035s ease-out both; }
   .city-player .field-actor { animation:city-ready 2s var(--delay) ease-in-out infinite alternate; }
   .city-flag { animation:city-float 1.8s ease-in-out infinite alternate; }
 }
 @keyframes city-arrive { 0%,12%{opacity:0} }
-@keyframes city-focus { from { scale:.85; opacity:.4 } }
-@keyframes city-card-in { from { opacity:0; translate:0 26px; } }
+@keyframes city-focus { from { scale:.96; opacity:.4 } }
+@keyframes city-card-in { from { opacity:0; translate:0 12px; } }
 @keyframes city-ready { to { translate:7% -3%; } }
 @keyframes city-float { to { transform:translateY(-6px); } }
 @media (prefers-reduced-motion:reduce) {

@@ -1,3 +1,4 @@
+import { Presence, PreviewSlot } from "../components/ui/Presence";
 import { ErrorState, LoadingState } from "../components/ui/Feedback";
 import { useState } from "react";
 import { Link, useLocation, useParams, useSearchParams } from "react-router-dom";
@@ -185,7 +186,7 @@ function Facility({ id }: { id: string }) {
           </>
         )}
       </section>
-      {data && (!compact || panel === "card") && (
+      <PreviewSlot>{data && (!compact || panel === "card") && (
         <VenueCard
           key={sid}
           item={data}
@@ -198,8 +199,8 @@ function Facility({ id }: { id: string }) {
           close={() => setPanel(undefined)}
           about={() => setPanel("about")}
         />
-      )}
-      {data && panel === "about" && (
+      )}</PreviewSlot>
+      <Presence>{data && panel === "about" && (
         <ModalSheet
           open
           className="games-sheet"
@@ -208,7 +209,7 @@ function Facility({ id }: { id: string }) {
         >
           <VenueInfo data={data} sid={sid} />
         </ModalSheet>
-      )}
+      )}</Presence>
     </BoardFrame>
   );
 }

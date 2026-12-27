@@ -36,41 +36,70 @@
       }
       .pwa-boot {
         min-height: 100dvh;
-        display: flex;
-        flex-direction: column;
-        align-items: center;
-        justify-content: center;
-        gap: 18px;
+        display: grid;
+        place-content: center;
+        justify-items: center;
+        gap: 26px;
         background:
-          radial-gradient(ellipse 85% 42% at 50% -4%, rgba(117, 183, 78, 0.36), transparent 72%),
-          #123c2a;
+          radial-gradient(ellipse at 50% 34%, transparent 0%, #063b2a77 48%, #062d22 100%),
+          repeating-linear-gradient(90deg, #ffffff05 0 10vw, transparent 10vw 20vw),
+          #105436;
         color: #fffefa;
-        font-family: Oswald, Impact, Arial Narrow, sans-serif;
+        font: 700 23px/1 Oswald, Impact, "Arial Narrow", sans-serif;
+        letter-spacing: .14em;
       }
-      .pwa-boot img {
-        width: 96px;
-        height: 96px;
-        border-radius: 22px;
-        animation: pwa-boot-pulse 1.6s ease-in-out infinite;
+      .boot-pitch {
+        box-sizing: border-box;
+        width: clamp(152px, 36vmin, 210px);
+        aspect-ratio: 1.78;
+        position: relative;
+        display: grid;
+        place-items: center;
+        border-radius: 12px;
+        border: 2px solid #daffdc77;
+        background:
+          radial-gradient(circle, transparent 27%, #daffdc77 27% 28%, transparent 29%),
+          linear-gradient(90deg, transparent calc(50% - 1px), #daffdc77 0 calc(50% + 1px), transparent 0);
       }
-      .pwa-boot span {
-        font-size: 22px;
-        font-weight: 700;
-        letter-spacing: 0.14em;
+      .boot-pitch::before, .boot-pitch::after {
+        content: "";
+        position: absolute;
+        height: 48%;
+        width: 15%;
+        border: 2px solid #daffdc77;
       }
-      @keyframes pwa-boot-pulse {
-        0%, 100% { opacity: 0.92; transform: scale(1); }
-        50% { opacity: 0.7; transform: scale(0.96); }
+      .boot-pitch::before { left: 0; border-left: 0; }
+      .boot-pitch::after { right: 0; border-right: 0; }
+      .loading-ball {
+        display: block;
+        flex: none;
+        width: 25px;
+        aspect-ratio: 1;
+        background: url(/assets/loading-ball.svg) center / contain no-repeat;
       }
-      @media (prefers-reduced-motion: reduce) {
-        .pwa-boot img { animation: none; }
+      .boot-pitch .loading-ball {
+        width: 23%;
+        border-radius: 50%;
+        box-shadow: 0 0 24px #b2ff9277;
+      }
+      @keyframes ball-roll {
+        0%, 100% { translate: -78% 0; rotate: -90deg; }
+        50% { translate: 78% 0; rotate: 90deg; }
+      }
+      @keyframes ball-hop {
+        from { translate: 0 2px; }
+        to { translate: 0 -5px; rotate: 90deg; }
+      }
+      @media (prefers-reduced-motion: no-preference) {
+        .boot-pitch .loading-ball { animation: ball-roll 1.8s ease-in-out infinite; }
+        .ui-loading .loading-ball { animation: ball-hop .42s cubic-bezier(.2,.7,.4,1) infinite alternate; }
       }
     </style>
   </head>
   <body>
     <div id="root">
       <div class="pwa-boot" role="status" aria-label="Загрузка">
-        <img src="/pwa/pwa-192x192.png" alt="" width="96" height="96" />
+        <div class="boot-pitch" aria-hidden="true"><span class="loading-ball"></span></div>
         <span>ФУТБОЛ</span>
       </div>
     </div>

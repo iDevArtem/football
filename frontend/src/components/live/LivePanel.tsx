@@ -1,3 +1,4 @@
+import { Presence } from "../ui/Presence";
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { Radio } from "lucide-react";
@@ -126,8 +127,8 @@ export function LivePanel({ game, refresh, open, toggle, compact, startAtAttenda
       </>
     );
   }
-  if (open && live && prep) {
-    return (
+  const panel = open && live && (
+    prep ? (
       <Preparation
         key={live.session_id}
         {...control}
@@ -137,10 +138,7 @@ export function LivePanel({ game, refresh, open, toggle, compact, startAtAttenda
         notices={notices}
         close={toggle}
       />
-    );
-  }
-  if (open && live && (active || state === "review" || state === "final")) {
-    return (
+    ) : (active || state === "review" || state === "final") ? (
       <Scoreboard {...control} now={now} reconnect={session.reconnect} toggle={toggle} notices={notices}>
         {active && live.allowed_actions.includes("GrantOperator") && <Operator {...control} />}
         {live.can_vote && (
@@ -162,29 +160,34 @@ export function LivePanel({ game, refresh, open, toggle, compact, startAtAttenda
           </button>
         )}
       </Scoreboard>
-    );
-  }
+    ) : null
+  );
   return (
-    <section className="lv" aria-label="LIVE">
-      <header className="lv-head">
-        <h2>
-          <Radio size={20} /> LIVE <span>{labels[state ?? summary.state]}</span>
-        </h2>
-        {summary.can_open ? (
-          <button onClick={toggle}>
-            {open
-              ? "Детали игры"
-              : ["draft", "ready"].includes(summary.state)
-                ? "К подготовке"
-                : "К табло"}
-          </button>
-        ) : (
-          <button className="lv-primary" disabled={disabled || !!live} onClick={() => send("Create")}>
-            Открыть подготовку
-          </button>
-        )}
-      </header>
-      {notices}
-    </section>
+    <>
+      <Presence>{panel}</Presence>
+      {!panel && (
+        <section className="lv" aria-label="LIVE">
+          <header className="lv-head">
+            <h2>
+              <Radio size={20} /> LIVE <span>{labels[state ?? summary.state]}</span>
+            </h2>
+            {summary.can_open ? (
+              <button onClick={toggle}>
+                {open
+                  ? "Детали игры"
+                  : ["draft", "ready"].includes(summary.state)
+                    ? "К подготовке"
+                    : "К табло"}
+              </button>
+            ) : (
+              <button className="lv-primary" disabled={disabled || !!live} onClick={() => send("Create")}>
+                Открыть подготовку
+              </button>
+            )}
+          </header>
+          {notices}
+        </section>
+      )}
+    </>
   );
 }

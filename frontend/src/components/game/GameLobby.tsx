@@ -1,3 +1,4 @@
+import { Presence } from "../ui/Presence";
 import { useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import {
@@ -408,7 +409,7 @@ export function GameLobby(props: Props) {
           {props.error && <small role="alert">{props.error}</small>}
         </section>
       </div>
-      {panel === "menu" && (
+      <Presence>{panel === "menu" && (
         <ModalSheet open title={game.title} onClose={hide}>
           <div className="lv lobby-sheet lobby-menu">
             <p>
@@ -471,8 +472,8 @@ export function GameLobby(props: Props) {
             </button>
           </div>
         </ModalSheet>
-      )}
-      {manager && panel && panel !== "menu" && (
+      )}</Presence>
+      <Presence>{manager && panel && panel !== "menu" && (
         <RosterEditor
           game={game}
           base={base}
@@ -486,7 +487,7 @@ export function GameLobby(props: Props) {
             select("");
           }}
         />
-      )}
+      )}</Presence>
       {props.children}
     </ArenaDialog>
   );

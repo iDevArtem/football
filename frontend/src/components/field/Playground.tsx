@@ -1,6 +1,7 @@
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ChevronRight } from "lucide-react";
 import type { Call } from "../../types/community";
+import { Presence, useExitProps } from "../ui/Presence";
 import { SoccerBallGlyph } from "../home/MatchEventCard";
 import { prefersReducedMotion } from "../home/homeUtils";
 import { rememberSeats, runToGroup, type Positions } from "./arrivals";
@@ -20,15 +21,44 @@ interface Props {
 
 function SpeechBubble({ message }: { message: Speech }) {
   return (
-    <span aria-hidden="true" className="field-speech" data-emoji={!!message.reaction}>
+    <span {...useExitProps()} aria-hidden="true" className="field-speech" data-emoji={!!message.reaction}>
       <span>{message.reaction || message.text}</span>
     </span>
   );
 }
 
 export function FieldPark({ children }: { children: ReactNode }) {
+  const park = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const frame = park.current;
+    const ground = frame.querySelector<HTMLElement>(".field-ground");
+    let previous: { chat: boolean; x: number; y: number; width: number; tall: boolean };
+    let motion: Animation | undefined;
+    // Resize the pitch once, then move its rendered surface. Interpolating the
+    // park's width would recalculate every player's position on every frame.
+    const observer = new ResizeObserver(() => {
+      const before = previous;
+      const chat = frame.parentElement.hasAttribute("data-chat");
+      const x = frame.clientWidth / 2;
+      const y = frame.clientHeight / 2;
+      const width = ground.offsetWidth;
+      const tall = x <= y;
+      previous = { chat, x, y, width, tall };
+      if (!before || before.chat === chat || !width || !ground.animate || prefersReducedMotion()) return;
+      motion?.cancel();
+      const from = tall === before.tall
+        ? { transform: `translate(-50%, -50%) translate(${before.x - x}px, ${before.y - y}px) scale(${before.width / width})` }
+        : { opacity: .35 };
+      motion = ground.animate([from, {}], { duration: 200, easing: "cubic-bezier(.2,.78,.24,1)" });
+    });
+    observer.observe(frame);
+    return () => {
+      motion?.cancel();
+      observer.disconnect();
+    };
+  }, []);
   return (
-    <div className="field-park">
+    <div className="field-park" ref={park}>
       <div className="field-ground">{children}</div>
     </div>
   );
@@ -273,7 +303,7 @@ export function Playground({ rows, paused, selected, select, closeTeam, speech =
                 }}
               >
                 {actor}
-                {message && <SpeechBubble key={message.id} message={message} />}
+                <Presence>{message && <SpeechBubble key={message.id} message={message} />}</Presence>
                 {!i && (
                   <span className="call-preview" aria-hidden="true">
                     <strong>{p.title}</strong>

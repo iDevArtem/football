@@ -1,3 +1,4 @@
+import { PreviewCard } from "../ui/Presence";
 import { Link } from "react-router-dom";
 import { ChevronRight, Ellipsis, Goal, MapPin, Users } from "lucide-react";
 import type { Call, Me } from "../../types/community";
@@ -166,7 +167,7 @@ export function FeedPreview({
   }
   const primary = mainAction();
   return (
-    <article className="games-preview calls-preview">
+    <PreviewCard className="games-preview calls-preview">
       <div className="games-meta">
         <span>{callTime(row.start, row.end, now)}</span>
         {(!row.mine || active) && (
@@ -231,7 +232,7 @@ export function FeedPreview({
           )}
         </div>
       )}
-    </article>
+    </PreviewCard>
   );
 }
 

@@ -15,7 +15,7 @@ import {
 import { EntryScene, EntryStatus } from "./components/entry/EntryScene";
 import { isEntryPath } from "./components/entry/entry";
 import { CabinetLayout } from "./components/CabinetLayout";
-import { LoadingState } from "./components/ui/Feedback";
+import { LoadingState, SceneLoading } from "./components/ui/Feedback";
 import { GameTopNavigation } from "./components/home/GameTopNavigation";
 import { scenePath, sceneTitle, transitionScene } from "./components/home/navigation";
 import { useSceneTransition } from "./components/home/useSceneTransition";
@@ -364,7 +364,7 @@ export function App() {
       <AuthProvider>
         <ToastProvider>
           <CityFilterProvider>
-            <Suspense fallback={<div className="scene-loading"><LoadingState /></div>}>
+            <Suspense fallback={<SceneLoading />}>
               <AppShell />
             </Suspense>
           </CityFilterProvider>

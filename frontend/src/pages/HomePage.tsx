@@ -1,3 +1,4 @@
+import { Presence, PreviewSlot } from "../components/ui/Presence";
 import { ErrorState, LoadingState } from "../components/ui/Feedback";
 import { useState, useEffect, useMemo, useRef } from "react";
 import { Link, useSearchParams, useLocation, useNavigate } from "react-router-dom";
@@ -244,16 +245,16 @@ export function HomePage({ onCreateGame, onGoToCabinet }: HomePageProps) {
           )}
         </div>
       </section>
-      {!narrow && preview}
-      {(sheet === "filters" || sheet === "city" || sheet === "dates") && (
+      <PreviewSlot>{!narrow && preview}</PreviewSlot>
+      <Presence>{(sheet === "filters" || sheet === "city" || sheet === "dates") && (
         <GamesFilterSheet value={filters} change={change} cities={cities} panel={sheet} close={close} />
-      )}
-      {sheet === "roster" && selected && (
+      )}</Presence>
+      <Presence>{sheet === "roster" && selected && (
         <ModalSheet open onClose={close} title="Состав" className="games-sheet">
           <MatchRoster game={selected} uid={user?.id} />
         </ModalSheet>
-      )}
-      {narrow && !!preview && !sheet && (
+      )}</Presence>
+      <Presence>{narrow && !!preview && !sheet && (
         <ModalSheet
           open
           onClose={closePreview}
@@ -262,7 +263,7 @@ export function HomePage({ onCreateGame, onGoToCabinet }: HomePageProps) {
         >
           {preview}
         </ModalSheet>
-      )}
+      )}</Presence>
     </main>
   );
 }

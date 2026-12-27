@@ -1,3 +1,4 @@
+import { Presence, PreviewSlot } from "../components/ui/Presence";
 import { ErrorState, LoadingState } from "../components/ui/Feedback";
 import { useEffect, useState } from "react";
 import { Link, useLocation, useSearchParams } from "react-router-dom";
@@ -415,20 +416,20 @@ function TrainingBoard() {
           )}
         </div>
       </section>
-      {!compact && selected && (
+      <PreviewSlot>{!compact && selected && (
         <TrainingPreview key={entryKey(selected)} entry={selected} open={() => open(selected)} />
-      )}
-      {panel === "city" && (
+      )}</PreviewSlot>
+      <Presence>{panel === "city" && (
         <ModalSheet open className="games-sheet" title="Город" onClose={close}>
           <CityPicker city={city} suggested={[user?.city]} onPick={(v) => patch({ city: v, club: "" })} />
         </ModalSheet>
-      )}
-      {panel === "filters" && (
+      )}</Presence>
+      <Presence>{panel === "filters" && (
         <ModalSheet open className="games-sheet" title="Поиск и фильтры" onClose={close}>
           <TrainingFilters section={section} params={p} clubs={data?.clubs ?? []} apply={patch} />
         </ModalSheet>
-      )}
-      {panel === "menu" && (
+      )}</Presence>
+      <Presence>{panel === "menu" && (
         <ModalSheet open className="games-sheet" title="Действия" onClose={close}>
           <div className="tr-menu">
             <button onClick={create}>
@@ -454,8 +455,8 @@ function TrainingBoard() {
             )}
           </div>
         </ModalSheet>
-      )}
-      {sheet && (
+      )}</Presence>
+      <Presence>{sheet && (
         <ModalSheet
           key={sheet}
           open
@@ -470,7 +471,7 @@ function TrainingBoard() {
             </fieldset>
           </div>
         </ModalSheet>
-      )}
+      )}</Presence>
     </BoardFrame>
   );
 }

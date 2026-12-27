@@ -287,10 +287,6 @@
   .games-occupancy { margin-block:9px; }
   .games-buttons > * { min-height:46px; }
 }
-@media (prefers-reduced-motion:no-preference) {
-  .games-page > .games-preview { animation: games-rise .2s ease-out; }
-}
-@keyframes games-rise { from { opacity:0; translate:0 10px; } }
 @media (prefers-reduced-motion:reduce) {
   #sheet.games-sheet[open] { animation:none; }
 }

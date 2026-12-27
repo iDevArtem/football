@@ -1,3 +1,4 @@
+import { Presence } from "../ui/Presence";
 import { ErrorState, LoadingState } from "../ui/Feedback";
 import { useState } from "react";
 import { Check, CreditCard, ExternalLink, LockKeyhole, Pencil, Search, Trash2 } from "lucide-react";
@@ -161,7 +162,7 @@ export function OrganizerSettings({
           </button>
         )}
       </div>
-      {modal === "catalog" && (
+      <Presence>{modal === "catalog" && (
         <FieldPicker
           mode="home"
           city={city}
@@ -172,8 +173,8 @@ export function OrganizerSettings({
             setModal("edit");
           }}
         />
-      )}
-      {modal === "edit" && (
+      )}</Presence>
+      <Presence>{modal === "edit" && (
         <ModalSheet open className="games-sheet pf-sheet ac-sheet board-form" title={title} onClose={close}>
           <form
             className="ac-form"
@@ -214,8 +215,8 @@ export function OrganizerSettings({
             </button>
           </form>
         </ModalSheet>
-      )}
-      {modal === "clear" && (
+      )}</Presence>
+      <Presence>{modal === "clear" && (
         <ModalSheet
           open
           onClose={close}
@@ -247,7 +248,7 @@ export function OrganizerSettings({
             </button>
           </div>
         </ModalSheet>
-      )}
+      )}</Presence>
     </>
   );
 }
