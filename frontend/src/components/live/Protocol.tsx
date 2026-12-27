@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { ArrowLeftRight, Pencil } from "lucide-react";
+import { Pencil } from "lucide-react";
 import type { Goal, LiveControls, Match } from "../../types/live";
 import { ModalSheet } from "../ui/ModalSheet";
 import { candidates } from "../../utils/football";
@@ -11,77 +11,6 @@ function options(ids: string[], labels: Map<string, string>) {
       {labels.get(id) ?? "Бывший участник"}
     </option>
   ));
-}
-
-function Substitution({ live, send, disabled }: LiveControls) {
-  const [open, setOpen] = useState(false);
-  const match = live.current_match;
-  const [team, setTeam] = useState(match.pair[0]);
-  const labels = names(live);
-  const bench = live.bench[team];
-  return (
-    <>
-      <button disabled={disabled || live.roster_changed} onClick={() => setOpen(true)}>
-        <ArrowLeftRight size={16} /> Замена
-      </button>
-      {open && (
-        <ModalSheet open title="Замена на поле" onClose={() => setOpen(false)}>
-          <form
-            className="lv lv-form"
-            onSubmit={(e) => {
-              e.preventDefault();
-              const values = new FormData(e.currentTarget);
-              send("Substitute", {
-                match_id: match.id,
-                team_id: team,
-                outgoing_id: values.get("out"),
-                incoming_id: values.get("in"),
-              });
-              setOpen(false);
-            }}
-          >
-            <label>
-              Команда
-              <select value={team} onChange={(e) => setTeam(e.target.value)}>
-                {match.pair.map((t) => (
-                  <option key={t} value={t}>
-                    {t} · {live.teams.find((row) => row.id === t).name}
-                  </option>
-                ))}
-              </select>
-            </label>
-            {bench.length ? (
-              <div key={team} className="lv">
-                <label>
-                  Уходит
-                  <select name="out" defaultValue="" required>
-                    <option value="">Выберите игрока</option>
-                    {options((match.field ?? match.lineups)[team], labels)}
-                  </select>
-                </label>
-                <label>
-                  Выходит
-                  <select name="in" defaultValue="" required>
-                    <option value="">Выберите запасного</option>
-                    {options(bench, labels)}
-                  </select>
-                </label>
-                <p>
-                  Время на поле перейдёт к запасному с момента замены. Он останется в этой команде и на
-                  следующий матч.
-                </p>
-                <button className="lv-primary" disabled={disabled || live.roster_changed}>
-                  Подтвердить замену
-                </button>
-              </div>
-            ) : (
-              <p>Нет свободных запасных. Организатор может отметить пришедших в разделе «Составы».</p>
-            )}
-          </form>
-        </ModalSheet>
-      )}
-    </>
-  );
 }
 
 function Credits({
@@ -230,7 +159,7 @@ function goalText(g: Goal, labels: Map<string, string>) {
     .join(" · ");
 }
 
-export function Protocol(props: LiveControls) {
+export function Protocol(props: LiveControls & { expanded?: boolean }) {
   const { live, disabled } = props;
   const labels = names(live);
   const [edit, setEdit] = useState<Goal | "new" | null>(null);
@@ -245,7 +174,6 @@ export function Protocol(props: LiveControls) {
   return (
     <>
       <div className="lv-row">
-        {live.bench && <Substitution {...props} />}
         {editable && last && !revise && (
           <button disabled={disabled} onClick={() => setEdit(last)}>
             <Pencil size={16} /> Автор гола · {last.team_id}
@@ -257,7 +185,7 @@ export function Protocol(props: LiveControls) {
           </button>
         )}
       </div>
-      <details>
+      <details open={props.expanded}>
         <summary>
           Голы · {live.goals.filter((g) => !g.void).length}
           {revise ? " · исправить" : ""}

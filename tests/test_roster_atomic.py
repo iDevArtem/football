@@ -4,7 +4,7 @@ from bson import ObjectId
 from pymongo import ReturnDocument
 from app.repositories.participants import ParticipantRepository
 from app.repositories.games import GameRepository
-from app.db.mongo import create_indexes
+from app.db.mongo import INDEXES, create_indexes
 
 
 class TestRosterAtomic(unittest.IsolatedAsyncioTestCase):
@@ -62,32 +62,14 @@ class TestRosterAtomic(unittest.IsolatedAsyncioTestCase):
 
     async def test_create_indexes_has_partial_unique(self):
         db = MagicMock()
-        db.users = MagicMock()
-        db.auth_tokens = MagicMock()
-        db.clubs = MagicMock()
-        db.club_memberships = MagicMock()
-        db.club_invites = MagicMock()
-        db.chats = MagicMock()
-        db.games = MagicMock()
-        db.participants = MagicMock()
-        db.payments = MagicMock()
-        db.media = MagicMock()
-
-        db.users.create_index = AsyncMock()
-        db.auth_tokens.create_index = AsyncMock()
-        db.clubs.create_index = AsyncMock()
-        db.club_memberships.create_index = AsyncMock()
-        db.club_invites.create_index = AsyncMock()
-        db.chats.create_index = AsyncMock()
-        db.games.create_index = AsyncMock()
-        db.participants.create_index = AsyncMock()
-        db.payments.create_index = AsyncMock()
-        db.media.create_index = AsyncMock()
-        for name in ("football_deliveries", "finance_spaces", "football_training", "venues", "club_teams", "club_seasons", "club_series", "calls", "contacts", "reports"):
+        for name in {collection for collection, _, _ in INDEXES}:
             getattr(db, name).create_index = AsyncMock()
 
         await create_indexes(db)
 
+        db.field_messages.create_index.assert_awaited_once_with(
+            [("city", 1), ("at", -1), ("_id", -1)]
+        )
         # Check call arguments on participants.create_index
         calls = db.participants.create_index.call_args_list
         # Should have unique=True with partial filter for player

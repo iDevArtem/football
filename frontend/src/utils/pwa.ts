@@ -244,6 +244,8 @@ export function toAppleMapsUrl(
 
   try {
     const parsed = new URL(mapsUrl);
+    const destination = parsed.searchParams.get("destination")?.trim();
+    if (destination) return `maps://?daddr=${encodeURIComponent(destination)}`;
     const query =
       parsed.searchParams.get("query")?.trim() ||
       parsed.searchParams.get("q")?.trim();

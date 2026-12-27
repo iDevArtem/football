@@ -1414,6 +1414,15 @@ async def test_web_and_telegram_share_roster_and_payments(api_env, monkeypatch):
         bot.session.reset_mock()
         return cards[-1]
 
+    async def check_collection(playing):
+        card = await last_group_card()
+        assert "Открыть встречу" in card and (f"game_{gid}" in card or f"game_id={gid}" in card)
+        assert not any(text in card for text in ("Оплатили:", "Не оплатили:", "Игрок сайта", "Игрок 201", "Гость"))
+        summary = (await client.get(path)).json()["payment_summary"]
+        assert summary == {
+            "playing": playing, "paid": 2, "charged_minor": 15000 * playing, "collected_minor": 30000,
+        }
+
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test", headers=owner) as client:
         created = await client.post("/games", json={
             "title": "Матч", "start_at": _future_iso(), "is_public": True, "max_players": 4,
@@ -1461,14 +1470,14 @@ async def test_web_and_telegram_share_roster_and_payments(api_env, monkeypatch):
         assert next(p for p in parts if p["id"] == pid)["payment_method"] == "cash"
         paid = await client.post(path + "/payment/status", headers=web, json={"payment_method": "card"})
         assert paid.is_success, paid.text
-        assert "Оплатили: <b>2</b>" in await last_group_card()
+        await check_collection(2)
         assert db.games.docs[0]["all_paid_notified"]
         guest = await client.post(admin + "/participants/guest", json={"display_name": "Гость"})
         assert guest.json()["payment_status"] == "pending" and guest.json()["payment_amount"] == 150
         assert not db.games.docs[0]["all_paid_notified"]
-        assert "Не оплатили: <b>1</b>" in await last_group_card()
+        await check_collection(3)
         assert (await client.delete(f"{admin}/participants/{guest.json()['id']}")).is_success
-        assert "Не оплатили: <b>0</b>" in await last_group_card()
+        await check_collection(2)
         stale_move = await client.patch(f"{admin}/participants/{guest.json()['id']}", json={"status": "confirmed"})
         assert stale_move.status_code == 409
         assert (await client.get(path)).json()["confirmed_count"] == 1

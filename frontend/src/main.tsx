@@ -1,7 +1,6 @@
 // frontend/src/main.tsx
 import React from "react";
 import ReactDOM from "react-dom/client";
-import { Shield } from "lucide-react";
 import "./styles/game-tokens.css";
 import "./styles/base.css";
 import "./styles/clubs.css";
@@ -10,7 +9,7 @@ import "./styles/home-arena.css";
 import App from "./App";
 import { startMiniAppSession } from "./api/client";
 import { OfflinePage } from "./components/OfflineNotice";
-import { EmptyState } from "./components/ui/EmptyState";
+import { EntryStatus } from "./components/entry/EntryScene";
 import { registerPwa } from "./pwa/registerPwa";
 import { getTelegramLaunchMode, getTelegramWebApp, rememberMiniAppLaunch } from "./utils/pwa";
 
@@ -23,18 +22,11 @@ function renderApp(expectTelegram: boolean) {
   } else if (expectTelegram) {
     // A Mini App with missing launch data must not inherit the browser session.
     root.render(
-      <main className="layout offline-start">
-        <EmptyState
-          icon={Shield}
-          title="Не удалось подключиться к Telegram"
-          description="Повторите загрузку или заново откройте приложение из Telegram."
-          action={
-            <button type="button" className="btn primary" onClick={() => location.reload()}>
-              Повторить
-            </button>
-          }
-        />
-      </main>
+      <EntryStatus>
+        <h1>Вход через Telegram</h1>
+        <p role="alert">Не удалось подключиться. Повторите загрузку или откройте приложение заново из Telegram.</p>
+        <button type="button" className="entry-primary" onClick={() => location.reload()}>Повторить</button>
+      </EntryStatus>
     );
     window.Telegram?.WebApp?.ready();
     return;

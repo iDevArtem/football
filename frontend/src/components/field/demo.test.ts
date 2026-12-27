@@ -30,3 +30,15 @@ it("starts my new call alone and only adds accepted players", () => {
   assert.deepEqual(group(full).map(p => p.name), ["Вы", "Вадим"]);
   assert.equal(replyInDemo(full, "0"), full);
 });
+
+it("allows declining the remaining requests when the last spot has already been taken", () => {
+  const row = demoCall("a", "Вы", "Подол", "Футбол", 18, 1, [], ["Паша", "Вадим"]);
+  const full = replyInDemo(row, "0");
+  const declined = replyInDemo(full, "1", true);
+  assert.deepEqual(declined.replies.map(r => r.state), ["accepted", "rejected"]);
+  assert.equal(declined.left, 0);
+  assert.equal(declined.state, "filled");
+  assert.equal(group(declined)[0].pending, 0);
+  assert.deepEqual(group(declined).map(r => r.name), ["Вы", "Паша"]);
+  assert.equal(replyInDemo(declined, "0", true), declined);
+});

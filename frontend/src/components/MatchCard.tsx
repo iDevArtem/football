@@ -1,4 +1,6 @@
+import { LoadingState } from "./ui/Feedback";
 // frontend/src/components/MatchCard.tsx
+import { gameLabel } from "./game/lobby";
 import type { CSSProperties } from "react";
 import { LockKeyhole, MapPin } from "lucide-react";
 import type { GameSummary } from "../types/domain";
@@ -149,7 +151,7 @@ export function MatchCard({
     (game.status === "registration_open" || game.status === "friends_allowed") &&
     !isFull;
 
-  const clubBadgeLabel = game.club_name || "Открытый сбор";
+  const clubBadgeLabel = gameLabel(game);
 
   return (
     <article
@@ -221,7 +223,7 @@ export function MatchCard({
         {expanded ? (
           <div className="brief">
             {game.participants === undefined ? (
-              <div className="quiet">Загрузка состава...</div>
+              <LoadingState>Загрузка состава…</LoadingState>
             ) : activeRoster.length === 0 ? (
               <div className="quiet">Пока никого нет</div>
             ) : (

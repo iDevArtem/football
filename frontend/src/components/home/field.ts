@@ -21,7 +21,7 @@ export function fieldGame(games: GameSummary[], userId: string, now: number) {
     (parseUtcDate(a.start_at)?.getTime() ?? 0) - (parseUtcDate(b.start_at)?.getTime() ?? 0))[0];
 }
 
-// Lines from the opponent's goal towards our keeper. LIVE stores membership, not coordinates.
+// Lines from the opponent's goal towards our keeper. LIVE can store this slot order.
 const lines: Record<number, number[]> = {
   2: [1], 3: [1, 1], 4: [1, 2], 5: [1, 2, 1], 6: [1, 2, 2],
   7: [1, 3, 2], 8: [2, 3, 2], 9: [2, 3, 3], 10: [2, 4, 3],
@@ -55,6 +55,10 @@ export function fieldTeams(game: GameSummary, live?: Live): Team[] {
 }
 
 export function placePlayers(size: number, team: Team, people: GameParticipant[]) {
+  if (team.ordered && team.players.length === size) {
+    const keeper = team.players.indexOf(team.keeper);
+    return keeper < 0 ? team.players.slice() : swapPositions(team.players, keeper, size - 1);
+  }
   const slots = formation(size).flatMap(row => Array<PositionCode>(row.count).fill(row.role));
   const placed = slots.map((): string | null => null);
   const available = new Set(team.players);

@@ -1,44 +1,75 @@
-import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { X } from "lucide-react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { ChevronRight } from "lucide-react";
+import type { Call } from "../../types/community";
 import { SoccerBallGlyph } from "../home/MatchEventCard";
 import { prefersReducedMotion } from "../home/homeUtils";
-import { PitchMarkings } from "../home/OverheadArt";
 import { rememberSeats, runToGroup, type Positions } from "./arrivals";
+import { chatAppearance, placeSpeech, type Speech } from "./chat";
 import { Footballer } from "./Footballer";
 import { arrange, ballGroups, playBall, walk } from "./movement";
-import type { Runner } from "./players";
+import { fieldPage, group, waiting } from "./players";
 
 interface Props {
-  groups: Runner[][];
-  bench: Runner[];
+  rows: Call[];
   selected?: string;
-  select: (key?: string) => void;
+  select: (key: string) => void;
   paused: boolean;
-  children: ReactNode;
+  closeTeam?: number;
+  speech?: Speech[];
 }
 
-export function Playground({ groups, bench, paused, selected, select, children }: Props) {
+function SpeechBubble({ message }: { message: Speech }) {
+  return (
+    <span aria-hidden="true" className="field-speech" data-emoji={!!message.reaction}>
+      <span>{message.reaction || message.text}</span>
+    </span>
+  );
+}
+
+export function Playground({ rows, paused, selected, select, closeTeam, speech = [] }: Props) {
+  const close = closeTeam !== undefined;
+  const [small] = useState(() => matchMedia("(max-width: 940px), (max-height: 540px)"));
+  const [compact, setCompact] = useState(small.matches);
+  const [anchor, setAnchor] = useState(selected);
+  useEffect(() => {
+    const resize = () => setCompact(small.matches);
+    small.addEventListener("change", resize);
+    return () => small.removeEventListener("change", resize);
+  }, [small]);
+  useEffect(() => {
+    if (selected) setAnchor(selected);
+  }, [selected]);
+
+  const { visible, start, remaining } = fieldPage(rows, compact, selected || anchor);
+  const groups = visible.length ? visible.map(group) : [group()];
+  const bench = visible.flatMap(waiting).slice(0, 2);
+  const teamOf = (id: string) => closeTeam ?? start + groups.findIndex((g) => g[0].call === id);
   const players = groups.flat();
-  const keys = players.map(p => p.key).join(",");
-  const sizes = groups.map(g => g.length).join(",");
+  const [turn, setTurn] = useState(0);
+  const { speaking, sideline, groups: conversations, queue } = placeSpeech(players, speech, turn);
+  useLayoutEffect(() => {
+    setTurn(0);
+    if (!queue) return;
+    const timer = window.setInterval(() => setTurn((n) => n + 1), 1800);
+    return () => window.clearInterval(timer);
+  }, [queue]);
+  const keys = players.map((p) => p.key).join(",");
+  const sizes = groups.map((g) => g.length).join(",");
   const pitch = useRef<HTMLDivElement>(null);
   const seats = useRef<HTMLDivElement>(null);
   const last = useRef<{ keys: string; active: Set<string>; participant?: string; points: Positions }>();
-  const benchKeys = bench.map(p => p.key).join(",");
-  const bubble = useRef<HTMLDivElement>(null);
+  const benchKeys = bench.map((p) => p.key).join(",");
   const time = useRef(0);
   const starts = useRef(new Map<string, number>());
   const [aiming, setAiming] = useState<string>();
-  const index = players.findIndex(p => p.key === selected);
-  const teamIndex = groups.findIndex(g => g[0].call === players[index]?.call);
-  const stopped = paused || index >= 0 || players.some(p => p.key === aiming);
-  const count = players.length;
-  const highlight = [...players, ...bench].find(p => p.key === aiming)?.call ?? players[index]?.call;
+  const target = [...players, ...bench].find((p) => p.key === aiming);
+  const stopped = paused || !!selected || !!target;
+  const highlight = target?.call ?? selected;
 
   useLayoutEffect(() => {
     const root = pitch.current!;
     const actors = root.querySelectorAll<HTMLElement>(".pitch-person");
-    const teams = ballGroups(groups.map(g => g.length));
+    const teams = ballGroups(groups.map((g) => g.length));
     const nodes = root.querySelectorAll<HTMLElement>(".pitch-pass");
     const balls = teams.map((team, i) => {
       const id = groups[i][0].key;
@@ -46,17 +77,18 @@ export function Playground({ groups, bench, paused, selected, select, children }
       const start = starts.current.get(id) ?? time.current;
       return { id, start, team, ball, icon: ball.querySelector("svg")! };
     });
-    starts.current = new Map(balls.map(b => [b.id, b.start]));
+    starts.current = new Map(balls.map((b) => [b.id, b.start]));
     const before = last.current;
     const points: Positions = new Map();
-    const active = new Set(players.map(p => p.key));
-    const participant = players.find(p => p.self && p.key !== p.call)?.key;
+    const active = new Set(players.map((p) => p.key));
+    const participant = players.find((p) => p.self && p.key !== p.call)?.key;
     last.current = { keys, active, points, participant };
     let origin: DOMRect;
     let layout: ReturnType<typeof arrange>;
     let frame = 0;
     let previous = 0;
     function draw() {
+      if (!layout) return;
       const t = time.current;
       const kicks = new Set<number>();
       balls.forEach(({ team, start, ball, icon }) => {
@@ -78,30 +110,23 @@ export function Playground({ groups, bench, paused, selected, select, children }
       origin = root.getBoundingClientRect();
       rememberSeats(seats.current, points);
       const { clientWidth: w, clientHeight: h } = root;
-      layout = arrange(sizes.split(",").map(Number), w, h);
+      if (!w || !h) return;
+      layout = arrange(sizes.split(",").map(Number), w, h, close);
       actors.forEach((actor, i) => {
-        const { size, nameWidth, preview } = layout[i];
+        const { size, preview } = layout[i];
         actor.style.setProperty("--runner", size + "px");
-        actor.style.setProperty("--name-width", nameWidth + "px");
         if (preview) {
           actor.style.setProperty("--preview-width", preview.width + "px");
           actor.dataset.compact = String(preview.compact);
         }
       });
       balls.forEach(({ team, ball }) => {
-        ball.style.setProperty("--ball", Math.max(10, Math.min(26, layout[team.first].size * .38)) + "px");
+        ball.style.setProperty(
+          "--ball",
+          Math.max(8, layout[team.first].size * (close ? 0.15 : 0.19)) + "px",
+        );
       });
       draw();
-      const card = bubble.current;
-      if (!card || index < 0) return;
-      const { x, y } = walk(layout, index, time.current);
-      const left = Math.min(w - card.offsetWidth, Math.max(0, x - card.offsetWidth / 2));
-      const above = y > h / 2 || y > card.offsetHeight + layout[index].size * .6;
-      const top = above ? y - layout[index].size * .56 - card.offsetHeight : y + layout[index].size * .6;
-      card.dataset.side = above ? "above" : "below";
-      card.style.left = left + "px";
-      card.style.top = Math.max(0, Math.min(top, h - card.offsetHeight)) + "px";
-      card.style.setProperty("--tip", (x - left) + "px");
     }
     function tick(now: number) {
       frame = requestAnimationFrame(tick);
@@ -112,14 +137,19 @@ export function Playground({ groups, bench, paused, selected, select, children }
     }
     const resize = new ResizeObserver(measure);
     resize.observe(root);
-    if (bubble.current) resize.observe(bubble.current);
     measure();
-    if (before && before.keys !== keys) {
+    if (layout && before && before.keys !== keys && (close || !selected)) {
       actors.forEach((actor, i) => {
         const p = players[i];
         if (before.active.has(p.call)) {
-          const previousRun = p.self && before.participant ? before.points.get(before.participant) : undefined;
-          runToGroup(actor, before.points.get(p.key) ?? previousRun, !before.active.has(p.key), prefersReducedMotion());
+          const previousRun =
+            p.self && before.participant ? before.points.get(before.participant) : undefined;
+          runToGroup(
+            actor,
+            before.points.get(p.key) ?? previousRun,
+            !before.active.has(p.key),
+            paused || prefersReducedMotion(),
+          );
         }
       });
     }
@@ -128,74 +158,130 @@ export function Playground({ groups, bench, paused, selected, select, children }
       resize.disconnect();
       cancelAnimationFrame(frame);
     };
-  }, [keys, benchKeys, sizes, stopped, index]);
-
-  function close() {
-    pitch.current?.querySelectorAll<HTMLButtonElement>(".pitch-person")[index]?.focus();
-    select(undefined);
-  }
+  }, [keys, benchKeys, sizes, stopped, close]);
 
   return (
     <>
-      <div ref={seats} className="pitch-bench" role="group" aria-label="Ждут принятия"
-        onScroll={e => { if (last.current) rememberSeats(e.currentTarget, last.current.points); }}>
-        {bench.map(p => (
-          <button key={p.key} data-seat={p.key} data-team={groups.findIndex(g => g[0].call === p.call)}
-            data-highlight={highlight === p.call} aria-label={p.name + " · На лавке · Открыть клич"}
-            onMouseEnter={() => setAiming(p.key)} onMouseLeave={() => setAiming(undefined)}
-            onFocus={() => setAiming(p.key)} onBlur={() => setAiming(undefined)}
-            onClick={() => select(p.call)}>
-            <Footballer seated />
-            <b className="call-chip">{p.name}</b>
+      <div ref={seats} className="pitch-bench" role="group" aria-label="Ждут принятия">
+        {bench.map((p, i) => (
+          <button
+            key={p.key}
+            data-seat={p.key}
+            data-team={teamOf(p.call)}
+            data-highlight={highlight === p.call}
+            aria-label={p.name + " · На лавке · Открыть клич"}
+            onPointerEnter={(e) => {
+              if (e.pointerType === "mouse") setAiming(p.key);
+            }}
+            onPointerLeave={() => setAiming(undefined)}
+            onFocus={() => setAiming(p.key)}
+            onBlur={() => setAiming(undefined)}
+            onClick={() => select(p.call)}
+          >
+            <Footballer team={i ? 2 : 1} index={i} seated />
+            <b>{p.name}</b>
           </button>
         ))}
       </div>
-    <div className="field-turf playground" ref={pitch} data-paused={stopped} data-crowded={count > 18}
-      onClick={e => { if (e.target === e.currentTarget) select(undefined); }}
-      onKeyDown={e => { if (e.key === "Escape" && index >= 0) close(); }}>
-      <PitchMarkings />
-      {players.map((p, i) => {
-        const team = groups.findIndex(g => g[0].call === p.call);
-        const number = groups[team].indexOf(p) + 1;
-        const leader = number === 1;
-        return (
-          <button type="button" className="pitch-person" key={p.key} data-team={team}
-            aria-label={p.name + (leader ? " · Открыть клич · " + p.description : " · Клич группы") +
-              (p.pending ? " · Откликов без ответа " + p.pending : "")}
-            aria-expanded={index === i} data-highlight={highlight === p.call} data-self={p.self} data-leader={leader}
-            onPointerEnter={e => { if (e.pointerType === "mouse") setAiming(p.key); }}
-            onFocus={e => { if (e.currentTarget.matches(":focus-visible")) setAiming(p.key); }}
-            onBlur={() => setAiming(undefined)}
-            onPointerLeave={() => setAiming(undefined)}
-            onPointerDown={() => setAiming(p.key)}
-            onPointerCancel={() => setAiming(undefined)}
-            onPointerUp={() => setAiming(undefined)}
-            onClick={e => {
-              select(index === i ? undefined : p.key);
-              if (e.detail === 0) requestAnimationFrame(() => bubble.current?.querySelector("button")?.focus());
-            }}>
-            <Footballer number={number} />
-            {leader && (
-              <span className="call-preview" aria-hidden="true" data-hidden={team === teamIndex}>
-                <span>{p.description}</span>
-                {!!p.pending && <small>{p.pending}</small>}
-              </span>
-            )}
-            {!leader && <span className="pitch-hello" aria-hidden="true">Привет!</span>}
-            <b className="call-chip player-name">{p.name}</b>
-          </button>
-        );
-      })}
-      {groups.map(g => (
-        <div className="pitch-pass" key={g[0].key} aria-hidden="true"><SoccerBallGlyph size={24} /></div>
-      ))}
-      {index >= 0 && (
-        <div key={selected} className="pitch-bubble" data-team={teamIndex} role="region" aria-label="Клич" ref={bubble}>
-          <button type="button" aria-label="Закрыть клич" className="bubble-close" onClick={close}><X size={18} /></button>
-          <div className="bubble-body">{children}</div>
+      {!!sideline.length && (
+        <div className="field-sideline" aria-hidden="true" data-paused={paused}>
+          {sideline.map((message) => (
+            <div key={message.id} data-reaction={message.reaction}>
+              <Footballer {...chatAppearance(message)} reaction={paused ? null : message.reaction} />
+              <SpeechBubble message={message} />
+            </div>
+          ))}
         </div>
       )}
-    </div>
+      <div className="playground" ref={pitch} data-paused={stopped}>
+        {groups.flatMap((g) =>
+          g.map((p, i) => {
+            const team = teamOf(p.call);
+            const message = speaking.get(p.key);
+            const actor = (
+              <>
+                <Footballer
+                  key={message?.reaction ? message.id : "actor"}
+                  team={team}
+                  index={i}
+                  reaction={stopped ? null : message?.reaction}
+                />
+                {!!i && (
+                  <span className="pitch-hello" aria-hidden="true">
+                    Привет!
+                  </span>
+                )}
+              </>
+            );
+            if (close)
+              return (
+                <div className="pitch-person" key={p.key} data-team={team} aria-hidden="true">
+                  {actor}
+                </div>
+              );
+            return (
+              <button
+                type="button"
+                className="pitch-person"
+                key={p.key}
+                data-team={team}
+                aria-label={
+                  !p.call
+                    ? "Дать клич"
+                    : p.name +
+                      (i ? " · Клич группы" : " · " + p.description + " · " + p.time) +
+                      (p.pending ? " · Откликов без ответа " + p.pending : "")
+                }
+                aria-haspopup="dialog"
+                aria-expanded={selected === p.call}
+                data-highlight={highlight === p.call}
+                data-self={p.self}
+                data-reaction={message?.reaction}
+                data-speaking={!!message}
+                data-conversation={conversations.has(p.call)}
+                data-leader={i === 0}
+                onPointerEnter={(e) => {
+                  if (e.pointerType === "mouse") setAiming(p.key);
+                }}
+                onFocus={(e) => {
+                  if (e.currentTarget.matches(":focus-visible")) setAiming(p.key);
+                }}
+                onBlur={() => setAiming(undefined)}
+                onPointerLeave={() => setAiming(undefined)}
+                onPointerDown={() => setAiming(p.key)}
+                onPointerCancel={() => setAiming(undefined)}
+                onPointerUp={() => setAiming(undefined)}
+                onClick={() => {
+                  setAiming(undefined);
+                  select(p.call);
+                }}
+              >
+                {actor}
+                {message && <SpeechBubble key={message.id} message={message} />}
+                {!i && (
+                  <span className="call-preview" aria-hidden="true">
+                    <strong>{p.title}</strong>
+                    <span>{p.time}</span>
+                    {!!p.pending && <small>{p.pending}</small>}
+                  </span>
+                )}
+                <b className="player-name">{p.name}</b>
+              </button>
+            );
+          }),
+        )}
+        {groups.map((g) => (
+          <div className="pitch-pass" key={g[0].key} aria-hidden="true">
+            <SoccerBallGlyph size={24} />
+          </div>
+        ))}
+      </div>
+      {!!remaining && (
+        <button className="field-more" onClick={() => setAnchor(rows[start ? 0 : 4].id)}>
+          {start ? "Назад" : "Ещё " + remaining}
+          <ChevronRight size={16} />
+        </button>
+      )}
     </>
   );
 }

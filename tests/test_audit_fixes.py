@@ -11,7 +11,7 @@ from app.api.routers.admin import _validate_future_datetime, router as admin_rou
 from app.api.routers.auth import router as auth_router
 from app.api.routers.games import router as games_router
 from app.config.settings import get_settings
-from app.db.mongo import create_indexes
+from app.db.mongo import INDEXES, create_indexes
 from app.repositories.games import GameRepository
 from app.repositories.participants import ParticipantRepository
 from app.services.chat_access import verify_user_can_publish_to_chat
@@ -396,8 +396,7 @@ async def test_state_machine_blocks_resurrecting_closed_game_and_all_excluded_pa
 @pytest.mark.asyncio
 async def test_create_indexes_adds_all_audit_indexes():
     db = MagicMock()
-    for coll in ("users", "auth_tokens", "clubs", "club_memberships", "club_invites", "chats", "games", "participants", "payments", "media",
-                 "football_deliveries", "finance_spaces", "football_training", "venues", "club_teams", "club_seasons", "club_series", "calls", "contacts", "reports"):
+    for coll in {collection for collection, _, _ in INDEXES}:
         getattr(db, coll).create_index = AsyncMock()
     await create_indexes(db)
 
@@ -406,6 +405,7 @@ async def test_create_indexes_adds_all_audit_indexes():
     part_indexes = [c.args[0] for c in db.participants.create_index.await_args_list]
 
     assert "added_by" in chat_indexes
+    db.field_messages.create_index.assert_any_await([("city", 1), ("at", -1), ("_id", -1)])
     assert [("status", 1), ("start_at", 1)] in game_indexes
     assert [("status", 1), ("friends_allowed", 1), ("friends_allowed_after", 1)] in game_indexes
     assert [("user_id", 1), ("type", 1), ("status", 1)] in part_indexes

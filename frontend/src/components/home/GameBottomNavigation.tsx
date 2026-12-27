@@ -1,53 +1,75 @@
-import { Link, useLocation } from "react-router-dom";
-import { CalendarDays, Megaphone, Radio } from "lucide-react";
-import { HexagonActionButton } from "./HexagonActionButton";
-import { SoccerBallGlyph } from "./MatchEventCard";
-import { prefersReducedMotion } from "./homeUtils";
+import { Plus } from "lucide-react";
+import { destinations, primary } from "./navigation";
+import { primaryIcons, SceneLink } from "./SceneLink";
+import "../../styles/overhead.css";
+import "../../styles/navigation.css";
 
-export function GameBottomNavigation({ onCreateGame }: { onCreateGame: () => void }) {
-  const { pathname, search } = useLocation();
-  const tab = new URLSearchParams(search).get("tab");
-  const calls = pathname === "/cabinet/community" && [null, "calls", "mine", "new"].includes(tab);
-  const games = pathname === "/games" || pathname.startsWith("/cabinet/games");
+type Action = { label: string; onClick: () => void; disabled?: boolean };
 
-  function scrollToStart() {
-    window.scrollTo({ top: 0 });
-  }
-
+export function DockLinks({
+  city,
+  demo,
+}: {
+  city?: string;
+  demo?: { open: () => void; disabled?: boolean; count: string };
+}) {
   return (
-    <div className="consoleDock layout">
-      <nav className="dk-track" aria-label="Игровая панель">
-        <Link
-          to="/"
-          className="dk-link"
-          aria-current={pathname === "/my-field" ? "page" : undefined}
-          onClick={() => window.scrollTo({ top: 0, behavior: pathname === "/" && !prefersReducedMotion() ? "smooth" : "instant" })}
+    <nav className="scene-links" aria-label="Игровая панель">
+      {primary.map((id) => {
+        const Icon = primaryIcons[id];
+        const label = destinations[id][1];
+        const content = (
+          <>
+            <Icon aria-hidden="true" />
+            <span>{label}</span>
+          </>
+        );
+        return id === "calls" && demo ? (
+          <button
+            key={id}
+            type="button"
+            onClick={demo.open}
+            disabled={demo.disabled}
+            aria-haspopup="dialog"
+            aria-label={label + " · " + demo.count}
+            title={label + " · " + demo.count}
+          >
+            {content}
+          </button>
+        ) : (
+          <SceneLink key={id} id={id} city={city}>
+            {content}
+          </SceneLink>
+        );
+      })}
+    </nav>
+  );
+}
+
+export function GameDock({
+  city,
+  action,
+  standalone,
+}: {
+  city?: string;
+  action?: Action;
+  standalone?: boolean;
+}) {
+  return (
+    <div className={standalone ? "field-dock consoleDock" : "field-dock"}>
+      <DockLinks city={city} />
+      {action && (
+        <button
+          type="button"
+          className="field-plus"
+          aria-label={action.label}
+          title={action.label}
+          disabled={action.disabled}
+          onClick={action.onClick}
         >
-          <SoccerBallGlyph />
-          <span>Поле</span>
-        </Link>
-        <Link
-          to="/cabinet/live"
-          className="dk-link"
-          aria-current={pathname.startsWith("/cabinet/live") ? "page" : undefined}
-          onClick={scrollToStart}
-        >
-          <Radio aria-hidden="true" />
-          <span>Live</span>
-        </Link>
-        <HexagonActionButton onClick={() => {
-          scrollToStart();
-          onCreateGame();
-        }} />
-        <Link to="/cabinet/community" onClick={scrollToStart} className="dk-link" aria-current={calls ? "page" : undefined}>
-          <Megaphone aria-hidden="true" />
-          <span>Клич</span>
-        </Link>
-        <Link to="/games" onClick={scrollToStart} className="dk-link" aria-current={games ? "page" : undefined}>
-          <CalendarDays aria-hidden="true" />
-          <span>Игры</span>
-        </Link>
-      </nav>
+          <Plus size={26} aria-hidden="true" />
+        </button>
+      )}
     </div>
   );
 }

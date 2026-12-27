@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Pin, Shuffle } from "lucide-react";
+import { Pin } from "lucide-react";
 import type { Live, LiveControls, Team } from "../../types/live";
 import { move } from "../../utils/liveClock";
 import { ModalSheet } from "../ui/ModalSheet";
@@ -139,10 +139,8 @@ function EditTeam({
   );
 }
 
-export function Teams(props: LiveControls & { count: number; edit: boolean }) {
+export function Teams(props: LiveControls & { edit: boolean }) {
   const { live, send, disabled, edit } = props;
-  const [count, setCount] = useState(live.teams.length || props.count);
-  const [size, setSize] = useState(live.size);
   const [selected, select] = useState("");
   const [editor, setEditor] = useState<Team | null>(null);
   const options = names(live);
@@ -154,69 +152,9 @@ export function Teams(props: LiveControls & { count: number; edit: boolean }) {
     select("");
   };
   const place = (to: string | null, swap?: string) => update(move(live.teams, selected, to, swap));
-  function setFormat(shuffle: boolean) {
-    if (
-      live.teams.some((t) => t.players.length) &&
-      !window.confirm(
-        shuffle
-          ? "Заново распределить незакреплённых игроков?"
-          : "Очистить распределение для ручного выбора?",
-      )
-    )
-      return;
-    if (shuffle) send("ShuffleTeams", { count, size });
-    else
-      send("SetTeams", {
-        size,
-        teams: Array.from("ABC".slice(0, count), (id, i) => ({
-          id,
-          name: "Команда " + id,
-          color: Object.keys(colors)[i],
-          players: [],
-        })),
-      });
-  }
-
   return (
     <section className="lv-block">
       <h3>Команды</h3>
-      {edit && live.state !== "break_time" && (
-        <>
-          <div className="lv-row">
-            <label>
-              Команд
-              <select value={count} onChange={(e) => setCount(+e.target.value)}>
-                <option>2</option>
-                <option>3</option>
-              </select>
-            </label>
-            <label>
-              В каждой
-              <select value={size} onChange={(e) => setSize(+e.target.value)}>
-                {Array.from({ length: 14 }, (_, i) => (
-                  <option key={i}>{i + 2}</option>
-                ))}
-              </select>
-            </label>
-            <b>
-              {present.length} / {count * size} на месте
-            </b>
-          </div>
-          <div className="lv-row">
-            <button disabled={disabled} onClick={() => setFormat(true)}>
-              <Shuffle size={16} /> Случайно
-            </button>
-            <button disabled={disabled} onClick={() => setFormat(false)}>
-              {live.teams.length ? "Собрать заново" : "Вручную"}
-            </button>
-          </div>
-          {present.length < count * size && (
-            <p>
-              Не хватает игроков · {count * size - present.length}. Проверьте явку или уменьшите формат.
-            </p>
-          )}
-        </>
-      )}
       {edit && !!live.teams.length && (
         <p>Выберите игрока, затем свободное место или игрока для обмена.</p>
       )}
@@ -224,32 +162,9 @@ export function Teams(props: LiveControls & { count: number; edit: boolean }) {
         <div className="lv-row lv-selection">
           <b>{options.get(selected)}</b>
           {from && (
-            <>
-              <button disabled={disabled} onClick={() => place(null)}>
-                В запас
-              </button>
-              {live.state !== "break_time" && (
-                <button
-                  disabled={disabled}
-                  onClick={() =>
-                    update(
-                      live.teams.map((t) =>
-                        t !== from
-                          ? t
-                          : {
-                              ...t,
-                              pinned: t.pinned.includes(selected)
-                                ? t.pinned.filter((id) => id !== selected)
-                                : [...t.pinned, selected],
-                            },
-                      ),
-                    )
-                  }
-                >
-                  {from.pinned.includes(selected) ? "Открепить" : "Закрепить"}
-                </button>
-              )}
-            </>
+            <button disabled={disabled} onClick={() => place(null)}>
+              В запас
+            </button>
           )}
           <button onClick={() => select("")}>Отмена</button>
         </div>

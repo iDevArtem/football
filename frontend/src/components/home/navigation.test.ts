@@ -1,0 +1,73 @@
+import { it } from "node:test";
+import assert from "node:assert/strict";
+import {
+  destinations,
+  destinationPath,
+  destinationState,
+  playersPath,
+  primary,
+  scenePath,
+  sceneTitle,
+  transitionScene,
+  type Destination,
+} from "./navigation.ts";
+
+const city = "Одесса & Юг";
+const scene = (route: string) => {
+  const url = new URL(route, "https://example.invalid");
+  return scenePath(url.pathname, url.search);
+};
+
+it("the menu and dock address the same city scenes in the same order", () => {
+  assert.deepEqual(
+    primary.map((id) => destinations[id][1]),
+    ["Поле", "Карта", "Кличи", "Игры"],
+  );
+  for (const id of Object.keys(destinations) as Destination[]) {
+    const target = destinationPath(id, city);
+    assert.equal(scene(target), destinations[id][0], id);
+    assert.equal(sceneTitle(scene(target)), destinations[id][1]);
+  }
+  assert.equal(playersPath(city), "/cabinet/community?tab=players&city=" + encodeURIComponent(city));
+  assert.equal(destinationPath("map", city), "/venues?map=1&city=" + encodeURIComponent(city));
+  assert.equal(destinationPath("field", ""), "/");
+});
+
+it("private pages keep the city out of the URL, the map remembers its entry point", () => {
+  assert.equal(destinationPath("inbox", city), "/cabinet/notifications");
+  assert.deepEqual(destinationState("inbox", city, false), { sceneCity: city });
+  assert.equal(destinationState("games", city, false), null);
+  assert.deepEqual(destinationState("map", city, false), { mapSteps: 1 });
+});
+
+it("layers, selected cards, filters and deep links do not restart scene transitions", () => {
+  assert.equal(scene("/games/?tab=live&match=42&q=park"), "/games");
+  assert.equal(scene("/venues?city=Town&layer=calls&map=1&pin=7"), "/venues?map=1");
+  assert.equal(scene("/cabinet/notifications?tab=requests&unread=1"), "/cabinet/notifications");
+  assert.equal(scene("/cabinet/games/42?invite=test"), "/cabinet/games/42");
+  assert.equal(scene("/cabinet/community?tab=calls&following=true"), "/cabinet/community");
+  assert.equal(scene("/training?tab=services&category=coaches&q=ball"), destinationPath("coaches"));
+  assert.equal(scene("/cabinet/profile?tab=notifications"), destinationPath("account"));
+});
+
+it("only moving between different boards animates the scene", () => {
+  const key = (url: string) => transitionScene(scene(url));
+  assert.equal(key("/cabinet/community?tab=mine"), key("/cabinet/community"));
+  assert.equal(key("/cabinet/community?tab=contacts"), key("/cabinet/community?tab=players"));
+  assert.equal(key("/cabinet/profile?tab=awards"), key("/cabinet/profile?tab=rating"));
+  assert.notEqual(key("/venues?map=1"), key("/venues"));
+  assert.notEqual(key("/cabinet/community?tab=players"), key("/cabinet/community"));
+  assert.notEqual(key("/cabinet/community?tab=new"), key("/cabinet/community"));
+  assert.notEqual(key("/cabinet/profile"), key("/cabinet/profile?tab=location"));
+  assert.notEqual(key("/games"), key("/games/new"));
+});
+
+it("demo navigation stays on the demo map and field and never sends a synthetic city to the catalog", () => {
+  for (const id of ["field", "map"] as const) {
+    const path = destinationPath(id, city, true);
+    assert.equal(scene(path), path);
+    assert.notEqual(scene(path), destinationPath(id));
+  }
+  assert.equal(destinationPath("games", city, true), "/games");
+  assert.equal(destinationState("finance", city, true), null);
+});

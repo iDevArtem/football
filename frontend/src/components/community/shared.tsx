@@ -1,8 +1,8 @@
-import { useRef, useState, type ReactNode } from "react";
+import { useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { apiRequest } from "../../api/client";
 import { useToast } from "../ui/ToastContext";
-import type { Me, Offer } from "../../types/community";
+import type { Offer } from "../../types/community";
 import { levels } from "../../types/football";
 import "../football/football.css";
 import "./community.css";
@@ -24,6 +24,7 @@ export const positions: Record<string, string> = {
 };
 export const states: Record<string, string> = {
   pending: "Ждёт ответа",
+  unanswered: "Без ответа",
   accepted: "Отклик принят",
   rejected: "Отклик отклонён",
   joined: "Запись подтверждена",
@@ -44,10 +45,7 @@ export function date(t: number | string) {
     minute: "2-digit",
   });
 }
-export function local(t?: number) {
-  if (!t) return "";
-  return new Date(t - new Date(t).getTimezoneOffset() * 60000).toISOString().slice(0, 16);
-}
+export { local } from "../../utils/localTime";
 export function val(f: FormData, k: string) {
   return String(f.get(k) ?? "").trim();
 }
@@ -55,13 +53,15 @@ export function stamp(f: FormData, k: string) {
   return new Date(val(f, k)).getTime();
 }
 export const base = "/community";
-export type Run = (path: string, body?: object, method?: "POST" | "DELETE" | "PUT") => Promise<boolean>;
+export type Run = (path: string, body?: object, method?: "POST" | "DELETE" | "PUT" | "PATCH") => Promise<boolean>;
 interface ActionResult {
   id?: string;
   game?: string;
   notice?: string;
   status?: string;
   created?: string[];
+  club?: string;
+  accepted?: boolean;
 }
 export function useActions(refresh: () => Promise<void>, onSuccess?: (path: string, result: ActionResult) => void | Promise<void>) {
   const { toast } = useToast();
@@ -76,8 +76,15 @@ export function useActions(refresh: () => Promise<void>, onSuccess?: (path: stri
         method,
         body: method === "DELETE" ? undefined : JSON.stringify(body),
       });
+      const contact = path === "/contacts" && "kind" in body ? body.kind : undefined;
       toast(
-        r.notice ||
+        r.notice || (path === "/calls" && r.id && "Клич опубликован") ||
+          (path === "/me" && (method === "PATCH" ? "Настройки сохранены" : "Карточка сохранена")) ||
+          (contact === "friend" && "Запрос в друзья отправлен") ||
+          (contact === "follow" && "Вы подписались на игрока") ||
+          ((contact === "game" || contact === "club") && "Приглашение отправлено") ||
+          (path.startsWith("/contacts/") && r.accepted && "Теперь вы друзья") ||
+          (path.startsWith("/contacts/") && r.club && "Вы вступили в клуб") ||
           (r.created
             ? "Создано игр · " + r.created.length
             : r.status === "reserve"
@@ -90,7 +97,7 @@ export function useActions(refresh: () => Promise<void>, onSuccess?: (path: stri
       await refresh();
       return true;
     } catch (e) {
-      toast(e instanceof Error ? e.message : "Попробуйте ещё раз");
+      toast(e instanceof Error ? e.message : "Попробуйте ещё раз", "error");
       await refresh();
       return false;
     } finally {
@@ -129,106 +136,15 @@ export function Pick({
     </label>
   );
 }
-export function ClubOptions({ me }: { me: Me }) {
-  return (
-    <>
-      {me.clubs.map((c) => (
-        <option key={c.id} value={c.id}>
-          {c.name}
-        </option>
-      ))}
-    </>
-  );
-}
-export function Filters({ me, calls, submit }: { me: Me; calls: boolean; submit: (v: string) => void }) {
-  const [error, setError] = useState("");
-  return (
-    <details className="fb-panel">
-      <summary>Фильтры</summary>
-      <form
-        className="fb"
-        onReset={() => {
-          setError("");
-          submit("");
-        }}
-        onSubmit={(e) => {
-          e.preventDefault();
-          const f = new FormData(e.currentTarget);
-          const params = new URLSearchParams();
-          for (const k of ["city", "area", "position", "level", "club", "budget", "following"])
-            if (val(f, k)) params.set(k, val(f, k));
-          if ((val(f, "start") || val(f, "end")) && !(stamp(f, "start") < stamp(f, "end"))) {
-            setError("Укажите начало и конец интервала по порядку.");
-            return;
-          }
-          setError("");
-          if (val(f, "start") && val(f, "end")) {
-            params.set("start", String(stamp(f, "start")));
-            params.set("end", String(stamp(f, "end")));
-          }
-          submit(params.toString());
-        }}
-      >
-        <div className="fb-inputs">
-          <label>
-            Город
-            <input name="city" />
-          </label>
-          <label>
-            Район
-            <input name="area" />
-          </label>
-        </div>
-        <div className="fb-inputs">
-          <Pick title="Позиция" name="position" items={positions} />
-          <Pick title="Уровень" name="level" items={levels} />
-        </div>
-        <label>
-          Клуб
-          <select name="club">
-            <option value="">Все</option>
-            <ClubOptions me={me} />
-          </select>
-        </label>
-        <label>
-          {calls ? "Начало интервала" : "Свободен с"}
-          <input type="datetime-local" name="start" />
-        </label>
-        <label>
-          До
-          <input type="datetime-local" name="end" />
-        </label>
-        {error && <p role="alert">{error}</p>}
-        {calls && (
-          <>
-            <label>
-              Бюджет до, ₴<input type="number" min={0} name="budget" placeholder="0 — бесплатно" />
-            </label>
-            <label className="fb-check">
-              <input name="following" type="checkbox" value="true" />
-              Только мои подписки
-            </label>
-          </>
-        )}
-        <div className="cm-row">
-          <button className="btn primary">Найти</button>
-          <button className="btn secondary" type="reset">
-            Сбросить
-          </button>
-        </div>
-      </form>
-    </details>
-  );
-}
 export function Safety({
   run,
   target,
 }: {
   run: Run;
-  target: { user?: string; call?: string; reply?: string };
+  target: { user?: string; call?: string; reply?: string; message?: string };
 }) {
   return (
-    <details className="cm-safety">
+    <details className="cm-safety" open={target.message ? true : undefined}>
       <summary>Жалоба и блокировка</summary>
       <form
         className="fb"
@@ -270,36 +186,6 @@ export function GameOffer({ game, path, run }: { game: Offer; path: string; run:
         {game.reserve ? "Мест нет · встать в резерв" : "Подтвердить запись"}
       </button>
     </div>
-  );
-}
-export function PageList({
-  children,
-  count,
-  offset,
-  set,
-}: {
-  children: ReactNode;
-  count: number;
-  offset: number;
-  set: (n: number) => void;
-}) {
-  return (
-    <>
-      {!count && <p>Пока ничего нет.</p>}
-      {children}
-      <div className="cm-row">
-        {offset > 0 && (
-          <button className="btn secondary" onClick={() => set(offset - 30)}>
-            Назад
-          </button>
-        )}
-        {count > 30 && (
-          <button className="btn secondary" onClick={() => set(offset + 30)}>
-            Дальше
-          </button>
-        )}
-      </div>
-    </>
   );
 }
 export function GameLink({ id }: { id: string }) {

@@ -1,4 +1,4 @@
-import { useGameData } from "../hooks/useGameData";
+import { ErrorState, LoadingState } from "../components/ui/Feedback";
 // frontend/src/pages/ClubWorkspacePage.tsx
 import {
   lazy,
@@ -9,23 +9,19 @@ import {
   useMemo,
   useRef,
   useState,
-  type CSSProperties,
   type FormEvent,
 } from "react";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import {
   AlertCircle,
   Archive,
   Ban,
-  CalendarDays,
   Check,
   Copy,
   Ellipsis,
-  Globe,
   Link2,
   Lock,
   LogOut,
-  MapPin,
   Plus,
   Search,
   Send,
@@ -37,15 +33,16 @@ import {
   X,
 } from "lucide-react";
 import { apiRequest } from "../api/client";
-import { MatchCard } from "../components/MatchCard";
+import { ClubBoard } from "../components/clubs/ClubBoard";
+import { clubPath, workspaceTab } from "../components/clubs/clubs";
+import { ClubFrame } from "../components/clubs/ClubFrame";
 import {
   ALL_CLUB_ROLES,
   CLUB_ROLE_LABELS,
   POSITION_LABELS,
-  PositionBadge,
   RoleBadge,
 } from "../components/ui/Badges";
-import { ClubCrest, getClubColor } from "../components/ui/ClubCrest";
+import { ClubCrest } from "../components/ui/ClubCrest";
 import { EmptyState } from "../components/ui/EmptyState";
 import { ImageUploadField } from "../components/ui/ImageUploadField";
 import { ModalSheet } from "../components/ui/ModalSheet";
@@ -62,7 +59,6 @@ import type {
   ClubMember,
   ClubRole,
   ClubVisibility,
-  GameSummary,
 } from "../types/domain";
 import { copyToClipboard } from "../utils/clipboard";
 import { parseUtcDate } from "../utils/dates";
@@ -71,7 +67,6 @@ const ClubCalendar = lazy(() => import("../components/community/ClubCalendar"));
 
 const ClubCash = lazy(() => import("../components/finance/ClubCash"));
 
-type WorkspaceTab = "games" | "members" | "manage" | "calendar" | "economy";
 type ManageSection = "requests" | "invites" | "chats" | "settings";
 type MemberActionStep = "edit" | "remove" | "ban" | "leave";
 
@@ -90,36 +85,12 @@ function formatDateTime(isoString?: string | null): string {
   return `${datePart}, ${timePart}`;
 }
 
-function ClubMetaRow({ club }: { club: ClubDetail }) {
-  const isPrivate = club.visibility === "private";
-  return (
-    <div className="cl-meta cl-minor">
-      {club.city ? (
-        <span>
-          <MapPin size={15} strokeWidth={1.85} className="i" aria-hidden="true" />
-          {club.city}
-        </span>
-      ) : null}
-      {typeof club.members_count === "number" ? (
-        <span>
-          <Users size={15} strokeWidth={1.85} className="i" aria-hidden="true" />
-          {club.members_count}
-        </span>
-      ) : null}
-      <span>
-        {isPrivate ? (
-          <Lock size={15} strokeWidth={1.85} className="i" aria-hidden="true" />
-        ) : (
-          <Globe size={15} strokeWidth={1.85} className="i" aria-hidden="true" />
-        )}
-        {isPrivate ? "Закрытый" : "Публичный"}
-      </span>
-    </div>
-  );
+export default function ClubWorkspacePage() {
+  const { clubId } = useParams<{ clubId: string }>();
+  return <Workspace key={clubId} clubId={clubId} />;
 }
 
-export function ClubWorkspacePage() {
-  const { clubId } = useParams<{ clubId: string }>();
+function Workspace({ clubId }: { clubId: string }) {
   const { limits } = useAppConfig();
   const { user } = useAuth();
   const { hapticNotification } = useTelegram();
@@ -134,13 +105,8 @@ export function ClubWorkspacePage() {
   const [loadingClub, setLoadingClub] = useState(true);
   const [clubError, setClubError] = useState<string | null>(null);
 
-  const [activeTab, setActiveTab] = useState<WorkspaceTab>("games");
+  const [params, setParams] = useSearchParams();
   const [manageSection, setManageSection] = useState<ManageSection>("requests");
-
-  // Games tab state
-  const [expandedGameIds, setExpandedGameIds] = useState<
-    Record<string, boolean>
-  >({});
 
   // Members tab state
   const [members, setMembers] = useState<ClubMember[]>([]);
@@ -229,6 +195,7 @@ export function ClubWorkspacePage() {
   const isOwner = isSuperAdmin || Boolean(club?.my_roles?.includes("owner"));
   const isManager = Boolean(club?.my_roles?.includes("manager"));
   const canManageClub = isOwner || isManager;
+  const activeTab = workspaceTab(params.get("tab"), canManageClub);
   const canEditSettings = isOwner;
   const resolvedClubId = club?.id ?? null;
   const clubStatus = club?.my_status ?? null;
@@ -257,39 +224,6 @@ export function ClubWorkspacePage() {
     setSettingsRate(String(c.default_hourly_rate ?? 600));
     setSettingsError(null);
   }, []);
-
-  // Reset per-club state when navigating between clubs
-  useEffect(() => {
-    clubSeqRef.current += 1;
-    membersSeqRef.current += 1;
-    manageSeqRef.current += 1;
-    requestsBadgeSeqRef.current += 1;
-
-    setClub(null);
-    setClubError(null);
-    setLoadingClub(true);
-
-    setActiveTab("games");
-    setManageSection("requests");
-    setMemberSearch("");
-    setExpandedGameIds({});
-    setMembers([]);
-    setBannedMembers([]);
-    setMembersError(null);
-    setLoadingMembers(false);
-    setRequests([]);
-    setInvites([]);
-    setChats({ linked_chats: [], available_chats: [] });
-    setManageError(null);
-    setLoadingManage(false);
-    setEditingMember(null);
-    setConfirmRejectRequest(null);
-    setInviteModalOpen(false);
-    setConfirmRevokeInvite(null);
-    setLinkChatModalOpen(false);
-    setConfirmUnlinkChat(null);
-    setConfirmArchiveOpen(false);
-  }, [clubId]);
 
   const loadClub = useCallback(
     async (options?: { syncSettingsForm?: boolean }) => {
@@ -330,12 +264,6 @@ export function ClubWorkspacePage() {
       }
     },
     [clubId, populateSettingsForm]
-  );
-
-  const { data: games = [], loading: loadingGames, error: gamesError } = useGameData<GameSummary[]>(
-    resolvedClubId && activeTab === "games" && (clubStatus === "active" || isSuperAdmin)
-      ? `/games/my?club_id=${encodeURIComponent(resolvedClubId)}`
-      : null,
   );
 
   const loadMembers = useCallback(async () => {
@@ -430,9 +358,10 @@ export function ClubWorkspacePage() {
     loadManageData,
   ]);
 
-  // Keep pending request count updated for tab & aside badges
+  // Management loads its own requests. Never let an older badge response replace them.
+  const inManagement = activeTab === "manage";
   useEffect(() => {
-    if (!resolvedClubId || !canManageClub) return;
+    if (!resolvedClubId || !canManageClub || inManagement) return;
     if (clubStatus !== "active" && !isSuperAdmin) return;
     const seq = ++requestsBadgeSeqRef.current;
     apiRequest<ClubMember[]>(
@@ -445,7 +374,10 @@ export function ClubWorkspacePage() {
       .catch(() => {
         // non-blocking
       });
-  }, [resolvedClubId, clubStatus, canManageClub, isSuperAdmin]);
+    return () => {
+      requestsBadgeSeqRef.current += 1;
+    };
+  }, [resolvedClubId, clubStatus, canManageClub, isSuperAdmin, inManagement]);
 
   // Guard settings sub-section if user is manager (not owner)
   useEffect(() => {
@@ -612,7 +544,7 @@ export function ClubWorkspacePage() {
           ? err.message
           : "Не удалось разблокировать игрока";
       setMembersError(msg);
-      toast(msg);
+      toast(msg, "error");
     } finally {
       setUnbanningUserId(null);
     }
@@ -646,7 +578,7 @@ export function ClubWorkspacePage() {
           ? err.message
           : "Не удалось обработать заявку";
       setManageError(msg);
-      toast(msg);
+      toast(msg, "error");
     } finally {
       setBusyRequestId(null);
     }
@@ -735,7 +667,7 @@ export function ClubWorkspacePage() {
     if (ok) {
       toast("Ссылка скопирована");
     } else {
-      toast("Не удалось скопировать ссылку");
+      toast("Не удалось скопировать ссылку", "error");
     }
   };
 
@@ -762,7 +694,7 @@ export function ClubWorkspacePage() {
           ? err.message
           : "Не удалось отозвать приглашение";
       setManageError(msg);
-      toast(msg);
+      toast(msg, "error");
     } finally {
       setRevokingInviteId(null);
     }
@@ -990,55 +922,34 @@ export function ClubWorkspacePage() {
     }
   };
 
-  if (loadingClub) {
-    return <div className="panel quiet">Загружаем кабинет клуба...</div>;
-  }
-
-  if (clubError || !club) {
+  if (loadingClub || clubError || !club || (club.my_status !== "active" && !isSuperAdmin) || !club.is_active) {
     return (
-      <section className="panel cl-blocked">
-        <AlertCircle size={46} strokeWidth={1.85} className="i" aria-hidden="true" />
-        <h2>Нет доступа к клубу</h2>
-        <p className="muted">{clubError || "Клуб не найден"}</p>
-        <Link to="/cabinet/clubs" className="btn primary">
-          Мои клубы
-        </Link>
-      </section>
+      <ClubFrame>
+        <section className="club-ticket">
+          {loadingClub ? (
+            <LoadingState>Загружаем клуб…</LoadingState>
+          ) : (
+            <>
+              {clubError ? <AlertCircle size={42} /> : <Lock size={42} />}
+              <h1>Клуб недоступен</h1>
+              <p role="alert">
+                {club?.my_status === "pending"
+                  ? "Ваша заявка ещё на рассмотрении."
+                  : "Проверьте ссылку и статус членства в клубе."}
+              </p>
+              {clubError && (
+                <button className="games-secondary" onClick={() => void loadClub({ syncSettingsForm: true })}>
+                  Повторить
+                </button>
+              )}
+              <Link to="/cabinet/clubs" className="games-action">Мои клубы</Link>
+              {club?.visibility === "public" && <Link to={clubPath(club)}>Страница клуба</Link>}
+            </>
+          )}
+        </section>
+      </ClubFrame>
     );
   }
-
-  if ((club.my_status !== "active" && !isSuperAdmin) || club.is_active === false) {
-    return (
-      <section className="panel cl-blocked">
-        <Lock size={46} strokeWidth={1.85} className="i" aria-hidden="true" />
-        <h2>Клуб недоступен</h2>
-        <p className="muted">
-          {club.my_status === "pending"
-            ? "Ваша заявка на вступление ещё рассматривается руководством клуба."
-            : "Проверьте статус членства в разделе «Мои клубы»."}
-        </p>
-        <div className="cl-actions">
-          <Link to="/cabinet/clubs" className="btn primary">
-            Мои клубы
-          </Link>
-          <Link to={`/clubs/${club.slug || club.id}`} className="btn secondary">
-            Страница клуба
-          </Link>
-        </div>
-      </section>
-    );
-  }
-
-  const coverStyle = {
-    "--cl-color": getClubColor(club.id || club.name),
-  } as CSSProperties;
-
-  const userCoverRoles =
-    club.my_roles.length > 0
-      ? club.my_roles
-      : isSuperAdmin
-        ? ["super"]
-        : [];
 
   const editingIsSelf = editingMember?.user_id === user?.id;
   const editingCanEditRoles =
@@ -1058,150 +969,21 @@ export function ClubWorkspacePage() {
         )));
 
   return (
-    <section className="cl-stack">
-      <div className="panel cl-cover" style={coverStyle}>
-        <div className="cl-ghost" aria-hidden="true">
-          <ClubCrest
-            clubId={club.id}
-            name={club.name}
-            logoUrl={club.logo_url}
-            size={278}
-          />
-        </div>
-        <div className="cl-crest">
-          <ClubCrest
-            clubId={club.id}
-            name={club.name}
-            logoUrl={club.logo_url}
-            size={104}
-          />
-        </div>
-        <div className="cl-fill cl-stack-sm">
-          <h1 className="cl-headline">{club.name}</h1>
-          <ClubMetaRow club={club} />
-          {userCoverRoles.length > 0 ? (
-            <div className="cl-roles">
-              {userCoverRoles.map((role) => (
-                <RoleBadge key={role} role={role} />
-              ))}
-            </div>
-          ) : null}
-        </div>
-        {canManageClub ? (
-          <button
-            type="button"
-            className="btn primary"
-            onClick={() => navigate(`/games/new?club_id=${encodeURIComponent(club.id)}`)}
-          >
-            <Plus size={18} strokeWidth={1.85} className="i" aria-hidden="true" />
-            <span>Создать игру</span>
-          </button>
-        ) : null}
-      </div>
-
-      <nav className="tabs cl-subnav" aria-label="Разделы клуба">
-        <button
-          type="button"
-          className={activeTab === "games" ? "btn active" : "btn ghost"}
-          onClick={() => setActiveTab("games")}
-        >
-          Игры
-        </button>
-        <button
-          type="button"
-          className={activeTab === "members" ? "btn active" : "btn ghost"}
-          onClick={() => setActiveTab("members")}
-        >
-          Участники
-        </button>
-        {canManageClub ? (
-          <button
-            type="button"
-            className={activeTab === "manage" ? "btn active" : "btn ghost"}
-            onClick={() => setActiveTab("manage")}
-          >
-            {requests.length > 0 ? `Управление · ${requests.length}` : "Управление"}
-          </button>
-        ) : null}
-        <button
-          type="button"
-          className={activeTab === "calendar" ? "btn active" : "btn ghost"}
-          onClick={() => setActiveTab("calendar")}
-        >
-          Команды и календарь
-        </button>
-        <button
-          type="button"
-          className={activeTab === "economy" ? "btn active" : "btn ghost"}
-          onClick={() => setActiveTab("economy")}
-        >
-          Касса
-        </button>
-      </nav>
-
-      {/* Tab 1: Games */}
-      {activeTab === "games" ? (
-        gamesError ? (
-          <div className="panel stack" role="alert">
-            <p className="red">{gamesError}</p>
-          </div>
-        ) : loadingGames ? (
-          <div className="panel quiet">Загружаем игры клуба...</div>
-        ) : games.length === 0 ? (
-          <EmptyState
-            icon={CalendarDays}
-            title="Игр пока нет"
-            description={
-              canManageClub
-                ? "Создайте первую игру клуба и пригласите участников."
-                : "Здесь появятся матчи, которые создаст организатор."
-            }
-            action={
-              canManageClub ? (
-                <button
-                  type="button"
-                  className="btn primary"
-                  onClick={() => navigate(`/games/new?club_id=${encodeURIComponent(club.id)}`)}
-                >
-                  <Plus size={18} strokeWidth={1.85} className="i" aria-hidden="true" />
-                  <span>Создать игру</span>
-                </button>
-              ) : (
-                <Link to="/cabinet/clubs" className="btn secondary">
-                  Мои клубы
-                </Link>
-              )
-            }
-          />
-        ) : (
-          <div className="cl-grid cl-matches">
-            {games.map((g) => {
-              return (
-                <MatchCard
-                  key={g.id}
-                  game={g}
-                  currentUserId={user?.id ?? null}
-                  expanded={Boolean(expandedGameIds[g.id])}
-                  onToggleExpand={() => setExpandedGameIds((prev) => ({ ...prev, [g.id]: !prev[g.id] }))}
-                  onOpen={() => navigate(`/cabinet/games/${g.id}`)}
-                />
-              );
-            })}
-          </div>
-        )
-      ) : null}
-
-      {/* Tab 2: Members */}
+    <ClubBoard
+      club={club}
+      requests={requests.length}
+      manage={canManageClub}
+      tab={activeTab}
+      change={(tab) => setParams(tab === "games" ? {} : { tab }, { replace: true })}
+    >
       {activeTab === "members" ? (
         <div className="cl-stack">
           {membersError ? (
-            <div className="panel stack" role="alert">
-              <p className="red">{membersError}</p>
-            </div>
+            <ErrorState>{membersError}</ErrorState>
           ) : null}
 
           {loadingMembers ? (
-            <div className="panel quiet">Загружаем участников клуба...</div>
+            <LoadingState>Загружаем участников клуба…</LoadingState>
           ) : (
             <>
               <div className="cl-line cl-split cl-header cl-wrap">
@@ -1214,7 +996,7 @@ export function ClubWorkspacePage() {
                     type="search"
                     value={memberSearch}
                     onChange={(e) => setMemberSearch(e.target.value)}
-                    placeholder="Имя, амплуа или роль"
+                    placeholder="Имя, позиция, роль"
                     aria-label="Поиск участника"
                   />
                 </label>
@@ -1258,15 +1040,13 @@ export function ClubWorkspacePage() {
                             />
                             <span className="cl-fill">
                               <strong className="cl-member-title">
-                                {member.display_name || "Игрок"}
+                                {member.display_name || "Игрок"}{isSelf && " · Вы"}
                               </strong>
                               <span className="cl-squad-meta">
-                                {primaryPosition ? (
-                                  <PositionBadge code={primaryPosition} />
-                                ) : (
-                                  "Без амплуа"
-                                )}
-                                {isSelf ? <span>Вы</span> : null}
+                                {[
+                                  POSITION_LABELS[primaryPosition] || "Без амплуа",
+                                  ...member.roles.map((role) => CLUB_ROLE_LABELS[role]),
+                                ].join(" · ")}
                               </span>
                             </span>
                           </Link>
@@ -1287,12 +1067,6 @@ export function ClubWorkspacePage() {
                               />
                             </button>
                           ) : null}
-                        </div>
-
-                        <div className="cl-roles">
-                          {member.roles.map((r) => (
-                            <RoleBadge key={r} role={r} />
-                          ))}
                         </div>
                       </article>
                     );
@@ -1332,7 +1106,6 @@ export function ClubWorkspacePage() {
         </div>
       ) : null}
 
-      {/* Tab 3: Management (owner / manager only) */}
       {activeTab === "manage" && canManageClub ? (
         <div className="cl-aside">
           <nav className="cl-menu" aria-label="Управление клубом">
@@ -1382,15 +1155,11 @@ export function ClubWorkspacePage() {
 
           <div className="cl-service cl-stack">
             {manageError ? (
-              <div className="panel stack" role="alert">
-                <p className="red">{manageError}</p>
-              </div>
+              <ErrorState>{manageError}</ErrorState>
             ) : null}
 
             {loadingManage ? (
-              <div className="panel quiet">
-                Загружаем инструменты управления...
-              </div>
+              <LoadingState>Загружаем инструменты управления…</LoadingState>
             ) : manageSection === "requests" ? (
               requests.length > 0 ? (
                 <div className="panel cl-stack">
@@ -1410,9 +1179,7 @@ export function ClubWorkspacePage() {
                         <div className="cl-fill cl-stack-sm">
                           <strong>{req.display_name || "Игрок"}</strong>
                           <div className="cl-meta cl-minor muted">
-                            <PositionBadge
-                              code={req.player_profile?.primary_position}
-                            />
+                            {POSITION_LABELS[req.player_profile?.primary_position] || "Без амплуа"}
                             {req.created_at ? (
                               <span>{formatDateTime(req.created_at)}</span>
                             ) : null}
@@ -1582,7 +1349,7 @@ export function ClubWorkspacePage() {
                           {chat.title || `Чат ${chat.chat_id}`}
                         </strong>
                         <span className="muted cl-minor">
-                          Бот подключён · {chat.type}
+                          {chat.is_active ? "Бот подключён" : "Чат недоступен"}
                         </span>
                       </div>
                       <button
@@ -1928,19 +1695,20 @@ export function ClubWorkspacePage() {
       ) : null}
 
       {activeTab === "calendar" && (
-        <Suspense fallback={<p>Загружаем календарь…</p>}>
+        <Suspense fallback={<LoadingState>Загружаем календарь…</LoadingState>}>
           <ClubCalendar key={club.id} club={club.id} />
         </Suspense>
       )}
 
       {activeTab === "economy" && club && (
-        <Suspense fallback={<p>Загружаем кассу…</p>}>
+        <Suspense fallback={<LoadingState>Загружаем кассу…</LoadingState>}>
           <ClubCash key={club.id} club={club.id} />
         </Suspense>
       )}
 
       {/* Member Edit / Leave Modal */}
       <ModalSheet
+        className="games-sheet club-sheet"
         open={Boolean(editingMember)}
         onClose={closeMemberModal}
         title={
@@ -2153,6 +1921,7 @@ export function ClubWorkspacePage() {
 
       {/* Reject Request Confirmation Modal */}
       <ModalSheet
+        className="games-sheet club-sheet"
         open={Boolean(confirmRejectRequest)}
         onClose={() => {
           if (!busyRequestId) setConfirmRejectRequest(null);
@@ -2193,6 +1962,7 @@ export function ClubWorkspacePage() {
 
       {/* Create Invite Modal */}
       <ModalSheet
+        className="games-sheet club-sheet"
         open={inviteModalOpen}
         onClose={() => {
           if (!creatingInvite) setInviteModalOpen(false);
@@ -2290,6 +2060,7 @@ export function ClubWorkspacePage() {
 
       {/* Revoke Invite Confirmation Modal */}
       <ModalSheet
+        className="games-sheet club-sheet"
         open={Boolean(confirmRevokeInvite)}
         onClose={() => {
           if (!revokingInviteId) setConfirmRevokeInvite(null);
@@ -2328,6 +2099,7 @@ export function ClubWorkspacePage() {
 
       {/* Link Chat Modal */}
       <ModalSheet
+        className="games-sheet club-sheet"
         open={linkChatModalOpen}
         onClose={() => {
           if (busyChatId === null) setLinkChatModalOpen(false);
@@ -2412,6 +2184,7 @@ export function ClubWorkspacePage() {
 
       {/* Unlink Chat Confirmation Modal */}
       <ModalSheet
+        className="games-sheet club-sheet"
         open={Boolean(confirmUnlinkChat)}
         onClose={() => {
           if (busyChatId === null) setConfirmUnlinkChat(null);
@@ -2455,6 +2228,7 @@ export function ClubWorkspacePage() {
 
       {/* Archive Club Confirmation Modal */}
       <ModalSheet
+        className="games-sheet club-sheet"
         open={confirmArchiveOpen}
         onClose={() => {
           if (!archiving) setConfirmArchiveOpen(false);
@@ -2491,6 +2265,6 @@ export function ClubWorkspacePage() {
           </div>
         </div>
       </ModalSheet>
-    </section>
+    </ClubBoard>
   );
 }

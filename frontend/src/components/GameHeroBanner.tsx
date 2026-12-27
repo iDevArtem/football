@@ -11,6 +11,7 @@ import {
 import type { GameSummary } from "../types/domain";
 import { isStandalonePwa, openMapsLocation } from "../utils/pwa";
 import { formatMatchWhen, getPitchAsset } from "./MatchCard";
+import { gameLabel } from "./game/lobby";
 import { GameStateBadge } from "./ui/Badges";
 import { ClubCrest } from "./ui/ClubCrest";
 
@@ -54,8 +55,7 @@ export function GameHeroBanner({
         )}`
       : null;
 
-  const clubLabel = game.club_name || "Открытый сбор";
-  const clubTarget = game.club_id ? `/cabinet/clubs/${game.club_id}` : "/";
+  const clubLabel = gameLabel(game);
 
   return (
     <section
@@ -65,16 +65,14 @@ export function GameHeroBanner({
       <div className="row wrap">
         <GameStateBadge status={game.status} label={game.status_label} />
 
-        <Link to={clubTarget} className="row tiny">
-          {game.club_id || game.club_name ? (
-            <ClubCrest
-              clubId={game.club_id}
-              name={clubLabel}
-              size={28}
-            />
-          ) : null}
-          <span>{clubLabel}</span>
-        </Link>
+        {game.club_id ? (
+          <Link to={`/cabinet/clubs/${game.club_id}`} className="row tiny">
+            <ClubCrest clubId={game.club_id} name={clubLabel} size={28} />
+            <span>{clubLabel}</span>
+          </Link>
+        ) : (
+          <span className="tiny">{clubLabel}</span>
+        )}
 
         {!game.is_public ? (
           <span title="Приватная игра" aria-label="Приватная игра">

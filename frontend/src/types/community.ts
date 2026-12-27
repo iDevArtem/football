@@ -41,6 +41,7 @@ export interface Offer {
 export interface Me {
   card: Card | null;
   wide: boolean;
+  age_missing?: boolean;
   limited: boolean;
   city: string;
   blocked: string[];
@@ -48,6 +49,7 @@ export interface Me {
   games: Offer[];
 }
 export interface Call extends Slot {
+  pitch?: { venue: string; space: string };
   id: string;
   name: string;
   mine: boolean;
@@ -71,6 +73,7 @@ export interface Call extends Slot {
   payer: string;
   game_id?: string;
   offer?: Offer;
+  join_blocker?: "age" | "club" | "invites" | "unavailable";
   public_game?: string;
   replies?: { key: string; name: string; state: string }[];
 }
@@ -82,6 +85,7 @@ export interface Contact {
   kind: string;
   incoming: boolean;
   club_name?: string;
+  club_id?: string;
   game?: Offer;
   expires: string;
 }
@@ -100,6 +104,7 @@ export interface Report {
   appeal?: string;
   can_appeal: boolean;
   call?: boolean;
+  message?: boolean;
 }
 export interface Squad {
   id: string;

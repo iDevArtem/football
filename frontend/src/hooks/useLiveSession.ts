@@ -157,6 +157,7 @@ export function useLiveSession(
       setRetry(null);
       receive(result.snapshot, start);
       if (result.replayed) setMessage("Команда уже учтена. Счёт сверен.");
+      return result.snapshot;
     } catch (error) {
       if (!alive.current) return;
       if (denied(error)) {
@@ -183,7 +184,7 @@ export function useLiveSession(
     }
   }
 
-  const send: Send = (type, payload = {}) => {
+  const send: Send = async (type, payload = {}) => {
     if (
       lock.current ||
       retry ||
@@ -203,7 +204,7 @@ export function useLiveSession(
     const body = live
       ? { command_id, type, payload, session_id: live.session_id, expected_version: live.version }
       : { command_id, expected_roster_key: summary.roster_key };
-    void execute({ url: live ? path + "/commands" : path, body: JSON.stringify(body) });
+    return execute({ url: live ? path + "/commands" : path, body: JSON.stringify(body) });
   };
   return {
     live,

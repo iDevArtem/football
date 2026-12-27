@@ -1,11 +1,15 @@
-/* Global Console Football Game Design Tokens.
-   Applied across the entire application for unified dark-purple & metallic-gold styling. */
-
+/* Shared surfaces and controls. */
 :root {
-  color-scheme: dark;
-
-  /* Core Console Palette */
-  --gm-ground: #100b1f;
+  color-scheme: light;
+  --ui-paper: #fffefa;
+  --ui-mist: #eff2ec;
+  --ui-ink: #14251a;
+  --ui-muted: #526257;
+  --ui-pine: #005226;
+  --ui-danger: #992e1c;
+  --ui-blush: #fce9e3;
+  --ui-shadow: 0 10px 38px #0b211b30, 0 2px 8px #0b211b12;
+  --gm-ground: #123c2a;
   --gm-purple-deep: #1a1030;
   --gm-purple-rich: #481c78;
   --gm-gold: #ffce48;
@@ -16,7 +20,7 @@
   --gm-gold-fill: linear-gradient(114deg, #ffbc31, #ffe17a 54%, #ffc139);
 
   /* Mapped Base Variables (shared across all pages, panels, badges & dialogs) */
-  --bg: #100b1f;
+  --bg: var(--gm-ground);
   --panel: #1a1030;
   --line: #4a315f;
   --white: #faf8ff;

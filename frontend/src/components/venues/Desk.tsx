@@ -1,8 +1,11 @@
 import { useState } from "react";
+import { ChevronRight } from "lucide-react";
+import { ModalSheet } from "../ui/ModalSheet";
 import { Link } from "react-router-dom";
 import { useGameData } from "../../hooks/useGameData";
 import type { GameSummary } from "../../types/domain";
 import type { Booking } from "../../types/venues";
+import { gameRental } from "../create-game/draft";
 import { cash, clock, dateKey, money, shift, text, when, type Props } from "./shared";
 
 const labels: Record<string, string> = {
@@ -31,9 +34,14 @@ const labels: Record<string, string> = {
   pending: "На проверке",
 };
 interface DeskProps extends Props {
+  initialBooking?: string;
+  busy: boolean;
+  error: string;
+  clearError: () => void;
   move: (b: Booking) => void;
 }
 function Ticket({ data, run, b, move, games }: DeskProps & { b: Booking; games: GameSummary[] }) {
+  const rental = gameRental(data, b);
   const zone = data.venue.zone,
     s = data.spaces[b.space],
     net = b.paid - b.refunded;
@@ -42,8 +50,7 @@ function Ticket({ data, run, b, move, games }: DeskProps & { b: Booking; games: 
   const late = state === "confirmed" && Date.now() > b.start - b.cancel_hours * 3600000;
   const linked = games.find((g) => g.id === b.game);
   const compatible = games.filter(
-    (g) =>
-      g.is_owner && Date.parse(g.start_at) === b.start && g.duration_minutes * 60000 === b.end - b.start,
+    (g) => g.is_owner && Date.parse(g.start_at) === b.start && g.duration_minutes * 60000 === b.end - b.start,
   );
   const action = (action: string, params: object = {}) =>
     run("/bookings/" + b.id, { action, revision: b.revision, ...params });
@@ -82,8 +89,8 @@ function Ticket({ data, run, b, move, games }: DeskProps & { b: Booking; games: 
           </div>
           {state === "held" && (
             <p>
-              До {when(b.until, zone)} нужно внести ещё {money(b.due - net)}. Свяжитесь с администратором
-              · {data.venue.contact || data.venue.name}
+              До {when(b.until, zone)} нужно внести ещё {money(b.due - net)}. Свяжитесь с администратором ·{" "}
+              {data.venue.contact || data.venue.name}
             </p>
           )}
           {state === "requested" && <p>Время свободно до одобрения заявки.</p>}
@@ -167,8 +174,7 @@ function Ticket({ data, run, b, move, games }: DeskProps & { b: Booking; games: 
             {b.history.map((h, i) => (
               <p key={i}>
                 {when(h.at, zone)} · {labels[h.action]} {h.amount ? money(h.amount) : ""}{" "}
-                {h.previous?.start ? "с " + when(h.previous.start, zone) : ""} {h.note} · …
-                {h.by.slice(-6)}
+                {h.previous?.start ? "с " + when(h.previous.start, zone) : ""} {h.note} · …{h.by.slice(-6)}
               </p>
             ))}
           </details>
@@ -176,7 +182,9 @@ function Ticket({ data, run, b, move, games }: DeskProps & { b: Booking; games: 
       )}
       {b.mine && b.game && (
         <>
-          <Link to={"/cabinet/games/" + b.game}>Открыть связанную игру</Link>
+          <Link className="fb-action" to={"/cabinet/games/" + b.game}>
+            Открыть связанную игру
+          </Link>
           {(!linked ||
             Date.parse(linked.start_at) !== b.start ||
             linked.duration_minutes * 60000 !== b.end - b.start) && (
@@ -185,44 +193,33 @@ function Ticket({ data, run, b, move, games }: DeskProps & { b: Booking; games: 
           {state === "confirmed" && button("unlink")}
         </>
       )}
+      {rental && (
+        <div className="fb">
+          <Link className="fb-action" to="/games/new" state={{ rental }}>
+            Создать игру
+          </Link>
+          <small>Подставим поле и время. После создания вернитесь сюда, чтобы связать игру с бронью.</small>
+        </div>
+      )}
       {s && b.mine && state === "confirmed" && !b.game && b.start > Date.now() && (
         <details>
           <summary>Связать с игрой</summary>
           <small>
-            Можно выбрать свою игру с тем же временем и длительностью. Убедитесь, что поле совпадает.
-            Отмена игры не отменяет аренду.
+            Можно выбрать свою игру с тем же временем и длительностью. Убедитесь, что поле совпадает. Отмена
+            игры не отменяет аренду.
           </small>
           {compatible.map((g) => (
-            <button
-              className="btn secondary"
-              key={g.id}
-              onClick={() => void action("link", { game: g.id })}
-            >
+            <button className="btn secondary" key={g.id} onClick={() => void action("link", { game: g.id })}>
               {g.title} · {g.location?.title || "Без названия поля"}
             </button>
           ))}
           {!compatible.length && <p>Нет подходящих игр.</p>}
-          {b.end - b.start <= 480 * 60000 && (
-            <Link
-              to="/games/new"
-              state={{
-                rental: {
-                  time: b.start,
-                  duration: (b.end - b.start) / 60000,
-                  city: data.venue.city,
-                  place: data.venue.name + " · " + s.name,
-                  rate: Math.round(((b.amount / 100) * 3600000) / (b.end - b.start)),
-                },
-              }}
-            >
-              Создать игру и затем выбрать её здесь
-            </Link>
-          )}
         </details>
       )}
       {open && (b.start > Date.now() || data.manage) && (
         <>
-          {s && state === "confirmed" &&
+          {s &&
+            state === "confirmed" &&
             !b.cancel_requested &&
             b.start > Date.now() &&
             (data.manage || (!late && !s.manual)) && (
@@ -318,7 +315,9 @@ function Ticket({ data, run, b, move, games }: DeskProps & { b: Booking; games: 
 }
 
 export function Desk(props: DeskProps) {
-  const { data } = props;
+  const { data, busy, error } = props;
+  const [ticket, setTicket] = useState(props.initialBooking);
+  const selected = data.bookings.find((b) => b.id === ticket);
   const [filter, setFilter] = useState("");
   const [space, setSpace] = useState("");
   const [from, setFrom] = useState("");
@@ -348,102 +347,159 @@ export function Desk(props: DeskProps) {
   return (
     <>
       <section className="fb-panel">
-        <h2>{data.manage ? "Журнал бронирований" : "Мои брони"}</h2>
-        <select aria-label="Статус" value={filter} onChange={(e) => setFilter(e.target.value)}>
-          <option value="">Все записи</option>
-          {data.manage && (
-            <>
-              <option value="decision">Нужно решение</option>
-              <option value="mine">Только мои</option>
-            </>
-          )}
-          {[
-            "requested",
-            "held",
-            "confirmed",
-            "completed",
-            "block",
-            "cancelled",
-            "rejected",
-            "expired",
-          ].map((k) => (
-            <option key={k} value={k}>
-              {labels[k]}
-            </option>
-          ))}
-        </select>
-        <select aria-label="Площадка" value={space} onChange={(e) => setSpace(e.target.value)}>
-          <option value="">Все площадки</option>
-          {Object.entries(data.spaces).map(([key, s]) => (
-            <option key={key} value={key}>
-              {s.name}
-            </option>
-          ))}
-        </select>
-        {data.manage && (
-          <select aria-label="Клиент" value={client} onChange={(e) => setClient(e.target.value)}>
-            <option value="">Все клиенты</option>
-            {Object.entries(data.clients).map(([key, c]) => (
-              <option key={key} value={key}>
-                {c.name}
-              </option>
-            ))}
-          </select>
-        )}
-        <div className="fb-inputs">
-          <label>
-            С<input type="date" value={from} onChange={(e) => setFrom(e.target.value)} />
-          </label>
-          <label>
-            По
-            <input type="date" value={to} onChange={(e) => setTo(e.target.value)} />
-          </label>
-        </div>
-        {data.manage && (
-          <>
-            <div className="cm-row">
-              <button
-                className="btn secondary"
-                onClick={() => {
-                  const d = dateKey(Date.now(), zone);
-                  setFrom(d);
-                  setTo(shift(d, 6));
-                }}
-              >
-                Ближайшие 7 дней
-              </button>
-              <button
-                className="btn ghost"
-                onClick={() => {
-                  setFrom("");
-                  setTo("");
-                }}
-              >
-                Все даты
-              </button>
+        <details>
+          <summary>
+            {data.manage ? "Фильтры и сводка" : "Фильтры"}{" "}
+            {filter || space || client || from || to ? "· " + rows.length : ""}
+          </summary>
+          <div className="fb-panel">
+            <select aria-label="Статус" value={filter} onChange={(e) => setFilter(e.target.value)}>
+              <option value="">Все записи</option>
+              {data.manage && (
+                <>
+                  <option value="decision">Нужно решение</option>
+                  <option value="mine">Только мои</option>
+                </>
+              )}
+              {[
+                "requested",
+                "held",
+                "confirmed",
+                "completed",
+                "block",
+                "cancelled",
+                "rejected",
+                "expired",
+              ].map((k) => (
+                <option key={k} value={k}>
+                  {labels[k]}
+                </option>
+              ))}
+            </select>
+            <select aria-label="Площадка" value={space} onChange={(e) => setSpace(e.target.value)}>
+              <option value="">Все площадки</option>
+              {Object.entries(data.spaces).map(([key, s]) => (
+                <option key={key} value={key}>
+                  {s.name}
+                </option>
+              ))}
+            </select>
+            {data.manage && (
+              <select aria-label="Клиент" value={client} onChange={(e) => setClient(e.target.value)}>
+                <option value="">Все клиенты</option>
+                {Object.entries(data.clients).map(([key, c]) => (
+                  <option key={key} value={key}>
+                    {c.name}
+                  </option>
+                ))}
+              </select>
+            )}
+            <div className="fb-inputs">
+              <label>
+                С<input type="date" value={from} onChange={(e) => setFrom(e.target.value)} />
+              </label>
+              <label>
+                По
+                <input type="date" value={to} onChange={(e) => setTo(e.target.value)} />
+              </label>
             </div>
-            <b>
-              За выбранные даты аренды ·{" "}
-              {(occupied.reduce((sum, b) => sum + b.end - b.start, 0) / 3600000).toFixed(1)} ч
-            </b>
-            <div className="fb-outcomes">
-              <span>
-                <b>{money(occupied.reduce((a, b) => a + b.amount, 0))}</b>Начислено
-              </span>
-              <span>
-                <b>{money(rows.reduce((a, b) => a + b.paid, 0))}</b>Получено
-              </span>
-              <span>
-                <b>{money(rows.reduce((a, b) => a + b.refunded, 0))}</b>Возвраты
-              </span>
-            </div>
-          </>
-        )}
+            {data.manage && (
+              <>
+                <div className="cm-row">
+                  <button
+                    className="btn secondary"
+                    onClick={() => {
+                      const d = dateKey(Date.now(), zone);
+                      setFrom(d);
+                      setTo(shift(d, 6));
+                    }}
+                  >
+                    Ближайшие 7 дней
+                  </button>
+                  <button
+                    className="btn ghost"
+                    onClick={() => {
+                      setFrom("");
+                      setTo("");
+                    }}
+                  >
+                    Все даты
+                  </button>
+                </div>
+                <b>
+                  За выбранные даты аренды ·{" "}
+                  {(occupied.reduce((sum, b) => sum + b.end - b.start, 0) / 3600000).toFixed(1)} ч
+                </b>
+                <div className="fb-outcomes">
+                  <span>
+                    <b>{money(occupied.reduce((a, b) => a + b.amount, 0))}</b>Начислено
+                  </span>
+                  <span>
+                    <b>{money(rows.reduce((a, b) => a + b.paid, 0))}</b>Получено
+                  </span>
+                  <span>
+                    <b>{money(rows.reduce((a, b) => a + b.refunded, 0))}</b>Возвраты
+                  </span>
+                </div>
+              </>
+            )}
+          </div>
+        </details>
         {!rows.length && <p>По этим условиям броней нет.</p>}
       </section>
       {rows.map((b) => (
-        <Ticket {...props} key={b.id + b.revision} b={b} games={games.data ?? []} />
+        <button
+          className="games-row"
+          key={b.id}
+          onClick={() => {
+            props.clearError();
+            setTicket(b.id);
+          }}
+          aria-haspopup="dialog"
+        >
+          <span className="games-name">
+            <b>
+              {when(b.start, zone)} – {clock(b.end, zone)}
+            </b>
+            <small>
+              {data.spaces[b.space]?.name ?? "Архивная площадка"}
+              {data.manage && b.owner ? " · " + (data.clients[b.owner]?.name ?? "Клиент") : ""}
+            </small>
+            <small>
+              {b.cancel_requested ? "Запрос отмены" : labels[b.state]}
+              {b.review?.state === "pending" ? " · Отзыв на проверке" : ""}
+              {b.state === "held" && b.until && " до " + when(b.until, zone)}
+            </small>
+          </span>
+          <span className="games-count">
+            <strong>{money(b.amount)}</strong>
+          </span>
+          <ChevronRight size={18} />
+        </button>
       ))}
+      {ticket && !selected && <p role="status">Бронь недоступна. Проверьте список бронирований.</p>}
+      {selected && (
+        <ModalSheet
+          open
+          className="games-sheet vn-sheet"
+          title="Бронь"
+          onClose={() => {
+            if (!busy) {
+              props.clearError();
+              setTicket(undefined);
+            }
+          }}
+        >
+          <fieldset disabled={busy}>
+            {error && (
+              <p className="vn-warning" role="alert">
+                {error}
+              </p>
+            )}
+            <Ticket {...props} key={selected.id + selected.revision} b={selected} games={games.data ?? []} />
+          </fieldset>
+        </ModalSheet>
+      )}
     </>
   );
 }

@@ -1,0 +1,128 @@
+.venues-page .games-park { background: #436524 url(/assets/venues-park.webp) left top / cover no-repeat; }
+.venues-page .sheetBody, .vn-filters, .vn-info {
+  display:grid; grid-template-columns:minmax(0,1fr); gap:14px; overflow-wrap:anywhere;
+}
+.vn-filters label > span { margin-top:7px; }
+.venues-page .games-heading h1 { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+.venues-page .games-tabs button:nth-child(2) { flex:1.35; }
+.venues-page .games-heading button { flex:none; }
+.venues-page .games-heading button:disabled { opacity:.5; }
+.vn-thumb,.vn-cover,.vn-full { overflow:hidden; flex:none; border-radius:16px; background:var(--mist); }
+.vn-thumb { width:clamp(55px,8vmin,78px); aspect-ratio:1; }
+:is(.vn-thumb,.vn-cover,.vn-full) img,.vn-turf { width:100%; height:100%; object-fit:cover; display:block; }
+.vn-turf {
+  color:#e3ffe3; display:grid; place-items:center;
+  background:repeating-linear-gradient(90deg,#37844c 0 12.5%,#408e50 12.5% 25%);
+}
+.vn-turf svg { width:94%; }
+.venues-page .games-name { min-width:0; grid-template-columns:minmax(0,1fr); }
+.venues-page .games-name svg { color:var(--pine); }
+.venues-page .games-count { max-width:31%; grid-template-columns:minmax(0,1fr); }
+.venues-page .games-count strong { font-variant-numeric:tabular-nums; }
+.vn-card,.vn-info section { display:grid; gap:14px; grid-template-columns:minmax(0,1fr); }
+.vn-info section { gap:6px; }
+.vn-info p { color:var(--muted); font-weight:500; line-height:1.4; }
+.venues-page .vn-info h3 { font-size:20px; }
+.vn-identity,.vn-facts,.vn-facts span,.vn-fields,.vn-cover span,.vn-day-title { display:flex; align-items:center; gap:8px; }
+.vn-identity { gap:16px; }
+.vn-cover { position:relative; width:28%; aspect-ratio:1.3; align-self:stretch; min-height:92px; }
+.vn-cover img,.vn-cover .vn-turf { position:absolute; inset:0; }
+.vn-cover > span:not(.vn-turf) { position:absolute; bottom:6px; left:6px; background:#102613cf; border-radius:24px; padding:4px 8px; color:white; gap:5px; font-size:13px; }
+.vn-card .games-meta button { display:grid; place-items:center; width:36px; height:36px; background:var(--mist); border-radius:50%; }
+.vn-card .games-meta button[aria-pressed=true] { background:#fff0b9; color:#925200; }
+.vn-fields { flex-wrap:wrap; gap:6px; }
+.vn-fields button { min-height:38px; padding:8px 13px; background:var(--mist); font-size:15px; border-radius:24px; }
+.vn-fields button[aria-pressed=true] { color:white; background:var(--pine); }
+.vn-facts { flex-wrap:wrap; gap:6px 13px; font-size:15px; color:var(--muted); letter-spacing:-.025em; }
+.vn-facts span { gap:4px; }
+.vn-facts b { color:var(--ink); }
+.vn-facts strong { color:var(--pine); margin-left:auto; font-size:18px; }
+.venues-page .vn-card .games-buttons > :not(.games-route) { padding-inline:8px; }
+#sheet.vn-gallery { width:min(900px, calc(100% - var(--left) - var(--right))); }
+.vn-full { background:var(--mist); }
+.vn-full img { height:auto; max-height:calc(var(--gm-viewport) - 168px); object-fit:contain; }
+.vn-full .vn-turf { height:min(36vh,320px); display:flex; justify-content:center; }
+.vn-full .vn-turf svg { height:80%; }
+.vn-site .games-heading h1 { font-size:clamp(25px,4vmin,37px); }
+.vn-site .games-tabs:has(:nth-child(4)) button { font-size:clamp(13px,1.85vmin,17px); }
+.vn-site .games-tabs button:first-child,.vn-site .games-tabs button:last-child { flex:1.25; }
+.vn-site .games-tabs:has(:nth-child(4)) button:nth-child(2) { flex:.9; }
+.vn-content { padding:8px calc(var(--pad) - 9px) 22px; }
+.vn-day-title { justify-content:space-between; }
+.vn-day-title b { font-size:19px; letter-spacing:-.04em; }
+
+.venues-page .vn-days input:checked+span { background:var(--pine); color:white; }
+.venues-page .vn .vn-range { background:var(--mist); color:var(--muted); border:0; border-radius:16px; min-height:64px; align-content:center; }
+.venues-page .vn .vn-range.busy { background:#f9e6d9; color:#8a4929; }
+.venues-page .vn .vn-range.free { background:#d5f4d4; color:var(--pine); font-weight:700; }
+.venues-page .vn .vn-range strong { font-variant-numeric:tabular-nums; font-size:16px; }
+.venues-page .vn-week table { border-collapse:separate; }
+.venues-page .vn-week :is(td,th) { border:0; padding:4px; }
+.venues-page .vn-week button { min-width:98px; }
+.venues-page .vn .vn-map { background:var(--mist); }
+.venues-page .vn .vn-map button { background:var(--pine); border:none; box-shadow:var(--shade); }
+.venues-page .vn .vn-map button[aria-pressed=true] { background:#f6be46; color:var(--ink); }
+.venues-page .vn .games-row { background:var(--mist); padding:13px; font-weight:700; }
+.venues-page .vn .games-name > * { white-space:normal; }
+.venues-page .vn :focus-visible,.venues-page .vn-days input:focus-visible+span { outline:3px solid #f2ad23; outline-offset:-2px; }
+@media (hover:hover) {
+  .venues-page .vn .vn-range.free:hover,.venues-page .vn .games-row:hover { background:#b9e9bf; }
+  .venues-page .vn .fb-action:hover { background:#08703a; }
+}
+@media (orientation:portrait) {
+  .venues-page .games-park { bottom:59%; background-size:auto 90%; background-position:left bottom; }
+  .venues-page .games-park::before {
+    content:""; position:absolute; inset:0; background:url(/assets/venues-park.webp) left top / cover;
+    mask-image:linear-gradient(black 10%,transparent 26%);
+  }
+  .vn-site .games-board { top:max(calc(var(--top) + var(--tap) + 8px),23%); }
+}
+@media (max-width:480px), (max-height:540px) {
+  .venues-page .games-heading h1 { font-size:26px; }
+  .vn-site .games-heading h1 { font-size:23px; }
+  .venues-page .games-row { gap:7px; padding:9px 7px; }
+  .venues-page .games-row .games-name { gap:3px; }
+  .venues-page .games-count { font-size:13px; }
+  .vn-thumb { width:49px; border-radius:13px; }
+  .vn-card { gap:10px; }
+  .vn-identity { gap:10px; }
+  .vn-cover { min-height:76px; }
+  .vn-facts { font-size:14px; gap:5px 9px; }
+  .vn-facts strong { font-size:15px; }
+  .vn-card .games-meta button { height:31px; width:31px; }
+  .vn-card .games-meta { font-size:13px; }
+  .vn-card .games-buttons { gap:6px; }
+  .vn-fields button { font-size:14px; min-height:34px; padding:7px 11px; }
+  .venues-page .vn-card .games-buttons > :not(.games-route) { font-size:14px; padding:9px 5px; }
+  .vn-content { padding-inline:max(4px,calc(var(--pad) - 6px)); }
+}
+@media (max-width:365px), (max-height:370px) {
+  .venues-page .games-heading h1 { font-size:23px; }
+  .vn-site .games-tabs:has(:nth-child(4)) { display:grid; grid-template-columns:1fr 1fr; border-radius:20px; }
+  .vn-thumb { width:41px; }
+  .venues-page .games-count { font-size:12px; }
+  .venues-page .vn .vn-intervals { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .venues-page .vn .vn-range strong { font-size:14px; }
+}
+.vn-selector { position:relative; }
+.venues-page .vn .vn-selector select { appearance:none; padding-right:36px; text-overflow:ellipsis; }
+.vn-selector > svg { position:absolute; right:12px; top:50%; transform:translateY(-50%); pointer-events:none; }
+@media (orientation:landscape) and (max-height:540px) {
+  .vn-site .games-heading { gap:6px; }
+  .vn-site .games-tabs { margin-top:5px; }
+  .vn-site .vn-content { padding-top:3px; }
+  .vn-site .vn .vn-calendar { gap:6px; }
+  .vn-site .vn-calendar:not(:has(h2)) { grid-template-columns:minmax(0,1fr) auto; align-items:center; }
+  .vn-site .vn-calendar > :not(.vn-selector,.vn-day-title) { grid-column:1/-1; }
+  .vn-site .vn-day-title b { display:none; }
+  .vn-site .vn :is(.vn-selector select,.vn-date input,.vn-date .btn) { padding-block:6px; min-height:38px; }
+  .vn-site .vn .vn-range { min-height:50px; padding:5px 3px; gap:0; }
+}
+.venues-page .vn-sheet .vn[tabindex="-1"]:focus { outline:none; }
+@media (orientation:landscape) and (max-height:400px) {
+  .venues-page > .vn-card { padding-block:10px; }
+}
+@media (max-width:365px) {
+  .vn-card .games-buttons:has(> :nth-child(3)) .games-action svg { display:none; }
+  .vn-card .games-buttons .games-secondary { flex:.82; }
+}

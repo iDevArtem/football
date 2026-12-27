@@ -20,8 +20,7 @@
   margin: 0;
 }
 .lv p,
-.lv small,
-.lv-top {
+.lv small {
   color: var(--gm-soft);
 }
 .lv h2,
@@ -30,7 +29,6 @@
 }
 .lv-head,
 .lv-row,
-.lv-top,
 .lv-person,
 .lv-side,
 .lv h2 {
@@ -43,7 +41,6 @@
   flex-wrap: wrap;
 }
 .lv-head,
-.lv-top,
 .lv-person {
   justify-content: space-between;
 }
@@ -60,8 +57,8 @@
   min-width: 0;
   padding: 10px 13px;
   border-radius: 12px;
-  background: #25173e;
-  border: 1px solid #604478;
+  background: var(--ui-mist);
+  border: none;
   font: 600 15px/1.25 var(--gm-body);
   color: var(--gm-ink);
 }
@@ -94,16 +91,14 @@
   outline-offset: 2px;
 }
 .lv button.lv-primary,
-.lv button.lv-goal,
-.lv button:is(.lv-primary, .lv-goal):hover:not(:disabled) {
-  background: var(--gm-gold-fill);
+.lv button.lv-primary:hover:not(:disabled) {
+  background: var(--ui-pine);
   border-color: transparent;
-  color: var(--gm-ground);
+  color: white;
   font-weight: 800;
   min-height: 50px;
 }
 .lv-block,
-.lv-board,
 .lv-head,
 .lv-warn {
   padding: clamp(12px, 3vw, 20px);
@@ -112,8 +107,6 @@
   background: var(--gm-purple-deep);
 }
 .lv-block:not(details),
-.lv-board,
-.lv-clock,
 .lv-team,
 .lv label:not(.lv-person) {
   display: grid;
@@ -165,54 +158,11 @@
   color: var(--gm-gold-light);
   border-color: #99722a;
 }
-.lv-board {
-  background: radial-gradient(ellipse at 50% 10%, #482070 0, transparent 64%), var(--gm-purple-deep);
-  text-align: center;
-  box-shadow: var(--gm-shadow-card);
-}
-.lv-top {
-  font-weight: 600;
-}
-.lv-top button {
-  flex: 0 0 44px;
-  padding: 0;
-}
-.lv-clock {
-  justify-items: center;
-  gap: 4px;
-  font-variant-numeric: tabular-nums;
-}
-.lv-clock small {
-  text-transform: uppercase;
-  letter-spacing: 0.12em;
-  font-weight: 700;
-}
 .lv-time {
   font: 600 clamp(42px, 12vw, 74px)/1.15 var(--gm-display);
   letter-spacing: 0.015em;
   font-variant-numeric: tabular-nums;
   color: var(--gm-gold-light);
-}
-.lv-score {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
-  position: relative;
-}
-.lv-score > div {
-  display: flex;
-  align-items: center;
-  flex-direction: column;
-  gap: 10px;
-  justify-content: flex-end;
-}
-.lv-score strong {
-  font: 700 clamp(62px, 17vw, 110px)/1 var(--gm-display);
-}
-.lv-score button.lv-goal {
-  width: 100%;
-  min-height: 62px;
-  font-size: clamp(17px, 4vw, 22px);
 }
 .lv-side {
   font-weight: 700;
@@ -309,12 +259,6 @@
   }
   .lv table {
     font-size: 12px;
-  }
-  .lv-score {
-    gap: 8px;
-  }
-  .lv-score .lv-side {
-    flex-direction: column;
   }
   .lv-person select {
     padding: 6px;

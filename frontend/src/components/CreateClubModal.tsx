@@ -126,6 +126,7 @@ export function CreateClubModal({
 
   return (
     <ModalSheet
+      className="games-sheet club-sheet"
       open={isOpen}
       onClose={() => {
         if (!loading && !resending) onClose();

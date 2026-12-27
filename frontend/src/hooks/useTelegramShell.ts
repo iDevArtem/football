@@ -32,7 +32,10 @@ export function useTelegramShell() {
       else back.hide();
     };
     const goBack = () => {
-      const dialog = document.querySelector<HTMLDialogElement>("dialog[open]");
+      // A sheet can be opened over the full-screen LIVE dialog.
+      const dialogs = document.querySelectorAll<HTMLDialogElement>("dialog[open]");
+      const dialog = document.activeElement?.closest<HTMLDialogElement>("dialog[open]") ??
+        dialogs[dialogs.length - 1];
       if (dialog) {
         dialog.close();
       } else if (window.history.state?.idx > 0) {

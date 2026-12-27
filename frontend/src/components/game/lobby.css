@@ -1,0 +1,284 @@
+.lobby-card {
+  line-height: 1.26;
+}
+.lobby-top,
+.lobby-status,
+.lobby-info > div,
+.lobby-card .lobby-member,
+.lobby-person,
+.lobby-person a {
+  display: flex;
+  align-items: center;
+  gap: 0.54em;
+}
+.lobby-card .lobby-top > span:first-child {
+  min-width: 0;
+  flex: 1;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.lobby-card .lobby-top button {
+  min-height: 44px;
+  width: 44px;
+  padding: 0;
+  border-radius: 50%;
+  flex: none;
+}
+.lobby-status {
+  font-size: 0.93em;
+  width: max-content;
+  border-radius: 1.6em;
+  background: var(--tile);
+  padding: 0.5em 0.84em;
+}
+.lobby-status.is-open {
+  background: #dbf3dc;
+  color: var(--accent-field);
+}
+.lobby-status i {
+  width: 0.58em;
+  height: 0.58em;
+  border-radius: 50%;
+  background: currentColor;
+}
+.lobby-info {
+  display: grid;
+  gap: 0.47em;
+  text-align: left;
+  font-weight: 600;
+  color: #393e3b;
+  font-size: 1.06em;
+}
+.lobby-info svg,
+.lobby-status svg,
+.lobby-member svg,
+.lobby-person svg {
+  width: 1.2em;
+  height: 1.2em;
+  flex: none;
+  color: var(--gm-soft);
+}
+.lobby-card button.lobby-faces,
+.lobby-card .lobby-member,
+.lobby-card button.lobby-open {
+  text-decoration: none;
+  text-align: left;
+  color: var(--gm-ink);
+  justify-content: start;
+  width: 100%;
+  background: none;
+  padding-inline: 0;
+  border-radius: 12px;
+}
+.lobby-card button.lobby-open {
+  background: var(--tile);
+  padding-inline: 1em;
+}
+.lobby-card button.lobby-faces {
+  gap: 0;
+  padding-block: 0;
+}
+.lobby-faces .ava {
+  max-width: 13%;
+  height: auto !important;
+  aspect-ratio: 1;
+}
+.lobby-faces .ava + .ava {
+  margin-left: -0.22em;
+}
+.lobby-faces span:not(.ava) {
+  margin-left: 0.44em;
+  color: var(--gm-soft);
+}
+.lobby-card button.lobby-faces svg,
+.lobby-card button.lobby-open svg:last-child {
+  margin-left: auto;
+  color: var(--gm-soft);
+}
+.lobby-card p {
+  font-size: 0.94em;
+  font-weight: 600;
+}
+.lobby-card:has(.lobby-progress) > p {
+  text-align: left;
+}
+.lobby-list {
+  min-height: 74px;
+  max-height: min(36dvh, 470px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+.lobby-card .lobby-member {
+  padding-block: 6px;
+  font-size: 1.08em;
+  line-height: 1.22;
+}
+.lobby-member > b {
+  min-width: 1.5em;
+  text-align: center;
+  color: var(--gm-soft);
+  font-size: 0.87em;
+}
+.lobby-person {
+  padding-block: 0.4em;
+  text-align: left;
+  font-size: 1.38em;
+}
+.lobby-member > span:not(.ava),
+.lobby-person > span:not(.ava) {
+  flex: 1;
+  min-width: 0;
+}
+.lobby-person small {
+  font-size: 0.76em;
+  margin-top: 0.26em;
+}
+.lobby-person a {
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+}
+.lobby-card button.lobby-live {
+  color: var(--accent-field);
+  background: #e3f1e5;
+}
+.lobby-card button.lobby-danger,
+.arena-dialog #sheet .lobby-remove,
+.arena-dialog #sheet .btn.danger {
+  background: #ffebe5;
+  color: #a23223;
+}
+.arena-dialog #sheet .muted {
+  color: var(--gm-soft);
+}
+.lobby-sheet form,
+.lobby-sheet label {
+  display: grid;
+  gap: 10px;
+}
+.lobby-sheet form {
+  gap: 18px;
+}
+.arena-dialog #sheet .lobby-sheet :is(input, select) {
+  font-size: 16px;
+}
+.arena-dialog #sheet .lobby-sheet button {
+  min-height: 48px;
+}
+.arena-dialog .lobby-sheet [role="alert"],
+.lobby-card [role="alert"] {
+  color: #a23223;
+}
+@media (orientation: portrait) and (max-width: 999px) {
+  .lobby-stage[data-view="list"] .lobby-card {
+    max-height: 69%;
+  }
+  .lobby-stage[data-view="list"] .lobby-art {
+    height: 48%;
+  }
+  .lobby-stage[data-view="person"] .lobby-art {
+    height: 56%;
+  }
+  .lobby-stage[data-scene="player"] .lobby-art {
+    height: 54%;
+  }
+  .lobby-stage[data-scene="player"] .lobby-card {
+    gap: clamp(6px, 1dvh, 12px);
+  }
+}
+@media (orientation: landscape) and (max-height: 570px),
+  (orientation: portrait) and (max-height: 680px) {
+  .lobby-stage .lobby-card {
+    gap: 5px;
+  }
+  .lobby-card .lobby-info {
+    font-size: 1em;
+    gap: 0.2em;
+  }
+  .lobby-card .lobby-top button {
+    min-height: 38px;
+    width: 38px;
+  }
+  .lobby-card .lobby-top span {
+    font-size: 0.94em;
+  }
+  .lobby-person {
+    font-size: 1.23em;
+    padding-block: 0;
+  }
+  .lobby-person .ava {
+    max-height: 52px;
+    max-width: 52px;
+  }
+  .lobby-card .lobby-member {
+    padding-block: 3px;
+  }
+  .lobby-card .lobby-member .ava {
+    max-height: 36px;
+    max-width: 36px;
+  }
+  .lobby-card .lobby-faces .ava {
+    max-width: min(13%, 40px);
+  }
+}
+
+@media (orientation: landscape) and (max-height: 570px) {
+  .lobby-sheet form {
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+  }
+  .lobby-sheet form > :not(label) {
+    grid-column: 1/-1;
+  }
+  .lobby-sheet label {
+    min-width: 0;
+  }
+}
+@media (max-height: 680px) {
+  .lobby-card h2 {
+    font-size: clamp(21px, 6vmin, 25px);
+  }
+}
+.arena-dialog:has(.lobby-card) #sheet .ib:hover {
+  background: var(--tile);
+  color: var(--gm-ink);
+}
+.arena-dialog:has(.lobby-card) #sheet .field input {
+  font-size: 16px;
+  color: var(--gm-ink);
+  background: var(--tile);
+  border: 0;
+}
+@media (orientation: landscape) and (max-height: 570px) {
+  .arena-dialog #sheet .lobby-menu {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .lobby-menu p,
+  .lobby-menu > :last-child:nth-child(even) {
+    grid-column: 1/-1;
+  }
+}
+
+/* Keep the actions reachable while a long roster scrolls independently. */
+.lobby-stage[data-view="list"] .lobby-card {
+  display: flex;
+  flex-direction: column;
+}
+.lobby-stage[data-view="list"] .lobby-card > :not(.lobby-list) {
+  flex-shrink: 0;
+}
+@media (max-height: 680px) {
+  .lobby-card h2,
+  .lobby-info span {
+    display: block;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  .lobby-info > div {
+    min-width: 0;
+  }
+}

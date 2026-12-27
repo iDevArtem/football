@@ -1,3 +1,5 @@
+export const ageGroups = ["<18", "18–24", "25–34", "35–44", "45+"] as const;
+
 export const skills = {
   PAC: "Скорость",
   SHO: "Удар",

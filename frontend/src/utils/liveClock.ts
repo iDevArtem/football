@@ -4,7 +4,9 @@ export function anchorTime(serverNow: number, start: number, end: number) {
   return serverNow + (end - start) / 2 - end;
 }
 export function remaining(clock: Clock, now: number) {
-  return clock.deadline === null ? clock.remaining_ms : Math.max(0, clock.deadline - now);
+  return clock.deadline === null
+    ? clock.remaining_ms
+    : Math.min(clock.remaining_ms, Math.max(0, clock.deadline - now));
 }
 export function clockText(ms: number) {
   const seconds = Math.ceil(ms / 1000);

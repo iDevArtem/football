@@ -37,12 +37,11 @@ export function EmailVerifyTrigger({ className }: EmailVerifyTriggerProps) {
         toast(
           secondsMatch
             ? `Подождите ${secondsMatch[1]} сек. перед повторной отправкой`
-            : "Слишком частые запросы. Подождите немного и попробуйте снова"
+            : "Слишком частые запросы. Подождите немного и попробуйте снова",
+          "error",
         );
       } else {
-        toast(
-          err instanceof Error ? err.message : "Не удалось отправить письмо"
-        );
+        toast(err instanceof Error ? err.message : "Не удалось отправить письмо", "error");
       }
     } finally {
       setResending(false);
@@ -63,45 +62,30 @@ export function EmailVerifyTrigger({ className }: EmailVerifyTriggerProps) {
       </button>
 
       <ModalSheet
+        className="games-sheet pf-sheet"
         open={open}
         onClose={() => {
           if (!resending) setOpen(false);
         }}
         title="Подтвердите почту"
       >
-        <div className="stack">
-          <p className="muted" style={{ overflowWrap: "anywhere" }}>
-            Адрес <strong>{user.email}</strong> ещё не подтверждён.
-            Подтверждённая почта нужна для восстановления пароля, создания
-            клубов и публикации открытых игр.
-          </p>
+        <p>
+          Адрес <strong>{user.email}</strong> ещё не подтверждён. Подтверждённая почта нужна для
+          восстановления пароля, создания клубов и публикации открытых игр.
+        </p>
 
-          <div className="row wrap">
-            <button
-              type="button"
-              className="btn primary"
-              onClick={handleResendVerification}
-              disabled={resending}
-            >
-              <Mail
-                size={18}
-                strokeWidth={1.85}
-                className="i"
-                aria-hidden="true"
-              />
-              <span>
-                {resending ? "Отправляем..." : "Отправить письмо повторно"}
-              </span>
-            </button>
-            <Link
-              to="/cabinet/profile?tab=account"
-              onClick={() => setOpen(false)}
-              className="btn ghost"
-            >
-              Изменить почту
-            </Link>
-          </div>
-        </div>
+        <button
+          type="button"
+          className="games-action"
+          onClick={handleResendVerification}
+          disabled={resending}
+        >
+          <Mail size={18} strokeWidth={1.85} className="i" aria-hidden="true" />
+          {resending ? "Отправляем…" : "Отправить ещё раз"}
+        </button>
+        <Link to="/cabinet/profile?tab=account" onClick={() => setOpen(false)} className="games-secondary">
+          Изменить почту
+        </Link>
       </ModalSheet>
     </>
   );

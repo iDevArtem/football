@@ -1,3 +1,4 @@
+import { ErrorState, LoadingState } from "./Feedback";
 import { useAppConfig } from "../../hooks/useAppConfig";
 import { useContext, useState, type ChangeEvent, type ReactNode } from "react";
 import { resolveMediaUrl, uploadMedia } from "../../api/client";
@@ -98,7 +99,7 @@ export function ImageUploadField({
 
   const reportError = (msg: string) => {
     setError(msg);
-    toastCtx?.toast(msg);
+    toastCtx?.toast(msg, "error");
   };
 
   const handleFileChange = async (e: ChangeEvent<HTMLInputElement>) => {
@@ -154,14 +155,8 @@ export function ImageUploadField({
           />
         </label>
       </div>
-      {uploading ? (
-        <small className="muted">Загрузка изображения…</small>
-      ) : null}
-      {error ? (
-        <small className="red" role="alert">
-          {error}
-        </small>
-      ) : null}
+      {uploading && <LoadingState>Загрузка изображения…</LoadingState>}
+      {error && <ErrorState>{error}</ErrorState>}
     </div>
   );
 }

@@ -1,247 +1,292 @@
+import { useState } from "react";
 import { Link } from "react-router-dom";
-import { Trophy, ChevronRight, Medal } from "lucide-react";
-import type { User, ClubSummary, ClubRole } from "../../types/domain";
-import { awards, codes, levels, skills, type Football, type Meeting } from "../../types/football";
+import { ChevronRight, LockKeyhole, Trophy, Clock3, Check, History } from "lucide-react";
+import { awards, type Football, type Meeting } from "../../types/football";
 import { measured, votePath } from "../../utils/football";
-import { useGameData } from "../../hooks/useGameData";
-import { PlayerShieldCard } from "../PlayerShieldCard";
-import { FootballSettings } from "./Settings";
+import { parseUtcDate } from "../../utils/dates";
+import { ModalSheet } from "../ui/ModalSheet";
 import { deadline, SkillBars } from "./Skills";
-import "./football.css";
+import {
+  activeVotes,
+  fieldTime,
+  medalCodes,
+  medalList,
+  milestones,
+  recentResults,
+  type Award,
+} from "./profile";
 
-interface Props {
-  user?: User;
-  userId?: string;
-  primaryClub?: ClubSummary;
-  primaryClubRoles?: ClubRole[];
-}
-
-function date(value: string) {
-  return new Date(value).toLocaleDateString("ru-RU", { day: "numeric", month: "short", year: "numeric" });
-}
-
-function RecordRow({ row, own }: { row: Meeting; own: boolean }) {
+function date(at: string) {
   return (
-    <details className="fb-entry">
-      <summary>
-        <div>
-          <small>
-            {date(row.start_at)} · версия {row.revision}
-          </small>
-          <b>
-            {row.title} {row.mvp && " · MVP"}
-          </b>
-          {row.won != null && (
-            <small>
-              {row.won} В · {row.drawn} Н · {row.lost} П
-            </small>
-          )}
-        </div>
-        <ChevronRight size={18} />
-      </summary>
-      {row.games.map((m) => (
-        <div className="fb-match" key={m.match_id}>
-          <div>
-            <b>
-              №{m.match_id} · {m.team} — {m.against_team}
-            </b>{" "}
-            · {m.outcome === "won" ? "Победа" : m.outcome === "lost" ? "Поражение" : "Ничья"}
-            {measured(m) && <small>{measured(m)}</small>}
-          </div>
-          <strong>{m.score.join(" : ")}</strong>
-        </div>
-      ))}
-      {own && row.feedback && (
-        <div className="fb-group">
-          <small>Оценки за встречу · Оценщиков {row.feedback.raters}</small>
-          <SkillBars scores={row.feedback.scores} />
-        </div>
-      )}
-      <div className="fb-links">
-        <Link to={"/cabinet/games/" + row.game_id}>К встрече</Link>
-        {own && <Link to={votePath(row.game_id)}>{row.closed ? "Итоги MVP" : "Голосовать"}</Link>}
-      </div>
-    </details>
+    parseUtcDate(at)?.toLocaleDateString("ru-RU", {
+      day: "numeric",
+      month: "short",
+      year: "numeric",
+      timeZone: "Europe/Kyiv",
+    }) ?? ""
   );
 }
+const resultLabel = { won: "Победа", drawn: "Ничья", lost: "Поражение" };
 
-function Sections({ data, own }: { data: Football; own: boolean }) {
-  const { stats, ratings, achievements, history } = data;
-  const profile = data.settings ?? data.profile;
+export function VoteLinks({ history, first = false }: { history: Meeting[]; first?: boolean }) {
+  const open = activeVotes(history, Date.now());
   return (
     <>
-      {own &&
-        history
-          .filter((row) => !row.closed)
-          .map((row) => (
-            <Link key={row.game_id} to={votePath(row.game_id)} className="fb-vote">
-              <Trophy size={24} />
-              <div>
-                <b>Выбрать MVP</b>
-                <small>
-                  {row.title} · до {deadline(row.vote_until)}
-                </small>
-              </div>
-              <ChevronRight size={19} />
-            </Link>
-          ))}
-      {stats && (
-        <section className="fb-panel">
-          <h2>Статистика</h2>
-          {stats.meetings ? (
-            <>
-              <div className="fb-counts">
-                <span>
-                  <b>{stats.meetings}</b>Встречи
-                </span>
-                <span>
-                  <b>{stats.matches}</b>Мини-матчи
-                </span>
-              </div>
-              <div className="fb-outcomes">
-                <span>
-                  <b>{stats.won}</b> Победы
-                </span>
-                <span>
-                  <b>{stats.drawn}</b> Ничьи
-                </span>
-                <span>
-                  <b>{stats.lost}</b> Поражения
-                </span>
-              </div>
-              {measured(stats) && <b>{measured(stats)}</b>}
-              <small>
-                Только отмеченные голы и ассисты.{" "}
-                {stats.timed_matches
-                  ? "Время на поле измерено в " +
-                    stats.timed_matches +
-                    " из " +
-                    stats.matches +
-                    " мини-матчей."
-                  : "Время на поле не измерялось."}
-              </small>
-            </>
-          ) : (
-            <p>
-              {own
-                ? "Здесь появятся ваши результаты, когда организатор подтвердит первую сыгранную встречу в LIVE."
-                : "Пока нет доступных результатов."}
-            </p>
-          )}
-        </section>
-      )}
-      {ratings && (
-        <section className="fb-panel">
-          <h2>Оценки игроков</h2>
-          {ratings.scores ? (
-            <>
-              <small>По шкале от 1 до 10 · Оценщиков {ratings.raters}</small>
-              <SkillBars scores={ratings.scores} />
-              <small>У каждого оценщика одинаковый вес, даже если вы сыграли вместе несколько раз.</small>
-            </>
-          ) : (
-            <p>Оценки появятся после закрытия голосования. Оно длится 24 часа с подтверждения итога.</p>
-          )}
-        </section>
-      )}
-      {achievements && (
-        <section className="fb-panel">
-          <h2>Достижения</h2>
-          {!achievements.length && <p>Первое достижение даёт выход на поле в подтверждённой игре.</p>}
-          {achievements.map((a) => (
-            <div key={a.code} className="fb-award">
-              <Medal size={23} />
-              <div>
-                <b>{awards[a.code]}</b>
-                {a.game_id && (
-                  <Link to={"/cabinet/games/" + a.game_id}>
-                    {a.title} · {date(a.start_at)} · версия {a.revision}
-                  </Link>
-                )}
-              </div>
-            </div>
-          ))}
-        </section>
-      )}
-      {history && (
-        <section className="fb-panel">
-          <h2>История встреч</h2>
-          {!history.length && <p>Нет подтверждённых встреч.</p>}
-          {history.map((row) => (
-            <RecordRow key={row.game_id} row={row} own={own} />
-          ))}
-        </section>
-      )}
-      {profile && (profile.formats.length > 0 || profile.level || profile.self_scores) && (
-        <section className="fb-panel">
-          <h2>Форматы и самооценка</h2>
-          {!!profile.formats.length && <b>{profile.formats.map((n) => n + "×" + n).join(" · ")}</b>}
-          {profile.level && <p>{levels[profile.level]}</p>}
-          {profile.self_scores && (
-            <>
-              <small>Собственная оценка навыков · 1–10</small>
-              <SkillBars scores={profile.self_scores} />
-            </>
-          )}
-        </section>
-      )}
+      {(first ? open.slice(0, 1) : open).map((row) => (
+        <Link className="pf-vote" key={row.game_id} to={votePath(row.game_id)}>
+          <Medal code="mvp" />
+          <span>
+            Выбрать MVP · {row.title}
+            <small>До {deadline(row.vote_until)}</small>
+          </span>
+          <ChevronRight size={19} />
+        </Link>
+      ))}
     </>
   );
 }
 
-export default function FootballProfile({ user, userId, primaryClub, primaryClubRoles }: Props) {
-  const own = !!user;
-  const { data, loading, error, refresh } = useGameData<Football>(
-    own ? "/football/me" : "/football/" + userId,
-    60000,
-  );
-  if (loading) return own ? <p role="status">Загружаем результаты…</p> : null;
-  if (!data)
-    return own ? (
-      <div className="fb">
-        <p role="alert">{error}</p>
-        <button className="fb-action" onClick={() => void refresh()}>
-          Обновить
-        </button>
-      </div>
-    ) : null;
-  if (!own)
-    return Object.keys(data).length ? (
-      <div className="fb">
-        <Sections data={data} own={false} />
-      </div>
-    ) : null;
-  const scores = data.ratings.scores;
+function MeetingDetail({ row, own, close }: { row: Meeting; own: boolean; close: () => void }) {
   return (
-    <div className="pl-layout">
-      <div className="pl-left">
-        <PlayerShieldCard
-          name={user.display_name || user.first_name || "Игрок"}
-          avatarUrl={user.avatar_url}
-          primaryPosition={user.player_profile?.primary_position}
-          preferredFoot={user.player_profile?.preferred_foot}
-          city={user.city}
-          roles={primaryClubRoles}
-          club={
-            primaryClub
-              ? { id: primaryClub.id, name: primaryClub.name, logoUrl: primaryClub.logo_url }
-              : null
-          }
-          foilMode={
-            scores
-              ? {
-                  meetings: data.stats.meetings,
-                  mvp: data.achievements.some((a) => a.code === "mvp"),
-                  skills: codes.map((k) => [k, skills[k], scores[k]]),
-                }
-              : null
-          }
-        />
+    <ModalSheet open className="games-sheet pf-sheet" title={row.title} onClose={close}>
+      <p>
+        {date(row.start_at)} · Версия {row.revision}
+        {own && row.mvp ? " · MVP" : ""}
+      </p>
+      {row.games.map((m) => (
+        <div className="pf-game" key={m.match_id}>
+          <small>
+            №{m.match_id} · {resultLabel[m.outcome]}
+          </small>
+          <div>
+            <span>{m.team}</span>
+            <strong data-result={m.outcome}>{m.score.join(" : ")}</strong>
+            <span>{m.against_team}</span>
+          </div>
+          {measured(m) && <small>{measured(m)}</small>}
+        </div>
+      ))}
+      {own && row.feedback?.scores && (
+        <>
+          <h3>Оценки за встречу · {row.feedback.raters}</h3>
+          <SkillBars scores={row.feedback.scores} />
+        </>
+      )}
+      {own && (
+        <Link className="games-secondary" to={votePath(row.game_id)}>
+          <Trophy size={18} />
+          {row.closed || row.vote_until <= Date.now() ? "Итоги MVP" : "Голосовать"}
+        </Link>
+      )}
+      <Link className="games-action" to={"/cabinet/games/" + row.game_id}>
+        Открыть игру
+        <ChevronRight size={19} />
+      </Link>
+    </ModalSheet>
+  );
+}
+
+function Totals({ stats, own }: { stats: Football["stats"]; own: boolean }) {
+  if (!stats.meetings)
+    return (
+      <div className="pf-empty">
+        <Medal code="debut" />
+        <h2>Всё начинается с игры</h2>
+        <p>
+          {own
+            ? "Результаты появятся, когда организатор подтвердит первую сыгранную встречу в LIVE."
+            : "Нет доступных результатов."}
+        </p>
+        {own && (
+          <Link to="/games" className="games-action">
+            Найти игру
+          </Link>
+        )}
       </div>
-      <div className="fb">
-        <FootballSettings key={user.id} settings={data.settings} clubs={data.clubs} refresh={refresh} />
-        <Sections data={data} own />
+    );
+  return (
+    <>
+      <div className="pf-heading">
+        <h2>Результаты</h2>
+        <span>Встреч · {stats.meetings}</span>
       </div>
-    </div>
+      <div className="pf-totals">
+        <div className="pf-heading">
+          <b>Мини-матчи · {stats.matches}</b>
+          {stats.matches > 0 && <strong>{Math.round((100 * stats.won) / stats.matches)}% побед</strong>}
+        </div>
+        <div className="pf-stripe" aria-hidden="true">
+          <i style={{ flex: stats.won }} />
+          <i style={{ flex: stats.drawn }} />
+          <i style={{ flex: stats.lost }} />
+        </div>
+        <div className="pf-counts">
+          <span>
+            <b>{stats.won}</b>Победы
+          </span>
+          <span>
+            <b>{stats.drawn}</b>Ничьи
+          </span>
+          <span>
+            <b>{stats.lost}</b>Поражения
+          </span>
+        </div>
+      </div>
+      <div className="pf-counts pf-individual">
+        <span>
+          <b>{stats.goals ?? "—"}</b>Голы
+        </span>
+        <span>
+          <b>{stats.assists ?? "—"}</b>Ассисты
+        </span>
+        <span>
+          <b>{fieldTime(stats.time_ms)}</b>На поле
+        </span>
+      </div>
+      <p>
+        Только отмеченные голы и передачи.{" "}
+        {stats.timed_matches
+          ? "Время измерено в " + stats.timed_matches + " из " + stats.matches + " мини-матчей."
+          : "Время на поле не измерялось."}
+      </p>
+    </>
+  );
+}
+export function Statistics({ data, own }: { data: Football; own: boolean }) {
+  const [chosen, pick] = useState<string>();
+  const history = data.history;
+  const selected = history?.find((row) => row.game_id === chosen);
+  const recent = recentResults(history ?? []);
+  return (
+    <>
+      {data.stats && <Totals stats={data.stats} own={own} />}
+      {own && history && <VoteLinks history={history} />}
+      {!!recent.length && (
+        <>
+          <div className="pf-heading">
+            <h2>Форма</h2>
+            <span>Последние мини-матчи</span>
+          </div>
+          <div className="pf-form">
+            {recent.map(({ row, game: m }) => (
+              <button
+                key={row.game_id + ":" + m.match_id}
+                data-result={m.outcome}
+                onClick={() => pick(row.game_id)}
+                aria-label={row.title + " · " + resultLabel[m.outcome] + " " + m.score.join(" : ")}
+              >
+                {m.score.join(" : ")}
+              </button>
+            ))}
+          </div>
+        </>
+      )}
+      {history && (
+        <>
+          <div className="pf-heading">
+            <h2>История встреч</h2>
+            <History size={19} />
+          </div>
+          {!history.length && !data.stats && <p>Нет доступных встреч.</p>}
+          <div className="pf-links">
+            {history.map((row) => (
+              <button key={row.game_id} onClick={() => pick(row.game_id)}>
+                <span>
+                  {row.title}
+                  {row.mvp && own && <strong> · MVP</strong>}
+                  <small>{date(row.start_at)}</small>
+                </span>
+                {row.won != null && (
+                  <small>
+                    {row.won} В · {row.drawn} Н · {row.lost} П
+                  </small>
+                )}
+                <ChevronRight size={18} />
+              </button>
+            ))}
+          </div>
+        </>
+      )}
+      {selected && <MeetingDetail row={selected} own={own} close={() => pick(undefined)} />}
+    </>
+  );
+}
+export function Medal({ code }: { code: Award }) {
+  const n = medalCodes.indexOf(code);
+  return (
+    <span
+      className="pf-medal"
+      aria-hidden="true"
+      style={{ backgroundPosition: (n % 3) * 50 + "% " + (n < 3 ? 0 : 100) + "%" }}
+    />
+  );
+}
+export function Achievements({ data, own }: { data: Football; own: boolean }) {
+  const list = medalList(data, own);
+  const [chosen, pick] = useState<Award>();
+  const item = list.find((x) => x.code === chosen);
+  const source = item?.source;
+  return (
+    <>
+      <div className="pf-heading">
+        <h2>Достижения</h2>
+        {own && (
+          <strong>
+            {data.achievements.length} из {list.length}
+          </strong>
+        )}
+      </div>
+      {!list.length && <p>Нет доступных наград.</p>}
+      <div className="pf-collection">
+        {list.map(({ code, earned }) => (
+          <button
+            key={code}
+            data-earned={earned}
+            onClick={() => pick(code)}
+            aria-label={awards[code] + (earned ? " · получено" : " · ещё не получено")}
+          >
+            {earned ? <Check size={16} /> : <LockKeyhole size={15} />}
+            <Medal code={code} />
+            <b>{awards[code]}</b>
+          </button>
+        ))}
+      </div>
+      {own && (
+        <p>
+          Награды учитывают подтверждённые результаты LIVE. Выберите значок, чтобы узнать условия или открыть
+          встречу.
+        </p>
+      )}
+      {item && (
+        <ModalSheet
+          open
+          className="games-sheet pf-sheet"
+          title={awards[chosen]}
+          onClose={() => pick(undefined)}
+        >
+          <div className="pf-prize">
+            <Medal code={chosen} />
+            <b>{item.earned ? "Награда получена" : "Как получить"}</b>
+            <p>{milestones[chosen]}</p>
+            {chosen === "five" && own && !item.earned && data.stats && (
+              <strong>Встреч · {data.stats.meetings} из 5</strong>
+            )}
+            {chosen === "mvp" && <p>Для выбора MVP нужны голоса хотя бы трёх игроков.</p>}
+          </div>
+          {source?.game_id && (
+            <Link className="pf-vote" to={"/cabinet/games/" + source.game_id}>
+              <Clock3 size={21} />
+              <span>
+                {source.title}
+                <small>
+                  {date(source.start_at)} · Версия {source.revision}
+                </small>
+              </span>
+              <ChevronRight size={18} />
+            </Link>
+          )}
+        </ModalSheet>
+      )}
+    </>
   );
 }

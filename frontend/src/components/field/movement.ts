@@ -1,76 +1,98 @@
-// One roaming area per call, in pitch pixels. Each player stays in their group's area.
-function grid(count: number, width: number, height: number, columns: number) {
+// Keep one cell per call, independent of the number of accepted replies.
+function cells(count: number, width: number, height: number, columns: number) {
   const rows = Math.ceil(count / columns);
   const w = width / columns;
   const h = height / rows;
   return Array.from({ length: count }, (_, i) => {
     const row = Math.floor(i / columns);
     const length = Math.min(count - row * columns, columns);
-    const col = row % 2 ? length - 1 - i % columns : i % columns;
-    return { x: width / 2 + (col - (length - 1) / 2) * w, y: (row + .5) * h, w, h };
+    return { x: width / 2 + ((i % columns) - (length - 1) / 2) * w, y: (row + 0.5) * h, w, h };
   });
 }
 
-interface Area { x: number; y: number; w: number; h: number }
-
-// Split the longest side by headcount. A group of five needs more space than a lone author.
-function partition(groups: number[], area: Area): Area[] {
-  if (groups.length === 1) return [area];
-  const total = groups.reduce((sum, n) => sum + n, 0);
-  let n = groups[0];
-  let cut = 1;
-  while (cut < groups.length - 1 && n + groups[cut] / 2 < total / 2) n += groups[cut++];
-  const a = { ...area };
-  const b = { ...area };
-  const axis = area.w > area.h ? "x" : "y";
-  const length = axis === "x" ? "w" : "h";
-  a[length] *= n / total;
-  b[length] -= a[length];
-  a[axis] -= b[length] / 2;
-  b[axis] += a[length] / 2;
-  return [...partition(groups.slice(0, cut), a), ...partition(groups.slice(cut), b)];
+// Small groups form a passing circle. The first player always owns the speech bubble.
+function formation(count: number, w: number, h: number, close: boolean) {
+  if (count <= 4) {
+    const limit = [0, 1, 0.52, 0.46, 0.41][count];
+    const unit = Math.min(w * limit, h * (count < 3 ? 0.76 : 0.68), close ? 420 : 92);
+    const dx = Math.min((w - unit) * 0.42, w * 0.255, unit * (close ? 0.78 : 1.02));
+    const dy = Math.min(h * 0.5 - unit * 0.61, unit * 0.34);
+    const positions = [
+      [],
+      [[0, 0]],
+      [
+        [-1, -0.4],
+        [1, 0.4],
+      ],
+      [
+        [0, -1],
+        [-1, 1],
+        [1, 0.85],
+      ],
+      [
+        [-0.6, -1],
+        [0.75, -0.9],
+        [-1, 1],
+        [0.35, 1],
+      ],
+    ][count];
+    return positions.map(([x, y]) => ({
+      x: x * dx,
+      y: y * dy,
+      size: unit,
+      reachX: count === 1 ? Math.min(w * 0.18, (w - unit) * 0.37) : Math.min(dx * 0.17, unit * 0.13),
+      reachY: Math.min(unit * 0.06, Math.max(0, h * 0.5 - unit * 0.61 - Math.abs(y * dy))),
+    }));
+  }
+  const cols = Math.min(count, Math.ceil(Math.sqrt((count * w) / h)));
+  return cells(count, w * 0.92, h, cols)
+    .map((spot) => {
+      const size = Math.min(spot.w * 0.82, spot.h * 0.73, close ? 260 : 82);
+      return {
+        x: spot.x - w * 0.46,
+        y: spot.y - h * 0.5,
+        size,
+        reachX: spot.w * 0.09,
+        reachY: spot.h * 0.05,
+      };
+    })
+    .sort((a, b) => a.y - b.y || Math.abs(a.x) - Math.abs(b.x));
 }
 
-export function arrange(groups: number[], width: number, height: number) {
-  let areas = partition(groups.map(n => n + 1), { x: width / 2, y: height / 2, w: width, h: height });
-  // Keep even a lone author's message readable next to a very large group.
-  if (areas.some(a => a.w < 142 || a.h < 125)) {
-    const cols = Math.ceil(Math.sqrt(groups.length * width / height));
-    const columns = Math.min(groups.length, Math.max(1, Math.floor(width / 138)), cols);
-    areas = grid(groups.length, width, height, columns);
-  }
+export function arrange(groups: number[], width: number, height: number, close = false) {
+  const columns =
+    width < height && groups.length <= 2
+      ? 1
+      : width / height > 2.4 && groups.length <= 4
+        ? groups.length
+        : width < height
+          ? 2
+          : groups.length > 4 || groups.length === 3
+            ? 3
+            : 2;
+  const areas = cells(groups.length, width, height, Math.min(columns, groups.length));
   return areas.flatMap((area, team) => {
-    const compact = area.h < 195;
-    const headroom = compact ? 36 : 52;
-    const fieldHeight = Math.max(1, area.h - headroom);
-    const count = groups[team];
-    const columns = Math.min(count, Math.max(1, Math.round(Math.sqrt(count * area.w / fieldHeight) * 1.12)));
-    const spots = grid(count, area.w, fieldHeight, columns);
-    // The short row goes first, leaving more space on either side of the author.
-    if (count % columns) spots.forEach(s => { s.y = fieldHeight - s.y; });
-    // Place the author at the front so the preview can travel above the group.
-    const distance = (s: typeof spots[number]) => Math.abs(s.x - area.w / 2);
-    spots.sort((a, b) => a.y - b.y || distance(a) - distance(b));
-    const previewWidth = Math.min(width < 620 ? 122 : 148, area.w - 16);
-    return spots.map(({ x, y, w, h }, i) => {
-      const size = Math.min(76, w * .5, h * .38, Math.min(width, height) * .2,
-        Math.sqrt(width * height / groups.length) * .23);
-      // Offset neighbours vertically so they cannot walk behind their author's message.
-      const stagger = y === spots[0].y && count > 1 && columns > 1 && w < previewWidth * 1.3;
-      const reach = Math.min(h * .21, (h * .87 - size * 1.78) / 2, 112);
-      const offset = stagger ? reach * (i === 0 ? -.5 : .5) : 0;
-      const nameWidth = Math.min(w * .73, Math.max(52, size * 1.7));
-      const clearance = i === 0 ? size * 1.32 : Math.max(size * 1.32, nameWidth + 2);
-      return {
-        x: area.x + (x - area.w / 2) * .87,
-        y: area.y + headroom / 2 + (y - fieldHeight / 2) * .87 + offset,
-        size, nameWidth,
-        preview: i === 0 ? { width: previewWidth, compact, center: area.x,
-          range: (area.w - previewWidth) / 2 - 8 } : undefined,
-        reachX: Math.max(0, Math.min(w * .26, (w * .87 - clearance) / 2, 165)),
-        reachY: reach - Math.abs(offset),
-      };
-    });
+    const compact = area.h < 146;
+    const headroom = close ? 0 : compact ? 38 : Math.min(74, area.h * 0.28 + 13);
+    const previewWidth = Math.min(area.w - 6, area.w < 200 ? 142 : 198);
+    const spots = formation(groups[team], area.w, Math.max(1, area.h - headroom), close);
+    return spots.map(({ x, y, size, reachX, reachY }, i) => ({
+      x: area.x + x,
+      y: area.y + headroom / 2 + y,
+      size,
+      preview:
+        !close && i === 0
+          ? {
+              width: previewWidth,
+              compact,
+              center: area.x,
+              range: Math.min((area.w - previewWidth) / 2 - 2, size * 0.35),
+            }
+          : undefined,
+      reachX,
+      reachY,
+      inward: Math.sign(-x),
+    }));
   });
 }
 
@@ -78,13 +100,14 @@ type Layout = ReturnType<typeof arrange>;
 
 export function walk(layout: Layout, i: number, time: number) {
   const home = layout[i];
-  const phase = time * .52 + i * 2.4;
+  const phase = time * 0.52 + i * 2.4;
   const x = home.x + home.reachX * Math.sin(phase);
   const y = home.y + home.reachY * Math.sin(phase * 1.47);
-  const facing = Math.cos(phase) >= 0 ? 1 : -1;
+  const facing = home.inward || (Math.cos(phase) >= 0 ? 1 : -1);
   const label = home.preview;
   const shift = label
-    ? label.center + Math.max(-label.range, Math.min(label.range, x - label.center)) - x : 0;
+    ? label.center + Math.max(-label.range, Math.min(label.range, x - label.center)) - x
+    : 0;
   return { x, y, facing, shift };
 }
 
@@ -92,7 +115,7 @@ export function walk(layout: Layout, i: number, time: number) {
 export function ballGroups(sizes: number[]) {
   let first = 0;
   return sizes.map((count, team) => {
-    const group = { first, count, turn: 2.4 + team * .19 };
+    const group = { first, count, turn: 2.4 + team * 0.19 };
     first += count;
     return group;
   });
@@ -102,17 +125,22 @@ function foot(layout: Layout, i: number, time: number) {
   const { x, y } = walk(layout, i, time);
   const touch = Math.sin(time * Math.PI * 4);
   return {
-    x: x + layout[i].size * (.35 * Math.cos(time * .52 + i * 2.4) + .05 * touch),
-    y: y + layout[i].size * .35,
+    x: x + layout[i].size * (0.32 * layout[i].inward + 0.045 * touch),
+    y: y + layout[i].size * 0.41,
   };
 }
 
-export function playBall(layout: Layout, time: number, group: ReturnType<typeof ballGroups>[number], start = 0) {
+export function playBall(
+  layout: Layout,
+  time: number,
+  group: ReturnType<typeof ballGroups>[number],
+  start = 0,
+) {
   const { first, count, turn } = group;
   const release = turn - 1.15;
   const index = Math.floor((time - start) / turn);
-  const from = first + index % count;
-  const to = first + (index + 1) % count;
+  const from = first + (index % count);
+  const to = first + ((index + 1) % count);
   const possession = start + index * turn;
   const elapsed = time - possession;
   if (elapsed < release) {
@@ -122,11 +150,11 @@ export function playBall(layout: Layout, time: number, group: ReturnType<typeof 
   const a = foot(layout, from, possession + release);
   const b = foot(layout, to, possession + turn);
   const t = (elapsed - release) / (turn - release);
-  const travel = t * (1.38 - .38 * t);
+  const travel = t * (1.38 - 0.38 * t);
   return {
     x: a.x + (b.x - a.x) * travel,
     y: a.y + (b.y - a.y) * travel,
-    kick: t < .19 ? from : -1,
-    lift: 4 * t * (1 - t) * layout[from].size * (count > 1 ? .72 : .24),
+    kick: t < 0.19 ? from : -1,
+    lift: 4 * t * (1 - t) * layout[from].size * (count > 1 ? 0.25 : 0.12),
   };
 }

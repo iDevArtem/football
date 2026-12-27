@@ -31,6 +31,8 @@ class Team(Input):
     pinned: list[str] = Field(default_factory=list, max_length=15)
     captain: str | None = None
     keeper: str | None = None
+    # A manually arranged lineup is ordered from the forward line to the keeper.
+    ordered: bool = False
 
 
 class Teams(Input):
@@ -79,6 +81,10 @@ class EndMatch(Match):
 
 class Goal(Match):
     team_id: str
+
+
+class RecordGoal(Goal):
+    auto_pause: bool = False
 
 
 class Attribution(Input):
@@ -141,6 +147,7 @@ MANAGE = {
     "ReviseGoal",
 }
 OPERATE = {
+    "SwapEnds",
     "StartSession",
     "StartNext",
     "PauseClock",
@@ -164,7 +171,8 @@ INPUTS = {
     "StartNext": Pair,
     "EndMatch": EndMatch,
     "EndPeriod": Match,
-    "RecordGoal": Goal,
+    "RecordGoal": RecordGoal,
+    "SwapEnds": Match,
     "Substitute": Substitute,
     "AttributeGoal": AttributeGoal,
     "ReviseGoal": Revision,
@@ -284,7 +292,8 @@ def check_teams(live, complete):
 def remaining(clock, now):
     if clock["deadline"] is None:
         return clock["remaining_ms"]
-    return max(0, clock["deadline"] - now)
+    # A scheduled restart keeps the original remainder until play resumes.
+    return min(clock["remaining_ms"], max(0, clock["deadline"] - now))
 
 
 def clock_at(ms, now, running=True):
@@ -304,6 +313,8 @@ def start(live, pair, now):
     if live["current_match"]:
         require(not pair, "Продолжите текущий матч")
         live["current_match"]["period"] += 1
+        live["current_match"].pop("awaiting_break", None)
+        live["current_match"].pop("swapped_for_next", None)
     else:
         require(remaining(clocks["overall"], now), "Общее время вышло")
         check_teams(live, True)
@@ -366,15 +377,19 @@ def substitute(live, match, req, now):
     )
     stop_minutes(match, now)
     if live["state"] == "running":
-        match["running_since"] = now
+        match["running_since"] = max(now, match.get("auto_resume_at", 0))
     if "minutes_ms" in match:
         match["minutes_ms"].setdefault(req.incoming_id, 0)
     field[field.index(req.outgoing_id)] = req.incoming_id
     match.setdefault("substitutions", []).append({**req.model_dump(), "at": now})
     team = next(t for t in live["teams"] if t["id"] == req.team_id)
-    if req.outgoing_id in team["players"]:
-        team["players"].remove(req.outgoing_id)
-    team["players"].append(req.incoming_id)
+    if team.get("ordered") and req.outgoing_id in team["players"]:
+        slot = team["players"].index(req.outgoing_id)
+        team["players"][slot] = req.incoming_id
+    else:
+        if req.outgoing_id in team["players"]:
+            team["players"].remove(req.outgoing_id)
+        team["players"].append(req.incoming_id)
     for role in ("captain", "keeper"):
         if team[role] == req.outgoing_id:
             team[role] = None
@@ -386,13 +401,19 @@ def finish(live, now, reason, *, period=False):
     match = live["current_match"]
     require(match is not None and live["state"] in {"running", "paused"})
     stop_minutes(match, now)
+    match.pop("auto_resume_at", None)
+    match.pop("awaiting_break", None)
+    match.pop("swapped_for_next", None)
     if not period or match["period"] >= live["rules"]["periods"]:
         timer = live["clocks"].get("period")
         match.update(ended_at=now, reason=reason, left_ms=remaining(timer, now) if timer else None)
         live["matches"].append(match)
         live["current_match"] = None
     live["clocks"].pop("period", None)
-    live["clocks"]["change"] = clock_at(live["rules"]["change_seconds"] * 1000, now)
+    between_matches = live["current_match"] is None
+    if not between_matches:
+        match["awaiting_break"] = True
+    live["clocks"]["change"] = clock_at(live["rules"]["change_seconds"] * 1000, now, between_matches)
     live["state"] = "break_time"
 
 
@@ -408,6 +429,10 @@ def clock_command(live, action, req, now):
     clocks = live["clocks"]
     key = req.clock
     require(live["state"] in ACTIVE)
+    match = live["current_match"]
+    if key == "period" and match and match.get("auto_resume_at", 0) > now:
+        require(action == "PauseClock", "Сначала оставьте игру на паузе")
+        match.pop("auto_resume_at")
     if key == "period" and live["rules"]["mode"] == "goals":
         require(live["state"] in {"running", "paused"} and action != "AdjustClock")
         require((action == "PauseClock") == (live["state"] == "running"))
@@ -432,6 +457,8 @@ def clock_command(live, action, req, now):
             ms += req.delta_ms
         require(ms <= 36_000_000, "Слишком большое время")
     clocks[key] = clock_at(ms, now, running)
+    if key == "change" and match and (running or not ms):
+        match.pop("awaiting_break", None)
     if key == "period":
         live["state"] = "running" if running else "paused"
         if ms == 0:
@@ -477,6 +504,10 @@ def correct(live, req, now):
             finish(live, now, "limit")
     else:
         goal["void"] = True
+        if match.get("auto_resume_at", 0) > now:
+            # A withdrawn goal must not restart the clock behind the operator's back.
+            clock_command(live, "PauseClock", Clock(clock="period"), now)
+            stop_minutes(match, now)
 
 
 def set_credits(goal, match, req, side):
@@ -566,6 +597,7 @@ def apply(live, action, payload, now):
                     )
                 )
                 require(len(team.pinned) <= req.size, "Сначала снимите закрепление")
+                team.ordered = False
                 team.players = list(team.pinned)
                 while pool and len(team.players) < req.size:
                     team.players.append(pool.pop())
@@ -578,6 +610,11 @@ def apply(live, action, payload, now):
         live["teams"] = [t.model_dump() for t in teams]
         live["size"] = req.size
         check_teams(live, False)
+        for team in live["teams"]:
+            if team["ordered"] and team["keeper"]:
+                players = team["players"]
+                slot = players.index(team["keeper"])
+                players[slot], players[-1] = players[-1], players[slot]
         if state == "ready":
             live["state"] = "draft"
     elif action == "SetRules":
@@ -607,13 +644,21 @@ def apply(live, action, payload, now):
             m for m in [*live["matches"], live["current_match"]] if m and m["id"] == goal["match_id"]
         )
         set_credits(goal, match, req, goal["team_id"])
+    elif action == "SwapEnds":
+        match = live["current_match"]
+        require(state == "break_time" and match and match["id"] == req.match_id)
+        require(not match.get("awaiting_break"), "Сначала начните перерыв")
+        match["ends_swapped"] = not match.get("ends_swapped", False)
+        match["swapped_for_next"] = not match.get("swapped_for_next", False)
     elif isinstance(req, Match):
         match = live["current_match"]
-        require(match and match["id"] == req.match_id and state in {"running", "paused"})
+        require(match and match["id"] == req.match_id)
         if isinstance(req, Substitute):
+            require(state in ACTIVE)
             substitute(live, match, req, now)
-        elif isinstance(req, Goal):
+        elif isinstance(req, RecordGoal):
             require(state == "running" and req.team_id in match["pair"])
+            require(now >= match.get("auto_resume_at", 0), "После гола ещё идёт автопауза")
             match["score"][match["pair"].index(req.team_id)] += 1
             live["goals"].append(
                 {
@@ -627,6 +672,13 @@ def apply(live, action, payload, now):
             )
             if winning(live):
                 finish(live, now, "limit")
+            elif req.auto_pause:
+                # One atomic write. No polling or background job is needed for the restart.
+                stop_minutes(match, now)
+                restart = now + 10_000
+                match.update(auto_resume_at=restart, running_since=restart)
+                if timer := live["clocks"].get("period"):
+                    live["clocks"]["period"] = clock_at(remaining(timer, now), restart)
         else:
             finish(live, now, "manual", period=action == "EndPeriod")
     elif isinstance(req, Undo):

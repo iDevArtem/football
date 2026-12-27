@@ -1,0 +1,107 @@
+.ib-page .games-park {
+ background:#467446 url(/assets/players-park.webp) 2% 45% / cover no-repeat;
+}
+.ib-page { --board:clamp(440px,46vw,690px); }
+.ib-page .ib-panel { overflow-wrap:anywhere; }
+.ib-panel .games-heading h1 { margin-block:0; font-size:clamp(30px,4.9vmin,45px); }
+.ib-panel .games-heading .games-adjust { flex:none; color:var(--pine); }
+.ib-panel .games-heading button:disabled { opacity:.45; }
+.ib-panel .games-tabs button { padding:0 7px; min-width:0; flex:auto; }
+.ib-panel .games-search { margin-top:10px; flex:none; }
+.ib-list > div+div { margin-top:7px; }
+.ib-list > p,.ib-sheet p { margin:10px 6px; font-weight:550; font-size:16px; line-height:1.3; color:var(--muted); }
+.ib-row,.ib-preview,.ib-symbol,.ib-expiry,.ib-time,.ib-counter,.ib-counter>span,.ib-reset {
+ display:flex; align-items:center;
+}
+.ib-row {
+ gap:13px; width:100%; min-height:82px; padding:12px 16px; border-radius:23px;
+ background:var(--mist); text-align:left; font-size:18px; letter-spacing:-.035em;
+}
+.ib-row[data-new] { background:#e1f4de; }
+.ib-symbol {
+ background:var(--paper); width:47px; height:47px; flex:none;
+ border-radius:50%; justify-content:center; color:var(--pine);
+}
+.ib-symbol:is([data-kind=friend],[data-kind=club],[data-kind=membership]) { color:#335cb7; }
+.ib-symbol:is([data-kind=reply],[data-kind=call]) { color:#b95b07; }
+.ib-text { min-width:0; flex:1; display:grid; grid-template-columns:minmax(0,1fr); gap:4px; }
+.ib-text b { line-height:1.13; }
+.ib-text small { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; font-size:15px; color:#45554a; font-weight:550; letter-spacing:-.02em; }
+.ib-time { flex-direction:column; align-items:end; gap:8px; color:var(--muted); font-weight:550; font-size:13px; font-variant-numeric:tabular-nums; }
+.ib-time i { width:10px; height:10px; margin:3px; background:#087940; border-radius:100%; }
+.ib-counter {
+ position:absolute; bottom:var(--bottom); left:var(--left);
+ background:#04482bf5; color:white; padding:17px 22px; border-radius:var(--radius); box-shadow:var(--shade);
+ gap:14px; text-align:left; letter-spacing:-.03em; font-size:20px;
+ max-width:calc(100% - var(--left) - var(--right) - var(--board) - var(--edge));
+}
+.ib-counter>span { flex:none; color:#ffe086; background:#206344; width:46px; height:46px; border-radius:50%; justify-content:center; }
+.ib-counter b,.ib-counter small { display:block; }
+.ib-counter small { font-size:14px; margin-top:2px; font-weight:550; color:#d5efdc; }
+.ib-counter strong { color:#ffdf80; margin-left:6px; font-size:35px; }
+.ib-counter[aria-pressed=true] { background:#006c40; }
+.ib-reset,.ib-empty :is(a,button) {
+ gap:6px; background:#dff3dc; color:var(--pine); font-size:15px; border-radius:32px; min-height:40px; padding:9px 15px;
+}
+.ib-empty { display:grid; justify-items:center; align-content:center; padding:clamp(16px,5vh,55px) 8px; gap:13px; text-align:center; }
+.ib-empty b { font-size:21px; }
+.ib-empty svg { color:var(--pine); }
+#sheet.ib-sheet { width:min(510px,calc(100% - var(--left) - var(--right))); overflow-wrap:anywhere; }
+.ib-sheet .sheetBody,.ib-details,.ib-details .cm-offer { display:grid; grid-template-columns:minmax(0,1fr); gap:14px; }
+.games-page .ib-details { margin:0; padding:0; min-width:0; border:0; color:var(--ink); }
+.ib-preview { background:#e1f4de; padding:15px; border-radius:22px; gap:12px; }
+.ib-preview>div { display:grid; gap:4px; min-width:0; }
+.ib-preview b,.ib-details .cm-offer b { font-size:21px; letter-spacing:-.04em; }
+.ib-sheet .ib-details :is(p,span,small),.ib-sheet .sheetBody>p {
+ color:#45554a; margin:0; font:550 16px/1.3 var(--gm-body); letter-spacing:-.02em;
+}
+.ib-sheet .ib-details small { font-size:14px; display:flex; align-items:center; gap:6px; }
+.ib-sheet .ib-details [role=alert] { color:#9c3619; }
+.ib-sheet .ib-details .cm-offer { gap:9px; border-radius:22px; background:var(--mist); padding:17px; }
+.ib-sheet .ib-details .cm-offer .fb-action { min-height:46px; white-space:normal; height:auto; }
+.ib-sheet :is(.ib-decline,.ib-danger) { min-height:44px; border-radius:28px; font-size:16px; color:#a43624; background:#fceee9; }
+.ib-sheet .ib-danger { background:#a4311c; color:white; }
+.ib-sheet .games-action,.ib-sheet .games-secondary { min-height:46px; text-align:center; }
+@media (hover:hover) {
+ .ib-row:hover { background:#d3ebcf; }
+ .ib-counter:hover { background:#00633b; }
+}
+@media (orientation:portrait) {
+ .ib-page .games-park { bottom:55%; background-position:15% 23%; }
+ .ib-page .ib-panel { top:max(calc(var(--top) + var(--tap) + 15px),26%); width:auto; }
+ .ib-counter { bottom:calc(74% + 10px); right:var(--right); left:auto; max-width:none; border-radius:32px; gap:7px; padding:8px 14px; }
+ .ib-counter div { display:none; }
+ .ib-counter strong { font-size:20px; margin:0; }
+ .ib-counter>span { width:26px; height:26px; background:none; }
+ .ib-counter svg { width:21px; }
+ .ib-row { font-size:17px; padding:11px 13px; gap:10px; min-height:72px; }
+ .ib-symbol { width:43px; height:43px; }
+ .ib-text small { font-size:14px; }
+ .ib-panel .games-tabs button { padding:0 4px; font-size:14px; }
+}
+@media (max-width:365px),(orientation:landscape) and (max-height:540px) {
+ .ib-row { min-height:59px; padding:9px; gap:8px; font-size:15px; border-radius:17px; }
+ .ib-time,.ib-text small { font-size:12px; }
+ .ib-symbol { width:36px; height:36px; }
+ .ib-symbol svg { width:19px; }
+ .ib-panel .games-heading h1 { font-size:26px; }
+ .ib-page .ib-panel .games-tabs button { padding:0 3px; font-size:13px; }
+ .ib-preview { padding:11px; gap:8px; }
+ .ib-sheet .ib-details .cm-offer { padding:13px; }
+ .ib-sheet .sheetBody,.ib-sheet .ib-details { gap:10px; }
+}
+@media (orientation:landscape) and (max-width:970px) {
+ .ib-page { --board:49vw; }
+ .ib-counter { gap:8px; font-size:16px; padding:11px 14px; }
+ .ib-counter strong { font-size:24px; }
+ .ib-counter small { font-size:12px; }
+ .ib-counter>span { width:32px; height:32px; }
+ .ib-counter svg { width:20px; }
+}
+@media (orientation:landscape) and (max-width:719px) {
+ .ib-page { --board:56vw; }
+ .ib-counter { bottom:calc(var(--bottom) + var(--tap) + 10px); }
+ .ib-counter div { display:none; }
+ .ib-counter strong { margin:0; font-size:19px; }
+ .ib-counter { padding:5px 10px; border-radius:32px; }
+}

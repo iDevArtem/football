@@ -1,0 +1,187 @@
+import assert from "node:assert/strict";
+import { it } from "node:test";
+import type { GameSummary } from "../../types/domain";
+import type { Summary } from "../../types/venues";
+import { demoCalls } from "../field/demo.ts";
+import { demoCity, demoPin, demoLayout } from "./demo.ts";
+import { cityData, filterMap, fit, markers, project, tiles, type Spot } from "./map.ts";
+
+const now = +new Date(2030, 3, 4, 9);
+const city = "Кропивницкий";
+const venue = {
+  id: "park",
+  venue: { name: "Парк", city, address: "У реки", lat: 48.54, lng: 32.23, published: true },
+  spaces: {
+    a: { name: "Большое", published: true, sports: ["football"] },
+    b: { name: "Малое", published: false, sports: ["football"] },
+  },
+} as unknown as Summary;
+const game = {
+  id: "g",
+  city,
+  is_public: true,
+  title: "Кубок",
+  price: 100,
+  start_at: new Date(now + 3600000).toISOString(),
+  status: "registration_open",
+  confirmed_count: 6,
+  max_players: 10,
+  players_per_team: 5,
+  location: { title: "Парк · Большое", latitude: 48.54, longitude: 32.23 },
+} as GameSummary;
+const call = { ...demoCalls()[1], expires: now + 120000, pitch: { venue: "park", space: "a" } };
+
+it("joins exact catalog coordinates and explicitly chosen pitches, keeping the layers independent", () => {
+  const data = cityData(" " + city.toUpperCase() + " ", [venue], [game], [call], now);
+  assert.equal(data.spots.length, 1);
+  assert.deepEqual(Object.keys(data.spots[0].venue.spaces), ["a"]);
+  assert.deepEqual(
+    filterMap(data, "games").spots[0].activities.map((a) => a.space),
+    ["a"],
+  );
+  assert.deepEqual(
+    filterMap(data, "calls").spots[0].activities.map((a) => a.id),
+    [call.id],
+  );
+  assert.equal(filterMap(data, "fields").spots[0].activities.length, 0);
+  assert.equal(data.spots[0].activities.length, 2);
+});
+it("keeps missing, hidden and ambiguous positions out of the venue schedule", () => {
+  const closed = { ...venue, id: "closed", venue: { ...venue.venue, published: false } };
+  const data = cityData(
+    city,
+    [venue, closed],
+    [{ ...game, location: { title: "Парк · Большое" } }],
+    [
+      { ...call, id: "area", pitch: undefined, area: "Парк" },
+      { ...call, pitch: { venue: "park", space: "b" } },
+    ],
+    now,
+  );
+  assert.equal(data.spots.length, 1);
+  assert.equal(data.spots[0].activities.length, 0);
+  assert.equal(data.unplaced.length, 3);
+  assert.equal(filterMap(data, "games").unplaced.length, 1);
+  const together = cityData(city, [venue, { ...venue, id: "second" }], [game], [], now);
+  assert.equal(together.spots.length, 3);
+  assert.ok(!together.spots[2].venue);
+});
+it("ignores private, past, closed or out-of-city activities and prioritizes live play", () => {
+  const data = cityData(
+    city,
+    [venue],
+    [
+      game,
+      { ...game, id: "live", status: "game_started", start_at: new Date(now - 1).toISOString() },
+      { ...game, id: "old", start_at: new Date(now - 1).toISOString() },
+      { ...game, status: "finished" },
+      { ...game, is_public: false },
+      { ...game, city: "Киев" },
+    ],
+    [
+      { ...call, expires: now },
+      { ...call, state: "filled" },
+      { ...call, city: "Киев" },
+    ],
+    now,
+  );
+  assert.deepEqual(
+    data.spots[0].activities.map((a) => a.id),
+    ["live", "g"],
+  );
+});
+it("links only disclosed public matches and preserves games with coordinates outside the catalog", () => {
+  const data = cityData(
+    city,
+    [],
+    [game],
+    [
+      { ...call, pitch: undefined, public_game: game.id },
+      { ...call, pitch: undefined, game_id: "private" },
+    ],
+    now,
+  );
+  assert.equal(data.spots.length, 1);
+  assert.equal(data.spots[0].activities.length, 2);
+  assert.equal(data.unplaced.length, 1);
+  assert.equal(filterMap(data, "fields").spots.length, 0);
+});
+it("fits points, groups nearby markers and bounds the tile grid to the viewport", () => {
+  const points = [
+    [48.46, 32.22],
+    [48.46, 32.22],
+    [48.55, 32.31],
+  ].map(([lat, lng], i) => ({ id: String(i), point: project(lat, lng) }) as Spot);
+  assert.deepEqual(project(0, 0), { x: 0.5, y: 0.5 });
+  for (const [width, height] of [
+    [320, 568],
+    [844, 390],
+    [1600, 900],
+  ]) {
+    const size = { width, height },
+      view = fit(points, size),
+      pins = markers(points, view, size);
+    assert.equal(pins.length, 2);
+    assert.equal(pins[0].spots.length, 2);
+    assert.ok(pins.every((p) => p.x >= 60 && p.x <= width - 60 && p.y >= 105 && p.y <= height - 70));
+    const grid = tiles(view, size);
+    assert.ok(grid.length <= (Math.ceil(width / 256) + 1) * (Math.ceil(height / 256) + 1));
+    assert.ok(grid.some((t) => t.x <= 0 && t.y <= 0));
+    assert.ok(grid.some((t) => t.x + 256 >= width && t.y + 256 >= height));
+  }
+  for (const row of tiles({ ...project(90, -180), zoom: 1 }, { width: 900, height: 400 }))
+    assert.match(row.id, /^1\/[01]\/[01]$/);
+});
+it("keeps the demo registration separate from the real roster and its local calls", () => {
+  const rows = demoCalls(),
+    first = demoCity(rows, [], now),
+    again = demoCity(rows, ["park-game"], now);
+  assert.equal(first.spots[0].activities[0].count, 8);
+  assert.equal(again.spots[0].activities[0].count, 9);
+  assert.equal(filterMap(first, "fields").spots.length, 6);
+  assert.equal(filterMap(first, "calls").spots.length, 4);
+});
+
+it("keeps game and call on the same pitch of a multi-pitch facility", () => {
+  const multi = { ...venue, spaces: { ...venue.spaces, b: { ...venue.spaces.b, published: true } } };
+  const data = cityData(
+    city,
+    [multi],
+    [{ ...game, teams_count: 3 }],
+    [{ ...call, pitch: undefined, public_game: game.id }],
+    now,
+  );
+  assert.deepEqual(
+    data.spots[0].activities.map((a) => a.space),
+    ["a", "a"],
+  );
+  const match = filterMap(data, "games").spots[0].activities[0];
+  assert.equal(match.format, "3 команды по 5");
+  assert.equal(match.cost, "100 ₴ с игрока");
+});
+it("keeps the six demo markers distinct on portrait, tablet and landscape art", () => {
+  const { spots } = demoCity(demoCalls(), [], now);
+  for (const [width, height, art] of [
+    [320, 568, "tall"],
+    [1024, 768, "square"],
+    [568, 320, "wide"],
+  ] as const) {
+    const size = { width, height };
+    assert.equal(demoLayout(size), art);
+    const pins = spots.map((s) => demoPin(s, size));
+    for (const [i, p] of pins.entries()) {
+      assert.ok(p.x >= 53 && p.x <= width - 53 && p.y >= 107 && p.y <= height - 76);
+      assert.ok(pins.slice(i + 1).every((q) => Math.abs(p.x - q.x) >= 94 || Math.abs(p.y - q.y) >= 51));
+    }
+  }
+});
+
+it("does not copy a game to every pitch when only the address of the complex is known", () => {
+  const multi = { ...venue, spaces: { ...venue.spaces, b: { ...venue.spaces.b, published: true } } };
+  const match = { ...game, location: { ...game.location, title: "Парк" } };
+  const data = cityData(city, [multi], [match], [], now);
+  assert.equal(data.spots.length, 2);
+  assert.deepEqual(data.spots[0].activities, []);
+  assert.equal(data.spots[1].activities[0].id, game.id);
+  assert.equal(filterMap(data, "fields").spots.length, 1);
+});

@@ -1,7 +1,8 @@
+import { ErrorState, LoadingState } from "../components/ui/Feedback";
 import { useGameData } from "../hooks/useGameData";
 // frontend/src/pages/CabinetPage.tsx
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import {
   Archive,
   CalendarPlus,
@@ -16,8 +17,8 @@ import {
   X,
 } from "lucide-react";
 import { apiRequest } from "../api/client";
-import { AdminControls } from "../components/AdminControls";
 import { FriendsModal } from "../components/FriendsModal";
+import { beforeKickoff, gameRoster, placeLabel, registrationStatuses } from "../components/game/lobby";
 import { GameHeroBanner } from "../components/GameHeroBanner";
 import { formatMatchWhen } from "../components/MatchCard";
 import { PaymentBox } from "../components/PaymentBox";
@@ -35,6 +36,15 @@ import type { GameParticipant, GameSummary } from "../types/domain";
 import { copyToClipboard } from "../utils/clipboard";
 import { shareOrOpenTelegram } from "../utils/pwa";
 
+const AdminControls = lazy(() =>
+  import("../components/AdminControls").then(({ AdminControls }) => ({ default: AdminControls }))
+);
+const GameCreated = lazy(() =>
+  import("../components/create-game/GameCreated").then(({ GameCreated }) => ({ default: GameCreated }))
+);
+const GameLobby = lazy(() =>
+  import("../components/game/GameLobby").then(({ GameLobby }) => ({ default: GameLobby }))
+);
 const LivePanel = lazy(() => import("../components/live/LivePanel").then(({ LivePanel }) => ({ default: LivePanel })));
 
 function gameInterval(game: GameSummary) {
@@ -67,6 +77,7 @@ export function CabinetPage({
   const [selectedGameId, setSelectedGameId] = useState<string | null>(
     initialGameId || null
   );
+  const [lobby, setLobby] = useState<boolean | null>(null);
   const [showLive, setShowLive] = useState<boolean | null>(null);
   const [actionLoading, setActionLoading] = useState(false);
   const [declinedByGameId, setDeclinedByGameId] = useState<
@@ -75,6 +86,9 @@ export function CabinetPage({
   const [actionError, setErrorMsg] = useState<string | null>(null);
 
   const navigate = useNavigate();
+  const location = useLocation();
+  const created = location.state?.createdGameId;
+  const enterGame = () => navigate(location.pathname + location.search, { replace: true, state: null });
   const [showFriendsModal, setShowFriendsModal] = useState(false);
   const [showDeclineModal, setShowDeclineModal] = useState(false);
   const [showShareModal, setShowShareModal] = useState(false);
@@ -95,16 +109,17 @@ export function CabinetPage({
 
   const token = selectedGameId && activeInviteFor(selectedGameId);
   const query = token ? `?invite=${encodeURIComponent(token)}` : "";
-  const { data: game, loading, error: detailError, refresh: refreshDetail } =
+  const { data: game, loading, error: detailError, errorStatus, refresh: refreshDetail } =
     useGameData<GameSummary>(
       user && selectedGameId ? `/games/${selectedGameId}${query}` : null,
       gameInterval,
     );
   const errorMsg = detailError || actionError || listError;
-  const registrationOpen = Boolean(game && ["registration_open", "friends_allowed", "full"].includes(game.status));
+  const registrationOpen = Boolean(game && registrationStatuses.includes(game.status));
 
   useEffect(() => {
     setShowLive(null);
+    setLobby(null);
     setErrorMsg(null);
     setShowShareModal(false);
     setShowDeclineModal(false);
@@ -129,20 +144,8 @@ export function CabinetPage({
   }, [games, game]);
 
   const participants = game?.participants ?? [];
-  const confirmedRoster = useMemo(
-    () => participants.filter((p) => p.status === "confirmed"),
-    [participants]
-  );
-  const reserveRoster = useMemo(
-    () => participants.filter((p) => p.status === "reserve"),
-    [participants]
-  );
-
-  const myParticipant: GameParticipant | undefined = user
-    ? participants.find(
-        (p) => !p.is_masked && p.user_id === user.id && p.type === "player"
-      )
-    : undefined;
+  const roster = gameRoster(game, user?.id);
+  const { base, reserve, mine: myParticipant } = roster;
 
   const myFriends: GameParticipant[] = user
     ? participants.filter(
@@ -179,7 +182,7 @@ export function CabinetPage({
       hapticNotification("error");
       const msg = err?.message || "Ошибка записи";
       setErrorMsg(msg);
-      toast(msg);
+      toast(msg, "error");
     } finally {
       setActionLoading(false);
     }
@@ -201,7 +204,7 @@ export function CabinetPage({
       hapticNotification("error");
       const msg = err?.message || "Ошибка отмены записи";
       setErrorMsg(msg);
-      toast(msg);
+      toast(msg, "error");
     } finally {
       setActionLoading(false);
     }
@@ -272,7 +275,7 @@ export function CabinetPage({
       toast("Ссылка скопирована");
     } else {
       hapticNotification("error");
-      toast("Не удалось скопировать ссылку");
+      toast("Не удалось скопировать ссылку", "error");
     }
   };
 
@@ -298,8 +301,13 @@ export function CabinetPage({
     }
   };
 
+  // Keep the result open when the game refresh switches review to finished.
+  useEffect(() => {
+    if (game?.live_summary?.state === "review") setShowLive((open) => open ?? true);
+  }, [game?.id, game?.live_summary?.state]);
+
   if (authLoading) {
-    return <div className="panel quiet">Загрузка профиля...</div>;
+    return <LoadingState>Загрузка профиля…</LoadingState>;
   }
 
   if (!user) {
@@ -319,8 +327,11 @@ export function CabinetPage({
 
   const canManage = Boolean(game?.can_manage);
   const isOwner = Boolean(game?.is_owner);
+  const canUseLobby = !liveOnly && beforeKickoff(game);
+  const lobbyWanted = canUseLobby && (lobby ?? (game?.id === initialGameId));
   const liveOpen = !!game?.live_summary?.can_open && (showLive ??
-    !["aborted", "final"].includes(game.live_summary.state));
+    (!lobbyWanted && game.live_summary.state !== "aborted" && (liveOnly || game.live_summary.state !== "final")));
+  const lobbyOpen = lobbyWanted && !liveOpen;
   const statusIndex = game ? (GAME_STATE_MAP[game.status]?.index ?? 0) : 0;
 
   const isConfirmed = myParticipant?.status === "confirmed";
@@ -332,27 +343,113 @@ export function CabinetPage({
   );
   const userDeclined = Boolean(game && !isJoined && declinedByGameId[game.id]);
 
-  const myConfirmedPos = isConfirmed
-    ? confirmedRoster.findIndex((p) => p.id === myParticipant?.id) + 1
-    : 0;
-  const myReservePos = isReserve
-    ? reserveRoster.findIndex((p) => p.id === myParticipant?.id) + 1
-    : 0;
+  const dockHeadingText = myParticipant
+    ? placeLabel(myParticipant, base, reserve).replace(/^В /, "Вы в ")
+    : userDeclined
+      ? "Вы отказались"
+      : isFull
+        ? "Можно встать в очередь"
+        : "Сможете сыграть?";
+  const friendsAvailable = (game?.friends_allowed && friendLimit > 0) || myFriends.length > 0;
 
-  const dockHeadingText = isReserve
-    ? `Вы в резерве · № ${myReservePos}`
-    : isConfirmed
-      ? `Вы в основе · № ${myConfirmedPos}`
-      : userDeclined
-        ? "Вы отказались"
-        : isFull
-          ? "Можно встать в очередь"
-          : "Сможете сыграть?";
+  const dialogs = (
+    <>
+      {/* Decline Confirmation Modal */}
+      <ModalSheet
+        open={showDeclineModal && registrationOpen}
+        onClose={() => {
+          if (!actionLoading) setShowDeclineModal(false);
+        }}
+        title="Отменить участие?"
+      >
+        <p className="muted">
+          {isReserve ? "Вы покинете резерв." : "Ваше место освободится для первого игрока в очереди."}{" "}
+          Приглашённых друзей при необходимости отмените отдельно в разделе
+          «Друзья».
+        </p>
+
+        <button
+          type="button"
+          className="btn danger"
+          disabled={actionLoading}
+          onClick={() => void handleLeave()}
+        >
+          {actionLoading ? "Отменяем..." : "Не буду играть"}
+        </button>
+
+        <button
+          type="button"
+          className="btn secondary"
+          disabled={actionLoading}
+          onClick={() => setShowDeclineModal(false)}
+        >
+          Остаться
+        </button>
+      </ModalSheet>
+
+      {/* Share Modal */}
+      <ModalSheet
+        open={showShareModal}
+        onClose={() => setShowShareModal(false)}
+        title="Поделиться игрой"
+      >
+        {game ? (
+          <>
+            <p className="muted">
+              {game.title} ·{" "}
+              {formatMatchWhen(game.start_at, game.duration_minutes).dayLabel} ·{" "}
+              {formatMatchWhen(game.start_at, game.duration_minutes).time}
+            </p>
+
+            <button
+              type="button"
+              className="btn secondary"
+              onClick={() => void handleCopyShareUrl()}
+            >
+              <Copy
+                size={18}
+                strokeWidth={1.85}
+                className="i"
+                aria-hidden="true"
+              />
+              <span>Скопировать ссылку</span>
+            </button>
+
+            <button
+              type="button"
+              className="btn primary"
+              onClick={handleTelegramShare}
+            >
+              <Send
+                size={18}
+                strokeWidth={1.85}
+                className="i"
+                aria-hidden="true"
+              />
+              <span>Отправить в Telegram</span>
+            </button>
+          </>
+        ) : null}
+      </ModalSheet>
+
+      <FriendsModal
+        isOpen={showFriendsModal && registrationOpen}
+        canAdd={Boolean(game?.friends_allowed)}
+        friendCount={friendCount}
+        friendLimit={friendLimit}
+        limits={limits}
+        onClose={() => setShowFriendsModal(false)}
+        myFriends={myFriends}
+        onAddFriend={handleAddFriend}
+        onRemoveFriend={handleRemoveFriend}
+      />
+    </>
+  );
 
   return (
-    <>
+    <div className={game ? "cab-match" : "cab-overview"}>
       <div className="row between wrap gamesHeading">
-        <SectionHeading as="h1">{liveOnly ? "Live" : "Мои игры"}</SectionHeading>
+        <SectionHeading as="h1">{liveOnly ? "Мои табло" : "Мои игры"}</SectionHeading>
         <button
           type="button"
           className="btn primary"
@@ -363,25 +460,31 @@ export function CabinetPage({
         </button>
       </div>
 
-      <div className="tabs gametabs" aria-label="Выбор матча">
-        {tabGames.map((m) => {
-          const when = formatMatchWhen(m.start_at, m.duration_minutes);
-          const isSelected = m.id === selectedGameId;
-          return (
-            <button
-              key={m.id}
-              type="button"
-              title={m.title}
-              className={`btn ${isSelected ? "active" : "secondary"}`}
-              onClick={() => {
-                setSelectedGameId(m.id);
-                onSelectGame?.(m.id);
-              }}
-            >
-              {liveOnly && m.title ? m.title + " · " : ""}{when.dayLabel} · {when.time}
-            </button>
-          );
-        })}
+      <nav className="tabs gametabs" aria-label="Выбор матча">
+        {(tabGames.length > 1 || (tabGames.length === 1 && tabGames[0].id !== selectedGameId)) && (
+          <select
+            aria-label="Матч"
+            value={selectedGameId ?? ""}
+            onChange={(event) => {
+              const id = event.currentTarget.value;
+              setSelectedGameId(id);
+              setLobby(true);
+              onSelectGame?.(id);
+            }}
+          >
+            {!tabGames.some((m) => m.id === selectedGameId) && (
+              <option value={selectedGameId ?? ""} disabled>Выберите матч</option>
+            )}
+            {tabGames.map((m) => {
+              const when = formatMatchWhen(m.start_at, m.duration_minutes);
+              return (
+                <option key={m.id} value={m.id}>
+                  {when.dayLabel} · {when.time}{m.title ? " · " + m.title : ""}
+                </option>
+              );
+            })}
+          </select>
+        )}
 
         <Link to="/cabinet/games/history" className="btn ghost">
           <Archive
@@ -402,29 +505,30 @@ export function CabinetPage({
           />
           <span>Расстановка · Демо</span>
         </Link>}
-      </div>
+      </nav>
 
       {configLoaded && !limits && (
-        <div className="panel stack" role="alert">
-          Не удалось загрузить ограничения матча.
-          <button type="button" className="btn secondary" onClick={retryConfig}>Повторить</button>
-        </div>
+        <ErrorState retry={retryConfig}>Не удалось загрузить ограничения матча.</ErrorState>
+      )}
+      {errorStatus === 403 ? (
+        <>
+          <ErrorState>{detailError}</ErrorState>
+          <Link className="btn primary" to="/cabinet/community">Вернуться к кличам</Link>
+        </>
+      ) : errorMsg && (
+        <ErrorState retry={detailError || (!actionError && listError) ? refreshCurrentGame : undefined}>
+          {errorMsg}
+        </ErrorState>
       )}
 
-      {errorMsg ? (
-        <div className="panel stack" role="alert">
-          <p className="red">{errorMsg}</p>
-        </div>
-      ) : null}
-
-      {(loading || (!selectedGameId && gamesLoading)) && !game ? (
-        <div className="panel quiet">Загружаем матч...</div>
-      ) : !game ? (
+      {(loading || (!selectedGameId && (gamesLoading || games.length > 0))) && !game ? (
+        <LoadingState>{liveOnly && !selectedGameId ? "Загружаем табло…" : "Загружаем матч…"}</LoadingState>
+      ) : !game && errorMsg ? null : !game ? (
         <EmptyState
           icon={CalendarPlus}
-          title={liveOnly ? "Пока нет доступных табло" : "Активных игр пока нет"}
+          title={liveOnly ? "Табло пока нет" : "Активных игр пока нет"}
           description={liveOnly
-            ? "Здесь появятся ваши матчи, когда организатор откроет подготовку Live."
+            ? "Здесь появятся ваши матчи, когда организатор начнёт подготовку в LIVE."
             : "Выберите открытый матч поблизости или организуйте свой."}
           action={
             <Link to="/games" className="btn primary">
@@ -432,20 +536,74 @@ export function CabinetPage({
             </Link>
           }
         />
+      ) : lobbyOpen && canManage && created === game.id ? (
+        <Suspense fallback={<LoadingState>Игра создана…</LoadingState>}>
+          <GameCreated
+            game={game}
+            copy={handleCopyShareUrl}
+            invite={handleTelegramShare}
+            enter={enterGame}
+            venueId={location.state.bookingVenue}
+          />
+        </Suspense>
+      ) : lobbyOpen ? (
+        <Suspense fallback={<LoadingState>Открываем поле…</LoadingState>}>
+          <GameLobby
+            key={user.id + game.id}
+            game={game}
+            roster={roster}
+            loading={actionLoading}
+            error={errorMsg}
+            declined={userDeclined}
+            close={() => { setLobby(false); setShowLive(false); }}
+            refresh={refreshCurrentGame}
+            share={() => setShowShareModal(true)}
+            join={handleJoin}
+            leave={() => isJoined ? setShowDeclineModal(true) : void handleLeave()}
+            friends={registrationOpen && friendsAvailable ? () => setShowFriendsModal(true) : undefined}
+            guestLimit={limits?.max_guest_name_length}
+            live={game.live_summary && (
+              <LivePanel
+                game={game}
+                compact
+                open={false}
+                toggle={() => setShowLive(true)}
+                refresh={refreshCurrentGame}
+              />
+            )}
+          >
+            {dialogs}
+          </GameLobby>
+        </Suspense>
       ) : (
         <>
           {game.live_summary && (
-            <Suspense fallback={<div className="panel quiet">Загружаем табло…</div>}>
-              <LivePanel key={user.id + game.id} game={game} open={liveOpen}
-                toggle={() => setShowLive(!liveOpen)} refresh={refreshCurrentGame} />
+            <Suspense fallback={<LoadingState>Загружаем табло…</LoadingState>}>
+              <LivePanel
+                key={user.id + game.id}
+                game={game}
+                open={liveOpen}
+                startAtAttendance={lobbyWanted && canManage}
+                toggle={() => setShowLive(!liveOpen)}
+                refresh={refreshCurrentGame}
+              />
             </Suspense>
           )}
           {!liveOpen && <>
+          {canUseLobby && (
+            <button className="btn primary" onClick={() => { setLobby(true); setShowLive(false); }}>
+              <LayoutGrid size={18} />Открыть поле игры
+            </button>
+          )}
           <GameHeroBanner game={game} />
           {game.payment_summary && (
-            <Link className="btn secondary" to={game.is_owner
-              ? "/cabinet/finance?game=" + game.id
-              : "/cabinet/finance"}>
+            <Link
+              className="btn secondary"
+              to={isOwner || game.co_organizers?.includes(user.id) || myParticipant?.payment_status ||
+                myFriends.some((p) => p.payment_status)
+                ? "/cabinet/finance?game=" + game.id
+                : "/cabinet/finance"}
+            >
               Расчёты и возвраты
             </Link>
           )}
@@ -560,7 +718,7 @@ export function CabinetPage({
                       <span>Не буду</span>
                     </button>
 
-                    {(game.friends_allowed && friendLimit > 0) || myFriends.length > 0 ? (
+                    {friendsAvailable ? (
                       <button
                         type="button"
                         className="btn secondary"
@@ -614,26 +772,28 @@ export function CabinetPage({
               </div>
 
               {canManage ? (
-                <AdminControls
-                  limits={limits}
-                  gameId={game.id}
-                  gameTitle={game.title}
-                  liveSummary={game.live_summary}
-                  gameStatus={game.status}
-                  friendsAllowed={game.friends_allowed}
-                  hourlyRate={game.hourly_rate}
-                  initialDurationMinutes={game.duration_minutes}
-                  initialCardNumber={game.payment_details?.card_number}
-                  initialRecipient={game.payment_details?.recipient}
-                  isPublic={Boolean(game.is_public)}
-                  isOwner={isOwner}
-                  inviteToken={game.invite_token}
-                  createdBy={game.created_by}
-                  coOrganizers={game.co_organizers || []}
-                  coOrganizerLimit={game.max_co_organizers_per_game}
-                  participants={participants}
-                  onRefresh={refreshCurrentGame}
-                />
+                <Suspense fallback={<LoadingState>Загружаем настройки игры…</LoadingState>}>
+                  <AdminControls
+                    limits={limits}
+                    gameId={game.id}
+                    gameTitle={game.title}
+                    liveSummary={game.live_summary}
+                    gameStatus={game.status}
+                    friendsAllowed={game.friends_allowed}
+                    hourlyRate={game.hourly_rate}
+                    initialDurationMinutes={game.duration_minutes}
+                    initialCardNumber={game.payment_details?.card_number}
+                    initialRecipient={game.payment_details?.recipient}
+                    isPublic={Boolean(game.is_public)}
+                    isOwner={isOwner}
+                    inviteToken={game.invite_token}
+                    createdBy={game.created_by}
+                    coOrganizers={game.co_organizers || []}
+                    coOrganizerLimit={game.max_co_organizers_per_game}
+                    participants={participants}
+                    onRefresh={refreshCurrentGame}
+                  />
+                </Suspense>
               ) : null}
             </aside>
           </div>
@@ -641,95 +801,7 @@ export function CabinetPage({
         </>
       )}
 
-      {/* Decline Confirmation Modal */}
-      <ModalSheet
-        open={showDeclineModal && registrationOpen}
-        onClose={() => {
-          if (!actionLoading) setShowDeclineModal(false);
-        }}
-        title="Отменить участие?"
-      >
-        <p className="muted">
-          Ваше место освободится, и первый игрок из резерва перейдёт в основу.
-          Приглашённых друзей при необходимости отмените отдельно в разделе
-          «Друзья».
-        </p>
-
-        <button
-          type="button"
-          className="btn danger"
-          disabled={actionLoading}
-          onClick={() => void handleLeave()}
-        >
-          {actionLoading ? "Отменяем..." : "Не буду играть"}
-        </button>
-
-        <button
-          type="button"
-          className="btn secondary"
-          disabled={actionLoading}
-          onClick={() => setShowDeclineModal(false)}
-        >
-          Остаться
-        </button>
-      </ModalSheet>
-
-      {/* Share Modal */}
-      <ModalSheet
-        open={showShareModal}
-        onClose={() => setShowShareModal(false)}
-        title="Поделиться игрой"
-      >
-        {game ? (
-          <>
-            <p className="muted">
-              {game.title} ·{" "}
-              {formatMatchWhen(game.start_at, game.duration_minutes).dayLabel} ·{" "}
-              {formatMatchWhen(game.start_at, game.duration_minutes).time}
-            </p>
-
-            <button
-              type="button"
-              className="btn secondary"
-              onClick={() => void handleCopyShareUrl()}
-            >
-              <Copy
-                size={18}
-                strokeWidth={1.85}
-                className="i"
-                aria-hidden="true"
-              />
-              <span>Скопировать ссылку</span>
-            </button>
-
-            <button
-              type="button"
-              className="btn primary"
-              onClick={handleTelegramShare}
-            >
-              <Send
-                size={18}
-                strokeWidth={1.85}
-                className="i"
-                aria-hidden="true"
-              />
-              <span>Отправить в Telegram</span>
-            </button>
-          </>
-        ) : null}
-      </ModalSheet>
-
-      <FriendsModal
-        isOpen={showFriendsModal && registrationOpen}
-        canAdd={Boolean(game?.friends_allowed)}
-        friendCount={friendCount}
-        friendLimit={friendLimit}
-        limits={limits}
-        onClose={() => setShowFriendsModal(false)}
-        myFriends={myFriends}
-        onAddFriend={handleAddFriend}
-        onRemoveFriend={handleRemoveFriend}
-      />
-    </>
+      {!lobbyOpen && dialogs}
+    </div>
   );
 }

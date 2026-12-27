@@ -1,12 +1,14 @@
+import { LoadingState } from "../components/ui/Feedback";
 import { useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { ArrowLeft, Trophy } from "lucide-react";
+import { Trophy } from "lucide-react";
 import { apiRequest } from "../api/client";
 import { useGameData } from "../hooks/useGameData";
 import { useToast } from "../components/ui/ToastContext";
 import { deadline, readScores, ScoreFields } from "../components/football/Skills";
 import type { Scores, Voting } from "../types/football";
-import "../components/football/football.css";
+import { ProfileFrame } from "../components/football/ProfileFrame";
+import { Medal } from "../components/football/FootballProfile";
 
 function Ballot({ data, refresh, path }: { data: Voting; refresh: () => Promise<void>; path: string }) {
   const { toast } = useToast();
@@ -55,9 +57,7 @@ function Ballot({ data, refresh, path }: { data: Voting; refresh: () => Promise<
           <p>За MVP проголосовало меньше трёх игроков. Победитель не определён.</p>
         )}
         {data.winners.length > 1 && <p>Одинаковое число голосов. Победа общая.</p>}
-        <small>
-          Голосование закрыто {deadline(data.deadline)}. Оценки навыков учтены в личных профилях.
-        </small>
+        <small>Голосование закрыто {deadline(data.deadline)}. Оценки навыков учтены в личных профилях.</small>
       </section>
     );
   return (
@@ -65,8 +65,7 @@ function Ballot({ data, refresh, path }: { data: Voting; refresh: () => Promise<
       <section className="fb-panel">
         <h2>Голосование до {deadline(data.deadline)}</h2>
         <p>
-          Выберите одного MVP и оцените навыки других игроков. После отправки выбор сохраняется
-          окончательно.
+          Выберите одного MVP и оцените навыки других игроков. После отправки выбор сохраняется окончательно.
         </p>
         <small>
           Итоги откроются через 24 часа после подтверждения встречи. Для MVP нужны голоса хотя бы трёх
@@ -137,19 +136,33 @@ export default function VotesPage() {
   const path = id && /^[a-f0-9]{24}$/.test(id) ? "/football/games/" + id + "/votes" : null;
   const { data, error, loading, refresh } = useGameData<Voting>(path, 60000);
   return (
-    <section className="fb fb-ballot" aria-label="Голосование после игры">
-      <Link className="fb-back" to="/cabinet/profile?tab=rating">
-        <ArrowLeft size={18} /> К статистике
-      </Link>
-      {loading && <p role="status">Загружаем голосование…</p>}
-      {!path && <p>Выберите подтверждённую встречу в своей истории игр.</p>}
-      {error && <p role="alert">{error}</p>}
-      {data && (
-        <>
-          <h1>{data.title}</h1>
-          <Ballot key={data.session_id} data={data} path={path} refresh={refresh} />
-        </>
-      )}
-    </section>
+    <ProfileFrame back="/cabinet/profile?tab=rating">
+      <div className="pf-layout pf-votes">
+        <header className="pf-identity">
+          <div className="pf-user">
+            <Medal code="mvp" />
+            <div>
+              <h1>{data?.closed ? "Итоги MVP" : "Выбор MVP"}</h1>
+              {data && <p>{data.title}</p>}
+            </div>
+          </div>
+        </header>
+        <section className="pf-panel" aria-label="Голосование после игры">
+          <div className="pf-scroll fb board-form">
+            {loading && <LoadingState>Загружаем голосование…</LoadingState>}
+            {!path && <p>Выберите подтверждённую встречу в своей истории игр.</p>}
+            {error && <p role="alert">{error}</p>}
+            {data && (
+              <>
+                <Ballot key={id + ":" + data.session_id} data={data} path={path} refresh={refresh} />
+              </>
+            )}
+            <Link className="games-secondary" to="/cabinet/profile?tab=rating">
+              К статистике
+            </Link>
+          </div>
+        </section>
+      </div>
+    </ProfileFrame>
   );
 }

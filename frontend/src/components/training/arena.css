@@ -1,0 +1,74 @@
+.training-page { --scene:url(/assets/practice-park.webp); }
+.training-page.tr-services { --scene:url(/assets/coaches-park.webp); }
+.training-page .games-park { background:#3c7127 var(--scene) left top / cover no-repeat; }
+.training-page .games-heading h1 { font-size:clamp(27px,4.5vmin,43px); letter-spacing:-.058em; }
+.training-page .games-heading button { flex:none; }
+.training-page .games-tabs button:last-child { flex:.68; }
+.training-page .games-row .games-count { max-width:30%; grid-template-columns:minmax(0,1fr); }
+.training-page .games-row .games-name { grid-template-columns:minmax(0,1fr); min-width:0; }
+.training-page .games-name b svg,.tr-person .games-meta svg { color:#138348; vertical-align:-.14em; }
+.training-page .games-list h2::first-letter { text-transform:uppercase; }
+.tr-person,.tr-line,.tr-period,.tr-menu button { display:flex; gap:9px; align-items:center; }
+.tr-person h2 { margin-bottom:0; }
+.tr-initials {
+ flex:none; display:grid; place-items:center; width:clamp(45px,7.3vmin,66px); aspect-ratio:1;
+ background:#e1edff; color:#244889; border-radius:37%; letter-spacing:-.055em; font-size:1.1em;
+}
+.tr-initials[data-color="0"] { background:#ffe6bd; color:#71350b; }
+.tr-initials[data-color="1"] { background:#e9e3ff; color:#483878; }
+.tr-initials[data-color="2"] { background:#c8eadb; color:#12523a; }
+.tr-person .tr-initials { width:clamp(50px,9vmin,80px); font-size:24px; }
+.tr-preview { display:grid; grid-template-columns:minmax(0,1fr); gap:10px; }
+.tr-preview > b { font-size:clamp(16px,2.6vmin,23px); letter-spacing:-.04em; }
+.tr-preview .games-action { margin-top:5px; }
+.tr-line { color:var(--muted); letter-spacing:-.025em; }
+.tr-line strong { margin-left:auto; color:var(--pine); font-size:19px; }
+.tr-track { height:8px; border-radius:8px; background:var(--mist); flex:1; }
+.tr-track i { display:block; height:100%; border-radius:inherit; background:#198546; }
+.tr-period { padding-top:10px; gap:5px; }
+.tr-period button { min-height:38px; padding:6px 14px; border-radius:26px; color:var(--muted); font-size:15px; }
+.tr-period button[aria-pressed=true] { color:var(--pine); background:#d9f3d7; }
+.training-page .sheetBody,.tr-form,.tr-menu { display:grid; grid-template-columns:minmax(0,1fr); gap:14px; overflow-wrap:anywhere; }
+.tr-form label > span { margin-top:6px; }
+.tr-form .games-search :is(input,select) { min-width:0; max-width:100%; }
+.tr-form .games-search select { appearance:auto; }
+.tr-menu { gap:7px; }
+.tr-menu button { padding:14px 15px; border-radius:18px; background:var(--mist); color:var(--pine); text-align:left; }
+.tr-menu svg { width:21px; }
+#sheet.tr-sheet { width:min(530px,calc(100% - var(--left) - var(--right))); }
+.training-page .tr .cm-body { gap:14px; }
+.training-page .tr .fb-panel { gap:11px; }
+.training-page .tr details { border-radius:16px; background:var(--mist); padding:0 12px; }
+.training-page .tr details[open] { padding-bottom:14px; }
+.training-page .tr details :is(.cm-offer,input:not([type="checkbox"]),textarea,select,.btn.secondary) { background:var(--paper); }
+.training-page .tr summary { padding:13px 0; }
+.training-page .tr a:not(.fb-action,.games-action) { color:var(--pine); font-weight:700; }
+.training-page .tr .fb-action { text-decoration:none; text-align:center; }
+.training-page .tr .cm-offer .btn { background:var(--paper); }
+.training-page .tr details .cm-offer .btn.secondary { background:var(--mist); }
+.training-page .tr :focus-visible { outline:3px solid #e99c0a; outline-offset:-2px; }
+.tr-slots { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr)); gap:7px; max-height:210px; overflow:auto; }
+.tr-slots > * { background:#e0f2de; color:var(--pine); border-radius:16px; min-height:45px; padding:10px 6px; font-size:14px; font-weight:700; text-align:center; }
+.tr-slots [aria-pressed=true] { background:var(--pine); color:white; }
+@media (orientation:portrait) {
+ .training-page .games-park { bottom:59%; background-size:auto 90%; background-position:left bottom; }
+ .training-page .games-park::before { content:""; position:absolute; inset:0; background:var(--scene) left top / cover; mask-image:linear-gradient(black 10%,transparent 26%); }
+}
+@media (max-width:480px),(max-height:540px) {
+ .training-page .games-heading h1 { font-size:26px; }
+ .training-page .games-tabs button { font-size:14px; }
+ .training-page .games-row { gap:7px; padding:9px 7px; }
+ .training-page .games-row > span { gap:3px; }
+ .training-page .games-row .games-count { font-size:13px; }
+ .training-page .games-row .games-hour { font-size:14px; }
+ .tr-preview { gap:6px; }
+ .tr-preview .games-action { min-height:40px; font-size:16px; margin-top:0; }
+ .tr-line,.tr-line strong { font-size:14px; }
+ .tr-person .tr-initials { font-size:19px; }
+}
+@media (max-width:365px),(max-height:370px) {
+ .training-page .games-heading h1 { font-size:23px; }
+ .training-page .games-tabs button,.training-page .games-row .games-count { font-size:12px; }
+ .tr-initials { width:38px; font-size:15px; }
+ .tr-period button { padding:5px 10px; font-size:13px; }
+}

@@ -1,4 +1,5 @@
 import type { GameParticipant, GameSummary } from "../../types/domain";
+import { gameRoster, registrationStatuses } from "../game/lobby.ts";
 import { parseUtcDate } from "../../utils/dates.ts";
 
 export type HomeDateFilter = "all" | "today" | "tomorrow" | "weekend";
@@ -19,15 +20,27 @@ interface KyivDateParts {
   weekday: string;
 }
 
+const dayParts = new Intl.DateTimeFormat("en-US", {
+  timeZone: KYIV_TIMEZONE,
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+  weekday: "short",
+});
+const shortDay = new Intl.DateTimeFormat("ru-RU", {
+  timeZone: KYIV_TIMEZONE,
+  weekday: "short",
+  day: "numeric",
+  month: "short",
+});
+const shortTime = new Intl.DateTimeFormat("ru-RU", {
+  timeZone: KYIV_TIMEZONE,
+  hour: "2-digit",
+  minute: "2-digit",
+});
+
 function getKyivDateParts(date: Date): KyivDateParts {
-  const formatter = new Intl.DateTimeFormat("en-US", {
-    timeZone: KYIV_TIMEZONE,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    weekday: "short",
-  });
-  const parts = formatter.formatToParts(date);
+  const parts = dayParts.formatToParts(date);
   const byType: Record<string, string> = {};
   for (const part of parts) {
     byType[part.type] = part.value;
@@ -54,20 +67,14 @@ export function isKyivWeekend(date: Date): boolean {
 }
 
 function formatKyivShortDate(date: Date): string {
-  const raw = date
-    .toLocaleDateString("ru-RU", {
-      timeZone: KYIV_TIMEZONE,
-      weekday: "short",
-      day: "numeric",
-      month: "short",
-    })
-    .replace(/\.$/, "");
+  const raw = shortDay.format(date).replace(/\.$/, "");
   return raw ? raw.charAt(0).toUpperCase() + raw.slice(1) : "";
 }
 
 export function formatHomeMatchWhen(
   startAt: string,
-  durationMinutes: number
+  durationMinutes: number,
+  now: Date = new Date(),
 ): { time: string; dayLabel: string; durationLabel: string } {
   const dt = parseUtcDate(startAt);
   if (!dt) {
@@ -78,19 +85,16 @@ export function formatHomeMatchWhen(
     };
   }
 
-  const time = dt.toLocaleTimeString("ru-RU", {
-    timeZone: KYIV_TIMEZONE,
-    hour: "2-digit",
-    minute: "2-digit",
-  });
-
-  const diffDays = getKyivDayDiff(dt);
+  const time = shortTime.format(dt);
+  const diffDays = getKyivDayDiff(dt, now);
   const dayLabel =
     diffDays === 0
       ? "Сегодня"
       : diffDays === 1
         ? "Завтра"
-        : formatKyivShortDate(dt);
+        : diffDays === -1
+          ? "Вчера"
+          : formatKyivShortDate(dt);
 
   return {
     time,
@@ -100,11 +104,12 @@ export function formatHomeMatchWhen(
 }
 
 export function sortGamesByStartAt<T extends Pick<GameSummary, "id" | "start_at" | "status">>(
-  games: T[], now = Date.now()
+  games: T[],
+  now = Date.now(),
 ): T[] {
   const current = (game: T, time: number) =>
     game.status === "game_started" ||
-    (time > now && game.status !== "finished" && game.status !== "payment_collection");
+    (time > now && !["closed", "finished", "payment_collection"].includes(game.status));
   return [...games].sort((a, b) => {
     const da = parseUtcDate(a.start_at)?.getTime() ?? 0;
     const db = parseUtcDate(b.start_at)?.getTime() ?? 0;
@@ -123,34 +128,18 @@ export function getMatchVenue(game: GameSummary): string {
   );
 }
 
-const OPEN_REGISTRATION_STATUSES = new Set([
-  "registration_open",
-  "friends_allowed",
-  "full",
-]);
-
 export function getHomeMatchCta(
   game: GameSummary,
-  currentUserId: string | null
+  currentUserId: string | null,
 ): { label: string; isFull: boolean; isJoined: boolean; isReserve: boolean } {
-  const activeRoster = (game.participants ?? []).filter(
-    (p) => p.status === "confirmed" || p.status === "reserve"
-  );
-  const myEntry = currentUserId
-    ? activeRoster.find((p) => p.user_id === currentUserId)
-    : undefined;
-
+  const { mine: myEntry } = gameRoster(game, currentUserId);
   const isJoined = Boolean(myEntry);
   const isReserve = myEntry?.status === "reserve";
-  const isRegistrationOpen = OPEN_REGISTRATION_STATUSES.has(game.status);
-  const isFull =
-    game.status === "full" || game.confirmed_count >= game.max_players;
+  const isRegistrationOpen = registrationStatuses.includes(game.status);
+  const isFull = game.status === "full" || game.confirmed_count >= game.max_players;
 
   if (game.status === "payment_collection" && (isJoined || game.can_manage)) {
     return { label: "К оплате", isFull, isJoined, isReserve };
-  }
-  if (!isRegistrationOpen) {
-    return { label: "Открыть", isFull, isJoined, isReserve };
   }
   if (isJoined) {
     return {
@@ -161,7 +150,7 @@ export function getHomeMatchCta(
     };
   }
   return {
-    label: isFull ? "В резерв" : "В игру",
+    label: !isRegistrationOpen ? "Открыть" : isFull ? "В резерв" : "В игру",
     isFull,
     isJoined,
     isReserve,
@@ -169,18 +158,11 @@ export function getHomeMatchCta(
 }
 
 export function isPubliclyVisiblePlayer(participant: GameParticipant): boolean {
-  return (
-    !participant.is_masked &&
-    participant.type === "player" &&
-    Boolean(participant.user_id)
-  );
+  return !participant.is_masked && participant.type === "player" && Boolean(participant.user_id);
 }
 
 export function prefersReducedMotion(): boolean {
-  return (
-    typeof window !== "undefined" &&
-    window.matchMedia("(prefers-reduced-motion: reduce)").matches
-  );
+  return typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 }
 
 export function supportsFinePointerHover(): boolean {

@@ -55,7 +55,7 @@ async def collection(ctx, game):
     payers = {p["participant_id"] for p in payments}
     relevant = [p for p in participants if manager or belongs(ctx.uid, p)]
     names = {p["id"]: p["display_name"] for p in await serialize_roster_for_viewer(
-        ctx.db, relevant, ctx.account
+        ctx.db, relevant, ctx.account, games=[game]
     )}
     lines = []
     for pay in payments:

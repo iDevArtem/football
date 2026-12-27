@@ -1,17 +1,26 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import type { Summary } from "../../types/venues";
+import { project as projectCoordinates } from "../city/map";
 
 function project(item: Summary) {
-  const rad = (Math.max(-85, Math.min(85, item.venue.lat)) * Math.PI) / 180;
-  return { x: (item.venue.lng + 180) / 360, y: (1 - Math.asinh(Math.tan(rad)) / Math.PI) / 2, item };
+  return { ...projectCoordinates(item.venue.lat, item.venue.lng), item };
 }
-export function VenueMap({ items }: { items: Summary[] }) {
+export function VenueMap({
+  items,
+  renderSelection,
+  onUnavailable,
+}: {
+  items: Summary[];
+  renderSelection?: (item: Summary) => ReactNode;
+  onUnavailable?: () => void;
+}) {
   const points = items.map(project);
   const [center, setCenter] = useState(points[0]);
   const [zoom, setZoom] = useState(12);
-  const [selected, setSelected] = useState(items[0]);
+  const [selectedId, setSelectedId] = useState(items[0]?.id);
   if (!items.length) return null;
+  const selected = items.find((item) => item.id === selectedId) ?? items[0];
   const n = 2 ** zoom,
     scale = n * 256;
   const tiles = [];
@@ -25,6 +34,10 @@ export function VenueMap({ items }: { items: Summary[] }) {
             height="256"
             alt=""
             loading="lazy"
+            onError={(event) => {
+              event.currentTarget.hidden = true;
+              if (x === Math.floor(n * center.x) && y === Math.floor(n * center.y)) onUnavailable?.();
+            }}
             src={"https://tile.openstreetmap.org/" + zoom + "/" + x + "/" + y + ".png"}
             style={{
               left: "calc(50% + " + (x * 256 - center.x * scale) + "px)",
@@ -48,7 +61,7 @@ export function VenueMap({ items }: { items: Summary[] }) {
               left: "calc(50% + " + (x - center.x) * scale + "px)",
               top: "calc(50% + " + (y - center.y) * scale + "px)",
             }}
-            onClick={() => setSelected(item)}
+            onClick={() => setSelectedId(item.id)}
           >
             {i + 1}
           </button>
@@ -82,7 +95,7 @@ export function VenueMap({ items }: { items: Summary[] }) {
         onChange={(e) => {
           const p = points.find((p) => p.item.id === e.target.value);
           setCenter(p);
-          setSelected(p.item);
+          setSelectedId(p.item.id);
         }}
       >
         {items.map((v, i) => (
@@ -91,9 +104,13 @@ export function VenueMap({ items }: { items: Summary[] }) {
           </option>
         ))}
       </select>
-      <Link to={"/venues/" + selected.id}>
-        {selected.venue.name} · {selected.venue.address} →
-      </Link>
+      {renderSelection ? (
+        renderSelection(selected)
+      ) : (
+        <Link to={"/venues/" + selected.id}>
+          {selected.venue.name} · {selected.venue.address} →
+        </Link>
+      )}
     </section>
   );
 }

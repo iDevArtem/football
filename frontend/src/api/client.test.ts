@@ -55,3 +55,36 @@ test("only a 401 for the current bearer expires the Mini App session", async (t)
   assert.equal(getToken(), null);
   assert.deepEqual(sent, [null, "Bearer first", "Bearer second"]);
 });
+
+test("unreadable HTTP failures use localized text while application details and status survive", async (t) => {
+  startMiniAppSession();
+  const replies = [
+    new Response("Bad gateway", { status: 502 }),
+    Response.json({ detail: "Матч уже начался" }, { status: 409 }),
+    Response.json({ detail: [{ msg: "Value error, Укажите дату" }] }, { status: 422 }),
+  ];
+  t.mock.method(globalThis, "fetch", async () => replies.shift());
+  await assert.rejects(apiRequest("/games"), { status: 502, message: /Сервис временно недоступен/ });
+  await assert.rejects(apiRequest("/games"), { status: 409, message: "Матч уже начался" });
+  await assert.rejects(apiRequest("/games"), { status: 422, message: "Укажите дату" });
+});
+
+test("private match denial has a clear explanation and keeps the access status", async (t) => {
+  startMiniAppSession();
+  t.mock.method(globalThis, "fetch", async () =>
+    Response.json({ detail: "Access denied to private game" }, { status: 403 }),
+  );
+  await assert.rejects(apiRequest("/games/123"), {
+    status: 403,
+    message: "Эта игра доступна только по приглашению.",
+  });
+});
+
+test("failed connections have a readable message and cancellations stay silent", async (t) => {
+  startMiniAppSession();
+  const abort = new DOMException("Cancelled", "AbortError");
+  const failures = [new TypeError("Failed to fetch"), abort];
+  t.mock.method(globalThis, "fetch", async () => { throw failures.shift(); });
+  await assert.rejects(apiRequest("/games"), { name: "TypeError", message: /Проверьте подключение/ });
+  await assert.rejects(apiRequest("/games"), (error) => error === abort);
+});

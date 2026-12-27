@@ -743,10 +743,18 @@ async def create_join_request(
     )
 
 
+async def _decide_request(repo, request, new_status, pending_at, **fields):
+    try:
+        return await repo.set_status(request["_id"], new_status, pending_at=pending_at, **fields)
+    except MembershipNotFoundError:
+        raise HTTPException(status_code=409, detail="Заявка изменилась. Обновите список.")
+
+
 @router.delete("/{club_id}/join-request")
 async def withdraw_join_request(
     club_id: str,
     user: dict = Depends(get_current_user),
+    pending_at: int | None = None,
 ):
     """Withdraw the caller's pending join request for an active club."""
     db = _get_db()
@@ -759,7 +767,7 @@ async def withdraw_join_request(
             detail="Pending join request not found",
         )
 
-    await mem_repo.set_status(existing["_id"], "left", roles=[])
+    await _decide_request(mem_repo, existing, "left", pending_at, roles=[])
     return {"status": "withdrawn", "club_id": str(club["_id"])}
 
 
@@ -787,6 +795,7 @@ async def approve_join_request(
     club_id: str,
     membership_id: str,
     user: dict = Depends(get_current_user),
+    pending_at: int | None = None,
 ):
     db = _get_db()
     club = await _resolve_active_club(db, club_id)
@@ -810,9 +819,8 @@ async def approve_join_request(
         )
 
     roles = list(target.get("roles") or []) or ["player"]
-    updated = await mem_repo.set_status(
-        target["_id"],
-        "active",
+    updated = await _decide_request(
+        mem_repo, target, "active", pending_at,
         approved_by=user["_id"],
         roles=roles,
     )
@@ -830,6 +838,7 @@ async def reject_join_request(
     club_id: str,
     membership_id: str,
     user: dict = Depends(get_current_user),
+    pending_at: int | None = None,
 ):
     db = _get_db()
     club = await _resolve_active_club(db, club_id)
@@ -852,9 +861,8 @@ async def reject_join_request(
             detail="Membership request is not pending",
         )
 
-    updated = await mem_repo.set_status(
-        target["_id"],
-        "rejected",
+    updated = await _decide_request(
+        mem_repo, target, "rejected", pending_at,
         approved_by=user["_id"],
     )
     club_name_html = html.escape(str(club.get("name") or ""))

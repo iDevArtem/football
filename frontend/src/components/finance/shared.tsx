@@ -1,6 +1,6 @@
 import type { FormEvent } from "react";
 import { money } from "../venues/shared";
-import type { Amounts, Fee } from "../../types/finance";
+import type { Amounts } from "../../types/finance";
 import "./finance.css";
 export const form = (e: FormEvent<HTMLFormElement>) => {
   e.preventDefault();
@@ -62,34 +62,6 @@ export function Bill({ row, frozen }: { row: Amounts; frozen?: boolean }) {
       </div>
       {row.returned > 0 && <small>Возвращено {money(row.returned)}</small>}
     </>
-  );
-}
-export function feeSummary(f: Fee): Amounts {
-  const amount = f.cancelled ? 0 : f.amount;
-  return {
-    amount,
-    net: f.net,
-    returned: 0,
-    debt: Math.max(0, amount - f.net),
-    refund_due: Math.max(0, f.net - amount),
-  };
-}
-export function Totals({ items }: { items: Amounts[] }) {
-  return (
-    <div className="fn-totals">
-      {(
-        [
-          ["debt", "Долг"],
-          ["refund_due", "К возврату"],
-          ["net", "Внесено с учётом возвратов"],
-        ] as const
-      ).map(([k, label]) => (
-        <div key={k}>
-          <small>{label}</small>
-          <strong>{money(items.reduce((s, x) => s + x[k], 0))}</strong>
-        </div>
-      ))}
-    </div>
   );
 }
 export const ledgerKinds: Record<string, string> = {

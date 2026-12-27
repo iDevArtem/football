@@ -1,97 +1,188 @@
-import { Link } from "react-router-dom";
-import { Archive, SlidersHorizontal } from "lucide-react";
-import { HOME_DATE_TABS, type HomeDateFilter } from "./homeUtils";
+import { useState } from "react";
+import { CalendarDays, Check, ChevronDown, MapPin, Search, SlidersHorizontal } from "lucide-react";
+import { ALL_CITIES } from "../../hooks/useCityFilter";
+import { ModalSheet } from "../ui/ModalSheet";
+import { HOME_DATE_TABS } from "./homeUtils";
+import { scopes, type Filters, type Scope } from "./schedule";
 
-export type HomeMatchScope = "all" | "my";
-
-export interface MatchFiltersProps {
-  dayFilter: HomeDateFilter;
-  onDayFilterChange: (next: HomeDateFilter) => void;
-  hasActiveFilters: boolean;
-  onOpenFilters: () => void;
-  showScopeBar?: boolean;
-  scope?: HomeMatchScope;
-  onScopeChange?: (next: HomeMatchScope) => void;
-  myGamesCount?: number;
-}
-
+type Props = { value: Filters; change: (value: Partial<Filters>) => void };
 export function MatchFilters({
-  dayFilter,
-  onDayFilterChange,
-  hasActiveFilters,
-  onOpenFilters,
-  showScopeBar = false,
-  scope = "all",
-  onScopeChange,
-  myGamesCount = 0,
-}: MatchFiltersProps) {
+  value,
+  change,
+  open,
+  hasLive,
+}: Props & { open: (panel: "dates" | "filters") => void; hasLive: boolean }) {
+  const current = HOME_DATE_TABS.find((t) => t.key === value.day);
+  const active = value.free || !!value.search || value.day !== "all";
   return (
     <>
-      <div className="gm-bar">
-        <h2>Матчи</h2>
-        <div className="gm-tabs" role="tablist" aria-label="Фильтр по дате">
-          {HOME_DATE_TABS.map((tab) => {
-            const isSelected = dayFilter === tab.key;
-            return (
-              <button
-                key={tab.key}
-                type="button"
-                role="tab"
-                aria-selected={isSelected}
-                aria-pressed={isSelected}
-                onClick={() => onDayFilterChange(tab.key)}
-              >
-                {tab.label}
-              </button>
-            );
-          })}
-        </div>
-        <button
-          type="button"
-          className="gm-filter"
-          aria-label="Фильтры матчей"
-          title="Фильтры матчей"
-          aria-pressed={hasActiveFilters}
-          onClick={onOpenFilters}
-        >
-          <SlidersHorizontal
-            size={21}
-            strokeWidth={1.85}
-            className="i"
-            aria-hidden="true"
-          />
+      <header className="games-heading">
+        <h1>Игры</h1>
+        <button className="games-dates" onClick={() => open("dates")} aria-haspopup="dialog">
+          <CalendarDays size={17} />
+          {current.label}
+          <ChevronDown size={15} />
         </button>
-      </div>
-
-      {showScopeBar && onScopeChange ? (
-        <div className="gm-scope-row">
-          <div className="gm-scope-pills" role="tablist" aria-label="Раздел матчей">
-            <button
-              type="button"
-              role="tab"
-              aria-selected={scope === "all"}
-              className={`gm-scope-pill${scope === "all" ? " is-active" : ""}`}
-              onClick={() => onScopeChange("all")}
-            >
-              Все
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={scope === "my"}
-              className={`gm-scope-pill${scope === "my" ? " is-active" : ""}`}
-              onClick={() => onScopeChange("my")}
-            >
-              Мои{myGamesCount > 0 ? ` · ${myGamesCount}` : ""}
-            </button>
-          </div>
-
-          <Link to="/cabinet/games/history" className="gm-history-link">
-            <Archive size={16} strokeWidth={1.9} className="i" aria-hidden="true" />
-            <span>История</span>
-          </Link>
+        <button
+          className="games-adjust"
+          data-active={active}
+          onClick={() => open("filters")}
+          aria-haspopup="dialog"
+          aria-label="Фильтры матчей"
+        >
+          <SlidersHorizontal size={19} />
+        </button>
+      </header>
+      <nav className="games-tabs" aria-label="Разделы афиши">
+        {(Object.keys(scopes) as Scope[]).map((scope) => (
+          <button
+            key={scope}
+            aria-pressed={scope === value.scope}
+            onClick={() =>
+              change({
+                scope,
+                free: scope === "upcoming" || scope === "my" ? value.free : false,
+                day: scope === value.scope ? value.day : "all",
+              })
+            }
+          >
+            {scope === "live" && hasLive && <i />}
+            {scopes[scope]}
+          </button>
+        ))}
+      </nav>
+      {(value.free || value.search) && (
+        <div className="games-tags">
+          {value.free && <button onClick={() => change({ free: false })}>Есть места ×</button>}
+          {value.search && <button onClick={() => change({ search: "" })}>{value.search} ×</button>}
         </div>
-      ) : null}
+      )}
     </>
+  );
+}
+
+function DateOptions({ day, choose }: { day: Filters["day"]; choose: (value: Filters["day"]) => void }) {
+  return (
+    <div className="games-days" role="group" aria-label="Дата игры">
+      {HOME_DATE_TABS.map((t) => (
+        <button key={t.key} type="button" aria-pressed={t.key === day} onClick={() => choose(t.key)}>
+          {t.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+export function GamesFilterSheet({
+  value,
+  change,
+  cities,
+  panel,
+  archive,
+  close,
+}: Props & { archive?: boolean; cities: string[]; panel: "dates" | "filters" | "city"; close: () => void }) {
+  const [draft, setDraft] = useState(value);
+  const [query, setQuery] = useState("");
+  function submit(patch: Partial<Filters>) {
+    change(patch);
+    close();
+  }
+  const cityOnly = panel === "city";
+  if (panel === "dates")
+    return (
+      <ModalSheet open onClose={close} className="games-sheet" title="Дата игры">
+        <DateOptions day={value.day} choose={(day) => submit({ day })} />
+      </ModalSheet>
+    );
+  return (
+    <ModalSheet
+      open
+      onClose={close}
+      className="games-sheet"
+      title={cityOnly ? "Выберите город" : "Фильтры матчей"}
+    >
+      {cityOnly ? (
+        <>
+          <label className="games-search">
+            <Search size={20} />
+            <input
+              type="search"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Найти город"
+              aria-label="Найти город"
+            />
+          </label>
+          <div className="games-cities">
+            {cities
+              .filter((c) => c.toLowerCase().includes(query.trim().toLowerCase()))
+              .map((c) => (
+                <button key={c} onClick={() => submit({ city: c === ALL_CITIES ? "" : c })}>
+                  <MapPin size={19} />
+                  {c}
+                  {(value.city || ALL_CITIES) === c && <Check size={18} />}
+                </button>
+              ))}
+            {!cities.some((c) => c.toLowerCase().includes(query.trim().toLowerCase())) && (
+              <p>Нет такого города в списке игр</p>
+            )}
+          </div>
+        </>
+      ) : (
+        <form
+          className="games-filter-form"
+          onSubmit={(e) => {
+            e.preventDefault();
+            submit({ ...draft, search: draft.search.trim() });
+          }}
+        >
+          <label className="games-search">
+            <Search size={20} />
+            <input
+              type="search"
+              value={draft.search}
+              onChange={(e) => setDraft({ ...draft, search: e.target.value })}
+              maxLength={80}
+              placeholder="Название, клуб или поле"
+              aria-label="Поиск игр"
+            />
+          </label>
+          <label className="games-search">
+            <MapPin size={20} />
+            <select
+              aria-label="Город"
+              value={draft.city || ALL_CITIES}
+              onChange={(e) =>
+                setDraft({ ...draft, city: e.target.value === ALL_CITIES ? "" : e.target.value })
+              }
+            >
+              {cities.map((c) => (
+                <option key={c}>{c}</option>
+              ))}
+            </select>
+            <ChevronDown size={18} />
+          </label>
+          {!archive && <DateOptions day={draft.day} choose={(day) => setDraft({ ...draft, day })} />}
+          {["upcoming", "my"].includes(value.scope) && (
+            <label className="games-switch">
+              Только со свободными местами
+              <input
+                type="checkbox"
+                checked={draft.free}
+                onChange={(e) => setDraft({ ...draft, free: e.target.checked })}
+              />
+            </label>
+          )}
+          <button className="games-action">Показать игры</button>
+          <button
+            type="button"
+            className="games-text"
+            onClick={() => submit({ city: "", day: "all", free: false, search: "" })}
+          >
+            Сбросить фильтры
+          </button>
+        </form>
+      )}
+    </ModalSheet>
   );
 }

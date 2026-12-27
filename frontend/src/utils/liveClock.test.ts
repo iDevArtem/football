@@ -41,3 +41,12 @@ it("swaps two occupied places without duplicating players or carrying roles acro
   );
   assert.deepEqual(teams[0].players, ["A"]);
 });
+
+it("freezes the remainder before the scheduled restart without a second request", () => {
+  const clock = { remaining_ms: 52000, deadline: 72000 };
+  assert.equal(remaining(clock, 10000), 52000);
+  assert.equal(remaining(clock, 19999), 52000);
+  assert.equal(remaining(clock, 20000), 52000);
+  assert.equal(remaining(clock, 21500), 50500);
+  assert.equal(remaining(clock, 72000), 0);
+});

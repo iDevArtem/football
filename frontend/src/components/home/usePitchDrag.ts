@@ -17,7 +17,7 @@ interface Drag {
 function dropSlot(e: PointerEvent<HTMLButtonElement>) {
   // Pointer capture keeps events on the source, even above the other team.
   const target = document.elementFromPoint(e.clientX, e.clientY)?.closest<HTMLElement>("[data-slot]");
-  if (!target || !e.currentTarget.closest(".field-side")?.contains(target)) return null;
+  if (!target || !e.currentTarget.closest(".field-side, [data-pitch-group]")?.contains(target)) return null;
   return Number(target.dataset.slot);
 }
 

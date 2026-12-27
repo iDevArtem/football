@@ -84,14 +84,14 @@ export function useVenueActions(path: string, refresh: () => Promise<void>) {
     } catch (err) {
       const message = err instanceof Error ? err.message : "Не удалось выполнить запрос";
       setError(message);
-      toast(message);
+      toast(message, "error");
       await refresh();
     } finally {
       setBusy(false);
       lock.current = false;
     }
   }
-  return { busy, error, run };
+  return { busy, error, run, clearError: () => setError("") };
 }
 export type Run = ReturnType<typeof useVenueActions>["run"];
 export interface Props {

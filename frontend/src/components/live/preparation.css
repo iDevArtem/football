@@ -1,0 +1,707 @@
+.prep-body {
+  display: block;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+.prep-stage .arena-art {
+  height: 55%;
+  object-position: 50% 7%;
+}
+.prep-card {
+  --row-height: clamp(44px, 5.8dvh, 64px);
+  --r: clamp(14px, 2vmin, 20px);
+  gap: clamp(8px, 1.45dvh, 18px);
+  border-radius: clamp(26px, 4vmin, 40px);
+  padding: clamp(16px, 2.7vmin, 32px);
+  font-size: clamp(16px, 2.4vmin, 23px);
+  letter-spacing: -0.025em;
+  background: #fffdfbfa;
+}
+.prep-card > header,
+.prep-card > span,
+.prep-card .prep-spread {
+  text-align: left;
+  color: var(--gm-soft);
+}
+.prep-card > header small {
+  font-size: 1em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.prep-card h2 {
+  font-size: clamp(30px, 4.7vmin, 52px);
+  letter-spacing: -0.055em;
+  justify-content: start;
+  margin-top: 0.13em;
+}
+.prep-card button:not(.main-action) {
+  font-size: 1em;
+  min-height: var(--row-height);
+  padding: 6px 9px;
+}
+.prep-card button.main-action {
+  min-height: clamp(52px, 6.8dvh, 78px);
+  font-size: 1.19em;
+}
+.prep-row,
+.prep-spread,
+.prep-stepper,
+.prep-summary,
+.prep-check,
+.prep-kit,
+.prep-place,
+.prep-card label.prep-picker,
+.prep-card label.prep-name,
+.prep-card label.prep-pair,
+.prep-focus,
+.prep-entry,
+.prep-card label.lv-person {
+  display: flex;
+  align-items: center;
+  gap: 0.48em;
+}
+.prep-check {
+  color: var(--accent-field);
+}
+.prep-check svg {
+  fill: var(--accent-field);
+  stroke: white;
+  width: 1.65em;
+  height: 1.65em;
+}
+.prep-spread,
+.prep-card label.prep-pair,
+.prep-card button.prep-setting {
+  justify-content: space-between;
+}
+.prep-row > :is(button, .prep-kit) {
+  flex: 1;
+}
+.prep-stepper,
+.prep-summary,
+.prep-row > .prep-kit,
+.prep-columns .prep-kit {
+  background: var(--tile);
+  border-radius: var(--r);
+  min-height: var(--row-height);
+  justify-content: center;
+}
+.prep-stepper {
+  gap: 0;
+}
+.prep-stepper b {
+  color: var(--gm-ink);
+  width: 1.7em;
+  font-size: 1.2em;
+  text-align: center;
+}
+.prep-stepper button {
+  width: var(--row-height);
+}
+.prep-card button.prep-link {
+  color: var(--gm-soft);
+  background: none;
+  min-height: 36px;
+  text-decoration: underline;
+  text-underline-offset: 0.16em;
+  padding: 0;
+  font-size: 0.93em;
+}
+.prep-card .prep-scroll {
+  max-height: 34dvh;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  min-height: 88px;
+}
+.prep-card label.lv-person {
+  text-align: left;
+  border: none;
+  padding-block: 5px;
+}
+.prep-card .lv-person span + span {
+  flex: 1;
+}
+.prep-card .lv-person select {
+  width: 38%;
+  padding-inline: 10px;
+}
+.arena-dialog .prep-card .lv-person select:has(option[value="present"]:checked) {
+  background: #def3df;
+  color: var(--accent-field);
+}
+.prep-card label.prep-name {
+  background: var(--tile);
+  border-radius: var(--r);
+  padding-left: 0.9em;
+  color: var(--gm-ink);
+}
+.prep-card .prep-name input {
+  font-size: 1.06em;
+}
+.prep-card label.prep-picker {
+  position: relative;
+  cursor: pointer;
+  color: var(--gm-ink);
+  border-radius: var(--r);
+  font-size: 1.18em;
+  min-height: 48px;
+}
+.prep-picker span + span,
+.prep-focus span + span {
+  flex: 1;
+  text-align: left;
+}
+.prep-card .prep-picker small,
+.prep-focus small {
+  font-size: 0.77em;
+}
+.prep-card .prep-picker select {
+  position: absolute;
+  inset: 0;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+.prep-card .prep-picker:focus-within {
+  outline: 2px solid var(--accent-field);
+}
+.prep-destinations {
+  display: grid;
+  gap: 6px;
+}
+.prep-card .prep-destinations button {
+  justify-content: space-between;
+  padding-inline: 4%;
+}
+.prep-destinations .prep-kit {
+  flex: 1;
+  justify-content: start;
+}
+.prep-kit {
+  gap: 0.32em;
+  justify-content: center;
+}
+.prep-kit span,
+.prep-entry span:not(.ava) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.prep-card .prep-kit svg,
+.prep-summary svg,
+.prep-kit svg {
+  width: 1.65em;
+  height: 1.65em;
+  flex: none;
+  stroke-width: 1.6;
+}
+.prep-card .prep-palette button {
+  position: relative;
+  height: clamp(48px, 6.4dvh, 72px);
+  padding: 3px;
+  border-radius: 13px;
+}
+.prep-card .prep-palette svg:first-child {
+  width: 84%;
+  height: 84%;
+  stroke-width: 1.2;
+}
+.prep-palette button svg + svg {
+  position: absolute;
+  filter: drop-shadow(0 1px 2px #193000);
+}
+.prep-columns,
+.prep-bench {
+  display: grid;
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
+  gap: 6px;
+}
+.prep-columns .prep-kit {
+  font-size: 0.92em;
+  padding: 6px;
+  min-height: 38px;
+  position: sticky;
+  top: 0;
+  z-index: 1;
+}
+.prep-lists h4 {
+  margin: 8px 0;
+  text-align: left;
+  color: var(--gm-soft);
+}
+.prep-bench {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-auto-flow: row;
+  row-gap: 0;
+}
+.arena-dialog .prep-lists button.prep-member,
+.prep-entry {
+  background: transparent;
+  padding: 0;
+  min-height: 42px;
+  width: 100%;
+  text-align: left;
+  justify-content: flex-start;
+  touch-action: pan-y;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+.prep-entry {
+  padding: 2px 4px;
+  gap: 0.32em;
+}
+.prep-entry .ava {
+  touch-action: none;
+  cursor: grab;
+}
+.prep-entry .ava img {
+  pointer-events: none;
+}
+.prep-entry b {
+  font-size: 0.72em;
+}
+.arena-dialog .prep-entry svg {
+  width: 0.8em;
+  height: 0.8em;
+}
+.arena-dialog .prep-lists button.prep-member[aria-pressed="true"] {
+  background: var(--accent-field);
+}
+.prep-lists button[data-moving="true"] .prep-entry {
+  position: relative;
+  z-index: 2;
+  background: #fff;
+  color: var(--gm-ink);
+  box-shadow: 0 3px 14px #1223113d;
+  border-radius: 14px;
+  pointer-events: none;
+}
+.arena-dialog .prep-lists button[data-target="true"] {
+  background: #bde6bd;
+}
+.prep-row.prep-tools button:last-child {
+  flex: none;
+}
+.prep-columns:has(> :nth-child(3)) {
+  font-size: 0.84em;
+}
+.prep-columns:has(> :nth-child(3)) .ava {
+  max-width: 25px;
+  max-height: 25px;
+}
+.prep-lists button.prep-free {
+  width: 100%;
+}
+.prep-card label.prep-pair select {
+  width: auto;
+  flex: 1;
+  text-align: center;
+}
+.prep-card .prep-place {
+  padding: 0.25em 0.5em;
+  text-align: left;
+}
+.prep-place svg {
+  flex: none;
+}
+.arena-dialog .prep-runner,
+.arena-dialog.lv .prep-runner[aria-pressed="true"],
+.arena-dialog .prep-runner:hover:not(:disabled) {
+  background: none;
+  border-radius: 0;
+  min-height: 0;
+  max-width: none;
+  padding: 0;
+  border: none;
+  animation: none;
+  touch-action: none;
+  cursor: grab;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+.arena-dialog .prep-runner:active:not(:disabled) {
+  transform: translate(-50%, -68%);
+}
+.prep-body {
+  position: relative;
+}
+.prep-runner:is([aria-pressed="true"], [data-target="true"], [data-moving="true"]) {
+  z-index: 1;
+}
+.prep-runner:is([aria-pressed="true"], [data-target="true"], [data-moving="true"]) .prep-body:before {
+  content: "";
+  position: absolute;
+  width: 78%;
+  height: 24%;
+  left: 11%;
+  bottom: 0;
+  border-radius: 50%;
+  box-shadow:
+    0 0 0 3px white,
+    0 0 14px 5px #fffffea8;
+}
+.prep-runner[data-target="true"] .prep-body:before {
+  box-shadow:
+    0 0 0 3px #fbce3d,
+    0 0 14px 5px #ffdb4999;
+}
+.prep-label {
+  position: absolute;
+  bottom: 105%;
+  left: 50%;
+  transform: translateX(-50%);
+  color: #101611;
+  background: white;
+  font-size: clamp(12px, 1.7vmin, 21px);
+  max-width: 19vw;
+  padding: 0.28em 0.6em;
+  border-radius: 20px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.prep-stage .arena-ball {
+  pointer-events: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .prep-card {
+    animation: prep-enter 0.18s ease-out;
+  }
+  @keyframes prep-enter {
+    from {
+      opacity: 0.65;
+      transform: translateY(12px);
+    }
+  }
+}
+@media (orientation: portrait) and (max-width: 999px) {
+  .prep-card {
+    width: min(100%, 650px);
+    max-height: 75%;
+  }
+  .prep-stage[data-scene="pitch"] .prep-card {
+    max-height: 64%;
+  }
+  .prep-card .prep-scroll {
+    max-height: min(34dvh, 380px);
+  }
+  .prep-stage[data-step="teams"] .arena-art {
+    height: 52%;
+  }
+  .prep-stage:not([data-scene="pitch"]) .arena-art {
+    min-height: calc(100% - 330px);
+    height: 57%;
+  }
+}
+@media (orientation: landscape), (min-width: 1000px) {
+  .prep-stage .arena-art {
+    height: 100%;
+    width: 62%;
+  }
+  .prep-stage .prep-scroll {
+    max-height: 49dvh;
+  }
+  .prep-stage .prep-lists {
+    max-height: 55dvh;
+  }
+  .prep-stage .prep-card {
+    width: 45%;
+  }
+  .prep-stage nav {
+    right: calc(45% + var(--safe-r) + 6px);
+  }
+  .prep-card .prep-entry {
+    min-height: clamp(44px, 6.2dvh, 72px);
+  }
+}
+@media (min-width: 1000px) and (min-height: 600px) {
+  .prep-card {
+    padding: clamp(22px, 3.2vmin, 38px);
+    gap: clamp(12px, 2dvh, 22px);
+  }
+  .prep-card .prep-row button,
+  .prep-card .prep-setting {
+    min-height: clamp(48px, 6.8dvh, 84px);
+  }
+  .prep-card .prep-row.prep-palette button {
+    height: clamp(56px, 8.5dvh, 84px);
+  }
+  .prep-card .prep-entry .ava {
+    max-width: 36px;
+    max-height: 36px;
+  }
+}
+@media (orientation: landscape) and (max-height: 570px) {
+  .prep-stage .arena-art {
+    width: 54%;
+  }
+  .prep-stage .prep-card {
+    width: 50%;
+    padding: 10px 13px;
+    gap: 6px;
+    --row-height: 39px;
+    font-size: 15px;
+  }
+  .prep-stage nav {
+    right: calc(50% + var(--safe-r) + 4px);
+  }
+  .prep-card h2 {
+    font-size: 25px;
+    margin: 0;
+  }
+  .prep-card header small {
+    font-size: 14px;
+  }
+  .prep-card button.main-action {
+    min-height: 44px;
+  }
+  .prep-card button.prep-link {
+    min-height: 30px;
+  }
+  .prep-card .prep-name input,
+  .prep-card label.prep-pair select {
+    min-height: 37px;
+    padding: 6px 10px;
+  }
+  .prep-card label.prep-picker {
+    min-height: 38px;
+  }
+  .prep-card .prep-picker .ava,
+  .prep-focus .ava {
+    max-width: 38px;
+    max-height: 38px;
+  }
+  .prep-card .prep-palette button {
+    height: 40px;
+  }
+  .prep-stage .prep-scroll {
+    max-height: 46dvh;
+  }
+  .prep-card .prep-entry,
+  .arena-dialog .prep-lists button.prep-member {
+    min-height: 33px;
+  }
+  .prep-card .prep-entry .ava {
+    max-width: 29px;
+    max-height: 29px;
+  }
+  .prep-card .prep-columns .prep-kit {
+    min-height: 30px;
+    padding: 3px;
+  }
+}
+@media (max-width: 370px) {
+  .prep-card {
+    padding: 12px;
+    gap: 7px;
+    font-size: 14px;
+  }
+  .prep-card h2 {
+    font-size: 26px;
+  }
+  .prep-card .prep-picker .ava,
+  .prep-focus .ava {
+    max-width: 38px;
+    max-height: 38px;
+  }
+  .prep-card button.main-action {
+    min-height: 46px;
+  }
+}
+.prep-ready-pair {
+  position: relative;
+}
+.prep-ready-pair select {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  cursor: pointer;
+  height: 100%;
+}
+.prep-ready-pair:focus-within {
+  outline: 2px solid var(--accent-field);
+  border-radius: var(--r);
+}
+.prep-vacant,
+.prep-mode {
+  display: grid;
+  place-items: center;
+}
+.prep-mode {
+  flex: 1;
+  background: var(--accent-field);
+  color: white;
+  min-height: var(--row-height);
+  border-radius: var(--r);
+}
+.prep-vacant {
+  width: 2.3em;
+  height: 2.3em;
+  border-radius: 50%;
+  background: var(--tile);
+  color: var(--gm-soft);
+}
+.prep-stage .prep-runner:after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  min-width: 36px;
+  min-height: 36px;
+}
+@media (orientation: portrait) and (max-width: 999px) {
+  .prep-stage .arena-pitch {
+    background-size: 100% clamp(100%, 125cqw, 125%);
+  }
+  .prep-stage .arena-lines {
+    inset-block: auto;
+    height: clamp(50.8%, 63.5cqw, 63.5%);
+    top: 50%;
+    transform: translateY(-50%);
+  }
+  .prep-stage[data-step="lineup"] .prep-card {
+    min-height: min(46dvh, calc(100% - 96vw));
+  }
+}
+@media (orientation: landscape) and (max-height: 570px) {
+  .prep-stage[data-step="teams"] .prep-card {
+    padding-block: 7px;
+    gap: 5px;
+  }
+  .prep-stage .prep-lists {
+    max-height: calc(100dvh - var(--safe-t) - var(--safe-b) - 158px);
+  }
+  .prep-card .prep-entry,
+  .arena-dialog .prep-lists button.prep-member {
+    min-height: 32px;
+  }
+  .prep-card .prep-entry .ava {
+    max-width: 28px;
+    max-height: 28px;
+  }
+  .prep-stage .prep-columns .prep-kit {
+    min-height: 28px;
+    padding: 2px 4px;
+  }
+}
+@media (orientation: portrait) and (max-height: 650px) {
+  .prep-stage[data-scene="pitch"] .prep-card {
+    max-height: 69%;
+    gap: 5px;
+  }
+  .prep-stage[data-step="teams"] .prep-lists {
+    max-height: 39dvh;
+  }
+  .prep-card .prep-entry,
+  .arena-dialog .prep-lists button.prep-member {
+    min-height: 35px;
+  }
+  .prep-card .prep-entry .ava {
+    max-width: 31px;
+    max-height: 31px;
+  }
+  .prep-stage .prep-columns .prep-kit {
+    min-height: 34px;
+    padding: 2px 4px;
+  }
+}
+
+.prep-row.prep-reset button:last-child {
+  flex: none;
+  width: var(--row-height);
+}
+.prep-card .prep-scroll {
+  scroll-padding-top: 48px;
+}
+.prep-card .prep-entry span + span {
+  min-width: 0;
+}
+.prep-entry span.ava,
+.prep-entry b {
+  flex: none;
+}
+.prep-member[data-moving="true"] {
+  position: relative;
+  z-index: 3;
+}
+@media (orientation: portrait) and (min-height: 780px) {
+  .prep-card .prep-lists {
+    max-height: 44dvh;
+  }
+}
+
+.lobby-progress {
+  display: grid;
+  gap: 0.5em;
+  font-size: 1.05em;
+}
+.lobby-progress div {
+  display: flex;
+  justify-content: space-between;
+}
+.lobby-progress b {
+  color: var(--accent-field);
+}
+.lobby-progress progress {
+  width: 100%;
+  height: 0.64em;
+  appearance: none;
+  border: 0;
+  overflow: hidden;
+  border-radius: 1em;
+  background: #e6e7e1;
+}
+.lobby-progress progress::-webkit-progress-bar {
+  background: #e6e7e1;
+}
+.lobby-progress progress::-webkit-progress-value {
+  background: #15823f;
+  border-radius: 1em;
+}
+.lobby-progress progress::-moz-progress-bar {
+  background: #15823f;
+  border-radius: 1em;
+}
+.prep-card .prep-filters button {
+  padding-inline: 2px;
+}
+.prep-stage[data-step="attendance"] .prep-card {
+  gap: clamp(6px, 1.15dvh, 14px);
+}
+.prep-stage[data-step="attendance"] .prep-scroll {
+  max-height: 25dvh;
+}
+@media (orientation: portrait) and (max-width: 999px) {
+  .prep-stage[data-scene="attendance"] .prep-card {
+    max-height: 69%;
+  }
+  .prep-stage[data-scene="attendance"] .lobby-art {
+    height: 45%;
+  }
+}
+@media (max-height: 680px) {
+  .prep-stage[data-step="attendance"] .prep-card header {
+    display: flex;
+    flex-direction: row-reverse;
+    justify-content: start;
+    gap: 0.5em;
+    align-items: center;
+  }
+  .prep-stage[data-step="attendance"] .prep-card small {
+    font-size: 0.86em;
+  }
+}
+
+@media (orientation: portrait) and (max-height: 690px) {
+  .prep-stage[data-step="attendance"] .prep-scroll {
+    max-height: clamp(88px, calc(69dvh - 300px), 142px);
+  }
+  .prep-stage[data-step="attendance"] .prep-card {
+    max-height: 72%;
+  }
+}

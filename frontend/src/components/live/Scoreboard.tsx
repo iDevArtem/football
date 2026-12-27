@@ -1,26 +1,17 @@
-import { useEffect, useRef, useState } from "react";
-import { Pause, Play, Timer, Undo2, Volume2, VolumeX } from "lucide-react";
-import type { ClockName, Live, LiveControls } from "../../types/live";
+import { type ReactNode, useEffect, useState } from "react";
+import { Timer, Undo2, Volume2, VolumeX } from "lucide-react";
+import type { ClockName, LiveControls } from "../../types/live";
 import { clockText, remaining } from "../../utils/liveClock";
 import { ModalSheet } from "../ui/ModalSheet";
-import { Side } from "./Teams";
+import { useMatchSignals } from "./useMatchSignals";
+import { MatchView } from "./MatchView";
 import { Protocol } from "./Protocol";
+import { ArenaDialog } from "./ArenaDialog";
 import { Kickoff } from "./Setup";
 
 const clocks = { overall: "Общее время", period: "Тайм", change: "Смена" };
 const reasons = { time: "Время", limit: "Лимит голов", manual: "Вручную" };
 type Confirm = { title: string; detail: string; action: string; payload?: object; reason?: boolean };
-
-function beep(audio: AudioContext) {
-  const tone = audio.createOscillator();
-  const volume = audio.createGain();
-  tone.connect(volume).connect(audio.destination);
-  tone.frequency.value = 840;
-  volume.gain.setValueAtTime(0.14, audio.currentTime);
-  volume.gain.exponentialRampToValueAtTime(0.001, audio.currentTime + 0.45);
-  tone.start();
-  tone.stop(audio.currentTime + 0.46);
-}
 
 function TimerSettings({
   live,
@@ -28,7 +19,8 @@ function TimerSettings({
   disabled,
   now,
   close,
-}: LiveControls & { now: number; close: () => void }) {
+  notices,
+}: LiveControls & { now: number; close: () => void; notices: ReactNode }) {
   const [clock, choose] = useState<ClockName>(
     live.clocks.change ? "change" : live.clocks.period ? "period" : "overall",
   );
@@ -37,6 +29,7 @@ function TimerSettings({
   const [reason, setReason] = useState("");
   const ms = timer && remaining(timer, now);
   const running = timer?.deadline != null;
+  const held = clock === "period" && live.current_match?.auto_resume_at > now;
   return (
     <ModalSheet title="Управление временем" open onClose={close}>
       <form
@@ -47,6 +40,7 @@ function TimerSettings({
           close();
         }}
       >
+        {notices}
         <label>
           Какие часы изменить
           <select
@@ -70,13 +64,13 @@ function TimerSettings({
             disabled={disabled || !ms}
             onClick={() => send(running ? "PauseClock" : "ResumeClock", { clock })}
           >
-            {running ? "Пауза" : "Продолжить"}
+            {held ? "Оставить на паузе" : running ? "Пауза" : "Продолжить"}
           </button>
           {[10, 60].map((n) => (
             <button
               type="button"
               key={n}
-              disabled={disabled}
+              disabled={disabled || held}
               onClick={() => send("AdjustClock", { clock, delta_ms: n * 1000 })}
             >
               {n === 10 ? "+10 с" : "+1 мин"}
@@ -99,7 +93,7 @@ function TimerSettings({
           Причина
           <input maxLength={120} required value={reason} onChange={(e) => setReason(e.target.value)} />
         </label>
-        <button className="lv-primary" disabled={disabled || !reason.trim()}>
+        <button className="lv-primary" disabled={disabled || held || !reason.trim()}>
           Установить время
         </button>
       </form>
@@ -107,14 +101,19 @@ function TimerSettings({
   );
 }
 
-export function Scoreboard(props: LiveControls & { now: number; reconnect: () => void }) {
-  const { live, send, disabled, now } = props;
+type BoardProps = LiveControls & {
+  now: number;
+  reconnect: () => void;
+  toggle: () => void;
+  children: ReactNode;
+  notices: ReactNode;
+};
+export function Scoreboard(props: BoardProps) {
+  const { live, send, disabled, now, toggle } = props;
+  const [panel, setPanel] = useState<"menu" | "protocol" | null>(null);
   const [confirm, ask] = useState<Confirm | null>(null);
   const [reason, setReason] = useState("");
   const [edit, setEdit] = useState(false);
-  const [sound, setSound] = useState(false);
-  const audio = useRef<AudioContext>();
-  const signalled = useRef(new Set<string>());
   const { state, current_match: current, matches, goals, rules } = live;
   const playing = state === "running" || state === "paused";
   const changing = state === "break_time";
@@ -122,13 +121,8 @@ export function Scoreboard(props: LiveControls & { now: number; reconnect: () =>
   const operate = live.allowed_actions.includes("RecordGoal");
   const canEnd = live.allowed_actions.includes("EndSession");
   const match = current ?? matches[matches.length - 1];
-  const team = (id: string) => live.teams.find((t) => t.id === id);
-  const left = (key: ClockName) => live.clocks[key] && remaining(live.clocks[key], now);
-  const key = changing ? "change" : "period";
-  const timer = live.clocks[key];
-  const deadline = timer?.deadline;
-  const paused = changing ? deadline === null : state === "paused";
-  const overall = left("overall");
+  const { sound, toggleSound } = useMatchSignals(live, now, active, props.reconnect);
+  const overall = remaining(live.clocks.overall, now);
   const last = goals.filter((g) => !g.void).slice(-1)[0];
   const canCorrect =
     operate &&
@@ -137,234 +131,182 @@ export function Scoreboard(props: LiveControls & { now: number; reconnect: () =>
     last.period === match.period &&
     (playing || (changing && !current && match.reason === "limit"));
 
-  useEffect(
-    () => () => {
-      void audio.current?.close();
-    },
-    [],
-  );
   useEffect(() => {
-    if (!active || document.hidden) return;
-    for (const name of [key, "overall"] as const) {
-      const end = live.clocks[name]?.deadline;
-      const token = name + "-" + end;
-      if (!end || now < end || signalled.current.has(token)) continue;
-      signalled.current.add(token);
-      if (sound && now - end < 1800) {
-        if (audio.current) beep(audio.current);
-        navigator.vibrate?.(180);
-      }
-      props.reconnect();
-    }
-  }, [now, live, sound, active, key]);
+    setPanel(null);
+    setEdit(false);
+  }, [state, match.id, match.period]);
 
   useEffect(() => {
     ask(null);
     setReason("");
   }, [live.version, live.view_revision]);
 
-  function pause() {
-    send(paused ? "ResumeClock" : "PauseClock", { clock: key });
-  }
   function dismiss() {
     ask(null);
     setReason("");
   }
+  const undo = () =>
+    ask({
+      title: "Отменить гол",
+      action: "UndoEvent",
+      reason: true,
+      detail:
+        current?.auto_resume_at > now
+          ? "Если отменить гол до конца отсчёта, игра останется на паузе."
+          : "Счёт и таблица будут пересчитаны.",
+      payload: { event_id: last.id },
+    });
+  const finalize = () =>
+    ask({
+      title: "Подтвердить итог",
+      action: "FinalizeSession",
+      detail:
+        "Статистика появится в профилях. Сыгравшие участники смогут голосовать 24 часа. Оплата запускается отдельно.",
+    });
   return (
-    <>
-      {match && active && (
-        <div className="lv-board">
-          <div className="lv-row lv-top">
-            <span>
-              {current ? "Матч" : "Последний матч"} {match.id} · тайм {match.period}/{rules.periods}
-            </span>
-            {active && (
-              <button
-                aria-label="Сигнал таймера"
-                aria-pressed={sound}
-                onClick={() => {
-                  if (!sound && window.AudioContext) {
-                    audio.current ??= new AudioContext();
-                    void audio.current.resume();
-                  }
-                  setSound(!sound);
-                }}
-              >
-                {sound ? <Volume2 size={19} /> : <VolumeX size={19} />}
-              </button>
-            )}
-          </div>
-          {active && (
-            <div className="lv-clock">
-              <small>
-                {changing ? (current ? "Перерыв" : "Смена команд") : paused ? "Пауза" : "Время тайма"}
-              </small>
-              <strong className="lv-time">
-                {timer ? clockText(left(key)) : "До " + rules.goal_limit + " голов"}
-              </strong>
-              {timer && left(key) === 0 && (
-                <b role="status">{changing ? "Можно начинать" : "Время вышло"}</b>
-              )}
-              <span>
-                Общее · {clockText(overall)}{" "}
-                {live.clocks.overall.deadline === null && overall > 0 && " · пауза"}
-              </span>
-              {overall === 0 && <b>Время встречи вышло. Новый матч недоступен.</b>}
-            </div>
-          )}
-          <div className="lv-score" aria-live="polite">
-            {match.pair.map((id, i) => (
-              <div key={id}>
-                <Side team={team(id)} />
-                <strong>{match.score[i]}</strong>
-                {operate && playing && (
-                  <button
-                    style={{ touchAction: "manipulation" }}
-                    className="lv-goal"
-                    disabled={disabled || paused || left("period") === 0}
-                    aria-label={"Гол команды " + id}
-                    onClick={() => send("RecordGoal", { match_id: match.id, team_id: id })}
-                  >
-                    + Гол {id}
-                  </button>
-                )}
-              </div>
-            ))}
-          </div>
-          {active && operate && (
-            <div className="lv-row">
-              <button disabled={disabled || left(key) === 0} onClick={pause}>
-                {paused ? <Play size={17} /> : <Pause size={17} />}
-                {paused ? "Продолжить" : "Пауза"}
-              </button>
-              <button disabled={disabled} onClick={() => setEdit(true)}>
-                <Timer size={18} /> Время
-              </button>
-              {changing &&
-                [10, 60].map((n) => (
-                  <button
-                    key={n}
-                    disabled={disabled}
-                    onClick={() => send("AdjustClock", { clock: "change", delta_ms: n * 1000 })}
-                  >
-                    {n === 10 ? "+10 с" : "+1 мин"}
-                  </button>
-                ))}
-            </div>
-          )}
-          {active && live.teams.length === 3 && (
-            <p>Отдыхает · {live.teams.find((t) => !match.pair.includes(t.id))?.name}</p>
-          )}
-          {canCorrect && (
-            <div className="lv-row">
-              <span>Гол · {last.team_id}</span>
-              <button
-                disabled={disabled}
-                onClick={() =>
-                  ask({
-                    title: "Отменить гол",
-                    detail: "Счёт и таблица будут пересчитаны.",
-                    action: "UndoEvent",
-                    reason: true,
-                    payload: { event_id: last.id },
-                  })
-                }
-              >
-                <Undo2 size={16} /> Отменить
-              </button>
-              <button
-                disabled={disabled}
-                onClick={() =>
-                  ask({
-                    title: "Сменить команду",
-                    detail: "Гол перейдёт сопернику.",
-                    action: "CorrectEvent",
-                    reason: true,
-                    payload: { event_id: last.id, team_id: match.pair.find((id) => id !== last.team_id) },
-                  })
-                }
-              >
-                Исправить
-              </button>
-            </div>
-          )}
-        </div>
-      )}
-      {operate && (state === "ready" || changing) && (
-        <Kickoff {...props} disabled={disabled || live.roster_changed || (overall === 0 && !current)} />
-      )}
-      {active && ((playing && operate) || canEnd) && (
-        <details className="lv-block">
-          <summary>Завершение</summary>
-          <div className="lv-row">
-            {playing && operate && (
+    <ArenaDialog label="Табло LIVE" back={toggle}>
+      {!panel && !edit && <div className="arena-notices">{props.notices}</div>}
+      <MatchView
+        {...props}
+        key={[state, match.id, match.period].join("-")}
+        menu={() => setPanel("menu")}
+        check={() => setPanel("protocol")}
+        undo={canCorrect ? undo : null}
+        finalize={finalize}
+        timer={() => setEdit(true)}
+      />
+      {panel && (
+        <ModalSheet
+          open
+          title={panel === "menu" ? "Меню матча" : "Протокол матча"}
+          onClose={() => setPanel(null)}
+        >
+          <div className="lv">
+            {props.notices}
+            {panel === "protocol" ? (
+              <Protocol key={live.version} {...props} expanded />
+            ) : (
               <>
-                {current.period < rules.periods && (
-                  <button
-                    disabled={disabled}
-                    onClick={() =>
-                      ask({
-                        title: "Завершить тайм",
-                        detail: "Начнётся перерыв. Счёт сохранится.",
-                        action: "EndPeriod",
-                        payload: { match_id: current.id },
-                      })
-                    }
-                  >
-                    Конец тайма
-                  </button>
+                {active && (
+                  <small>
+                    Матч {match.id} · Общее время {clockText(overall)}
+                    {live.teams.length === 3 &&
+                      " · Отдыхает " + live.teams.find((t) => !match.pair.includes(t.id))?.name}
+                  </small>
                 )}
-                <button
-                  disabled={disabled}
-                  onClick={() =>
-                    ask({
-                      title: "Завершить матч",
-                      detail: "Счёт войдёт в таблицу. Затем можно выбрать следующую пару.",
-                      action: "EndMatch",
-                      reason: true,
-                      payload: { match_id: current.id },
-                    })
-                  }
-                >
-                  Конец матча
-                </button>
+                {active && (
+                  <div className="lv-row">
+                    <button aria-label="Сигнал таймера" aria-pressed={sound} onClick={toggleSound}>
+                      {sound ? <Volume2 /> : <VolumeX />} Сигнал {sound ? "вкл." : "выкл."}
+                    </button>
+                    {operate && (
+                      <button
+                        disabled={disabled}
+                        onClick={() => {
+                          setPanel(null);
+                          setEdit(true);
+                        }}
+                      >
+                        <Timer />
+                        Время
+                      </button>
+                    )}
+                  </div>
+                )}
+                {changing && !current && operate && (
+                  <Kickoff {...props} disabled={disabled || live.roster_changed || overall === 0} />
+                )}
+                {canCorrect && (
+                  <div className="lv-row">
+                    <button disabled={disabled} onClick={undo}>
+                      <Undo2 />
+                      Отменить гол · {last.team_id}
+                    </button>
+                    <button
+                      disabled={disabled}
+                      onClick={() =>
+                        ask({
+                          title: "Сменить команду",
+                          detail: "Гол перейдёт сопернику.",
+                          action: "CorrectEvent",
+                          reason: true,
+                          payload: {
+                            event_id: last.id,
+                            team_id: match.pair.find((id) => id !== last.team_id),
+                          },
+                        })
+                      }
+                    >
+                      Исправить
+                    </button>
+                  </div>
+                )}
+                {active && ((playing && operate) || canEnd) && (
+                  <details className="lv-block">
+                    <summary>Завершение</summary>
+                    <div className="lv-row">
+                      {playing && operate && (
+                        <>
+                          {current.period < rules.periods && (
+                            <button
+                              disabled={disabled}
+                              onClick={() =>
+                                ask({
+                                  title: "Завершить тайм",
+                                  detail: "Начнётся перерыв. Счёт сохранится.",
+                                  action: "EndPeriod",
+                                  payload: { match_id: current.id },
+                                })
+                              }
+                            >
+                              Конец тайма
+                            </button>
+                          )}
+                          <button
+                            disabled={disabled}
+                            onClick={() =>
+                              ask({
+                                title: "Завершить матч",
+                                detail: "Счёт войдёт в таблицу. Затем можно выбрать следующую пару.",
+                                action: "EndMatch",
+                                reason: true,
+                                payload: { match_id: current.id },
+                              })
+                            }
+                          >
+                            Конец матча
+                          </button>
+                        </>
+                      )}
+                      {canEnd && (
+                        <button
+                          disabled={disabled}
+                          onClick={() =>
+                            ask({
+                              title: "Завершить встречу",
+                              detail:
+                                "Серия остановится. На следующем экране можно проверить и исправить голы.",
+                              reason: !!current,
+                              action: "EndSession",
+                            })
+                          }
+                        >
+                          К итогам встречи
+                        </button>
+                      )}
+                    </div>
+                  </details>
+                )}
+
+                {props.children}
               </>
             )}
-            {canEnd && (
-              <button
-                disabled={disabled}
-                onClick={() =>
-                  ask({
-                    title: "Завершить встречу",
-                    detail: "Серия остановится. На следующем экране можно проверить и исправить голы.",
-                    reason: !!current,
-                    action: "EndSession",
-                  })
-                }
-              >
-                К итогам встречи
-              </button>
-            )}
           </div>
-        </details>
+        </ModalSheet>
       )}
-      {state === "review" && live.allowed_actions.includes("FinalizeSession") && (
-        <button
-          className="lv-primary"
-          disabled={disabled}
-          onClick={() =>
-            ask({
-              title: "Подтвердить итог",
-              detail:
-                "Статистика появится в профилях. Сыгравшие участники смогут голосовать 24 часа. Оплата запускается отдельно.",
-              action: "FinalizeSession",
-            })
-          }
-        >
-          Подтвердить итог
-        </button>
+      {edit && operate && active && (
+        <TimerSettings key={state} {...props} close={() => setEdit(false)} />
       )}
-      {edit && operate && active && <TimerSettings key={state} {...props} close={() => setEdit(false)} />}
       {confirm && (
         <ModalSheet open title={confirm.title} onClose={dismiss}>
           <form
@@ -396,7 +338,7 @@ export function Scoreboard(props: LiveControls & { now: number; reconnect: () =>
           </form>
         </ModalSheet>
       )}
-    </>
+    </ArenaDialog>
   );
 }
 
@@ -409,6 +351,7 @@ const eventNames: Record<string, string> = {
   SetRules: "Изменены правила",
   ReadySession: "Состав подтверждён",
   StartSession: "Начало встречи",
+  SwapEnds: "Смена сторон",
   StartNext: "Начало игры после перерыва",
   EndMatch: "Конец матча",
   EndPeriod: "Конец тайма",

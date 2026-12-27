@@ -1,0 +1,216 @@
+.cc-requirements {
+  display: grid;
+  align-content: center;
+  gap: 12px;
+}
+.cc-requirements a { font-weight: 700; text-decoration: underline; text-underline-offset: 3px; }
+.cc-stage[data-step="target"] .cg-tile {
+  background-image: url(/assets/create-call.webp);
+  background-size: cover;
+}
+.cc-stage .cg-speech {
+  display: flex;
+  flex-direction: column;
+  gap: 0.16em;
+  align-items: center;
+  left: 49%;
+  top: max(15%, var(--safe-t));
+  max-width: 43%;
+  white-space: normal;
+  text-align: center;
+  padding: 0.61em 0.88em;
+  font-size: clamp(16px, 4.9cqw, 38px);
+  line-height: 1.05;
+  border-radius: 2.5em 2.5em 2.5em 0.22em;
+  letter-spacing: -0.035em;
+}
+.cc-stage .cg-speech b {
+  font-weight: 750;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+.cc-stage .cg-speech small {
+  font-size: 0.88em;
+  font-weight: 550;
+}
+.cc-stage[data-step="target"] .cg-speech {
+  left: 46%;
+  font-size: clamp(19px, 6.1cqw, 47px);
+}
+.cc-stage[data-step="schedule"] .cg-speech {
+  flex-direction: row;
+  left: 54%;
+  max-width: 37%;
+  gap: 0.3em;
+  padding: 0.55em 0.7em;
+}
+.cc-stage[data-step="schedule"] .cg-speech b {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.cc-stage .cg-speech svg {
+  height: 1.12em;
+  width: 1.12em;
+  flex: none;
+  color: var(--accent-field);
+}
+.cc-stage .cc-description {
+  display: grid;
+  min-width: 0;
+  gap: 4px;
+}
+.cc-stage textarea {
+  font: inherit;
+  font-weight: 550;
+  letter-spacing: -0.025em;
+  line-height: 1.25;
+  resize: none;
+  padding: 0.6em 0.72em;
+  background: var(--tile);
+  color: var(--gm-ink);
+  border: 0;
+  border-radius: var(--r);
+  width: 100%;
+  min-width: 0;
+  font-size: max(16px, 1em);
+  box-shadow: none;
+  margin: 0;
+}
+.cc-stage textarea:focus-visible {
+  outline: 3px solid #2f9861;
+  outline-offset: 1px;
+}
+.cc-description small {
+  font-size: 0.8em;
+  display: flex;
+  justify-content: space-between;
+  gap: 0.4em;
+}
+.cc-stage .cg-card .cc-link span {
+  text-decoration: underline;
+  text-underline-offset: 0.15em;
+}
+.cc-stage .cg-card .cc-choice > svg:first-child {
+  left: 0.64em;
+  right: auto;
+}
+.cc-stage .cg-card .cc-choice select {
+  padding-left: 2.32em;
+}
+.cc-stage .cg-card button.cc-choice {
+  padding: 0 0.64em;
+  justify-content: space-between;
+  text-align: left;
+  border-radius: var(--r);
+  gap: 0.4em;
+  color: var(--gm-ink);
+  font-size: max(16px, 1em);
+}
+.cc-stage .cg-card button.cc-choice:disabled {
+  opacity: 1;
+}
+.cc-stage .cg-card button span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.cc-stage .cg-card button.cc-choice span {
+  flex: 1;
+}
+.cc-stage .cg-card .cc-filters span {
+  white-space: normal;
+  text-wrap: balance;
+}
+.cc-stage .cg-step-row button.cc-choice {
+  width: 48%;
+}
+.cc-stage .cg-card .cg-pair {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.cc-stage .cg-card .cg-pair .cg-block {
+  gap: 0.33em;
+  font-weight: 650;
+}
+.cc-stage .cg-note {
+  white-space: nowrap;
+}
+.cc-options label {
+  display: grid;
+  gap: 0.4em;
+  min-width: 0;
+}
+.arena-dialog #sheet .cc-options :is(input, select) {
+  min-width: 0;
+  width: 100%;
+  font-size: 16px;
+}
+.cc-options [role="alert"] {
+  color: #a23223;
+}
+.cc-options .prep-row button {
+  font-size: 0.98em;
+  padding: 0.48em;
+}
+
+.cc-description small span {
+  flex: none;
+}
+.arena-dialog #sheet .cc-options button[aria-pressed="true"] small {
+  color: inherit;
+}
+@media (orientation: landscape), (min-width: 1000px) {
+  .cc-stage .cg-speech {
+    max-width: 39%;
+  }
+  .cc-stage[data-step="schedule"] .cg-speech {
+    max-width: 34%;
+  }
+}
+@media (max-width: 360px), (orientation: landscape) and (max-width: 720px) {
+  .cc-stage .cg-card button.cc-choice {
+    font-size: 14px;
+    gap: 0.25em;
+  }
+  .cc-stage .cg-card .cg-pair .cg-control:has(select) select {
+    padding-left: 0.45em;
+    padding-right: 1.3em;
+  }
+  .cc-stage .cg-card .cg-pair .cg-control:has(select) > svg {
+    right: 0.25em;
+  }
+}
+@media (orientation: landscape) and (max-height: 570px),
+  (orientation: portrait) and (max-height: 700px) {
+  .cc-stage .cg-card fieldset {
+    gap: 5px;
+  }
+  .cc-stage .cg-card .cc-description small {
+    font-size: 12px;
+  }
+  .cc-stage textarea {
+    padding: 0.4em 0.65em;
+    height: 44px;
+  }
+  .cc-stage .cg-card .cc-link {
+    min-height: 32px;
+  }
+  .cc-stage .cg-card .cg-pair {
+    gap: 0.42em;
+  }
+  .cc-stage .cg-card .cg-pair label,
+  .cc-stage .cg-card .cg-block {
+    font-size: 14px;
+  }
+}
+@media (orientation: landscape) and (max-height: 380px) {
+  .cc-stage .cg-card {
+    gap: 5px;
+    padding-block: 8px;
+  }
+  .cc-stage .cg-card fieldset {
+    gap: 4px;
+  }
+}

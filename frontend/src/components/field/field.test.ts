@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { it } from "node:test";
 import type { Call } from "../../types/community";
 import { arrange, ballGroups, playBall, walk } from "./movement.ts";
-import { group, waiting } from "./players.ts";
+import { callTime, callTitle, fieldPage, group, waiting } from "./players.ts";
 
 function call(props: Partial<Call>) {
   return { id: "a", name: "Автор", places: 4, left: 4, ...props } as Call;
@@ -111,4 +111,45 @@ it("shows only my pending seat and keeps anonymous players stable when I join", 
   assert.equal(joined[1].key, seat.key);
   assert.equal(joined[2].key, group(row)[1].key);
   assert.deepEqual(waiting(call({})), []);
+});
+
+it("keeps the last two calls accessible across paging, rotation and a reordered feed", () => {
+  const rows = Array.from({ length: 6 }, (_, i) => call({ id: String(i) }));
+  assert.deepEqual(fieldPage(rows, true), { start: 0, visible: rows.slice(0, 4), remaining: 2 });
+  assert.deepEqual(fieldPage(rows, true, "5"), { start: 4, visible: rows.slice(4), remaining: 4 });
+  assert.deepEqual(fieldPage(rows, false, "5"), { start: 0, visible: rows, remaining: 0 });
+  assert.equal(fieldPage(rows.slice().reverse(), true, "5").start, 0);
+  assert.equal(fieldPage(rows.slice(0, 4), true, "5").remaining, 0);
+  assert.equal(fieldPage([], true, "5").visible.length, 0);
+});
+
+it("uses a short invitation or the call intent, without changing the message", () => {
+  const row = call({ intent: "keeper", direction: "seek", description: "Играем час. Перчатки дадим." });
+  assert.equal(callTitle(row), "Ищем вратаря");
+  assert.equal(group(row)[0].description, row.description);
+  assert.equal(callTitle(call({ intent: "players", description: "Кто на игру? Встречаемся вечером." })), "Кто на игру?");
+  assert.equal(callTitle(call({ intent: "players", places: 1, description: "Играем завтра на нашей площадке" })), "Ищем игрока");
+});
+
+it("labels both days for a night game across a month boundary", () => {
+  const start = +new Date(2026, 11, 31, 23, 30);
+  const end = +new Date(2027, 0, 1, 0, 30);
+  assert.equal(callTime(start, end, start), "Сегодня, 23:30–Завтра, 00:30");
+  assert.equal(callTime(end, undefined, start), "Завтра, 00:30");
+  assert.equal(callTime(end, end + 3600000, end), "Сегодня, 00:30–01:30");
+});
+
+it("keeps the entire group in the close-up without duplicate bubbles", () => {
+  for (const [w,h] of [[219,148],[320,230],[805,520]]) {
+    for (const count of [1,2,3,4,5,12,61]) {
+      const layout = arrange([count], w, h, true);
+      assert.equal(layout.length, count);
+      for (let t = 0; t < 16; t += .2) layout.forEach(({size, preview}, i) => {
+        assert.equal(preview, undefined);
+        const {x, y} = walk(layout, i, t);
+        assert.ok(x >= size / 2 && x <= w - size / 2);
+        assert.ok(y >= size / 2 && y <= h - size / 2);
+      });
+    }
+  }
 });

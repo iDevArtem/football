@@ -152,6 +152,7 @@ class PaymentStatusRequest(BaseModel):
     participant_id: Optional[str] = None
     payment_method: Optional[Literal["card", "cash"]] = None
     status: Optional[str] = None  # backward-compatible: "paid" or "not_played"
+    expected_version: int | None = Field(default=None, ge=0, strict=True)
 
 
 async def _safe_list_participants(part_repo, game_id: str) -> list[dict] | None:
@@ -366,7 +367,7 @@ async def _serialize_games_for_viewer(
 
     groups = await part_repo.active_by_games([g["_id"] for g in games])
     rosters = await serialize_roster_for_viewer(
-        db, [p for g in games for p in groups[g["_id"]]], user
+        db, [p for g in games for p in groups[g["_id"]]], user, games=games
     )
     offset = 0
     result: list[dict] = []
@@ -808,11 +809,23 @@ async def get_game_detail(
         else set()
     )
 
-    masked_roster = await serialize_roster_for_viewer(db, active_parts, user)
+    masked_roster = await serialize_roster_for_viewer(db, active_parts, user, games=[game])
     manager = can_manage_game(user, game, club_membership)
     visible_ids = None if manager else {
         str(p["_id"]) for p in active_parts if user and belongs(user["_id"], p)
     }
+    # The list is already in canonical registration order. Manual reserves do not
+    # consume a place in the promotion queue. Share ranks only with the manager
+    # and the account responsible for the entry.
+    queue_number = 0
+    for raw, row in zip(active_parts, masked_roster):
+        if raw.get("status") != "reserve":
+            continue
+        manual = raw.get("manual_reserve", False)
+        if not manual:
+            queue_number += 1
+        if manager or row["id"] in visible_ids:
+            row["queue_number"] = None if manual else queue_number
     roster_with_payments = _attach_payment_fields(masked_roster, pay_map, visible_ids=visible_ids)
 
     serialized = serialize_game(
@@ -1167,6 +1180,8 @@ async def update_payment_status(
     club_membership = await load_active_club_membership_for_game(db, game, user)
     is_manager = can_manage_game(user, game, club_membership=club_membership)
 
+    if req.expected_version is not None and not (req.payment_method and req.participant_id):
+        raise HTTPException(status_code=422, detail="Выберите участника и способ оплаты")
     if req.payment_method is not None:
         if req.participant_id:
             if not ObjectId.is_valid(req.participant_id):
@@ -1176,8 +1191,9 @@ async def update_payment_status(
                 participant_id=req.participant_id,
                 payment_method=req.payment_method,
                 actor_user_id=user["_id"],
-                is_admin=is_manager,
+                is_admin=is_manager and req.expected_version is None,
                 updated_by_user_id=user["_id"],
+                expected_version=req.expected_version,
             )
         else:
             res = await pay_repo.toggle_payment_by_user(
@@ -1189,6 +1205,8 @@ async def update_payment_status(
 
         if not res.get("ok"):
             reason = res.get("reason")
+            if reason == "stale":
+                raise HTTPException(status_code=409, detail="Расчёт изменился. Проверьте остаток перед отметкой.")
             if reason == "not_found":
                 raise HTTPException(status_code=404, detail="Participant not found")
             if reason == "not_played":

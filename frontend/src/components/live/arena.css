@@ -1,0 +1,769 @@
+/* The native dialog keeps the page behind the pitch inert, including the app dock. */
+dialog.arena-dialog {
+  --gm-ink: #101611;
+  --gm-soft: #555b58;
+  --gm-gold: #006329;
+  --gm-gold-light: #015024;
+  --gm-edge: transparent;
+  --gm-display: var(--gm-body);
+  --gm-ground: #eeefeb;
+  --gm-purple-deep: #fffefc;
+  --accent-field: #005523;
+  --surface: #fffefc;
+  --tile: #eeedea;
+  --space: clamp(9px, 1.6vmin, 18px);
+  --safe-t: calc(var(--gm-safe-top) + var(--space));
+  --safe-b: calc(var(--gm-safe) + var(--space));
+  --safe-l: calc(var(--gm-safe-left) + var(--space));
+  --safe-r: calc(var(--gm-safe-right) + var(--space));
+  position: fixed;
+  inset: 0 0 auto;
+  width: 100%;
+  height: var(--gm-viewport);
+  max-height: none;
+  max-width: none;
+  padding: 0;
+  border: 0;
+  margin: 0;
+  color-scheme: light;
+  background: #244920;
+  overflow: hidden;
+  display: block;
+  font: 700 clamp(16px, 2.1vmin, 21px)/1.2 var(--gm-body);
+  font-variant-numeric: tabular-nums;
+}
+.arena-dialog::backdrop {
+  background: #16371b;
+}
+.arena-dialog:not([open]) {
+  display: none;
+}
+.arena-stage {
+  position: relative;
+  isolation: isolate;
+  height: 100%;
+  display: flex;
+  align-items: end;
+  justify-content: center;
+  padding: var(--safe-t) var(--safe-r) var(--safe-b) var(--safe-l);
+}
+.arena-scene {
+  position: absolute;
+  inset: 0 0 35%;
+  z-index: -1;
+  background:
+    linear-gradient(135deg, #2a561470, #19290c66),
+    url(/assets/grass.webp) center/560px;
+}
+.arena-art {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: 50% 32%;
+}
+.arena-scene:has(.arena-art) {
+  bottom: 0;
+}
+.arena-art {
+  height: 62%;
+  mask-image: linear-gradient(black 82%, transparent);
+}
+.art-sub,
+.art-end,
+.art-stats {
+  object-position: 50% 50%;
+}
+
+.arena-stage[data-scene="pitch"] {
+  flex-direction: column;
+  align-items: center;
+  background:
+    linear-gradient(#142f1b77, #13250dbb),
+    url(/assets/grass.webp) center / 640px;
+}
+.arena-stage[data-scene="pitch"] .arena-scene {
+  position: relative;
+  flex: 1;
+  width: calc(100% + var(--safe-l) + var(--safe-r));
+  margin-top: calc(-1 * var(--safe-t));
+  inset: auto;
+  container-type: size;
+  background: none;
+}
+.arena-stage[data-scene="pitch"] .arena-card {
+  align-self: center;
+}
+.arena-pitch {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: 100%;
+  width: min(100%, 153cqh);
+  height: 100%;
+  background: url(/assets/live-park.webp) center / 100% 125% no-repeat;
+}
+.arena-lines {
+  position: absolute;
+  inset: 18.3% 7.4%;
+}
+.arena-runner {
+  position: absolute;
+  aspect-ratio: 1;
+  filter: drop-shadow(-3px 4px 2px #0c25064d);
+}
+.arena-figure {
+  display: block;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+.arena-runner canvas {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+.arena-runner:before {
+  content: "";
+  position: absolute;
+  bottom: 0;
+  left: 5%;
+  width: 76%;
+  height: 10%;
+  border-radius: 50%;
+  background: #0c210981;
+  filter: blur(1px);
+}
+.arena-ball {
+  position: absolute;
+  width: 4%;
+  left: 48%;
+  top: 50%;
+  transform: translateY(-50%);
+  filter: drop-shadow(0 2px 1px #0e200da1);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .arena-runner {
+    animation: live-ready 4s ease-in-out infinite alternate;
+  }
+  .arena-art {
+    animation: live-fade 0.25s ease-out;
+  }
+}
+@keyframes live-ready {
+  0%,
+  16% {
+    translate: -3% 0;
+  }
+  70%,
+  100% {
+    translate: 6% -5%;
+  }
+}
+@keyframes live-fade {
+  from {
+    opacity: 0.5;
+  }
+}
+.arena-stage nav {
+  position: absolute;
+  inset: var(--safe-t) var(--safe-r) auto var(--safe-l);
+  display: flex;
+  justify-content: space-between;
+  pointer-events: none;
+  z-index: 1;
+}
+.arena-dialog :is(button, select, input),
+.arena-dialog .btn {
+  color: var(--gm-ink);
+  font: inherit;
+  line-height: 1.15;
+  border: none;
+  border-radius: 16px;
+  background: var(--tile);
+  padding: 10px 12px;
+  min-height: 46px;
+}
+.arena-dialog button:hover:not(:disabled) {
+  filter: brightness(0.96);
+}
+.arena-dialog button:not(.main-action, .lv-primary, [aria-pressed="true"]):hover:not(:disabled) {
+  color: var(--gm-ink);
+}
+.arena-dialog.lv button[aria-pressed="true"] {
+  color: white;
+}
+.arena-dialog button svg {
+  flex: none;
+  width: 1.25em;
+  height: 1.25em;
+  stroke-width: 2.6;
+}
+.arena-dialog :is(button.main-action, button.lv-primary, button[aria-pressed="true"], .btn.primary),
+.arena-dialog button:is(.main-action, .lv-primary, [aria-pressed="true"]):hover:not(:disabled) {
+  color: white;
+  background: var(--accent-field);
+}
+.arena-dialog nav button {
+  pointer-events: auto;
+  width: 44px;
+  min-height: 44px;
+  padding: 0;
+  border-radius: 50%;
+  background: var(--surface);
+  box-shadow: 0 2px 12px #08170636;
+}
+.arena-notices {
+  position: absolute;
+  z-index: 3;
+  top: var(--safe-t);
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(65%, 490px);
+  max-height: 50%;
+  overflow: auto;
+  font-size: 14px;
+}
+.arena-notices > p,
+.arena-notices .lv-warn {
+  border: none;
+  background: #fff4c7;
+  color: #352910;
+  padding: 10px;
+  border-radius: 14px;
+}
+.arena-notices .lv-saving {
+  position: static;
+  display: block;
+  width: fit-content;
+  margin: auto;
+  transform: none;
+  color: white;
+  background: #183d26;
+}
+.arena-card {
+  align-self: end;
+  display: grid;
+  gap: clamp(7px, 1.25dvh, 14px);
+  width: min(100%, 540px);
+  max-height: calc(100% - 58px);
+  padding: clamp(13px, 2.25vmin, 28px);
+  border-radius: clamp(22px, 4vmin, 36px);
+  background: var(--surface);
+  text-align: center;
+  overflow: auto;
+  overscroll-behavior: contain;
+  grid-template-columns: minmax(0, 1fr);
+  box-shadow: 0 10px 42px #0b230c40;
+}
+.arena-card h2,
+.arena-success,
+.arena-live-clock h2 {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--gm-ink);
+  font: 700 clamp(22px, 3.4vmin, 35px)/1.12 var(--gm-body);
+  letter-spacing: -0.045em;
+  text-transform: none;
+}
+.arena-card h2 svg,
+.arena-success svg {
+  width: 1.1em;
+  height: 1.1em;
+  flex: none;
+  color: var(--accent-field);
+}
+.arena-card button {
+  font-size: clamp(16px, 2.3vmin, 24px);
+  min-height: clamp(48px, 6.75dvh, 74px);
+  letter-spacing: -0.03em;
+}
+.arena-card button.main-action {
+  font-size: clamp(18px, 2.55vmin, 26px);
+}
+.arena-time,
+.arena-score strong,
+.arena-side strong {
+  display: block;
+  font: 700 clamp(60px, min(16vw, 9.8dvh), 106px)/1 var(--gm-body);
+  letter-spacing: -0.055em;
+  font-variant-numeric: tabular-nums;
+}
+.arena-time {
+  padding-right: 0.04em;
+}
+.arena-card small,
+.arena-countdown small {
+  display: block;
+  font-size: 0.91em;
+  line-height: 1.2;
+}
+.arena-card button.arena-quiet {
+  min-height: 40px;
+  background: transparent;
+  color: var(--gm-soft);
+}
+.arena-live-clock {
+  display: grid;
+  justify-items: center;
+  gap: 3px;
+}
+.arena-live-clock h2 {
+  font-size: 1.22em;
+}
+.arena-live-clock i {
+  border-radius: 50%;
+  width: 0.65em;
+  height: 0.65em;
+  background: #087f2c;
+}
+.arena-side {
+  display: grid;
+  align-content: end;
+  gap: 5px;
+}
+.arena-side span,
+.arena-score span {
+  font-size: 1.1em;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.28em;
+  letter-spacing: -0.035em;
+}
+.arena-side svg,
+.arena-score svg,
+.arena-scorers svg {
+  width: 1.6em;
+  height: 1.6em;
+  flex: none;
+}
+.arena-side strong {
+  font-size: clamp(54px, 10dvh, 112px);
+}
+.is-playing .arena-card {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.is-playing .arena-card > :is(.arena-live-clock, small) {
+  grid-column: 1/-1;
+}
+.arena-dialog .arena-goal {
+  color: #101411;
+  font-size: clamp(22px, 3.3vmin, 34px);
+  min-height: clamp(56px, 8dvh, 82px);
+}
+.arena-score {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  padding: 9px 5px;
+  gap: 4px;
+  background: var(--tile);
+  border-radius: 18px;
+}
+.arena-score span {
+  flex-direction: column;
+  font-size: 0.95em;
+  gap: 2px;
+}
+.arena-score strong {
+  font-size: clamp(39px, 6.7vmin, 76px);
+}
+.arena-pair,
+.arena-swap,
+.arena-players,
+.arena-countdown,
+.arena-scorers > div,
+.arena-periods > div,
+.arena-card th span:not(.ava) {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.arena-pair button {
+  flex: 1;
+  padding-inline: 6px;
+}
+.arena-players {
+  gap: 3px;
+  align-items: stretch;
+}
+.arena-players button {
+  flex-direction: column;
+  flex: 1;
+  padding: 7px 0;
+  font-size: 0.8em;
+  background: none;
+  justify-content: start;
+}
+.arena-players .ava {
+  max-width: 100%;
+  max-height: 10vw;
+}
+.arena-dialog .ava {
+  color: #123d22;
+  box-shadow: none;
+  background: #d8ecde;
+}
+.arena-countdown {
+  justify-content: center;
+  text-align: left;
+  padding: 12px;
+  background: #d7f4d6;
+  font-size: 1.35em;
+  gap: 15px;
+  border-radius: 18px;
+}
+.arena-countdown span {
+  padding: 5px;
+  border-radius: 50%;
+}
+.arena-countdown b {
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  width: 2em;
+  height: 2em;
+  background: white;
+}
+.arena-countdown small {
+  font-size: 0.72em;
+  margin-top: 4px;
+}
+.arena-swap {
+  justify-content: space-evenly;
+}
+.arena-swap div {
+  display: grid;
+  justify-items: center;
+  gap: 5px;
+  flex: 1;
+}
+.arena-dialog .arena-card label {
+  text-align: left;
+}
+.arena-dialog .arena-card select {
+  color: var(--gm-ink);
+  font-size: max(16px, 1em);
+}
+.arena-success {
+  color: var(--accent-field);
+  font-size: 1.04em;
+  gap: 6px;
+  letter-spacing: 0;
+}
+.arena-scorers,
+.arena-periods {
+  display: grid;
+  gap: 5px;
+}
+.arena-scorers > div,
+.arena-periods > div {
+  padding: 9px 14px;
+  border-radius: 14px;
+  background: var(--tile);
+  text-align: left;
+}
+.arena-periods > div {
+  justify-content: space-between;
+}
+.arena-dialog .arena-stats {
+  font-size: 0.94em;
+  border-collapse: separate;
+  border-spacing: 0;
+}
+.arena-dialog .arena-stats :is(td, th) {
+  padding: 5px 4px;
+  border: none;
+  color: var(--gm-ink);
+  font-weight: 700;
+}
+.arena-dialog .arena-stats thead th {
+  font-size: 0.85em;
+  color: var(--gm-soft);
+}
+.arena-stats tbody tr:nth-child(odd) {
+  background: var(--tile);
+}
+.arena-stats tbody th {
+  border-radius: 12px 0 0 12px;
+}
+.arena-stats td:last-child {
+  border-radius: 0 12px 12px 0;
+}
+.arena-dialog #sheet {
+  background: var(--surface);
+  color: var(--gm-ink);
+  border: 0;
+  border-radius: 24px;
+}
+.arena-dialog #sheet::backdrop {
+  background: #08150f80;
+  backdrop-filter: blur(4px);
+}
+.arena-dialog #sheet .sheetBody {
+  padding: 22px 16px;
+  gap: 12px;
+}
+.arena-dialog #sheet .sheetBody > h2 {
+  color: var(--gm-ink);
+  font: 700 22px var(--gm-body);
+  text-transform: none;
+}
+.arena-dialog #sheet .lv-saving {
+  position: static;
+  transform: none;
+}
+.arena-dialog #sheet .lv {
+  margin-bottom: 0;
+  font-weight: 600;
+}
+.arena-dialog #sheet .dismiss .ib {
+  width: 40px;
+  height: 40px;
+  min-height: 40px;
+  padding: 0;
+}
+.arena-dialog #sheet select:has(option:checked) {
+  color: var(--gm-ink);
+}
+.arena-dialog #sheet .lv-block {
+  padding: 6px;
+  border: none;
+}
+.arena-dialog #sheet .lv-side i {
+  color: #0c1811;
+}
+.arena-dialog #sheet .lv-time {
+  color: var(--accent-field);
+}
+@media (orientation: landscape), (min-width: 1000px) {
+  .arena-stage {
+    justify-content: end;
+  }
+  .arena-scene,
+  .arena-scene:has(.arena-art) {
+    inset: 0;
+  }
+  .arena-stage .arena-art {
+    height: 100%;
+    width: 68%;
+    mask-image: linear-gradient(to right, black 90%, transparent);
+  }
+  .arena-stage[data-scene="pitch"] {
+    flex-direction: row;
+  }
+  .arena-stage[data-scene="pitch"] .arena-scene {
+    margin: 0 0 0 calc(-1 * var(--safe-l));
+    height: var(--gm-viewport);
+  }
+  .arena-pitch {
+    width: 100%;
+    background-size: 100% 100%;
+  }
+  .arena-lines {
+    inset-block: 24.6%;
+  }
+  .arena-card {
+    align-self: center;
+    width: 43%;
+    max-width: 690px;
+    padding: clamp(12px, 2.8vmin, 36px);
+    max-height: 100%;
+  }
+  .arena-stage nav {
+    right: calc(43% + var(--safe-r) + 5px);
+  }
+  .arena-card h2 {
+    font-size: clamp(20px, 3.6vmin, 38px);
+  }
+  .arena-time {
+    font-size: clamp(52px, min(8.3vw, 12dvh), 118px);
+  }
+  .arena-side span {
+    flex-direction: column;
+  }
+}
+@media (orientation: landscape) and (max-height: 550px) {
+  .arena-dialog {
+    font-size: 15px;
+  }
+  .arena-card {
+    width: 50%;
+    padding: 11px;
+    gap: 6px;
+  }
+  .arena-stage nav {
+    right: calc(50% + var(--safe-r) + 4px);
+  }
+  .arena-stage .arena-art {
+    width: 56%;
+  }
+
+  .arena-card button,
+  .arena-dialog .arena-card select {
+    min-height: 44px;
+    padding: 6px 8px;
+    font-size: 16px;
+  }
+  .arena-card button.main-action {
+    font-size: 17px;
+  }
+  .arena-time {
+    font-size: clamp(39px, 12dvh, 62px);
+  }
+  .arena-score {
+    padding-block: 4px;
+  }
+  .arena-score span {
+    font-size: 0.88em;
+  }
+  .arena-score strong {
+    font-size: 38px;
+  }
+  .arena-countdown {
+    font-size: 1.1em;
+    padding: 5px;
+  }
+  .arena-scorers > div,
+  .arena-periods > div {
+    padding: 4px 10px;
+  }
+  .arena-dialog .arena-stats :is(td, th) {
+    padding: 2px;
+  }
+  .arena-card .arena-players button {
+    font-size: 0.84em;
+    padding: 4px 0;
+  }
+  .arena-card .arena-stats .ava {
+    width: 24px !important;
+    height: 24px !important;
+  }
+  .is-playing.arena-stage[data-scene="pitch"] {
+    display: grid;
+    align-items: stretch;
+    gap: 8px;
+    grid-template-columns: 1.25fr 1fr 1fr 1.25fr;
+    grid-template-rows: auto 1fr minmax(48px, auto);
+  }
+  .is-playing.arena-stage[data-scene="pitch"] .arena-scene {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    margin: 0;
+  }
+  .is-playing .arena-pitch {
+    background-size: 100% 112%;
+  }
+  .is-playing .arena-lines {
+    inset-block: 21.55%;
+  }
+  .is-playing .arena-ball {
+    width: 2.3%;
+    left: 48.85%;
+  }
+  .is-playing nav {
+    right: var(--safe-r);
+  }
+  .is-playing .arena-card {
+    display: contents;
+  }
+  .is-playing .arena-card > .arena-live-clock,
+  .is-playing .arena-side {
+    grid-column: 1/-1;
+    grid-row: 1;
+    align-self: stretch;
+    background: var(--surface);
+    margin-inline: 54px;
+    border-radius: 22px;
+    padding: 6px;
+  }
+  .is-playing .arena-side {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: transparent;
+    justify-self: start;
+    padding: 5px 14px;
+    max-width: 30%;
+  }
+  .is-playing .arena-side.side-1 {
+    justify-self: end;
+    flex-direction: row-reverse;
+  }
+  .is-playing .arena-side span {
+    font-size: 1em;
+    max-height: 3.5em;
+    overflow: hidden;
+  }
+  .is-playing .arena-side strong {
+    font-size: 2.7em;
+  }
+  .is-playing .arena-live-clock {
+    gap: 0;
+  }
+  .is-playing .arena-live-clock h2 {
+    font-size: 14px;
+  }
+  .is-playing .arena-time {
+    font-size: 30px;
+  }
+  .is-playing .arena-live-clock small {
+    font-size: 12px;
+  }
+  .is-playing .arena-card > button {
+    grid-row: 3;
+    font-size: 19px;
+  }
+  .is-playing .arena-goal.goal-1 {
+    grid-column: 4;
+  }
+  .is-playing .arena-card > small {
+    align-self: end;
+    grid-row: 2;
+    background: var(--surface);
+    border-radius: 12px;
+    padding: 5px;
+  }
+}
+@media (max-width: 370px) {
+  .arena-dialog {
+    font-size: 14px;
+  }
+  .arena-card {
+    padding: 10px;
+    gap: 6px;
+  }
+  .arena-card button {
+    min-height: 44px;
+    padding-inline: 5px;
+  }
+  .arena-time {
+    font-size: 46px;
+  }
+  .arena-side strong {
+    font-size: 46px;
+  }
+  .arena-card .arena-players button {
+    font-size: 11px;
+  }
+}
+
+@media (orientation: landscape) and (max-height: 380px) {
+  .arena-card {
+    gap: 4px;
+    padding: 8px;
+  }
+  .arena-card label:not(.lv-person) {
+    gap: 2px;
+  }
+  .arena-card .arena-stats .ava {
+    width: 21px !important;
+    height: 21px !important;
+  }
+}

@@ -103,8 +103,9 @@ export function NewLesson({
   run,
   call,
   club,
+  city,
   done,
-}: Props & { call?: Call; club?: string; done: (id: string) => void }) {
+}: Props & { call?: Call; club?: string; city?: string; done: (id: string) => void }) {
   const [format, setFormat] = useState("group");
   const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
   const coaches = (["coach", "keeper_coach"] as const).filter(
@@ -136,11 +137,8 @@ export function NewLesson({
         if (created) done(created.id);
       }}
     >
-      <h2>{call ? "Тренировка из клича" : "Создать тренировку"}</h2>
       {call && (
-        <p>
-          Клич будет связан с одной тренировкой. После публикации принятые игроки сами подтвердят запись.
-        </p>
+        <p>Клич будет связан с одной тренировкой. После публикации принятые игроки сами подтвердят запись.</p>
       )}
       <label>
         Название
@@ -169,7 +167,7 @@ export function NewLesson({
       <div className="fb-inputs">
         <label>
           Город
-          <input name="city" required maxLength={64} defaultValue={call?.city} />
+          <input name="city" required maxLength={64} defaultValue={call?.city || city} />
         </label>
         <label>
           Место
@@ -229,9 +227,7 @@ export function NewLesson({
         Только по приглашению
       </label>
       <Exercises />
-      <small>
-        Ноль означает бесплатное участие. Бронь поля можно привязать при публикации каждой даты.
-      </small>
+      <small>Ноль означает бесплатное участие. Бронь поля можно привязать при публикации каждой даты.</small>
       <button className="fb-action">Сохранить в черновики</button>
     </form>
   );
@@ -346,10 +342,7 @@ function Manage({ row, data, act }: ManageProps) {
           {row.invites?.map((p) => (
             <div className="cm-row" key={p.id}>
               {p.name}
-              <button
-                className="btn secondary"
-                onClick={() => void act("withdraw_invite", { player: p.id })}
-              >
+              <button className="btn secondary" onClick={() => void act("withdraw_invite", { player: p.id })}>
                 Отозвать
               </button>
             </div>
@@ -390,14 +383,14 @@ function Manage({ row, data, act }: ManageProps) {
   );
 }
 
-const statuses = {
+export const statuses = {
   open: "Идёт запись",
   draft: "Черновик",
   running: "На поле",
   finished: "Завершена",
   cancelled: "Отменена",
 };
-const states = { main: "В составе", reserve: "Резерв", left: "Запись отменена" };
+export const states = { main: "В составе", reserve: "Резерв", left: "Запись отменена" };
 function Roster({ row, act, run }: ManageProps) {
   return (
     <>
@@ -579,10 +572,7 @@ export function LessonCard({ row, data, run, expanded }: Props & { row: Lesson; 
           </div>
         </details>
       )}
-      <Feedback
-        row={row}
-        act={row.state === "finished" && my?.present && !row.reviewed ? act : undefined}
-      />
+      <Feedback row={row} act={row.state === "finished" && my?.present && !row.reviewed ? act : undefined} />
     </article>
   );
 }

@@ -9,6 +9,7 @@ from pydantic import Field
 
 from app.api.routers.calls import read_call
 from app.api.routers.community import Session
+from app.api.routers.field_chat import read_message
 from app.services.community import now, rate
 from app.shared.contracts import Id, Input, check, oid
 
@@ -50,13 +51,19 @@ class Safety(Input):
     user: Id | None = None
     call: Id | None = None
     reply: str | None = None
+    message: Id | None = None
     reason: str = Field(default="", max_length=350)
 
 
 @router.post("/safety")
 async def safety(body: Safety, ctx: Session):
     db = ctx.db
-    if body.call:
+    if body.message:
+        check(not (body.user or body.call or body.reply), "Выберите одну цель обращения", 422)
+        row = await read_message(ctx, body.message)
+        target = row["owner"]
+        snapshot = {"city": row["city"], "message": row["text"] or row["reaction"]}
+    elif body.call:
         row = await read_call(ctx, body.call)
         target = row["owner"]
         snapshot = {k: row[k] for k in ("description", "city", "area", "intent", "price")}
@@ -89,6 +96,7 @@ async def safety(body: Safety, ctx: Session):
                 "target": target,
                 "reason": body.reason,
                 "call": oid(body.call) if body.call and not body.reply else None,
+                "message": oid(body.message) if body.message else None,
                 "snapshot": snapshot,
                 "state": "new",
                 "at": now(),
@@ -128,6 +136,8 @@ async def reports(ctx: Session):
                 appeal=row.get("appeal"),
                 call=bool(row["call"]),
             )
+        if row.get("message") and (admin or item.get("decision") == "hide"):
+            item["message"] = True
         if admin or row["author"] == ctx.uid or row["state"] in ("decided", "appeal", "closed"):
             result.append(item)
     return result
@@ -165,7 +175,7 @@ async def resolve(key: str, body: Resolution, ctx: Session):
             update.update(state="closed", erase_at=now() + timedelta(days=30))
         else:
             check(state == "assigned" and row["assigned"] == ctx.uid and body.note)
-            check(command != "hide" or row["call"])
+            check(command != "hide" or row["call"] or row.get("message"))
             update.update(state="decided", decision=command)
             if command == "limit":
                 update.update(until=now() + timedelta(days=body.days))
@@ -181,7 +191,11 @@ async def resolve(key: str, body: Resolution, ctx: Session):
     check(result.matched_count, "Обращение изменилось", 409)
     if command == "limit":
         await db.users.update_one({"_id": row["target"]}, {"$max": {"community_until": update["until"]}})
-    if command == "hide":
+    if command in ("hide", "restore") and row.get("message"):
+        await db.field_messages.update_one(
+            {"_id": row["message"]}, {"$set": {"hidden": command == "hide"}}
+        )
+    if command == "hide" and row["call"]:
         await db.calls.update_one({"_id": row["call"]}, {"$set": {"hidden": True}, "$inc": {"version": 1}})
     if command == "restore":
         if row["call"]:

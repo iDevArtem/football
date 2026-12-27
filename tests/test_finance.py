@@ -112,6 +112,34 @@ async def test_rounding_manual_only_and_exactly_once(desk):
     assert not (await finance.read(d.db, "other", "club", str(d.club)))["entries"]
 
 
+async def test_personal_debt_confirmation_cannot_undo_or_replace_a_newer_payment(desk):
+    d = desk
+    people, _ = await d.setup_game()
+    pid = str(people[0]["_id"])
+    url = f"/games/{d.game}/payment/status"
+
+    async def bill():
+        return (await d.get(who=2))["games"][0]["lines"][0]
+
+    async def mark(version, **extra):
+        body = {"participant_id": pid, "payment_method": "cash", "expected_version": version, **extra}
+        return (await d.p.c.post(url, headers={"test": "2"}, json=body)).status_code
+
+    first = (await bill())["version"]
+    assert await mark(first, participant_id=None) == 422
+    assert await mark(first, participant_id=str(people[1]["_id"])) == 403
+    await d.send(f"/games/{d.game}/{pid}", action="receive", amount=4000, method="card", version=first)
+    assert await mark(first) == 409
+    partial = await bill()
+    assert partial["debt"] == 2500
+    version = partial["version"]
+    assert sorted(await asyncio.gather(mark(version), mark(version))) == [200, 409]
+    paid = await bill()
+    assert paid["net"] == 6500 and paid["debt"] == 0
+    assert await mark(paid["version"]) == 409
+    assert await bill() == paid
+
+
 async def test_direct_mark_partial_correction_exclusion_and_refund(desk):
     d = desk
     people, repo = await d.setup_game()

@@ -1,3 +1,4 @@
+import type { CallPayload } from "../create-call/draft";
 import type { Call } from "../../types/community";
 
 import { defaultFieldCity } from "./players.ts";
@@ -22,20 +23,29 @@ export function demoCall(id: string, name: string, area: string, description: st
   };
 }
 
+export function publishDemoCall(body: CallPayload, count: number): DemoCall {
+  const waiting = count === 4 ? ["Вадим", "Паша"] : ["Ваня", "Антон"];
+  const row = demoCall("new" + count, "Вы", body.area, body.description, 18, body.places, [], waiting);
+  return {
+    ...row, ...body, club: undefined, level: body.level || "", position: body.position || "",
+  };
+}
+
 export function demoCalls() {
   return [
-    demoCall("yellow", "Вы", "Центр", "Играем 5 на 5 после работы. Кто с нами?", 19, 9,
+    demoCall("yellow", "Вы", "Центр", "Сыграем 5×5? После работы в центре.", 19, 9,
       ["Дима", "Олег"], ["Артём", "Саша"]),
-    demoCall("blue", "Виктор", "Ковалёвка", "Потренируем удары по воротам у набережной?", 10, 4, ["Коля"]),
-    demoCall("orange", "Лёша", "Новый", "Хочу погонять мяч в парке. Можно новичкам!", 17, 5),
-    demoCall("white", "Сергей", "Балашовка", "Ищем ещё двоих на мини-футбол", 20, 5, ["Макс", "Илья", "Никита"]),
+    demoCall("blue", "Виктор", "Ковалёвка", "Бьём пенальти? Встречаемся у набережной.", 10, 4, ["Коля"]),
+    demoCall("orange", "Лёша", "Новый", "Кто на игру? Собираемся в парке. Можно новичкам!", 17, 5),
+    demoCall("white", "Сергей", "Балашовка", "Нужны двое! Играем в мини-футбол.", 20, 5, ["Макс", "Илья", "Никита"]),
   ];
 }
 
-export function replyInDemo(row: DemoCall, key?: string): DemoCall {
+export function replyInDemo(row: DemoCall, key?: string, reject = false): DemoCall {
   if (row.mine) {
-    if (!row.left || !row.replies.some(r => r.key === key && r.state === "pending")) return row;
-    const replies = row.replies.map(r => r.key === key ? { ...r, state: "accepted" } : r);
+    if ((!row.left && !reject) || !row.replies.some(r => r.key === key && r.state === "pending")) return row;
+    const replies = row.replies.map(r => r.key === key ? { ...r, state: reject ? "rejected" : "accepted" } : r);
+    if (reject) return { ...row, replies };
     return { ...row, replies, left: row.left - 1, state: row.left === 1 ? "filled" : "open" };
   }
   const leave = row.response === "accepted";

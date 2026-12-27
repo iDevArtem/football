@@ -1,6 +1,6 @@
 from datetime import datetime, timezone
 from bson import ObjectId
-from app.services.game_money import CollectionConflict, track_mark
+from app.services.game_money import CollectionConflict, balance, track_mark
 
 
 def _to_object_id(value: ObjectId | str | None) -> ObjectId | None:
@@ -101,6 +101,7 @@ class PaymentRepository:
         is_admin: bool = False,
         *,
         updated_by_user_id: ObjectId | str | None = None,
+        expected_version: int | None = None,
     ) -> dict:
         if payment_method not in {"card", "cash"}:
             return {"ok": False, "reason": "invalid_method"}
@@ -145,6 +146,13 @@ class PaymentRepository:
 
         if not is_admin and existing.get("status") == "not_played":
             return {"ok": False, "reason": "not_played"}
+
+        # A personal debt confirmation pays the displayed remainder once. The
+        # game and bot retain their toggle behaviour without a version.
+        if expected_version is not None:
+            bill = balance(existing)
+            if bill["version"] != expected_version or not bill["debt"] or existing.get("status") == "paid":
+                return {"ok": False, "reason": "stale"}
 
         now = datetime.now(timezone.utc)
         existing_status = existing.get("status")
@@ -194,6 +202,8 @@ class PaymentRepository:
             upsert=False,
         )
         if result.matched_count == 0:
+            if expected_version is not None:
+                return {"ok": False, "reason": "stale"}
             latest = await self.db.payments.find_one({"game_id": game_oid, "participant_id": participant["_id"]})
             if not is_admin and latest and latest.get("status") == "not_played":
                 return {"ok": False, "reason": "not_played"}

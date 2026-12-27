@@ -1,9 +1,12 @@
-.cm-page {
-  max-width: 720px;
-  margin: 0 auto;
-  padding: 18px 0 44px;
-  width: 100%;
+.call-access {
+  display: grid;
+  gap: 16px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
 }
+.call-access label { display: grid; gap: 6px; font-weight: 600; }
+.call-access p { color: var(--ui-muted); }
+.call-access button { min-height: 46px; white-space: normal; }
 .cm .cm-row,
 .cm h1 {
   display: flex;

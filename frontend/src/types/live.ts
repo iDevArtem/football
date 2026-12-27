@@ -16,6 +16,7 @@ export interface Team {
   pinned: string[];
   keeper: string | null;
   captain: string | null;
+  ordered?: boolean;
 }
 export interface Rules {
   mode: "either" | "time" | "goals";
@@ -30,6 +31,11 @@ export interface Match {
   period: number;
   score: number[];
   lineups: Record<string, string[]>;
+  minutes_ms?: Record<string, number>;
+  auto_resume_at?: number;
+  awaiting_break?: boolean;
+  ends_swapped?: boolean;
+  swapped_for_next?: boolean;
   field?: Record<string, string[]>;
   substitutions?: {
     match_id: number;
@@ -111,7 +117,7 @@ export interface Live extends Revision {
   recent_events: { version: number; type: string; at: number }[];
   capacity_warning?: boolean;
 }
-export type Send = (action: string, payload?: object) => void;
+export type Send = (action: string, payload?: object) => Promise<Live | undefined>;
 export interface LiveControls {
   live: Live;
   send: Send;

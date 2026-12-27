@@ -9,7 +9,6 @@ import type { User } from "../types/domain";
 import { isStandalonePwa, openTelegramLink } from "../utils/pwa";
 
 interface SocialAuthButtonsProps {
-  onSuccess: () => void;
   onError: (message: string) => void;
 }
 
@@ -31,16 +30,12 @@ type TgAuthState = "idle" | "starting" | "waiting";
 const POLL_INTERVAL_MS = 2000;
 const MAX_CONSECUTIVE_POLL_ERRORS = 5;
 
-export function SocialAuthButtons({
-  onSuccess,
-  onError,
-}: SocialAuthButtonsProps) {
+export function SocialAuthButtons({ onError }: SocialAuthButtonsProps) {
   const { bot_username, google_client_id, providers, loaded } = useAppConfig();
   const { loginWithGoogle, completeAuthSession } = useAuth();
   const { isTma, hapticNotification } = useTelegram();
 
   const googleBtnRef = useRef<HTMLDivElement>(null);
-  const onSuccessRef = useRef(onSuccess);
   const onErrorRef = useRef(onError);
   const [googleBusy, setGoogleBusy] = useState(false);
 
@@ -69,9 +64,8 @@ export function SocialAuthButtons({
   }, []);
 
   useEffect(() => {
-    onSuccessRef.current = onSuccess;
     onErrorRef.current = onError;
-  }, [onSuccess, onError]);
+  }, [onError]);
 
   const cleanBotUsername = bot_username.trim().replace(/^@+/, "");
   const showGoogle =
@@ -99,7 +93,6 @@ export function SocialAuthButtons({
           setGoogleBusy(true);
           try {
             await loginWithGoogle(response.credential);
-            onSuccessRef.current();
           } catch (err: any) {
             onErrorRef.current(
               err?.message || "Не удалось войти через Google"
@@ -116,7 +109,7 @@ export function SocialAuthButtons({
         shape: "pill",
         text: "continue_with",
         locale: "ru",
-        width: 300,
+        width: Math.min(300, googleBtnRef.current.clientWidth || 300),
       });
     };
 
@@ -263,7 +256,6 @@ export function SocialAuthButtons({
             token_type: res.token_type || "bearer",
             user: res.user,
           });
-          onSuccessRef.current();
           return;
         }
         if (res.status === "cancelled") {
@@ -335,10 +327,10 @@ export function SocialAuthButtons({
 
   return (
     <>
-      <div className="stack">
+      <div className="entry-social">
         {showTelegram ? (
           tgState === "waiting" && tgDeepLink ? (
-            <div className="callout stack">
+            <div className="entry-telegram" role="status">
               <span className="blue">
                 <Send
                   size={34}
@@ -357,7 +349,7 @@ export function SocialAuthButtons({
                 href={tgDeepLink}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="btn primary"
+                className="entry-primary"
                 onClick={(e) => {
                   if (isStandalonePwa()) {
                     e.preventDefault();
@@ -374,11 +366,11 @@ export function SocialAuthButtons({
                 <span>Открыть Telegram</span>
               </a>
 
-              <div className="grid2">
+              <div className="entry-telegram-tools">
                 <button
                   type="button"
                   onClick={handleCopyDeepLink}
-                  className="btn secondary"
+                  className="entry-alt"
                 >
                   {copied ? (
                     <>
@@ -405,7 +397,7 @@ export function SocialAuthButtons({
                 <button
                   type="button"
                   onClick={resetTelegramFlow}
-                  className="btn ghost"
+                  className="entry-alt"
                 >
                   <X
                     size={18}
@@ -422,7 +414,7 @@ export function SocialAuthButtons({
               type="button"
               onClick={handleStartTelegramLogin}
               disabled={tgState === "starting"}
-              className="btn secondary"
+              className="entry-alt"
             >
               {tgState === "starting" ? (
                 <>
@@ -450,7 +442,7 @@ export function SocialAuthButtons({
         ) : null}
 
         {showGoogle ? (
-          <div className="stack" style={{ justifyItems: "center" }}>
+          <div className="entry-google">
             <div
               ref={googleBtnRef}
               style={{
@@ -469,7 +461,7 @@ export function SocialAuthButtons({
         ) : null}
       </div>
 
-      <div className="or">или по логину</div>
+      {tgState !== "waiting" && <div className="entry-or">или по логину</div>}
     </>
   );
 }

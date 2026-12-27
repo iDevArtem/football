@@ -14,6 +14,9 @@ Score = Annotated[int, Field(ge=1, le=10)]
 Section = Literal["profile", "stats", "ratings", "achievements", "history"]
 
 
+AgeGroup = Literal["<18", "18–24", "25–34", "35–44", "45+"]
+
+
 class Skills(Input):
     PAC: Score
     SHO: Score
@@ -27,7 +30,7 @@ class Preferences(Input):
     formats: list[Annotated[int, Field(ge=2, le=15)]] = Field(default_factory=list, max_length=14)
     level: Literal["beginner", "amateur", "advanced", "pro"] | None = None
     self_scores: Skills | None = None
-    age_group: Literal["<18", "18–24", "25–34", "35–44", "45+"] | None = None
+    age_group: AgeGroup | None = None
     height_cm: int | None = Field(default=None, ge=50, le=260)
     weight_kg: int | None = Field(default=None, ge=15, le=350)
     visibility: dict[Section, list[str]] = Field(default_factory=dict)

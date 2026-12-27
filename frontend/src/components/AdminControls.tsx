@@ -1,3 +1,4 @@
+import { ErrorState, LoadingState } from "./ui/Feedback";
 // frontend/src/components/AdminControls.tsx
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import {
@@ -18,6 +19,7 @@ import {
   UserPlus,
   Users,
 } from "lucide-react";
+import { addParticipant } from "../api/gameRoster";
 import { apiRequest } from "../api/client";
 import { useTelegram } from "../hooks/useTelegram";
 import type { FieldLimits, GameParticipant, StartPaymentRequest } from "../types/domain";
@@ -364,10 +366,7 @@ export function AdminControls({
     setLoading(true);
     setModalError(null);
     try {
-      await apiRequest(`/admin/games/${gameId}/participants` + (byAccount ? "" : "/guest"), {
-        method: "POST",
-        body: JSON.stringify({ [byAccount ? "user_id" : "display_name"]: trimmed, status: "confirmed" }),
-      });
+      await addParticipant(gameId, trimmed, byAccount);
       hapticNotification("success");
       toast(byAccount ? "Игрок добавлен в состав" : "Гость добавлен в состав");
       setGuestName("");
@@ -506,9 +505,7 @@ export function AdminControls({
       {open ? (
         <>
           {actionError ? (
-            <p className="red" role="alert">
-              {actionError}
-            </p>
+            <ErrorState>{actionError}</ErrorState>
           ) : null}
 
           <div className="phase" aria-label="Этапы матча">
@@ -694,9 +691,7 @@ export function AdminControls({
         }
       >
         {modalError ? (
-          <p className="red" role="alert">
-            {modalError}
-          </p>
+          <ErrorState>{modalError}</ErrorState>
         ) : null}
 
         {step === 0 ? (
@@ -888,9 +883,7 @@ export function AdminControls({
         title={byAccount ? "Новый игрок" : "Новый гость"}
       >
         {modalError ? (
-          <p className="red" role="alert">
-            {modalError}
-          </p>
+          <ErrorState>{modalError}</ErrorState>
         ) : null}
 
         <form onSubmit={handleAddGuest}>
@@ -944,9 +937,7 @@ export function AdminControls({
         title="Отменить игру?"
       >
         {modalError ? (
-          <p className="red" role="alert">
-            {modalError}
-          </p>
+          <ErrorState>{modalError}</ErrorState>
         ) : null}
 
         <form onSubmit={handleCancelGame}>
@@ -994,9 +985,7 @@ export function AdminControls({
         title="Отправить в Telegram"
       >
         {(modalError || chatsError) ? (
-          <p className="red" role="alert">
-            {modalError || chatsError}
-          </p>
+          <ErrorState>{modalError || chatsError}</ErrorState>
         ) : null}
 
         <div className="stack">
@@ -1053,7 +1042,7 @@ export function AdminControls({
         <div className="stack">
           <h3>Группы с ботом</h3>
           {chatsLoading ? (
-            <div className="quiet">Загружаем доступные чаты...</div>
+            <LoadingState>Загружаем доступные чаты…</LoadingState>
           ) : chats.length === 0 ? (
             <div className="quiet">
               Нет подключённых групп с ботом. Используйте кнопку «Отправить

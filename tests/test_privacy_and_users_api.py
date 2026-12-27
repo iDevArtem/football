@@ -188,6 +188,47 @@ def _auth_header(user_doc: dict) -> dict[str, str]:
 
 
 @pytest.mark.asyncio
+async def test_private_organizer_defaults_and_notifications_update_independently(users_api_env):
+    client, fake_db, _ = users_api_env
+    repo = UserRepository(fake_db)
+    user = await repo.create_email_user(
+        email="owner@example.invalid", password_hash="hashed", display_name="Игрок"
+    )
+    headers = _auth_header(user)
+    path = "/users/me/profile"
+    card = {"card_number": "0000 0000 0000 0000", "recipient": "Игрок"}
+    field = {"title": "Поле", "address": "Парк", "latitude": 0, "longitude": 32.2}
+    for key, value in (
+        ("default_payment_details", card),
+        ("default_location", field),
+        ("notify_dm_games", False),
+    ):
+        response = client.patch(path, headers=headers, json={key: value})
+        assert response.status_code == 200
+        assert response.json()[key] == value
+
+    bad = client.patch(path, headers=headers, json={"default_location": {**field, "latitude": 91}})
+    assert bad.status_code == 422
+    assert await repo.get_default_location(user["_id"]) == field
+    assert await repo.get_default_payment_details(user["_id"]) == card
+    profile = client.get(path, headers=headers).json()
+    assert profile["default_location"] == field
+    assert profile["default_payment_details"] == card
+    assert profile["notify_dm_games"] is False
+    auth = client.get("/auth/me", headers=headers)
+    assert auth.status_code == 200
+    assert not {"default_location", "default_payment_details"}.intersection(auth.json())
+
+    empty = {"card_number": "", "recipient": ""}
+    cleared = client.patch(path, headers=headers, json={"default_payment_details": empty}).json()
+    assert cleared["default_payment_details"] == empty
+    assert cleared["default_location"] == field
+    cleared = client.patch(path, headers=headers, json={"default_location": None}).json()
+    assert cleared["default_location"] is None
+    assert cleared["notify_dm_games"] is False
+
+
+@pytest.mark.asyncio
 async def test_profile_position_validation_rejects_duplicate_and_overflow(users_api_env):
     client, fake_db, _ = users_api_env
     user_repo = UserRepository(fake_db)

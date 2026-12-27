@@ -1,0 +1,123 @@
+.fin-page .games-park {
+  background:#417637 url(/assets/venues-park.webp) 8% center/cover no-repeat;
+}
+.fn-layout {
+ position:absolute; inset:calc(var(--top) + var(--tap) + var(--edge)) var(--right) var(--bottom) var(--left);
+ display:grid; gap:var(--edge); grid-template-columns:minmax(0,1fr) minmax(420px,min(48%,700px));
+ grid-template-rows:minmax(0,1fr); overflow-wrap:anywhere;
+}
+.fn-board,.fn-wallet { min-width:0; min-height:0; border-radius:var(--radius); box-shadow:var(--shade); }
+.fn-board { background:var(--paper); display:flex; flex-direction:column; padding:var(--pad) var(--pad) 0; overflow:hidden; }
+.fn-loader { gap:20px; }
+.fn-board .games-heading { justify-content:space-between; }
+.fn-board .games-heading h1 { margin-block:0; }
+.fn-board > .games-search { margin-top:9px; }
+.fn-board .games-tabs button { padding-inline:2px; }
+.fn-board .games-tabs,.fn-board .games-heading { flex:none; }
+.fn-scroll,.fn-empty {
+ display:grid; grid-template-columns:minmax(0,1fr); gap:16px; align-content:start; grid-auto-rows:max-content;
+}
+.fn-scroll {
+ flex:1; min-height:0; overflow:auto; padding:18px var(--pad) var(--pad); margin-inline:calc(0px - var(--pad));
+ overscroll-behavior:contain; scrollbar-width:thin; scrollbar-color:#c5d7c3 transparent; container-type:inline-size;
+}
+.fn-scroll > :is(p,h2),.fn-empty p { margin:0; }
+.fn-scroll > p,.fn-empty p { color:var(--muted); font-weight:550; font-size:15px; line-height:1.35; }
+.fn-board .fn-scroll > h2 { font-size:21px; }
+.fn-stamp,.fn-wallet-name,.fn-filters { display:flex; align-items:center; gap:7px; }
+.fn-stamp { font-size:13px; color:var(--muted); font-weight:500; }
+.fn-filters { flex-wrap:wrap; }
+.fn-filters button {
+ font-size:15px; color:var(--muted); padding:8px 12px; min-height:40px;
+ letter-spacing:-.02em; background:var(--mist); border-radius:24px;
+}
+.fn-filters button[aria-pressed=true] { color:var(--pine); background:#daf2d5; }
+.fn-wallet {
+ align-self:end; position:relative; isolation:isolate; overflow:hidden; width:min(100%,530px);
+ background:linear-gradient(112deg,#043820 0%,#00633a 83%); color:white;
+ display:grid; gap:clamp(14px,2.9vh,26px); padding:clamp(23px,3.7vmin,34px);
+ grid-template-columns:minmax(0,1fr); max-height:100%; font-variant-numeric:tabular-nums;
+}
+.fn-art { position:absolute; inset:0; overflow:hidden; pointer-events:none; z-index:-1; }
+.fn-art::before {
+ content:""; position:absolute; inset:0; z-index:-1; opacity:.25;
+ background:repeating-linear-gradient(105deg,transparent 0 37px,#b8fb9640 37px 74px);
+ mask-image:linear-gradient(90deg,transparent,#000);
+}
+.fn-art::after {
+ content:""; position:absolute; z-index:-1; top:-17%; right:-17%; height:106%; aspect-ratio:.72;
+ transform:rotate(15deg); opacity:.27; border:2px solid #defbba;
+ background:radial-gradient(circle at center,transparent 20%,#defbba 20.6% 21.3%,transparent 22%),
+ linear-gradient(transparent calc(50% - 1px),#defbba calc(50% - 1px) calc(50% + 1px),transparent calc(50% + 1px));
+}
+.fn-wallet-name { font-size:19px; gap:9px; color:#ffdf87; }
+.fn-wallet span { font-weight:550; color:#d3ecd6; }
+.fn-wallet b { display:block; color:white; line-height:1.08; margin-top:3px; letter-spacing:-.05em; }
+.fn-primary b { font-size:clamp(39px,6.8vmin,65px); }
+.fn-pair { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; }
+.fn-pair b { font-size:clamp(22px,3.6vmin,32px); }
+.fn-empty { justify-items:center; text-align:center; padding:clamp(20px,6vh,80px) 12px; gap:12px; }
+.fn-empty b { font-size:23px; }
+.fn-empty > svg { color:var(--pine); box-sizing:content-box; padding:15px; border-radius:50%; background:#dff4dc; }
+@media (orientation:portrait) {
+ .fin-page .games-park { bottom:52%; background-position:29% center; }
+ .fn-layout {
+  top:max(calc(var(--top) + var(--tap) + 9px),20%); bottom:calc(var(--bottom) + var(--dock) + 9px);
+  grid-template-columns:minmax(0,1fr); grid-template-rows:auto minmax(0,1fr); gap:9px;
+  margin:auto; max-width:740px;
+ }
+ .fn-wallet { width:100%; padding:16px var(--pad); grid-template-columns:minmax(0,1fr) minmax(0,1.55fr); align-items:end; gap:8px 12px; }
+ .fn-wallet-name { grid-column:1/-1; font-size:15px; }
+ .fn-wallet-name svg { width:18px; height:18px; }
+ .fn-wallet span { font-size:14px; }
+ .fn-art::after { right:-2%; }
+ .fn-primary b { font-size:clamp(25px,7vw,44px); }
+ .fn-pair b { font-size:clamp(17px,5vw,29px); }
+ .fn-pair span { align-self:end; }
+ .fn-board { padding-top:14px; }
+}
+@media (orientation:portrait) and (max-height:720px) {
+ .fn-layout { top:max(calc(var(--top) + var(--tap) + 6px),15%); }
+ .fn-wallet { padding-block:10px; gap:4px 5px; }
+ .fn-wallet-name { font-size:13px; }
+ .fn-wallet span { font-size:12px; }
+ .fn-board { padding-top:9px; }
+ .fn-board .games-tabs { margin-top:6px; }
+}
+@media (orientation:landscape) and (max-width:950px) {
+ .fn-layout { grid-template-columns:minmax(0,1fr) 54%; }
+}
+@media (orientation:landscape) and (max-height:560px) {
+ .fn-wallet { gap:10px; padding:16px; }
+ .fn-wallet span { font-size:14px; }
+ .fn-wallet-name { font-size:16px; }
+ .fn-board { padding-top:10px; }
+ .fn-board .games-heading h1 { font-size:25px; }
+ .fn-board .games-tabs { margin-top:6px; }
+}
+@media (orientation:landscape) and (max-width:719px) {
+ .fn-layout { grid-template-columns:minmax(0,1fr) 56%; top:calc(var(--top) + var(--tap) + 7px); }
+ .fn-wallet { margin-bottom:calc(var(--tap) + 7px); max-height:calc(100% - var(--tap) - 7px); overflow:auto; gap:7px; padding:12px; }
+ .fn-wallet-name { font-size:14px; }
+ .fn-wallet span { font-size:13px; }
+ .fn-wallet .fn-primary b { font-size:29px; }
+ .fn-pair b { font-size:18px; }
+}
+@media (max-width:480px),(max-height:560px) {
+ .fn-scroll { padding-block:11px 16px; gap:11px; }
+ .fn-board .games-tabs button { font-size:14px; }
+}
+@media (max-width:365px) {
+ .fn-wallet span { font-size:12px; }
+ .fn-wallet { gap:5px; }
+ .fn-primary b { font-size:22px; }
+ .fn-pair { gap:4px; }
+}
+@container (max-width:415px) {
+ .fn-filters { justify-content:space-between; gap:3px; }
+ .fn-filters button { padding:6px 9px; font-size:14px; min-height:36px; }
+ .fn-stamp { font-size:12px; }
+}
+@container (max-width:310px) {
+ .fn-filters button { font-size:12px; padding-inline:6px; }
+}

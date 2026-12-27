@@ -136,6 +136,13 @@ describe("toTelegramNativeUrl", () => {
 });
 
 describe("toAppleMapsUrl", () => {
+  it("передаёт конечную точку маршрута в Карты Apple", () => {
+    assert.equal(
+      toAppleMapsUrl("https://www.google.com/maps/dir/?api=1&destination=0%2C30.52"),
+      "maps://?daddr=0%2C30.52"
+    );
+  });
+
   it("uses addressQuery when provided", () => {
     assert.equal(
       toAppleMapsUrl(

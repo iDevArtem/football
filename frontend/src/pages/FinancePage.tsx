@@ -1,334 +1,476 @@
+import { ErrorState, LoadingState } from "../components/ui/Feedback";
 import { useState } from "react";
-import { Link, useSearchParams } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import {
+  ArrowLeft,
+  CalendarDays,
+  Check,
+  ChevronRight,
+  ClipboardList,
+  CreditCard,
+  Dumbbell,
+  Goal,
+  MapPin,
+  ReceiptText,
+  Search,
+  Shield,
+  SlidersHorizontal,
+  Ticket,
+  Wallet,
+  X,
+} from "lucide-react";
 import { useGameData } from "../hooks/useGameData";
 import { useAuth } from "../hooks/useAuth";
-import { cash, money, useVenueActions, type Run } from "../components/venues/shared";
-import { date, val } from "../components/community/shared";
-import { Amount, Bill, Note, Totals, feeSummary, form, ledgerKinds } from "../components/finance/shared";
+import { BoardFrame } from "../components/home/BoardFrame";
+import { ClubCrest } from "../components/ui/ClubCrest";
+import { ModalSheet } from "../components/ui/ModalSheet";
+import { money } from "../components/venues/shared";
+import { date } from "../components/community/shared";
+import { Bill } from "../components/finance/shared";
+import {
+  activity,
+  categories,
+  feeSummary,
+  filters,
+  financeTab,
+  isFrozen,
+  matches,
+  serviceRoute,
+  states,
+  tabs,
+  titles,
+  totals,
+  type Activity,
+  type Filter,
+  type Tab,
+} from "../components/finance/ledger";
+import { GameBill } from "../components/finance/GameBill";
 import ClubCash from "../components/finance/ClubCash";
 import PreviewPanel from "../components/finance/Preview";
-import type { Collection, Dashboard, Line, Operation } from "../types/finance";
+import type { Dashboard } from "../types/finance";
+import "../styles/boardForms.css";
+import "../components/finance/board.css";
 
-function Payment({ game, row, run }: { game: Collection; row: Line; run: Run }) {
-  const [choice, set] = useState("");
-  const action = !row.net
-    ? "receive"
-    : choice === "correct" || choice === "refund"
-      ? choice
-      : row.debt
-        ? "receive"
-        : "refund";
-  const max = action === "receive" ? row.debt : row.net;
-  return (
-    <section className="cm-offer fb">
-      <b>
-        {row.name} {row.mine ? "· моя запись" : ""}
-      </b>
-      {!row.included && <small>Исключён из расчёта</small>}
-      <Bill row={row} />
-      {!!row.history.length && (
-        <details>
-          <summary>История платежа</summary>
-          {row.history.map((x, i) => (
-            <p key={i}>
-              {date(x.at)} · {ledgerKinds[x.action]} {money(x.delta)}{" "}
-              {x.method === "cash" ? "· наличные" : x.method === "card" ? "· карта" : ""} {x.note}
-            </p>
-          ))}
-        </details>
-      )}
-      {game.manager && (row.debt > 0 || row.net > 0) && (
-        <details>
-          <summary>Отметить оплату или исправить расчёт</summary>
-          <form
-            className="fb"
-            onSubmit={async (e) => {
-              const el = e.currentTarget,
-                f = form(e);
-              if (
-                await run("/games/" + game.id + "/" + row.id, {
-                  action,
-                  version: row.version,
-                  amount: cash(f.get("amount")),
-                  method: val(f, "method"),
-                  note: val(f, "note"),
-                })
-              ) {
-                el.reset();
-                set("");
-              }
-            }}
-          >
-            <label>
-              Действие
-              <select value={action} onChange={(e) => set(e.target.value)}>
-                {row.debt > 0 && <option value="receive">Получены деньги</option>}
-                {row.net > 0 && (
-                  <>
-                    <option value="refund">Деньги возвращены</option>
-                    <option value="correct">Уменьшить ошибочную отметку</option>
-                  </>
-                )}
-              </select>
-            </label>
-            <Amount
-              key={row.version + action}
-              max={max}
-              value={action === "refund" && row.refund_due ? row.refund_due : max}
-            />
-            <label>
-              Способ
-              <select name="method">
-                <option value="card">Карта</option>
-                <option value="cash">Наличные</option>
-              </select>
-            </label>
-            <Note
-              label={action === "correct" ? "Причина исправления" : "Комментарий"}
-              required={action === "correct"}
-            />
-            {action === "refund" && row.included && (
-              <small>
-                Возврат уменьшит оплаченную сумму. Если игрок не участвовал, исключите его в составе игры.
-              </small>
-            )}
-            <button className="fb-action">Подтвердить запись</button>
-          </form>
-        </details>
-      )}
-    </section>
-  );
-}
-
-function GameBill({
-  game,
-  rows,
-  run,
-  data,
-}: {
-  game: Collection;
-  rows: Line[];
-  run: Run;
-  data: Dashboard;
-}) {
-  const club = data.clubs.find((c) => c.id === game.club);
-  return (
-    <article className="fb-panel fb">
-      <div className="cm-row">
-        <span className="cm-badge">{game.state === "closed" ? "Сбор закрыт" : "Идёт сбор"}</span>
-        <Link to={"/cabinet/games/" + game.id}>К игре</Link>
-      </div>
-      <h2>{game.title}</h2>
-      <small>{date(game.at)}</small>
-      {game.manager && (
-        <>
-          <b>
-            Внесено по игре {money(game.net)} из {money(game.charged)}
-          </b>
-          <small>
-            Аренда {money(game.total)} · Разница округления {money(game.rounding)}
-          </small>
-          {game.missing && <p role="alert">Для части состава нет записи об оплате. Проверьте игру.</p>}
-          {game.posted ? (
-            <small>
-              Из разницы в кассе клуба · {money(game.in_cash)}.
-              {game.in_cash > 0 &&
-                !game.eligible &&
-                " После изменения расчёта проверьте возврат в журнале клуба."}
-            </small>
-          ) : game.eligible && club?.rights.includes("confirm") ? (
-            <Link className="fb-action" to={"/cabinet/finance?club=" + club.id + "&game=" + game.id}>
-              Внести разницу в кассу «{club.name}»
-            </Link>
-          ) : (
-            game.rounding > 0 &&
-            club && (
-              <small>
-                Для внесения разницы вручную нужно завершить сбор, проверить все оплаты и возвраты и иметь
-                право подтверждения в кассе.
-              </small>
-            )
-          )}
-        </>
-      )}
-      {rows.map((row) => (
-        <Payment key={row.id} row={row} run={run} game={game} />
-      ))}
-    </article>
-  );
-}
-const labels = { booking: "Аренда", lesson: "Тренировка", order: "Услуга", ticket: "Абонемент" };
-const states: Record<string, string> = {
-  held: "Резерв",
-  cancelled: "Отменено",
-  confirmed: "Подтверждено",
-  performed: "На проверке",
-  completed: "Завершено",
-  finished: "Завершено",
-  disputed: "Спор · расчёт приостановлен",
-  open: "Идёт набор",
-  expired: "Срок истёк",
-  issued: "Выдан",
-  running: "Идёт занятие",
+const icons = {
+  game: Goal,
+  fee: Shield,
+  lesson: Dumbbell,
+  ticket: Ticket,
+  order: ClipboardList,
+  booking: MapPin,
 };
-function Item({ row: x }: { row: Operation }) {
+const empty = {
+  personal: "Здесь появятся ваши оплаты за игры, взносы и услуги.",
+  games: "Когда вы начнёте сбор за игру, здесь появятся платежи участников.",
+  work: "Здесь появятся расчёты с клиентами за брони, тренировки и услуги.",
+  clubs: "Здесь появятся взносы и кассы клубов, в которых вы состоите.",
+};
+
+function Summary({ tab, items }: { tab: Tab; items: Activity[] }) {
+  const bill = totals(items.map((x) => x.bill));
+  const mine = tab === "personal" || tab === "clubs";
   return (
-    <article className="fb-panel fb">
-      <div className="cm-row">
-        <span className="cm-badge">{labels[x.kind]}</span>
-        <small>{states[x.state]}</small>
+    <aside className="fn-wallet" aria-label={titles[tab]}>
+      <span className="fn-art" aria-hidden="true" />
+      <div className="fn-wallet-name">
+        <Wallet size={21} />
+        {titles[tab]}
       </div>
-      <h2>{x.title}</h2>
-      <small>
-        {date(x.at)} · № {x.entry || x.id.slice(-6)}
-      </small>
-      <Bill row={x} frozen={x.state === "disputed"} />
-      <Link
-        to={
-          x.venue
-            ? "/venues/" + x.venue
-            : x.kind === "lesson"
-              ? "/training?lesson=" + x.id
-              : "/training?tab=mine"
-        }
+      <div className="fn-primary">
+        <span>{mine ? "К оплате" : "К получению"}</span>
+        <b>{money(bill.debt)}</b>
+      </div>
+      <div className="fn-pair">
+        <span>
+          К возврату<b>{money(bill.refund_due)}</b>
+        </span>
+        <span>
+          {mine ? "Внесено" : "Получено"}
+          <b>{money(bill.net)}</b>
+        </span>
+      </div>
+    </aside>
+  );
+}
+function Row({ item, filter, open }: { item: Activity; filter: Filter; open: () => void }) {
+  const { bill: b } = item;
+  const Icon = icons[item.type === "service" ? item.op.kind : item.type];
+  const frozen = isFrozen(item),
+    missing = item.type === "game" && item.incomplete;
+  const due = b.debt > 0,
+    refund = b.refund_due > 0;
+  const showRefund = refund && (!due || filter === "refund_due");
+  const status = frozen
+    ? "На проверке"
+    : showRefund
+      ? "К возврату"
+      : due
+        ? "Долг"
+        : missing
+          ? "Проверить"
+          : b.returned && !b.net
+            ? "Возвращено"
+            : b.net
+              ? "Внесено"
+              : "Закрыто";
+  const deadline = item.type === "fee" && item.fee.until && due;
+  return (
+    <button className="fn-row" onClick={open} aria-haspopup="dialog">
+      <span className="fn-icon">
+        <Icon size={21} />
+      </span>
+      <span className="fn-main">
+        {item.title}
+        <small>
+          {item.caption} · {deadline ? "до " : ""}
+          {new Date(deadline && item.type === "fee" ? item.fee.until : item.at).toLocaleDateString("ru-RU", {
+            day: "numeric",
+            month: "short",
+          })}
+        </small>
+        {due && refund && (
+          <small>{showRefund ? "Долг " + money(b.debt) : "К возврату " + money(b.refund_due)}</small>
+        )}
+      </span>
+      <span
+        className="fn-price"
+        data-due={(due && !showRefund) || undefined}
+        data-refund={showRefund || undefined}
       >
-        Открыть {x.venue ? "брони объекта" : "занятия и заказы"}
-      </Link>
-    </article>
+        {money(showRefund ? b.refund_due : b.debt || b.net || b.returned)}
+        <small>{status}</small>
+      </span>
+      <ChevronRight size={16} />
+    </button>
   );
 }
 
-const tabs = {
-  personal: "Мои платежи",
-  games: "Сборы за игры",
-  work: "Площадки и услуги",
-  clubs: "Кассы клубов",
-  preview: "Проверка тарифов",
-};
+function Receipt({ item, close }: { item: Exclude<Activity, { type: "game" }>; close: () => void }) {
+  const fee = item.type === "fee" ? item.fee : null;
+  const op = item.type === "service" ? item.op : null;
+  const kind = op ? categories[op.kind] : "Взнос";
+  return (
+    <ModalSheet open className="games-sheet fn-sheet board-form" title={kind} onClose={close}>
+      <div className="fb fn">
+        <h2>{item.title}</h2>
+        <p>{date(item.at)}</p>
+        {item.type === "fee" && <b>{item.club.name}</b>}
+        {fee?.cancelled ? <b>Взнос отменён</b> : fee?.until ? <b>Срок оплаты · {date(fee.until)}</b> : null}
+        {op && (
+          <p>
+            {states[op.state] || op.state} · № {op.entry || op.id.slice(-6)}
+          </p>
+        )}
+        <div className="fn-collection">
+          <Bill row={item.bill} frozen={isFrozen(item)} />
+        </div>
+        {item.type === "fee" ? (
+          <Link className="games-action" to={"?club=" + item.club.id + "&fees=1"}>
+            Открыть взносы
+          </Link>
+        ) : (
+          <Link className="games-action" to={serviceRoute(item.op)}>
+            {op.venue
+              ? "Открыть брони"
+              : op.kind === "order"
+                ? "Открыть заказ"
+                : op.kind === "lesson"
+                  ? "К тренировке"
+                  : "К абонементам"}
+          </Link>
+        )}
+      </div>
+    </ModalSheet>
+  );
+}
+
 function Workspace() {
   const feed = useGameData<Dashboard>("/finance", 30000);
-  const { run, busy, error } = useVenueActions("/finance", feed.refresh);
   const [params, show] = useSearchParams();
+  const [searching, setSearching] = useState(false);
+  const [q, setQuery] = useState("");
   const data = feed.data;
-  if (!data) return <p>{feed.error || "Загружаем расчёты…"}</p>;
-  const club = params.get("club"),
-    game = params.get("game");
-  const tab = club ? "clubs" : params.get("tab") || (game ? "games" : "personal");
-  const personal = tab === "personal";
-  const games = data.games.filter((g) =>
-    personal ? g.lines.some((x) => x.mine) : g.manager && (!game || g.id === game),
-  );
-  const operations = data.operations.filter((x) => (personal ? x.mine : x.manager));
-  const fees = data.clubs.flatMap((c) => c.fees.map((f) => ({ ...f, club: c })));
-  const selected = games.flatMap((g) => g.lines.filter((x) => (personal ? x.mine : true)));
+  if (!data)
+    return (
+      <div className="games-board fn-loader">
+        <h1>Финансы</h1>
+        {feed.error ? (
+          <ErrorState retry={feed.refresh}>{feed.error}</ErrorState>
+        ) : (
+          <LoadingState>Загружаем расчёты…</LoadingState>
+        )}
+      </div>
+    );
+  const tab = financeTab(params, data);
+  const preview = data.admin && params.get("tab") === "preview" && !params.has("club");
+  const clubId = params.get("club");
+  const club = data.clubs.find((c) => c.id === clubId);
+  const items = activity(data, tab, clubId);
+  const filter = (Object.keys(filters) as Filter[]).find((f) => f === params.get("filter")) || "all";
+  const game = params.get("game");
+  const current = game
+    ? items.find((x) => x.type === "game" && x.game.id === game)
+    : items.find((x) => x.key === params.get("item"));
+  const visible = items.filter((x) => matches(x, filter, q));
+  const clubs = data.clubs.filter((c) => c.name.toLowerCase().includes(q.trim().toLowerCase()));
+  function change(t: Tab) {
+    setQuery("");
+    setSearching(false);
+    show({ tab: t }, { replace: true });
+  }
+  function close() {
+    const next = new URLSearchParams(params);
+    next.delete("game");
+    next.delete("item");
+    next.set("tab", tab);
+    show(next, { replace: true });
+  }
+  function filterBy(f: Filter) {
+    show({ tab, filter: f }, { replace: true });
+  }
+  const clubTab = tab === "clubs";
   return (
     <>
-      <nav className="cm-row" aria-label="Разделы финансов">
-        {Object.entries(tabs)
-          .filter(([k]) => k !== "preview" || data.admin)
-          .map(([k, v]) => (
-            <button
-              key={k}
-              className="btn secondary"
-              aria-pressed={k === tab}
-              onClick={() => show({ tab: k })}
-            >
-              {v}
-            </button>
-          ))}
-      </nav>
-      {(error || feed.error) && <p role="alert">{error || feed.error}</p>}
-      {tab === "clubs" &&
-        (club ? (
-          <ClubCash
-            key={club}
-            club={club}
-            game={data.games.find((g) => g.id === game && g.club === club)}
-            onChange={feed.refresh}
-          />
-        ) : (
-          <>
-            {!data.clubs.length && <p>Здесь появятся клубы, в которых вы состоите.</p>}
-            {data.clubs.map((c) => (
-              <Link key={c.id} className="fb-panel cm-event" to={"?club=" + c.id}>
-                <strong>{c.name}</strong>
-                <small>{c.rights.includes("read") ? "Касса и взносы" : "Мои взносы"}</small>
+      <div className="fn-layout">
+        <Summary tab={tab} items={items} />
+        <section className="fn-board" aria-label="Финансы">
+          <header className="games-heading">
+            {clubId ? (
+              <button className="fn-back" onClick={() => change("clubs")}>
+                <ArrowLeft size={18} />
+                Кассы
+              </button>
+            ) : (
+              <h1>Финансы</h1>
+            )}
+            {clubId ? (
+              <Link className="fn-link" to="/cabinet/finance">
+                Мои платежи
               </Link>
-            ))}
-          </>
-        ))}
-      {tab === "preview" && data.admin && <PreviewPanel />}
-      {(personal || tab === "games" || tab === "work") && (
-        <fieldset className="cm-body" disabled={busy}>
-          <section className="fb-panel fb">
-            <h2>
-              {personal
-                ? "Мои обязательства"
-                : tab === "games"
-                  ? "Сборы организатора"
-                  : "Расчёты с клиентами"}
-            </h2>
-            <Totals
-              items={
-                personal
-                  ? [...selected, ...operations, ...fees.map(feeSummary)]
-                  : tab === "games"
-                    ? selected
-                    : operations
-              }
-            />
-            <small>На {date(data.as_of)} · Суммы по отметкам в Footbolink. Банковских списаний нет.</small>
-            {personal && (
-              <small>
-                Включены ваши записи и друзья, которых вы добавили. Отметка об оплате в игре сразу закрывает
-                долг.
+            ) : (
+              <>
+                {data.admin && (
+                  <button
+                    className="games-adjust"
+                    title="Проверка тарифов"
+                    aria-label="Проверка тарифов"
+                    onClick={() => show({ tab: "preview" }, { replace: true })}
+                  >
+                    <SlidersHorizontal size={19} />
+                  </button>
+                )}
+                <button
+                  className="games-adjust"
+                  aria-label={searching ? "Закрыть поиск" : "Поиск"}
+                  onClick={() => {
+                    setSearching(!searching);
+                    setQuery("");
+                  }}
+                >
+                  {searching ? <X size={19} /> : <Search size={20} />}
+                </button>
+              </>
+            )}
+          </header>
+          {!clubId && (
+            <nav className="games-tabs" aria-label="Разделы финансов">
+              {(Object.keys(tabs) as Tab[]).map((k) => (
+                <button
+                  key={k}
+                  aria-pressed={k === tab}
+                  aria-label={k === "clubs" ? "Кассы клубов" : titles[k]}
+                  onClick={() => change(k)}
+                >
+                  {tabs[k]}
+                </button>
+              ))}
+            </nav>
+          )}
+          {searching && !clubId && (
+            <label className="games-search">
+              <Search size={18} />
+              <input
+                autoFocus
+                type="search"
+                value={q}
+                onChange={(e) => setQuery(e.target.value)}
+                aria-label="Поиск по разделу"
+                placeholder={clubTab ? "Название клуба" : "Название или участник"}
+              />
+            </label>
+          )}
+          <div className="fn-scroll" key={clubId || tab + filter} tabIndex={0}>
+            {feed.error && <p role="alert">{feed.error}</p>}
+            {clubTab ? (
+              clubId ? (
+                club ? (
+                  <ClubCash
+                    key={club.id}
+                    club={club.id}
+                    game={data.games.find((g) => g.id === game && g.club === club.id && g.manager)}
+                    onChange={feed.refresh}
+                    startFees={params.get("fees") === "1"}
+                  />
+                ) : (
+                  <p role="alert">Касса недоступна. Проверьте членство в клубе.</p>
+                )
+              ) : (
+                <>
+                  <h2>Кассы клубов</h2>
+                  {!clubs.length && <p>{q ? "Клубы не найдены" : empty.clubs}</p>}
+                  <div className="fn-lines">
+                    {clubs.map((c) => {
+                      const fees = totals(c.fees.map(feeSummary));
+                      return (
+                        <Link className="fn-row" key={c.id} to={"?club=" + c.id}>
+                          <ClubCrest clubId={c.id} name={c.name} size={44} />
+                          <span className="fn-main">
+                            {c.name}
+                            <small>{c.rights.includes("read") ? "Касса и взносы" : "Мои взносы"}</small>
+                          </span>
+                          {(fees.debt > 0 || fees.refund_due > 0) && (
+                            <span className="fn-price" data-due={fees.debt > 0 || undefined}>
+                              {money(fees.debt || fees.refund_due)}
+                              <small>{fees.debt ? "Мой долг" : "К возврату"}</small>
+                            </span>
+                          )}
+                          <ChevronRight size={18} />
+                        </Link>
+                      );
+                    })}
+                  </div>
+                  <p>
+                    Каждому участнику видны его взносы. Журнал и остаток доступны по правам, которые выдаёт
+                    владелец клуба.
+                  </p>
+                </>
+              )
+            ) : (
+              <>
+                <div className="fn-filters" role="group" aria-label="Статус расчёта">
+                  {(Object.keys(filters) as Filter[]).map((f) => (
+                    <button key={f} aria-pressed={filter === f} onClick={() => filterBy(f)}>
+                      {filters[f]}
+                    </button>
+                  ))}
+                </div>
+                <div className="fn-lines">
+                  {visible.map((x) => (
+                    <Row
+                      key={x.key}
+                      item={x}
+                      filter={filter}
+                      open={() => {
+                        const next = new URLSearchParams({ tab, filter });
+                        if (x.type === "game") next.set("game", x.game.id);
+                        else next.set("item", x.key);
+                        show(next, { replace: true });
+                      }}
+                    />
+                  ))}
+                </div>
+                {!visible.length && (
+                  <div className="fn-empty">
+                    {filter === "debt" ? <Check size={32} /> : <ReceiptText size={32} />}
+                    <b>
+                      {q
+                        ? "Ничего не найдено"
+                        : filter === "debt"
+                          ? "Долгов нет"
+                          : filter === "refund_due"
+                            ? "Возвратов нет"
+                            : filter === "settled"
+                              ? "Нет закрытых расчётов"
+                              : "Пока нет платежей"}
+                    </b>
+                    {q || filter !== "all" ? (
+                      <button className="fn-link" onClick={() => change(tab)}>
+                        Показать все
+                      </button>
+                    ) : (
+                      <p>{empty[tab]}</p>
+                    )}
+                  </div>
+                )}
+                {tab === "personal" && !!visible.length && (
+                  <p>Здесь ваши платежи и записи друзей, которых вы добавили в игры.</p>
+                )}
+              </>
+            )}
+            {!clubId && (
+              <small className="fn-stamp">
+                <CalendarDays size={15} />
+                На {date(data.as_of)} · Без банковских списаний
               </small>
             )}
-          </section>
-          {personal &&
-            fees.map((x) => (
-              <section className="fb-panel fb" key={x.id}>
-                <small>
-                  Взнос · {x.club.name} {x.cancelled ? "· отменён" : x.until ? "· до " + date(x.until) : ""}
-                </small>
-                <b>{x.note}</b>
-                <Bill row={feeSummary(x)} />
-                <Link to={"?club=" + x.club.id}>Открыть взносы</Link>
-              </section>
-            ))}
-          {(personal || tab === "games") &&
-            games.map((g) => (
-              <GameBill
-                key={g.id}
-                game={g}
-                rows={g.lines.filter((x) => !personal || x.mine)}
-                run={run}
-                data={data}
-              />
-            ))}
-          {tab === "games" && !games.length && (
-            <small>Здесь появятся игры, за которые вы собираете оплату.</small>
-          )}
-          {(personal || tab === "work") &&
-            operations.map((x) => <Item key={x.id + (x.entry || "")} row={x} />)}
-          {tab === "work" && !operations.length && (
-            <small>Нет расчётов по вашим объектам или услугам.</small>
-          )}
-          {personal && !games.length && !fees.length && !operations.length && (
-            <p>Пока нет платежей, взносов и возвратов.</p>
-          )}
-        </fieldset>
+          </div>
+        </section>
+      </div>
+      {preview ? (
+        <ModalSheet
+          open
+          title="Для администратора"
+          className="games-sheet fn-sheet board-form"
+          onClose={() => change("personal")}
+        >
+          <div className="fb cm fn">
+            <PreviewPanel />
+          </div>
+        </ModalSheet>
+      ) : (
+        !clubTab &&
+        (game || params.get("item")) &&
+        (current ? (
+          current.type === "game" ? (
+            <GameBill
+              key={current.key + tab}
+              item={current}
+              club={data.clubs.find((c) => c.id === current.game.club)}
+              personal={tab === "personal"}
+              close={close}
+              refresh={feed.refresh}
+            />
+          ) : (
+            <Receipt item={current} close={close} />
+          )
+        ) : (
+          <ModalSheet open title="Расчёт недоступен" className="games-sheet fn-sheet" onClose={close}>
+            <p>Запись не найдена в этом разделе.</p>
+            <button className="games-secondary" onClick={close}>
+              К списку
+            </button>
+          </ModalSheet>
+        ))
       )}
     </>
   );
 }
 export default function FinancePage() {
   const { user } = useAuth();
+  const navigate = useNavigate();
   return (
-    <section className="cm cm-page fb fn" key={user?.id}>
-      <Link to="/cabinet/profile">К профилю</Link>
-      <h1>Финансы</h1>
-      <Workspace />
-    </section>
+    <BoardFrame
+      className="fin-page"
+      city={user.city}
+      location={
+        <Link className="call-location" to="/cabinet/profile">
+          <ArrowLeft size={18} />
+          <span>К профилю</span>
+        </Link>
+      }
+      shortcut={
+        <Link
+          className="games-history"
+          title="Мои реквизиты"
+          aria-label="Мои реквизиты"
+          to="/cabinet/profile?tab=personal"
+        >
+          <CreditCard size={21} />
+        </Link>
+      }
+      action={{ label: "Создать игру", onClick: () => navigate("/games/new") }}
+    >
+      <Workspace key={user.id} />
+    </BoardFrame>
   );
 }

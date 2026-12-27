@@ -236,6 +236,7 @@ export interface GameParticipant {
   avatar_url: string | null;
   status: "confirmed" | "reserve" | "declined" | "removed";
   position: number;
+  queue_number?: number | null;
   payment_status?: "paid" | "not_played" | "unpaid" | "pending";
   payment_method?: "card" | "cash" | null;
   payment_amount?: number | null;

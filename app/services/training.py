@@ -255,9 +255,11 @@ async def lesson_action(ctx, doc, item, body, now, bind, *, from_call=False):
                       "Приглашение недоступно")
                 check(target not in row["invited"] and len(row["invited"]) < 120, "Проверьте приглашения", 409)
                 row["invited"].append(target)
+                row.setdefault("invited_at", {})[target] = now
             else:
                 check(target in row["invited"])
                 row["invited"].remove(target)
+                row.get("invited_at", {}).pop(target, None)
             recipients = [target]
         elif action in ("join", "leave", "reserve", "promote"):
             check(state == "open" and row["start"] > now, "Запись закрыта", 409)

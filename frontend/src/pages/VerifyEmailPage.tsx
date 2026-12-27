@@ -28,17 +28,15 @@ export function VerifyEmailPage() {
   const { user, refreshUser } = useAuth();
   const token = searchParams.get("token")?.trim() || "";
 
-  const [status, setStatus] = useState<"loading" | "success" | "error">(
-    token ? "loading" : "error"
-  );
+  const [status, setStatus] = useState<"loading" | "success" | "error">(token ? "loading" : "error");
   const [errorMsg, setErrorMsg] = useState<string | null>(
-    token ? null : "Отсутствует токен подтверждения в ссылке"
+    token ? null : "В ссылке не хватает данных. Откройте письмо и перейдите по полной ссылке.",
   );
 
   useEffect(() => {
     if (!token) {
       setStatus("error");
-      setErrorMsg("Отсутствует токен подтверждения в ссылке");
+      setErrorMsg("В ссылке не хватает данных. Откройте письмо и перейдите по полной ссылке.");
       return;
     }
 
@@ -58,9 +56,7 @@ export function VerifyEmailPage() {
       .catch((err: any) => {
         if (!cancelled) {
           setStatus("error");
-          setErrorMsg(
-            err?.message || "Ссылка подтверждения недействительна или устарела"
-          );
+          setErrorMsg(err?.message || "Ссылка подтверждения недействительна или устарела");
         }
       });
 
@@ -69,69 +65,38 @@ export function VerifyEmailPage() {
     };
   }, [token, refreshUser]);
 
+  if (status === "loading")
+    return (
+      <>
+        <h1>Подтверждение почты</h1>
+        <p role="status">
+          <Loader2 aria-hidden="true" size={20} /> Проверяем ссылку…
+        </p>
+      </>
+    );
+
   return (
-    <div className="auth">
-      <section className="panel stack">
-        <span className="eyebrow">Футбол</span>
-
-        {status === "loading" ? (
-          <>
-            <h1>Проверьте почту</h1>
-            <div className="callout stack">
-              <span className="blue">
-                <Loader2
-                  size={28}
-                  strokeWidth={1.85}
-                  className="i"
-                  aria-hidden="true"
-                />
-              </span>
-              <b>Подтверждаем email...</b>
-              <p className="muted">
-                Проверяем ссылку подтверждения, пожалуйста подождите.
-              </p>
-            </div>
-          </>
-        ) : null}
-
-        {status === "success" ? (
-          <>
-            <h1>Email подтверждён</h1>
-            <div className="callout stack">
-              <span className="green">
-                <CheckCircle2
-                  size={28}
-                  strokeWidth={1.85}
-                  className="i"
-                  aria-hidden="true"
-                />
-              </span>
-              <p>
-                Ваш адрес электронной почты успешно подтверждён. Теперь вы
-                можете создавать клубы и управлять профилем.
-              </p>
-            </div>
-            <Link to={user ? "/cabinet" : "/login"} className="btn primary">
-              {user ? "Перейти в кабинет" : "Войти в аккаунт"}
-            </Link>
-          </>
-        ) : null}
-
-        {status === "error" ? (
-          <>
-            <h1>Ошибка проверки</h1>
-            <p role="alert" className="red">
-              {errorMsg}
-            </p>
-            <Link to="/cabinet" className="btn secondary">
-              Перейти в кабинет
-            </Link>
-            <Link to="/login" className="btn ghost">
-              Вернуться ко входу
-            </Link>
-          </>
-        ) : null}
-      </section>
-    </div>
+    <>
+      <h1>{status === "success" ? "Почта подтверждена" : "Не удалось подтвердить почту"}</h1>
+      {status === "success" ? (
+        <div className="entry-success" role="status">
+          <CheckCircle2 size={27} />
+          <p>Адрес подтверждён. Теперь его можно использовать для восстановления доступа.</p>
+        </div>
+      ) : (
+        <p role="alert">{errorMsg}</p>
+      )}
+      {user && status === "error" && (
+        <Link className="entry-primary" to="/cabinet/profile?tab=account">
+          Открыть настройки доступа
+        </Link>
+      )}
+      <Link
+        to={user ? "/" : "/login"}
+        className={user && status === "error" ? "entry-return" : "entry-primary"}
+      >
+        {user ? "На поле" : "Войти в игру"}
+      </Link>
+    </>
   );
 }

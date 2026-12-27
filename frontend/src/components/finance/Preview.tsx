@@ -1,3 +1,4 @@
+import { ErrorState, LoadingState } from "../ui/Feedback";
 import { useState } from "react";
 import { useGameData } from "../../hooks/useGameData";
 import type { Preview } from "../../types/finance";
@@ -26,7 +27,7 @@ export default function PreviewPanel() {
   const [quote, setQuote] = useState<{ fee: number; reversal: number; remaining: number }>();
   const [mode, setMode] = useState("trial");
   const data = feed.data;
-  if (!data) return <p>{feed.error || "Загружаем условия…"}</p>;
+  if (!data) return feed.error ? <ErrorState retry={feed.refresh}>{feed.error}</ErrorState> : <LoadingState>Загружаем условия…</LoadingState>;
   const { version, subscription: s } = data;
   const active = ["trial", "active"].includes(data.state);
   const act = (action: string, extra?: object) => run("", { version, action, ...extra });

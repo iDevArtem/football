@@ -9,6 +9,7 @@ interface Snapshot<T> {
   key: string;
   data?: T;
   error?: string;
+  errorStatus?: number;
 }
 
 export function useGameData<T>(
@@ -32,7 +33,11 @@ export function useGameData<T>(
         const unavailable = err instanceof ApiError && [401, 403, 404].includes(err.status);
         setSnapshot((prev) => {
           if (!unavailable && prev?.key === key && prev.data !== undefined) return prev;
-          return { key, error: err instanceof Error ? err.message : "Не удалось обновить матчи" };
+          return {
+            key,
+            error: err instanceof Error ? err.message : "Не удалось обновить матчи",
+            errorStatus: err instanceof ApiError ? err.status : undefined,
+          };
         });
       },
       typeof interval === "function" ? () => latest ? interval(latest) : 5_000 : interval,
@@ -51,6 +56,7 @@ export function useGameData<T>(
     data: value?.data,
     loading: authLoading || Boolean(key && !value),
     error: value?.error,
+    errorStatus: value?.errorStatus,
     refresh,
   };
 }

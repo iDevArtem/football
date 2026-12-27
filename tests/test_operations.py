@@ -148,12 +148,24 @@ async def test_source_tag_changed_while_sending_is_not_cleared(db, monkeypatch):
     from app.services import venue_notifications
     monkeypatch.setattr(mongo, "_db", db)
     actor = str(ObjectId())
+    venue_id = ObjectId()
+    await db.venues.insert_one({
+        "_id": venue_id, "outbox": {actor: "old"}, "alerts": [actor], "version": 0,
+    })
 
-    async def change(*_):
-        await db.venues.update_one({}, {"$set": {"outbox." + actor: "new"}})
+    async def change(*_, link):
+        assert link.start_param == f"bookings_{venue_id}"
+        await db.venues.update_one(
+            {"_id": venue_id, "outbox." + actor: "old"}, {"$set": {"outbox." + actor: "new"}}
+        )
         return True
 
-    monkeypatch.setattr(venue_notifications, "notify_user_dm", change)
-    await db.venues.insert_one({"outbox": {actor: "old"}, "alerts": [actor], "version": 0})
+    send = AsyncMock(side_effect=change)
+    monkeypatch.setattr(venue_notifications, "notify_user_dm", send)
     await venue_notifications.venue_job(None)
-    assert (await db.venues.find_one({}))["outbox"] == {actor: "new"}
+    send.assert_awaited_once()
+    assert (await db.venues.find_one({"_id": venue_id}))["outbox"] == {actor: "new"}
+    await venue_notifications.venue_job(None)
+    assert send.await_count == 2
+    assert (await db.venues.find_one({"_id": venue_id}))["outbox"] == {}
+    assert await db.football_deliveries.count_documents({"kind": "venue", "state": "done"}) == 2

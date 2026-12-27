@@ -9,6 +9,7 @@ import {
   UserPlus,
   UserX,
 } from "lucide-react";
+import { changeParticipant } from "../api/gameRoster";
 import { apiRequest } from "../api/client";
 import { useTelegram } from "../hooks/useTelegram";
 import type { GameParticipant, GameSummary } from "../types/domain";
@@ -81,13 +82,7 @@ export function RosterList({
     setBusy(true);
     setModalError(null);
     try {
-      await apiRequest(
-        `/admin/games/${game.id}/participants/${managedParticipant.id}`,
-        {
-          method: "PATCH",
-          body: JSON.stringify({ status: targetStatus }),
-        }
-      );
+      await changeParticipant(game.id, managedParticipant.id, targetStatus);
       hapticNotification("success");
       toast("Состав обновлён");
       setManagedId(null);
@@ -105,12 +100,7 @@ export function RosterList({
     setBusy(true);
     setModalError(null);
     try {
-      await apiRequest(
-        `/admin/games/${game.id}/participants/${managedParticipant.id}`,
-        {
-          method: "DELETE",
-        }
-      );
+      await changeParticipant(game.id, managedParticipant.id, "removed");
       hapticNotification("success");
       toast("Участник удалён");
       setManagedId(null);
@@ -184,8 +174,7 @@ export function RosterList({
 
       {side === "reserve" ? (
         <p className="muted">
-          Когда освободится место, первый игрок в очереди автоматически перейдёт
-          в основу.
+          Свободное место получит первый в очереди. Участников из ручного резерва переводит организатор.
         </p>
       ) : null}
 
@@ -233,9 +222,7 @@ export function RosterList({
         {managedParticipant ? (
           <div className="stack">
             <p className="muted">
-              {managedParticipant.is_masked
-                ? `Участник № ${managedNumber}`
-                : managedParticipant.display_name}
+              {managedParticipant.display_name || `Участник № ${managedNumber}`}
             </p>
 
             {modalError ? (

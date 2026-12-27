@@ -7,7 +7,7 @@ function legacyCopy(text: string): boolean {
   field.value = text;
   field.setAttribute("readonly", "");
   field.style.cssText = "position:fixed;inset-block-start:0;opacity:0";
-  (document.querySelector("dialog[open]") ?? document.body).append(field);
+  (document.activeElement?.closest("dialog[open]") ?? document.querySelector("dialog[open]") ?? document.body).append(field);
   field.select();
   try {
     return document.execCommand("copy");

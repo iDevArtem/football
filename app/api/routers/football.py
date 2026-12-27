@@ -200,7 +200,7 @@ async def get_votes(game_id: str, user: Account):
     db = mongo.get_db()
     game, people, eligible = await electorate(db, game_id, user)
     live = game["live"]
-    masked = await serialize_roster_for_viewer(db, people, user)
+    masked = await serialize_roster_for_viewer(db, people, user, games=[game])
     targets = [
         {
             "id": p["id"],

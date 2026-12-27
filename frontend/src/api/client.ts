@@ -53,6 +53,7 @@ export class ApiError extends Error {
 
 function formatErrorDetail(detail: any, fallback: string): string {
   if (!detail) return fallback;
+  if (detail === "Access denied to private game") return "Эта игра доступна только по приглашению.";
   if (typeof detail === "string") return detail;
   if (Array.isArray(detail)) {
     const messages = detail
@@ -70,6 +71,26 @@ function formatErrorDetail(detail: any, fallback: string): string {
     return detail.message;
   }
   return fallback;
+}
+
+function responseMessage(status: number): string {
+  switch (status) {
+    case 401: return "Войдите в аккаунт ещё раз.";
+    case 403: return "Для этого действия нет доступа.";
+    case 404: return "Не удалось найти данные. Проверьте ссылку.";
+    case 422: return "Проверьте заполненные поля.";
+    case 429: return "Слишком много запросов. Подождите немного.";
+    default: return status >= 500
+      ? "Сервис временно недоступен. Попробуйте позже."
+      : "Не удалось выполнить запрос. Попробуйте ещё раз.";
+  }
+}
+
+function connectionError(error: unknown): never {
+  if (error instanceof TypeError) {
+    throw new TypeError("Нет связи с сервером. Проверьте подключение к интернету.");
+  }
+  throw error;
 }
 
 const AUTH_LOGIN_ENDPOINTS = new Set([
@@ -94,11 +115,8 @@ async function handleApiResponse<T>(
   }
 
   if (!res.ok) {
-    const errorData = await res.json().catch(() => ({ detail: res.statusText }));
-    const message = formatErrorDetail(
-      errorData?.detail,
-      `Request failed with status ${res.status}`
-    );
+    const errorData = await res.json().catch(() => null);
+    const message = formatErrorDetail(errorData?.detail, responseMessage(res.status));
     throw new ApiError(message, res.status);
   }
 
@@ -126,7 +144,8 @@ export async function apiRequest<T = any>(
     headers["Authorization"] = `Bearer ${token}`;
   }
 
-  const res = await fetchWithLiveReader(API_BASE, LIVE_READ, normalizedEndpoint, { ...options, headers });
+  const res = await fetchWithLiveReader(API_BASE, LIVE_READ, normalizedEndpoint, { ...options, headers })
+    .catch(connectionError);
   return handleApiResponse<T>(res, token);
 }
 
@@ -155,7 +174,7 @@ export async function uploadMedia(
     method: "POST",
     headers,
     body: blob,
-  });
+  }).catch(connectionError);
 
   return handleApiResponse<MediaUploadResponse>(res, token);
 }

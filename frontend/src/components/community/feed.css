@@ -1,0 +1,128 @@
+.calls-page .games-park {
+  background: #446227 url(/assets/calls-park.webp) left top / cover no-repeat;
+}
+.calls-page .games-tabs button:first-child { flex:.75; }
+.calls-page .games-tabs button:last-child { flex:1.2; }
+.calls-page .games-tabs button { white-space:nowrap; }
+.calls-page .games-board > h1 { flex:none; }
+.calls-page .games-list { padding-bottom:20px; }
+.calls-page .calls-row { padding-inline:12px; }
+.calls-page .calls-row .games-name { gap:3px; }
+.calls-page .calls-row .games-count { max-width:29%; }
+.calls-page .calls-row .games-count strong { white-space:normal; text-align:right; }
+.calls-page .calls-row .group-face { height:clamp(44px,7.6vmin,62px); background:linear-gradient(150deg,#94ce9c,#d6ed9d); }
+.calls-page .calls-row:nth-of-type(3n + 2) .group-face { background:linear-gradient(145deg,#77baec,#d6efef); }
+.calls-page .calls-row:nth-of-type(3n) .group-face { background:linear-gradient(150deg,#ffb26c,#f6edab); }
+.calls-paging { padding:10px 0; }
+.calls-page .calls-tags { padding:0 6px 6px; }
+.calls-card-link, .calls-sheet nav a {
+  display:flex; gap:10px; align-items:center; color:var(--pine); padding:13px;
+  background:var(--mist); border-radius:19px; letter-spacing:-.03em;
+}
+.calls-card-link { margin:4px 6px; font-size:15px; }
+.calls-page :is(button:disabled, fieldset:disabled button) { opacity:.5; cursor:default; }
+.calls-preview .games-meta { min-height:36px; flex-wrap:nowrap; }
+.calls-preview .games-meta button {
+  width:38px; height:34px; border-radius:30px; background:var(--mist); color:var(--ink);
+  margin-left:auto; display:grid; place-items:center; flex:none;
+}
+.calls-page .calls-preview h2 { margin:2px 0 8px; }
+.calls-page .calls-preview p { margin:4px 0; line-height:1.26; }
+.calls-page .calls-preview p a { color:var(--pine); }
+.calls-page .calls-preview .calls-description { color:var(--ink); font-size:clamp(16px,2.2vmin,19px); }
+.calls-summary, .calls-note, .calls-summary button, .calls-summary b {
+  display:flex; align-items:center; gap:7px;
+}
+.calls-summary { margin-top:12px; flex-wrap:wrap; font-size:clamp(14px,2vmin,17px); }
+.calls-summary button {
+  background:var(--mist); border-radius:34px; padding:5px 9px 5px 5px;
+  min-height:42px; max-width:100%; letter-spacing:-.035em;
+}
+.calls-summary button > span:nth-child(2) { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.calls-summary button b { color:var(--pine); flex:none; gap:4px; }
+.calls-summary .group-face { height:32px; }
+.calls-summary > span { display:grid; gap:3px; text-align:right; margin-left:auto; }
+.calls-note { justify-content:space-between; color:var(--pine); margin-top:6px; flex-wrap:wrap; font-size:15px; }
+.calls-page .games-picked .games-meta { padding-right:45px; }
+.calls-preview .games-buttons { margin-top:14px; }
+.calls-preview .games-buttons > * { text-align:center; }
+.calls-sheet { --gm-soft:var(--muted); --gm-ink:var(--ink); overflow-wrap:anywhere; }
+.calls-sheet :is(nav,fieldset,form,.calls-members,.cm-offer) {
+  display:grid; grid-template-columns:minmax(0,1fr); gap:10px; padding:0; border:none; margin:0;
+}
+.calls-sheet h3 { font-size:19px; }
+.calls-sheet :is(p,small) { font-size:14px; font-weight:500; line-height:1.35; color:var(--muted); }
+.calls-sheet label { display:grid; gap:6px; font-size:14px; }
+.calls-sheet .games-search { display:flex; }
+.calls-sheet label:not(.games-search) :is(input,select) {
+  width:100%; max-width:100%; padding:0 12px; margin:0; background:var(--mist); min-height:45px;
+  border:none; border-radius:18px; color:var(--ink); font:500 16px/1.3 var(--gm-body);
+}
+.calls-sheet .calls-pair { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+.calls-sheet .games-buttons { margin-top:7px; }
+.calls-sheet .games-buttons button { padding-inline:10px; }
+.calls-sheet .calls-members { grid-template-columns:repeat(auto-fill,minmax(76px,1fr)); }
+.calls-members > div { display:flex; flex-direction:column; gap:4px; align-items:center; text-align:center; font-size:14px; }
+.calls-members .group-face { height:50px; }
+.calls-sheet .cm-offer { padding:13px; background:var(--mist); border-radius:20px; gap:6px; }
+.calls-sheet .cm-offer > b { font-size:18px; letter-spacing:-.04em; }
+.calls-sheet .cm-row { display:flex; gap:8px; }
+.calls-sheet :is(.btn,.fb-action,fieldset > a) {
+  display:flex; justify-content:center; align-items:center; flex:1; width:100%; height:auto;
+  padding:10px; font:700 15px/1.2 var(--gm-body); letter-spacing:-.03em; white-space:normal;
+  border-radius:24px; border:none; box-shadow:none; color:var(--pine); background:#def1de; min-height:42px;
+}
+.calls-sheet :is(.btn.primary,.fb-action) { color:white; background:var(--pine); }
+.calls-sheet summary { cursor:pointer; font-size:15px; padding:10px 0; color:#873915; }
+.calls-sheet details > .btn { margin-top:10px; color:#963811; background:#ffeadb; }
+.calls-sheet .cm-offer summary { padding:4px 0; color:var(--muted); font-size:13px; }
+.calls-sheet .cm-offer label input { background:var(--paper); }
+@media (hover:hover) {
+  .calls-page :is(.calls-summary button,.games-meta button, .calls-sheet nav a):hover { background:#dcead8; }
+}
+@media (orientation:portrait) {
+  .calls-page .games-park { bottom:58%; background-size:cover; background-position:15% top; }
+}
+@media (orientation:portrait), (max-height:540px) {
+  .calls-page .games-park::before {
+    content:""; position:absolute; inset:calc(var(--top) + var(--tap) - 11px) 0 0;
+    background:url(/assets/calls-park.webp) 15% top / cover no-repeat;
+    mask-image:linear-gradient(transparent,black 14px);
+  }
+}
+@media (orientation:landscape) and (max-height:540px) {
+  .calls-page .games-park::before {
+    background-position:left top; background-size:auto 100%;
+    mask-image:linear-gradient(transparent,black 14px),linear-gradient(to right,black 55%,transparent 70%);
+    mask-composite:intersect;
+  }
+}
+@media (orientation:portrait), (max-height:540px), (max-width:940px) {
+  .calls-page .calls-row { padding:10px 8px; gap:9px; }
+  .calls-page .calls-row .group-face { height:42px; }
+  .calls-page .calls-row .games-name { gap:2px; }
+  .calls-summary { margin-top:7px; }
+  .calls-summary button { min-height:37px; padding:4px 6px 4px 4px; gap:5px; }
+  .calls-summary .group-face { height:29px; }
+  .calls-preview .games-buttons { margin-top:10px; }
+  .calls-preview .games-buttons > * { padding-inline:10px; }
+}
+@media (max-width:365px), (orientation:landscape) and (max-width:719px) {
+  .calls-page .calls-row { padding:9px 5px; gap:6px; }
+  .calls-page .calls-row .group-face { height:35px; }
+  .calls-page .calls-row .games-count { font-size:12px; }
+  .calls-page .calls-row .games-name small { font-size:12px; }
+  .calls-page .calls-row > svg { display:none; }
+  .calls-page .calls-summary { gap:5px; font-size:13px; }
+  .calls-page .calls-preview .games-buttons > * { font-size:15px; padding-inline:7px; }
+  .calls-sheet .games-buttons button { font-size:15px; padding-inline:6px; }
+}
+@media (orientation:landscape) and (max-height:540px) {
+  .calls-page .games-preview { padding:10px 14px; }
+  .calls-preview .games-meta { min-height:30px; }
+  .calls-page .calls-preview h2 { margin:1px 0 4px; }
+  .calls-page .calls-preview p { margin:2px 0; }
+  .calls-page .calls-preview .calls-description { font-size:14px; }
+  .calls-page .calls-preview .games-buttons { margin-top:6px; }
+  .calls-page .calls-note { margin-top:3px; }
+}

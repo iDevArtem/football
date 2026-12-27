@@ -1,79 +1,34 @@
-import { useEffect, useLayoutEffect, useRef } from "react";
-import { flushSync } from "react-dom";
+import { useEffect, useRef } from "react";
 import { prefersReducedMotion } from "../home/homeUtils";
 
-function transition(card: HTMLElement, source: HTMLElement, closing = false) {
-  if (!card?.animate || !source || prefersReducedMotion()) return;
-  const current = card.getAnimations().find(a => a.id === "call-expand");
-  if (closing && current?.playState === "running") {
-    current.reverse();
-    return current;
-  }
-  const from = source.getBoundingClientRect();
-  const to = card.getBoundingClientRect();
-  if (!from.width || !from.height || !to.width || !to.height) return;
-  const small = `translate(${from.left - to.left}px, ${from.top - to.top}px) scale(${from.width / to.width}, ${from.height / to.height})`;
-  return card.animate([{ transform: small }, { transform: "none" }], {
-    id: "call-expand", duration: 230, easing: "cubic-bezier(.2,.7,.25,1)",
-    direction: closing ? "reverse" : "normal", fill: closing ? "both" : "backwards",
-  });
-}
-
-export function useCallMotion(selected: string | undefined, details: boolean) {
-  const field = useRef<HTMLElement>(null);
-  const closing = useRef(false);
-  const bubble = () => field.current?.querySelector<HTMLElement>(".pitch-bubble");
-  const preview = () => field.current?.querySelector<HTMLElement>(".call-preview[data-hidden=true]");
-  const sheet = () => field.current?.querySelector<HTMLDialogElement>("dialog.call-details[open]");
-
-  // The pitch measures its bubble in a layout effect. ModalSheet calls showModal later.
-  useLayoutEffect(() => {
-    const animation = transition(bubble(), preview());
-    return () => animation?.cancel();
-  }, [selected]);
-
+// Animate the park underneath the dialog so the camera follows the chosen group.
+export function useCallMotion(paused: boolean) {
+  const scene = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    if (!details) return;
-    const animation = transition(sheet(), bubble());
-    return () => animation?.cancel();
-  }, [details]);
-
-  async function collapse(done: () => void, all = false) {
-    if (closing.current) return;
-    closing.current = true;
-    const dialog = sheet();
-    const card = bubble();
-    const animations: Animation[] = [];
-    try {
-      if (details && !dialog) return;
-      if (dialog) {
-        dialog.dataset.closing = "true";
-        const animation = transition(dialog, card, true);
-        if (animation) {
-          animations.push(animation);
-          await animation.finished;
-        }
-      }
-      if (!dialog || all) {
-        if (dialog) dialog.dataset.closing = "bubble";
-        const animation = transition(card, preview(), true);
-        if (animation) {
-          animations.push(animation);
-          await animation.finished;
-        }
-      }
-    } catch {
-      // A route or roster update can remove the animated card.
-    } finally {
-      // Remove the expanded content before releasing the final transform.
-      if (field.current && card === bubble()) {
-        if (animations.length) flushSync(done);
-        else done();
-      }
-      animations.forEach(animation => animation.cancel());
-      if (dialog) delete dialog.dataset.closing;
-      closing.current = false;
-    }
-  }
-  return { field, collapse };
+    const el = scene.current;
+    const park = el?.closest<HTMLElement>(".call-field");
+    const player = park?.querySelector<HTMLElement>('.pitch-person[aria-expanded="true"]');
+    if (!player || !el.animate || paused || prefersReducedMotion()) return;
+    const { left, top, width, height } = player.getBoundingClientRect();
+    const x = left + width / 2;
+    const y = top + height / 2;
+    // Only transform the scenery. The native dialog and the sheet stay in viewport coordinates.
+    const surface = park.querySelector<HTMLElement>(".field-park");
+    const zoom = surface.animate(
+      [{ transform: "scale(1)" }, { transform: "scale(2.6)", transformOrigin: x + "px " + y + "px" }],
+      { duration: 380, easing: "ease-in" },
+    );
+    const appear = el.animate(
+      [
+        { opacity: 0, transform: "scale(.85)" },
+        { opacity: 1, transform: "scale(1)" },
+      ],
+      { duration: 340, easing: "ease-out", delay: 70, fill: "backwards" },
+    );
+    return () => {
+      zoom.cancel();
+      appear.cancel();
+    };
+  }, []);
+  return scene;
 }

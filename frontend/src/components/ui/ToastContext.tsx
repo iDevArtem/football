@@ -9,22 +9,27 @@ import {
   type ReactNode,
 } from "react";
 import { createPortal } from "react-dom";
+import { CircleAlert, Info } from "lucide-react";
 
+type ToastTone = "info" | "error";
 const TOAST_DURATION_MS = 2850;
+const ERROR_DURATION_MS = 5200;
 const TOAST_FADE_MS = 200;
 
 export interface ToastContextValue {
-  toast: (msg: string) => void;
+  toast: (msg: string, tone?: ToastTone) => void;
 }
 
 export const ToastContext = createContext<ToastContextValue | null>(null);
 
 function resolvePortalTarget(): Element {
-  return document.querySelector("dialog[open]") ?? document.body;
+  return document.activeElement?.closest("dialog[open]") ?? document.querySelector("dialog[open]") ?? document.body;
 }
 
 export function ToastProvider({ children }: { children: ReactNode }) {
   const [message, setMessage] = useState("");
+  const [tone, setTone] = useState<ToastTone>("info");
+  const Icon = tone === "error" ? CircleAlert : Info;
   const [visible, setVisible] = useState(false);
   const [portalTarget, setPortalTarget] = useState<Element | null>(() =>
     typeof document !== "undefined" ? resolvePortalTarget() : null
@@ -45,12 +50,13 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const toast = useCallback(
-    (msg: string) => {
+    (msg: string, tone: ToastTone = "info") => {
       if (!msg) return;
       clearTimers();
       if (typeof document !== "undefined") {
         setPortalTarget(resolvePortalTarget());
       }
+      setTone(tone);
       setMessage(msg);
       setVisible(true);
 
@@ -61,7 +67,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
           setMessage("");
           clearTimerRef.current = null;
         }, TOAST_FADE_MS);
-      }, TOAST_DURATION_MS);
+      }, tone === "error" ? ERROR_DURATION_MS : TOAST_DURATION_MS);
     },
     [clearTimers]
   );
@@ -110,11 +116,12 @@ export function ToastProvider({ children }: { children: ReactNode }) {
         ? createPortal(
             <div
               id="notice"
-              role="status"
-              aria-live="polite"
+              role={tone === "error" ? "alert" : "status"}
+              data-tone={tone}
               className={visible ? "seen" : undefined}
             >
-              {message}
+              {message && <Icon size={20} aria-hidden="true" />}
+              <span>{message}</span>
             </div>,
             target
           )

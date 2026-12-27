@@ -77,8 +77,9 @@ def test_manual_roles_pinning_and_correction():
     live["state"] = "draft"
     team = live["teams"][0]
     player = team["players"][0]
-    team.update(keeper=player, pinned=[player])
+    team.update(keeper=player, pinned=[player], ordered=True)
     apply(live, "ShuffleTeams", {"count": 3, "size": 5}, NOW)
+    assert not live["teams"][0]["ordered"]
     assert live["teams"][0]["keeper"] == player
     apply(live, "SetAttendance", {"attendance": {player: "absent"}}, NOW)
     assert live["teams"][0]["keeper"] is None and not live["teams"][0]["pinned"]
@@ -231,3 +232,87 @@ def test_legacy_results_without_measurements_and_equal_weight_raters():
         "raters": 2,
         "scores": scores(5),
     }
+
+
+def test_scheduled_goal_pause_keeps_clock_and_minutes_in_sync():
+    live = prepare(2, 2, mode="time", periods=2, period_seconds=60)
+    old, teammate = live["teams"][0]["players"]
+    live["attendance"]["bench"] = "present"
+    goal = {"match_id": 1, "team_id": "A", "auto_pause": True}
+    apply(live, "RecordGoal", goal, NOW + 10000)
+    clock = live["clocks"]["period"]
+    assert remaining(clock, NOW + 15000) == 50000
+    assert remaining(live["clocks"]["overall"], NOW + 15000) == 7200000 - 15000
+    with pytest.raises(LiveError):
+        apply(live, "RecordGoal", goal, NOW + 19999)
+    sub = {"match_id": 1, "team_id": "A", "outgoing_id": old, "incoming_id": "bench"}
+    apply(live, "Substitute", sub, NOW + 15000)
+    assert remaining(clock, NOW + 21000) == 49000
+    assert not expire(live, NOW + 60000)
+    assert expire(live, NOW + 70000)
+    match = live["current_match"]
+    assert "auto_resume_at" not in match
+    assert match["minutes_ms"][old] == 10000
+    assert match["minutes_ms"][teammate] == 60000
+    assert match["minutes_ms"]["bench"] == 50000
+    assert match["awaiting_break"] and live["clocks"]["change"]["deadline"] is None
+    apply(live, "ResumeClock", {"clock": "change"}, NOW + 71000)
+    apply(live, "AdjustClock", {"clock": "change", "delta_ms": 60000}, NOW + 72000)
+    assert remaining(live["clocks"]["change"], NOW + 73000) == 68000
+    apply(live, "Substitute", {**sub, "outgoing_id": "bench", "incoming_id": old}, NOW + 74000)
+    apply(live, "SwapEnds", {"match_id": 1}, NOW + 75000)
+    assert match["ends_swapped"] and match["swapped_for_next"]
+    apply(live, "StartNext", {}, NOW + 80000)
+    assert match["pair"] == ["A", "B"] and match["score"] == [1, 0]
+    assert match["ends_swapped"] and "swapped_for_next" not in match
+    with pytest.raises(LiveError):
+        apply(live, "SwapEnds", {"match_id": 1}, NOW + 80001)
+    assert expire(live, NOW + 160000)
+    assert match["minutes_ms"][old] == 70000 and match["minutes_ms"]["bench"] == 50000
+
+
+@pytest.mark.parametrize("mode", ["either", "goals"])
+def test_manual_pause_overrides_goal_restart_and_winning_goal_ends_play(mode):
+    live = prepare(2, 2, mode=mode)
+    goal = {"match_id": 1, "team_id": "A", "auto_pause": True}
+    apply(live, "RecordGoal", goal, NOW + 5000)
+    apply(live, "PauseClock", {"clock": "period"}, NOW + 7000)
+    assert live["state"] == "paused" and "auto_resume_at" not in live["current_match"]
+    if mode == "either":
+        assert remaining(live["clocks"]["period"], NOW + 30000) == 295000
+    apply(live, "ResumeClock", {"clock": "period"}, NOW + 31000)
+    apply(live, "RecordGoal", goal, NOW + 32000)
+    assert live["state"] == "break_time" and live["current_match"] is None
+    assert "auto_resume_at" not in live["matches"][0]
+    assert set(live["matches"][0]["minutes_ms"].values()) == {6000}
+
+
+def test_undo_during_goal_countdown_leaves_a_manual_pause():
+    live = prepare(2, 2, mode="time")
+    goal = {"match_id": 1, "team_id": "B", "auto_pause": True}
+    apply(live, "RecordGoal", goal, NOW + 10000)
+    apply(live, "UndoEvent", {"event_id": live["goals"][-1]["id"], "reason": "Ошибка"}, NOW + 12000)
+    assert live["state"] == "paused" and live["current_match"]["score"] == [0, 0]
+    assert remaining(live["clocks"]["period"], NOW + 60000) == 290000
+    apply(live, "ResumeClock", {"clock": "period"}, NOW + 60000)
+    assert expire(live, NOW + 351000)
+    assert set(live["matches"][0]["minutes_ms"].values()) == {300000}
+
+
+def test_manual_formation_survives_kickoff_and_bench_replacement():
+    people = [{"_id": str(i), "status": "confirmed", "position": i} for i in range(7)]
+    live = new_session({"duration_minutes": 60}, people, "op")
+    apply(live, "SetAttendance", {"attendance": {str(i): "present" for i in range(7)}}, NOW)
+    teams = [
+        dict(id="A", name="A", color="yellow", ordered=True, keeper="0", players=["2", "0", "1"], pinned=["0"]),
+        dict(id="B", name="B", color="blue", players=["3", "4", "5"]),
+    ]
+    apply(live, "SetTeams", {"teams": teams, "size": 3}, NOW)
+    apply(live, "ReadySession", {}, NOW)
+    assert live["clocks"] == {}
+    apply(live, "StartSession", {"pair": ["A", "B"]}, NOW)
+    sub = dict(match_id=1, team_id="A", outgoing_id="1", incoming_id="6")
+    apply(live, "Substitute", sub, NOW + 3000)
+    assert live["current_match"]["lineups"]["A"] == ["2", "1", "0"]
+    assert live["current_match"]["field"]["A"] == live["teams"][0]["players"] == ["2", "6", "0"]
+    assert live["teams"][0]["ordered"] and not live["teams"][1]["ordered"]

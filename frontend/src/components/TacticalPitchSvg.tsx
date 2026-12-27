@@ -42,8 +42,8 @@ export function TacticalPitchSvg({
         {stadium && (
           <>
             <linearGradient id={uid + "turf"} x2="0" y2="1">
-              <stop stopColor="#168d78" />
-              <stop offset="1" stopColor="#073443" />
+              <stop stopColor="#4c9932" />
+              <stop offset="1" stopColor="#23733c" />
             </linearGradient>
             <pattern id={uid + "stripe"} width="210" height="22" patternUnits="userSpaceOnUse">
               <rect width="210" height="11" fill="#a8ffd9" opacity=".085" />
@@ -127,7 +127,7 @@ export function TacticalPitchSvg({
             />
             <circle
               r={isMain ? 7.5 : 6}
-              fill={isMain ? "#3df28b" : "#38bdf8"}
+              fill={stadium ? (isMain ? "#ffcf37" : "#157de0") : (isMain ? "#3df28b" : "#38bdf8")}
               stroke="#ffffff"
               strokeOpacity="0.85"
               strokeWidth="1.4"

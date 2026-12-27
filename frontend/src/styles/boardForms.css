@@ -1,0 +1,23 @@
+/* Shared booking and training editors inside a light, floating board. */
+.games-page .board-form {
+  --gm-ink:var(--ink); --gm-soft:var(--muted); --gm-ground:var(--mist);
+  --gm-gold:var(--pine); --gm-gold-light:var(--pine); --gm-gold-fill:var(--pine);
+  --gm-edge:transparent; --green:var(--pine); --red:#a02e16;
+  font-weight:550; letter-spacing:-.015em; color:var(--ink);
+}
+.games-page .board-form :is(.fb-panel,fieldset) { padding:0; border:none; background:none; }
+.games-page .board-form .fb-panel:is(details:not([open])) { display:block; }
+.games-page .board-form .cm-offer,.games-page .board-form .cm-event { background:var(--mist); border:none; padding:13px; border-radius:18px; }
+.games-page .board-form :is(h2,legend),.games-page .board-form .fb-panel h2 { color:var(--ink); font:750 20px/1.15 var(--gm-body); letter-spacing:-.035em; margin:0; }
+.games-page .board-form :is(input:where(:not([type="checkbox"])),textarea,select,.btn,.fb-action) {
+  background:var(--mist); color:var(--ink); border:0; box-shadow:none;
+  border-radius:16px; padding:10px 12px; font:600 16px/1.25 var(--gm-body);
+  letter-spacing:-.025em; min-width:0; min-height:45px;
+}
+.games-page .board-form .cm-offer :is(input:not([type="checkbox"]),textarea,select,.btn) { background:var(--paper); }
+.games-page .board-form .btn,.games-page .board-form .fb-action { border-radius:32px; color:var(--pine); font-weight:700; }
+.games-page .board-form .fb-action,.games-page .board-form .btn[aria-pressed=true] { background:var(--pine); color:white; }
+.games-page .board-form input[type="checkbox"] { accent-color:var(--pine); flex:none; }
+.games-page .board-form :is(.vn-warning,[role="alert"]) { color:#a3301f; }
+.games-page .board-form .cm-badge { background:#d6f4d9; color:var(--pine); border:none; border-radius:16px; }
+.games-page .board-form summary { color:var(--pine); font-weight:700; }

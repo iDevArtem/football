@@ -41,3 +41,30 @@ export function candidates(match: Match, side: string, goal?: Goal, scorer?: str
   }
   return Array.from(result);
 }
+
+export function periodScores(match: Match, goals: Goal[]) {
+  const rows = Array.from({ length: match.period }, (_, i) => ({
+    name: i + 1 + "-й тайм",
+    score: [0, 0],
+  }));
+  const unknown = { name: "Без тайма", score: [0, 0] };
+  for (const goal of goals) {
+    if (goal.void || goal.match_id !== match.id) continue;
+    const row = rows[goal.period - 1] ?? unknown;
+    row.score[match.pair.indexOf(goal.team_id)]++;
+  }
+  if (unknown.score.some(Boolean)) rows.push(unknown);
+  return rows;
+}
+
+export function playerStats(match: Match, side: string, goals: Goal[]) {
+  const valid = goals.filter((g) => g.match_id === match.id && g.team_id === side && !g.void);
+  return candidates(match, side)
+    .map((id) => ({
+      id,
+      goals: valid.filter((g) => g.scorer_id === id).length,
+      assists: valid.filter((g) => g.assist_id === id).length,
+      time: match.minutes_ms?.[id],
+    }))
+    .sort((a, b) => b.goals - a.goals || b.assists - a.assists);
+}

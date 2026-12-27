@@ -1,299 +1,268 @@
-import { useGameData, usePublicGames } from "../hooks/useGameData";
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { Link } from "react-router-dom";
-import { CalendarSearch } from "lucide-react";
-import { MatchEventCard } from "../components/home/MatchEventCard";
-import { MatchFilters, type HomeMatchScope } from "../components/home/MatchFilters";
+import { ErrorState, LoadingState } from "../components/ui/Feedback";
+import { useState, useEffect, useMemo, useRef } from "react";
+import { Link, useSearchParams, useLocation, useNavigate } from "react-router-dom";
 import {
-  getKyivDayDiff,
-  isKyivWeekend,
-  sortGamesByStartAt,
-  type HomeDateFilter,
-} from "../components/home/homeUtils";
-import { EmptyState } from "../components/ui/EmptyState";
-import { ModalSheet } from "../components/ui/ModalSheet";
+  ArrowRight,
+  CalendarSearch,
+  ChevronDown,
+  Goal,
+  History,
+  MapPin,
+} from "lucide-react";
+import { useGameData, usePublicGames } from "../hooks/useGameData";
+import { useCompactBoard } from "../hooks/useCompactBoard";
 import { useAuth } from "../hooks/useAuth";
 import { ALL_CITIES, useCityFilter } from "../hooks/useCityFilter";
 import type { GameSummary } from "../types/domain";
-import { parseUtcDate } from "../utils/dates";
+import { GameDock } from "../components/home/GameBottomNavigation";
+import { GameTopNavigation } from "../components/home/GameTopNavigation";
+import { MatchEventCard } from "../components/home/MatchEventCard";
+import { MatchFilters, GamesFilterSheet } from "../components/home/MatchFilters";
+import { MatchPreview, MatchRoster } from "../components/home/MatchPreview";
+import { formatHomeMatchWhen, HOME_DATE_TABS } from "../components/home/homeUtils";
+import { schedule, scopes, type Scope, type Filters } from "../components/home/schedule";
+import { ModalSheet } from "../components/ui/ModalSheet";
+import "../styles/overhead.css";
+import "../styles/games.css";
 
 export interface HomePageProps {
   onCreateGame: () => void;
   onGoToCabinet: (gameId?: string) => void;
 }
 
+const empty: Record<Scope, string> = {
+  upcoming: "Ближайших игр пока нет",
+  my: "У вас пока нет игр",
+  live: "Сейчас нет матчей в эфире",
+  results: "Здесь появятся итоги игр",
+};
+const reset = { free: false, day: "all", city: "", search: "" } as const;
+
 export function HomePage({ onCreateGame, onGoToCabinet }: HomePageProps) {
-  const { user } = useAuth();
-  const { selectedCity, setSelectedCity, availableCities, registerCities } =
-    useCityFilter();
-  const [scope, setScope] = useState<HomeMatchScope>("all");
-  const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({});
-  const [dayFilter, setDayFilter] = useState<HomeDateFilter>("all");
-  const [onlyAvailable, setOnlyAvailable] = useState(false);
-  const [filtersOpen, setFiltersOpen] = useState(false);
-  const [draftCity, setDraftCity] = useState(selectedCity);
-  const [draftAvailable, setDraftAvailable] = useState(false);
-
-  useEffect(() => {
-    const html = document.documentElement;
-    const body = document.body;
-    html.classList.add("arena-home");
-    body.classList.add("arena-home");
-
-    return () => {
-      html.classList.remove("arena-home");
-      body.classList.remove("arena-home");
-    };
-  }, []);
-
+  const { user, loading: authLoading } = useAuth();
+  const [params, setParams] = useSearchParams();
+  const navigate = useNavigate();
+  const location = useLocation();
+  const { selectedCity, setSelectedCity, availableCities, registerCities } = useCityFilter();
+  const city = params.get("city")?.trim() || selectedCity;
+  const scope = (Object.keys(scopes) as Scope[]).find((k) => k === params.get("tab")) ?? "upcoming";
+  const filters: Filters = {
+    scope,
+    city: city === ALL_CITIES ? "" : city,
+    search: params.get("q")?.trim() || "",
+    day: HOME_DATE_TABS.find((t) => t.key === params.get("day"))?.key || "all",
+    free: params.get("free") === "1" && (scope === "upcoming" || scope === "my"),
+  };
+  const [sheet, setSheet] = useState<"city" | "filters" | "dates" | "roster">();
+  const narrow = useCompactBoard();
+  const scroller = useRef<HTMLDivElement>(null);
   const publicFeed = usePublicGames();
-  const myFeed = useGameData<GameSummary[]>(user ? "/games/my" : null);
-  const loading = publicFeed.loading || myFeed.loading;
-  const loadError = scope === "my" ? myFeed.error : publicFeed.error;
-  const publicGames = useMemo(() => sortGamesByStartAt(publicFeed.data ?? []), [publicFeed.data]);
-  const myGames = useMemo(() => sortGamesByStartAt(myFeed.data ?? []), [myFeed.data]);
+  const personal = useGameData<GameSummary[]>(user ? "/games/my" : null);
+  const history = useGameData<GameSummary[]>(
+    user && scope === "results" ? "/games/history" : null,
+    60000,
+  );
+  const guest = scope === "my" && !user && !authLoading;
+  const feeds = scope === "my" ? [personal] : [publicFeed, personal, history];
+  const loading = feeds.some((feed) => feed.loading);
+  const errors = feeds.filter((feed) => feed.error);
+  const more = scope !== "my" && publicFeed.hasMore;
+  // Re-evaluate midnight and kickoff on each feed update, even if the visible rows haven't changed.
+  const now = Date.now();
+  const games = schedule(publicFeed.data ?? [], personal.data ?? [], history.data ?? [], filters, now);
+  const picked = params.get("match");
+  const selected = picked ? games.find((g) => g.id === picked) : !narrow ? games[0] : undefined;
+  const cities = useMemo(
+    () => Array.from(new Set([ALL_CITIES, city, ...availableCities])),
+    [city, availableCities],
+  );
+  const filterActive = !!(filters.city || filters.search || filters.free || filters.day !== "all");
+  const hasLive =
+    schedule(
+      publicFeed.data ?? [],
+      personal.data ?? [],
+      [],
+      { ...filters, scope: "live", day: "all", free: false },
+      now,
+    ).length > 0;
 
   useEffect(() => {
-    if (!user) setScope("all");
-    setExpandedIds({});
-  }, [user?.id]);
-
+    registerCities(
+      [...(publicFeed.data ?? []), ...(personal.data ?? []), ...(history.data ?? [])].map((g) => g.city),
+    );
+  }, [publicFeed.data, personal.data, history.data, registerCities]);
   useEffect(() => {
-    registerCities([...publicGames, ...myGames].map((g) => g.city));
-  }, [publicGames, myGames, registerCities]);
+    if (!selected && sheet === "roster") setSheet(undefined);
+  }, [selected, sheet]);
 
-  const games = useMemo(() => {
-    if (scope === "my" && user) {
-      return myGames;
-    }
-    if (!user || myGames.length === 0) {
-      return publicGames;
-    }
-    const byId = new Map<string, GameSummary>();
-    for (const g of publicGames) byId.set(g.id, g);
-    for (const g of myGames) byId.set(g.id, g);
-    return sortGamesByStartAt(Array.from(byId.values()));
-  }, [scope, user, publicGames, myGames]);
-
-  const cityOptions = useMemo(() => {
-    const unique = new Set<string>([ALL_CITIES, ...availableCities]);
-    if (selectedCity && selectedCity !== ALL_CITIES) {
-      unique.add(selectedCity);
-    }
-    if (draftCity && draftCity !== ALL_CITIES) {
-      unique.add(draftCity);
-    }
-    return Array.from(unique);
-  }, [availableCities, selectedCity, draftCity]);
-
-  const filteredGames = useMemo(() => {
-    const normalizedCity = selectedCity.trim().toLowerCase();
-    const filterByCity =
-      Boolean(normalizedCity) && selectedCity.trim() !== ALL_CITIES;
-
-    return games.filter((g) => {
-      if (filterByCity) {
-        const gameCity = (g.city || "").trim().toLowerCase();
-        if (gameCity !== normalizedCity) return false;
-      }
-
-      if (onlyAvailable && g.confirmed_count >= g.max_players) {
-        return false;
-      }
-
-      if (dayFilter !== "all") {
-        const dt = parseUtcDate(g.start_at);
-        if (!dt) return false;
-        if (dayFilter === "today" && getKyivDayDiff(dt) !== 0) {
-          return false;
-        }
-        if (dayFilter === "tomorrow" && getKyivDayDiff(dt) !== 1) {
-          return false;
-        }
-        if (dayFilter === "weekend" && !isKyivWeekend(dt)) {
-          return false;
-        }
-      }
-
-      return true;
+  function update(values: Record<string, string>, preview = false) {
+    const next = new URLSearchParams(params);
+    for (const [k, v] of Object.entries(values)) v ? next.set(k, v) : next.delete(k);
+    setParams(next, { replace: !preview, state: preview ? { fromGames: true } : null });
+  }
+  function closePreview() {
+    if (location.state?.fromGames) navigate(-1);
+    else update({ match: "" });
+  }
+  function change(patch: Partial<Filters>) {
+    const next = { ...filters, ...patch };
+    if (patch.city !== undefined) setSelectedCity(next.city || ALL_CITIES);
+    update({
+      tab: next.scope === "upcoming" ? "" : next.scope,
+      day: next.day === "all" ? "" : next.day,
+      free: next.free ? "1" : "",
+      city: next.city,
+      q: next.search,
+      match: "",
     });
-  }, [games, selectedCity, onlyAvailable, dayFilter]);
-
-  const openFiltersModal = () => {
-    setDraftCity(selectedCity);
-    setDraftAvailable(onlyAvailable);
-    setFiltersOpen(true);
-  };
-
-  const handleApplyFilters = () => {
-    setSelectedCity(draftCity);
-    setOnlyAvailable(draftAvailable);
-    setFiltersOpen(false);
-  };
-
-  const handleResetFilters = useCallback(() => {
-    setSelectedCity(ALL_CITIES);
-    setOnlyAvailable(false);
-    setDayFilter("all");
-    setDraftCity(ALL_CITIES);
-    setDraftAvailable(false);
-    setFiltersOpen(false);
-  }, [setSelectedCity]);
-
-  const hasActiveModalFilters =
-    onlyAvailable || selectedCity.trim() !== ALL_CITIES;
-
+    scroller.current?.scrollTo(0, 0);
+  }
+  function close() {
+    setSheet(undefined);
+  }
+  const preview = selected && (
+    <MatchPreview
+      key={user?.id + ":" + selected.id}
+      game={selected}
+      uid={user?.id}
+      now={now}
+      roster={() => {
+        if (!picked) update({ match: selected.id });
+        setSheet("roster");
+      }}
+      open={() => onGoToCabinet(selected.id)}
+    />
+  );
+  let lastDay = "";
   return (
-    <>
-      <div className="layout content isArena">
-        <main className="public">
-          <div className="gm-home">
-            <section id="list" className="gm-list">
-              <MatchFilters
-                dayFilter={dayFilter}
-                onDayFilterChange={setDayFilter}
-                hasActiveFilters={hasActiveModalFilters}
-                onOpenFilters={openFiltersModal}
-                showScopeBar={Boolean(user)}
-                scope={scope}
-                onScopeChange={setScope}
-                myGamesCount={myGames.length}
-              />
-
-              {loadError ? (
-                <div className="panel stack" role="alert">
-                  <p className="red">{loadError}</p>
-                </div>
-              ) : loading ? (
-                <div className="panel quiet">Загружаем актуальные матчи...</div>
-              ) : games.length === 0 ? (
-                scope === "my" ? (
-                  <EmptyState
-                    icon={CalendarSearch}
-                    title="Вы пока не записаны на матчи"
-                    description="Выберите ближайшую игру в общем списке или создайте свою."
-                    action={
-                      <button
-                        type="button"
-                        className="btn primary"
-                        onClick={() => setScope("all")}
-                      >
-                        Смотреть все матчи
-                      </button>
-                    }
-                  />
-                ) : (
-                  <EmptyState
-                    icon={CalendarSearch}
-                    title="Активных сборов пока нет"
-                    description="Организатор опубликует следующий матч в ближайшее время."
-                    action={
-                      user ? (
-                        <button
-                          type="button"
-                          className="btn primary"
-                          onClick={onCreateGame}
-                        >
-                          Создать игру
-                        </button>
-                      ) : (
-                        <Link
-                          to="/login?next=%2Fgames%2Fnew"
-                          className="btn primary"
-                        >
-                          Создать игру
-                        </Link>
-                      )
-                    }
-                  />
-                )
-              ) : filteredGames.length === 0 ? (
-                <EmptyState
-                  icon={CalendarSearch}
-                  title="Нет подходящих матчей"
-                  description={scope === "all" && publicFeed.hasMore
-                    ? "Загрузите ещё матчи или измените фильтры."
-                    : "Выберите другую дату или город."}
-                  action={
-                    <button
-                      type="button"
-                      className="btn primary"
-                      onClick={handleResetFilters}
-                    >
-                      Сбросить фильтры
-                    </button>
-                  }
-                />
-              ) : (
-                <div className="gm-board">
-                  {filteredGames.map((g) => {
-                    return (
-                      <MatchEventCard
-                        key={g.id}
-                        game={g}
-                        currentUserId={user?.id ?? null}
-                        expanded={Boolean(expandedIds[g.id])}
-                        onToggleExpand={() => setExpandedIds((prev) => ({ ...prev, [g.id]: !prev[g.id] }))}
-                        onOpen={() => onGoToCabinet(g.id)}
-                      />
-                    );
-                  })}
+    <main className="overhead games-page" data-scene={games.length ? scope : "empty"}>
+      <div className="games-park" aria-hidden="true" />
+      <GameTopNavigation user={user} city={filters.city} />
+      <button
+        className="call-location"
+        onClick={() => setSheet("city")}
+        aria-haspopup="dialog"
+        aria-label={"Выбрать город · " + city}
+      >
+        <MapPin size={18} />
+        <span>{city}</span>
+        <ChevronDown size={16} />
+      </button>
+      <GameDock city={filters.city} action={{ label: "Создать игру", onClick: onCreateGame }} />
+      {user && (
+        <Link
+          className="games-history"
+          aria-label="История игр"
+          title="История игр"
+          to="/cabinet/games/history"
+        >
+          <History size={21} />
+        </Link>
+      )}
+      <section className="games-board" id="list" aria-label="Афиша игр">
+        <MatchFilters value={filters} change={change} hasLive={hasLive} open={setSheet} />
+        <div className="games-list" ref={scroller} tabIndex={0} aria-label="Список игр">
+          {guest ? (
+            <div className="games-empty">
+              <Goal />
+              <b>Ваши игры</b>
+              <p>Войдите, чтобы увидеть свои матчи и встречи клубов.</p>
+              <Link
+                className="games-action"
+                to={"/login?next=" + encodeURIComponent("/games?" + params)}
+              >
+                Войти
+              </Link>
+            </div>
+          ) : (
+            <>
+              {!!errors.length && (
+                <ErrorState retry={() => Promise.all(errors.map((feed) => feed.refresh()))}>
+                  {games.length ? "Не все игры загрузились" : errors[0].error}
+                </ErrorState>
+              )}
+              {picked && !selected && !loading && !!games.length && (
+                <div className="games-warning" role="status">
+                  Встречи больше нет в списке
+                  <button onClick={() => update({ match: "" })}>К играм</button>
                 </div>
               )}
-              {scope === "all" && publicFeed.hasMore && (
-                <button type="button" className="btn secondary public-more" onClick={publicFeed.more} disabled={publicFeed.busy}>
+              {games.map((game) => {
+                const when = formatHomeMatchWhen(game.start_at, game.duration_minutes, new Date(now));
+                const date = when.dayLabel;
+                const first = date !== lastDay;
+                lastDay = date;
+                return (
+                  <div key={game.id}>
+                    {first && <h2>{date}</h2>}
+                    <MatchEventCard
+                      game={game}
+                      when={when}
+                      uid={user?.id}
+                      now={now}
+                      selected={game.id === selected?.id}
+                      onSelect={() => update({ match: game.id }, narrow)}
+                    />
+                  </div>
+                );
+              })}
+              {loading && (
+                <LoadingState>Загружаем игры…</LoadingState>
+              )}
+              {!loading && !errors.length && !games.length && (
+                <div className="games-empty" role="status">
+                  <CalendarSearch />
+                  <b>{filterActive ? "Нет подходящих игр" : empty[scope]}</b>
+                  {more && <p>В списке есть ещё матчи. Загрузите следующую страницу.</p>}
+                  {filterActive ? (
+                    <button className="games-action" onClick={() => change(reset)}>
+                      Сбросить фильтры
+                    </button>
+                  ) : scope === "upcoming" ? (
+                    <button className="games-action" onClick={onCreateGame}>
+                      Создать игру
+                    </button>
+                  ) : (
+                    <button className="games-action" onClick={() => change({ scope: "upcoming" })}>
+                      Смотреть сборы
+                    </button>
+                  )}
+                </div>
+              )}
+              {more && (
+                <button className="games-text" disabled={publicFeed.busy} onClick={publicFeed.more}>
                   {publicFeed.moreLabel}
                 </button>
               )}
-            </section>
-          </div>
-        </main>
-      </div>
-
-      <ModalSheet
-        open={filtersOpen}
-        onClose={() => setFiltersOpen(false)}
-        title="Фильтры матчей"
-      >
-        <label className="field">
-          Город
-          <select
-            value={draftCity}
-            onChange={(e) => setDraftCity(e.target.value)}
-          >
-            {cityOptions.map((city) => (
-              <option key={city} value={city}>
-                {city}
-              </option>
-            ))}
-          </select>
-        </label>
-
-        <label className="row">
-          <input
-            type="checkbox"
-            checked={draftAvailable}
-            onChange={(e) => setDraftAvailable(e.target.checked)}
-          />
-          <span>Только со свободными местами</span>
-        </label>
-
-        <button
-          type="button"
-          className="btn primary"
-          onClick={handleApplyFilters}
+              {scope === "live" && user && (
+                <Link className="games-text" to="/cabinet/live">
+                  Мои табло и подготовка
+                  <ArrowRight size={17} />
+                </Link>
+              )}
+            </>
+          )}
+        </div>
+      </section>
+      {!narrow && preview}
+      {(sheet === "filters" || sheet === "city" || sheet === "dates") && (
+        <GamesFilterSheet value={filters} change={change} cities={cities} panel={sheet} close={close} />
+      )}
+      {sheet === "roster" && selected && (
+        <ModalSheet open onClose={close} title="Состав" className="games-sheet">
+          <MatchRoster game={selected} uid={user?.id} />
+        </ModalSheet>
+      )}
+      {narrow && !!preview && !sheet && (
+        <ModalSheet
+          open
+          onClose={closePreview}
+          ariaLabel="Карточка игры"
+          className="games-sheet games-picked"
         >
-          Показать игры
-        </button>
-
-        <button
-          type="button"
-          className="btn ghost"
-          onClick={handleResetFilters}
-        >
-          Сбросить фильтры
-        </button>
-      </ModalSheet>
-    </>
+          {preview}
+        </ModalSheet>
+      )}
+    </main>
   );
 }

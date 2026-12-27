@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type CSSProperties } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { ArrowDown, ArrowUp, Check, LockKeyhole, Pencil, RotateCcw, Shirt } from "lucide-react";
 import type { GameParticipant, GameSummary, User } from "../../types/domain";
@@ -28,7 +28,7 @@ export function FieldPitch({ user, game, live }: Props) {
   const people = live?.people ?? game?.participants ?? [];
   const mine = people.find(p => isPubliclyVisiblePlayer(p) && p.user_id === user?.id);
   const match = live?.current_match;
-  const pair = fieldPair(teams, match?.pair, mine?.id, choice);
+  const pair = fieldPair(teams, match?.ends_swapped ? [...match.pair].reverse() : match?.pair, mine?.id, choice);
   const size = live?.size || game?.players_per_team || format;
   const reserve = people.filter(p => p.status === "reserve");
   const substitutions = match?.substitutions ?? [];
@@ -58,7 +58,7 @@ export function FieldPitch({ user, game, live }: Props) {
                     <Arrow size={16} aria-hidden="true" />
                     {waiting.length && !match ? (
                       <select
-                        aria-label={i === 0 ? "Верхняя команда" : "Нижняя команда"}
+                        aria-label={i === 0 ? "Первая команда" : "Вторая команда"}
                         value={team.id}
                         onChange={e => pickTeam(i, e.target.value)}
                       >
@@ -114,7 +114,7 @@ export function FieldPitch({ user, game, live }: Props) {
         })}
       </div>
       <div className="field-help" aria-live="polite">
-        <span>{!game ? "Перетащите «Вы» на позицию в нижней команде"
+        <span>{!game ? "Перетащите «Вы» на позицию в своей команде"
           : editing ? "Перетащите игрока или выберите две позиции в одной команде"
           : "Перетащите игрока в своей половине поля"}</span>
         {game && (editing || Object.keys(drafts).length > 0) && (
@@ -191,13 +191,13 @@ function Half({ user, people, team, top, size, editing, order, selected, chooseS
     <div className="field-side" data-kit={team?.color ?? (top ? "red" : "blue")}
       role="group" aria-label={sideName}>
       {rows.map(({ count, role, start, y }) => (
-        <div key={start} className="field-line" style={{ top: y + "%", width: (76 + y * .24) + "%" }}>
+        <div key={start} className="field-line" style={{ "--depth": y + "%", "--span": (76 + y * .24) + "%" } as CSSProperties}>
           {Array.from({ length: count }, (_, i) => {
             const index = start + i;
             const p = people.find(person => person.id === order[index]);
             const visible = p && isPubliclyVisiblePlayer(p);
             const mine = team ? visible && p.user_id === user?.id : !top && solo === index;
-            const label = mine ? "Вы" : p?.display_name || roles[role];
+            const label = mine ? "Вы" : p?.is_masked ? "Игрок" : p?.display_name || roles[role];
             const avatar = mine ? user?.avatar_url : visible ? p.avatar_url : null;
             const moving = drag?.from === index;
             const canDrag = team ? !!p : mine;

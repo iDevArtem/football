@@ -1,0 +1,230 @@
+import type { Call } from "../../types/community";
+import type { GameSummary } from "../../types/domain";
+import type { Summary } from "../../types/venues";
+import { callTitle } from "../field/players.ts";
+import { gameTerms, registrationStatuses } from "../game/lobby.ts";
+
+export type Layer = "all" | "games" | "calls" | "fields";
+export type Point = { x: number; y: number };
+export type View = Point & { zoom: number };
+export type Size = { width: number; height: number };
+export type EventInfo = {
+  id: string;
+  kind: "game" | "call";
+  title: string;
+  start: number;
+  live?: boolean;
+  count: number;
+  capacity: number;
+  price: number;
+  cost?: string;
+  format?: string;
+  space?: string;
+};
+export type Spot = {
+  id: string;
+  name: string;
+  address: string;
+  point: Point;
+  venue?: Summary;
+  demo?: boolean;
+  activities: EventInfo[];
+};
+export type City = { spots: Spot[]; unplaced: EventInfo[] };
+
+export const normalize = (s?: string | null) => s?.trim().toLowerCase() || "";
+
+export function project(lat: number, lng: number): Point {
+  const rad = (Math.max(-85.05112878, Math.min(85.05112878, lat)) * Math.PI) / 180;
+  return { x: (lng + 180) / 360, y: (1 - Math.asinh(Math.tan(rad)) / Math.PI) / 2 };
+}
+
+function coordinates(lat?: number | null, lng?: number | null) {
+  if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180)
+    return;
+  return project(lat, lng);
+}
+
+export function callInfo(c: Call): EventInfo {
+  return {
+    id: c.id,
+    kind: "call",
+    title: callTitle(c) + " · " + c.area,
+    start: c.start,
+    count: c.places - c.left + 1,
+    capacity: c.places + 1,
+    price: c.price,
+    space: c.pitch?.space,
+    cost: c.price && c.payer === "organizer" ? c.price + " ₴ от организатора" : undefined,
+  };
+}
+
+export function cityData(
+  city: string,
+  venues: Summary[],
+  games: GameSummary[],
+  calls: Call[],
+  now = Date.now(),
+): City {
+  const key = normalize(city);
+  const spots: Spot[] = [];
+  const unplaced: EventInfo[] = [];
+  for (const item of venues) {
+    const v = item.venue;
+    const point = coordinates(v.lat, v.lng);
+    if (!point || !v.published || normalize(v.city) !== key) continue;
+    const spaces = Object.fromEntries(
+      Object.entries(item.spaces).filter(([, s]) => s.published && s.sports.includes("football")),
+    );
+    if (Object.keys(spaces).length)
+      spots.push({
+        id: item.id,
+        name: v.name,
+        address: v.address,
+        point,
+        venue: { ...item, spaces },
+        activities: [],
+      });
+  }
+
+  // A manually typed address or a district isn't a coordinate. Never infer a
+  // specific venue from a text match or proximity to a private game.
+  for (const game of games) {
+    const live = game.status === "game_started";
+    const start = Date.parse(game.start_at);
+    if (!game.is_public || normalize(game.city) !== key || !Number.isFinite(start)) continue;
+    if (
+      !live &&
+      (start <= now ||
+        (!registrationStatuses.includes(game.status) && game.status !== "registration_closed"))
+    )
+      continue;
+    const location = game.location;
+    const point = coordinates(location?.latitude, location?.longitude);
+    const activity: EventInfo = {
+      id: game.id,
+      kind: "game",
+      title: game.title,
+      start,
+      live,
+      count: game.confirmed_count,
+      capacity: game.max_players,
+      price: game.price,
+      ...gameTerms(game),
+    };
+    if (!point) {
+      unplaced.push(activity);
+      continue;
+    }
+    const matches = spots.filter((s) => s.venue && s.point.x === point.x && s.point.y === point.y);
+    const fields = matches.flatMap((spot) =>
+      Object.entries(spot.venue.spaces).map(([space, field]) => ({
+        spot,
+        space,
+        title: spot.name + " · " + field.name,
+      })),
+    );
+    const named = fields.filter((f) => f.title === location.title);
+    const exact = named.length === 1 ? named[0] : fields.length === 1 ? fields[0] : undefined;
+    // A complex may have several pitches at the same coordinates. If we cannot
+    // identify one, show the match separately instead of filling every schedule.
+    if (exact) {
+      activity.space = exact.space;
+      exact.spot.activities.push(activity);
+      continue;
+    }
+    const name = location.title || game.title;
+    let spot = spots.find(
+      (s) => !s.venue && s.point.x === point.x && s.point.y === point.y && s.name === name,
+    );
+    if (!spot) {
+      spot = {
+        id: "game-" + game.id,
+        point,
+        name,
+        address: location.address || city,
+        activities: [],
+      };
+      spots.push(spot);
+    }
+    spot.activities.push(activity);
+  }
+
+  for (const c of calls) {
+    if (normalize(c.city) !== key || c.expires <= now || c.state !== "open") continue;
+    const linked = c.public_game || c.game_id || c.offer?.id;
+    const spot = c.pitch
+      ? spots.find((s) => s.id === c.pitch.venue && s.venue?.spaces[c.pitch.space])
+      : linked && spots.find((s) => s.activities.some((a) => a.kind === "game" && a.id === linked));
+    const activity = callInfo(c);
+    if (spot) {
+      if (!c.pitch)
+        activity.space = spot.activities.find((a) => a.kind === "game" && a.id === linked)?.space;
+      spot.activities.push(activity);
+    } else unplaced.push(activity);
+  }
+  const order = (a: EventInfo, b: EventInfo) => Number(!!b.live) - Number(!!a.live) || a.start - b.start;
+  for (const s of spots) s.activities.sort(order);
+  return { spots, unplaced: unplaced.sort(order) };
+}
+
+export function filterMap(data: City, layer: Layer): City {
+  if (layer === "all") return data;
+  if (layer === "fields")
+    return {
+      spots: data.spots.filter((s) => s.demo || !!s.venue).map((s) => ({ ...s, activities: [] })),
+      unplaced: [],
+    };
+  const accepts = (a: EventInfo) => a.kind === (layer === "calls" ? "call" : "game");
+  return {
+    spots: data.spots
+      .map((s) => ({ ...s, activities: s.activities.filter(accepts) }))
+      .filter((s) => s.activities.length),
+    unplaced: data.unplaced.filter(accepts),
+  };
+}
+
+export function fit(spots: Spot[], { width, height }: Size): View {
+  if (!spots.length) return { x: 0.5, y: 0.5, zoom: 12 };
+  const xs = spots.map((s) => s.point.x),
+    ys = spots.map((s) => s.point.y);
+  const minX = Math.min(...xs),
+    maxX = Math.max(...xs),
+    minY = Math.min(...ys),
+    maxY = Math.max(...ys);
+  const dx = Math.max(60, width - 205),
+    dy = Math.max(48, height - 260);
+  const zoom = Math.max(
+    1,
+    Math.min(15, Math.floor(Math.log2(Math.min(dx / (maxX - minX), dy / (maxY - minY)) / 256))),
+  );
+  return { x: (minX + maxX) / 2, y: (minY + maxY) / 2 - 10 / (256 * 2 ** zoom), zoom };
+}
+
+export function tiles(view: View, { width, height }: Size) {
+  const n = 2 ** view.zoom;
+  const left = view.x * n - width / 512,
+    top = view.y * n - height / 512;
+  const result = [];
+  for (let x = Math.max(0, Math.floor(left)); x < Math.min(n, left + width / 256); x++)
+    for (let y = Math.max(0, Math.floor(top)); y < Math.min(n, top + height / 256); y++)
+      result.push({
+        id: [view.zoom, x, y].join("/"),
+        x: Math.round((x - left) * 256),
+        y: Math.round((y - top) * 256),
+      });
+  return result;
+}
+
+export function markers(spots: Spot[], view: View, size: Size) {
+  const scale = 256 * 2 ** view.zoom;
+  const pins: (Point & { spots: Spot[] })[] = [];
+  for (const spot of spots) {
+    const x = size.width / 2 + (spot.point.x - view.x) * scale;
+    const y = size.height / 2 + (spot.point.y - view.y) * scale;
+    const pin = pins.find((p) => Math.abs(p.x - x) < 106 && Math.abs(p.y - y) < 57);
+    if (pin) pin.spots.push(spot);
+    else pins.push({ x, y, spots: [spot] });
+  }
+  return pins;
+}

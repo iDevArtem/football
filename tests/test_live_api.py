@@ -621,7 +621,9 @@ async def test_live_reserve_substitution_personal_history_and_guest(env):
     teams = snap["teams"]
     for idx, team in enumerate(teams):
         team["players"] = people[idx * 5 : (idx + 1) * 5]
+        team["ordered"] = True
     snap = await send(client, live, snap, "SetTeams", teams=teams, size=5)
+    assert snap["state"] == "draft" and (await client.get(live)).json()["teams"] == teams
     snap = await send(client, live, snap, "ReadySession")
     snap = await send(client, live, snap, "StartSession", pair=["A", "B"])
     assert set(snap["bench"]["A"]) == {reserve_id, guest}
@@ -671,3 +673,24 @@ async def test_nonfootball_live_is_excluded_from_results_and_votes(env):
     assert (await client.get(path + "/live")).json()["sport_code"] == "football"
     app.dependency_overrides[get_current_user] = lambda: players[0]
     assert (await client.get("/football/me")).json()["history"]
+
+
+@pytest.mark.asyncio
+async def test_operator_break_sides_and_substitute_survive_reload(env):
+    _, client, path, _ = env
+    live = path + "/live"
+    snap = await prepare(client, path)
+    snap = await send(client, live, snap, "SetRules", mode="time", periods=2, period_seconds=1500)
+    snap = await send(client, live, snap, "ReadySession")
+    snap = await send(client, live, snap, "StartSession", pair=["A", "B"])
+    snap = await send(client, live, snap, "RecordGoal", team_id="B", match_id=1, auto_pause=True)
+    reload = (await client.get(live)).json()
+    assert reload["current_match"]["auto_resume_at"] == snap["goals"][0]["at"] + 10000
+    snap = await send(client, live, snap, "EndPeriod", match_id=1)
+    assert snap["bench"] == {"A": [], "B": []}
+    snap = await send(client, live, snap, "ResumeClock", clock="change")
+    snap = await send(client, live, snap, "SwapEnds", match_id=1)
+    snap = (await client.get(live)).json()
+    assert snap["current_match"]["ends_swapped"]
+    snap = await send(client, live, snap, "StartNext")
+    assert snap["current_match"]["score"] == [0, 1] and "SwapEnds" not in snap["allowed_actions"]

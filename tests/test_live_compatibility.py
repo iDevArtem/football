@@ -50,3 +50,42 @@ def test_plain_game_manual_reserve_and_review(api_env, start):
     assert next(p["amount"] for p in db.payments.docs if str(p["participant_id"]) == pid) == 225
     assert client.post(admin + "/close", headers=owner).is_success
     assert client.get("/games/history", headers=owner).json()[0]["id"] == gid
+
+
+def test_reserve_queue_skips_manual_entries_and_hides_other_players_ranks(api_env):
+    db, client = api_env.db, api_env.client
+    users = [seed_user(db, display_name=f"Player {i}", telegram_id=710 + i) for i in range(8)]
+    owner, *players = map(auth_headers_for, users)
+    created = client.post(
+        "/games",
+        headers=owner,
+        json={"title": "Queue", "start_at": _future_iso(), "max_players": 4, "is_public": True},
+    )
+    gid = created.json()["id"]
+    game = f"/games/{gid}"
+
+    def roster(headers):
+        return client.get(game, headers=headers).json()["participants"]
+
+    for headers in players[:4]:
+        assert client.post(game + "/join", headers=headers).is_success
+    pid = roster(owner)[0]["id"]
+    manual = client.patch(f"/admin{game}/participants/{pid}", headers=owner, json={"status": "reserve"})
+    assert manual.is_success
+    for headers in players[4:]:
+        assert client.post(game + "/join", headers=headers).is_success
+
+    queue = [p for p in roster(owner) if p["status"] == "reserve"]
+    assert [p["queue_number"] for p in queue] == [None, 1, 2]
+    assert queue[0]["id"] == pid
+    assert [p["queue_number"] for p in roster(players[0]) if "queue_number" in p] == [None]
+    assert [p["queue_number"] for p in roster(players[5]) if "queue_number" in p] == [1]
+    assert all("queue_number" not in p for p in roster(players[2]))
+    assert all("queue_number" not in p for p in roster({}))
+
+    assert client.post(game + "/leave", headers=players[1]).is_success
+    after = {p["id"]: p for p in roster(owner)}
+    assert after[pid]["status"] == "reserve" and after[pid]["queue_number"] is None
+    assert after[queue[1]["id"]]["status"] == "confirmed"
+    assert "queue_number" not in after[queue[1]["id"]]
+    assert after[queue[2]["id"]]["queue_number"] == 1

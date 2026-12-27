@@ -12,13 +12,15 @@ import {
   useParams,
   useSearchParams,
 } from "react-router-dom";
-import { Shield } from "lucide-react";
+import { EntryScene, EntryStatus } from "./components/entry/EntryScene";
+import { isEntryPath } from "./components/entry/entry";
 import { CabinetLayout } from "./components/CabinetLayout";
-import { ProfileArenaLayout } from "./components/ProfileArenaLayout";
+import { LoadingState } from "./components/ui/Feedback";
 import { GameTopNavigation } from "./components/home/GameTopNavigation";
-import { GameBottomNavigation } from "./components/home/GameBottomNavigation";
+import { scenePath, sceneTitle, transitionScene } from "./components/home/navigation";
+import { useSceneTransition } from "./components/home/useSceneTransition";
+import { GameDock } from "./components/home/GameBottomNavigation";
 import { OfflineNotice, OfflinePage } from "./components/OfflineNotice";
-import { EmptyState } from "./components/ui/EmptyState";
 import { ToastProvider } from "./components/ui/ToastContext";
 import { AuthProvider, useAuth } from "./hooks/useAuth";
 import { CityFilterProvider } from "./hooks/useCityFilter";
@@ -26,31 +28,32 @@ import { useOnlineStatus } from "./hooks/useOnlineStatus";
 import { useTelegram } from "./hooks/useTelegram";
 import { useTelegramShell } from "./hooks/useTelegramShell";
 import { CabinetPage } from "./pages/CabinetPage";
-import { ClubWorkspacePage } from "./pages/ClubWorkspacePage";
-import { CreateGamePage } from "./pages/CreateGamePage";
-import { GamesHistoryPage } from "./pages/GamesHistoryPage";
 import { HomePage } from "./pages/HomePage";
-import { InviteAcceptPage } from "./pages/InviteAcceptPage";
 import { LoginPage } from "./pages/LoginPage";
-import { MyClubsPage } from "./pages/MyClubsPage";
-import { MyProfilePage } from "./pages/MyProfilePage";
+import { accountSection } from "./components/account/settings";
+const MyProfilePage = lazy(() => import("./pages/MyProfilePage").then(m => ({ default: m.MyProfilePage })));
 import { PitchPreviewPage } from "./pages/PitchPreviewPage";
-import { PlayerProfilePage } from "./pages/PlayerProfilePage";
-import { ProfileEditPage } from "./pages/ProfileEditPage";
-import { PublicClubDetailPage } from "./pages/PublicClubDetailPage";
-import { PublicClubsPage } from "./pages/PublicClubsPage";
+const PlayerProfilePage = lazy(() => import("./pages/PlayerProfilePage").then(m => ({ default: m.PlayerProfilePage })));
+const ProfileEditPage = lazy(() => import("./pages/ProfileEditPage").then(m => ({ default: m.ProfileEditPage })));
 import { RegisterPage } from "./pages/RegisterPage";
 import { ResetPasswordPage } from "./pages/ResetPasswordPage";
 import { VerifyEmailPage } from "./pages/VerifyEmailPage";
 import { isStandalonePwa } from "./utils/pwa";
 import { telegramStartPath } from "./utils/telegramLinks";
 
+const ClubsPage = lazy(() => import("./pages/ClubsPage"));
+const ClubWorkspacePage = lazy(() => import("./pages/ClubWorkspacePage"));
+const InviteAcceptPage = lazy(() => import("./pages/InviteAcceptPage"));
+const CreateGamePage = lazy(() => import("./pages/CreateGamePage"));
 const CallField = lazy(() => import("./components/field/CallField"));
 const DemoField = lazy(() => import("./components/field/DemoField"));
+const MyGamesPage = lazy(() => import("./pages/MyGamesPage"));
 const FieldPage = lazy(() => import("./pages/FieldPage"));
+const InboxPage = lazy(() => import("./pages/InboxPage"));
 const FinancePage = lazy(() => import("./pages/FinancePage"));
 const TrainingPage = lazy(() => import("./pages/TrainingPage"));
 const VenuesPage = lazy(() => import("./pages/VenuesPage"));
+const CityMap = lazy(() => import("./components/city/CityMap"));
 const CommunityPage = lazy(() => import("./pages/CommunityPage"));
 const VotesPage = lazy(() => import("./pages/VotesPage"));
 
@@ -69,9 +72,6 @@ function parseQueryDeepLink(search: string): {
 }
 
 function resolvePageTitle(pathname: string): string {
-  if (pathname === "/") return "Поле";
-  if (pathname === "/my-field") return "Моё поле";
-  if (pathname === "/games") return "Игры";
   if (pathname.startsWith("/cabinet/live")) return "Live";
   if (pathname.startsWith("/training")) return "Тренировки и услуги";
   if (pathname.startsWith("/venues")) return "Площадки";
@@ -79,33 +79,18 @@ function resolvePageTitle(pathname: string): string {
   if (pathname.startsWith("/clubs/")) return "Страница клуба";
   if (pathname.startsWith("/clubs")) return "Каталог клубов";
   if (pathname.startsWith("/invite/")) return "Приглашение";
-  if (pathname === "/login") return "Вход";
-  if (pathname === "/register") return "Регистрация";
   if (pathname === "/verify-email") return "Проверка почты";
   if (pathname === "/reset-password") return "Сброс пароля";
   if (pathname === "/cabinet") return "Матчи";
   if (pathname.startsWith("/cabinet/clubs/")) return "Клуб";
   if (pathname.startsWith("/cabinet/clubs")) return "Мои клубы";
-  if (pathname === "/cabinet/games/history") return "История игр";
   if (pathname === "/cabinet/games/pitch") return "Расстановка";
   if (pathname.startsWith("/cabinet/games")) return "Матч";
   if (pathname.startsWith("/cabinet/players/")) return "Карточка игрока";
   if (pathname === "/cabinet/profile/edit") return "Изменить профиль";
-  if (pathname === "/cabinet/finance") return "Финансы";
-  if (pathname === "/cabinet/community") return "Сообщество";
   if (pathname === "/cabinet/profile/votes") return "Голосование";
   if (pathname.startsWith("/cabinet/profile")) return "Профиль";
   return "Матчи";
-}
-
-function PublicLayout() {
-  return (
-    <div className="layout content">
-      <main className="public">
-        <Outlet />
-      </main>
-    </div>
-  );
 }
 
 function HomeRoute({ onCreateGame }: { onCreateGame: () => void }) {
@@ -151,53 +136,35 @@ function RequireAuth({ children }: { children?: ReactNode }) {
 
   if (loading) {
     return (
-      <div className="layout content">
-        <main className="public">
-          <EmptyState
-            icon={Shield}
-            title={
-              isTma
-                ? "Авторизация через Telegram..."
-                : "Загрузка профиля..."
-            }
-            description="Проверяем текущую сессию."
-          />
-        </main>
-      </div>
+      <EntryStatus>
+        <h1>{isTma ? "Вход через Telegram" : "Вход в игру"}</h1>
+        <LoadingState>Проверяем сессию…</LoadingState>
+      </EntryStatus>
     );
   }
 
   if (!user) {
     if (isTma) {
       return (
-        <div className="layout content">
-          <main className="public">
-            <div className="centerstage">
-              <section className="panel stack ticket">
-                <h2>Ошибка входа в Telegram Mini App</h2>
-                <p className="muted">
-                  Не удалось автоматически подтвердить сессию Telegram.
-                  Повторите вход. Если ошибка останется, откройте приложение заново из Telegram.
-                </p>
-                <button
-                  type="button"
-                  disabled={retrying}
-                  onClick={async () => {
-                    setRetrying(true);
-                    try {
-                      await refreshUser();
-                    } finally {
-                      setRetrying(false);
-                    }
-                  }}
-                  className="btn primary"
-                >
-                  {retrying ? "Повторяем..." : "Повторить"}
-                </button>
-              </section>
-            </div>
-          </main>
-        </div>
+        <EntryStatus>
+          <h1>Вход через Telegram</h1>
+          <p role="alert">Не удалось подтвердить вход. Повторите попытку или откройте приложение заново из Telegram.</p>
+          <button
+            className="entry-primary"
+            type="button"
+            disabled={retrying}
+            onClick={async () => {
+              setRetrying(true);
+              try {
+                await refreshUser();
+              } finally {
+                setRetrying(false);
+              }
+            }}
+          >
+            {retrying ? "Повторяем…" : "Повторить"}
+          </button>
+        </EntryStatus>
       );
     }
 
@@ -218,20 +185,34 @@ function RequireCabinetAuth() {
   );
 }
 
-function RequireProfileArenaAuth() {
-  return (
-    <RequireAuth>
-      <ProfileArenaLayout />
-    </RequireAuth>
-  );
-}
-
 function AppShell() {
-  const overhead = useMatch("/");
+  const home = useMatch("/");
   useTelegramShell();
   const { user } = useAuth();
   const { isTma, startParam } = useTelegram();
   const location = useLocation();
+  const scene = scenePath(location.pathname, location.search);
+  useSceneTransition(transitionScene(scene));
+  const profile = useMatch("/cabinet/profile");
+  const profileEdit = useMatch("/cabinet/profile/edit");
+  const profileVote = useMatch("/cabinet/profile/votes");
+  const otherPlayer = useMatch("/cabinet/players/:userId");
+  const profileSettings = accountSection(new URLSearchParams(location.search).get("tab"));
+  const inboxBoard = useMatch("/cabinet/notifications");
+  const financeBoard = useMatch("/cabinet/finance");
+  const playerBoard = profileEdit || profileVote || otherPlayer || profile;
+  const myField = useMatch("/my-field");
+  const personalGames = useMatch("/cabinet/games");
+  const gameHistory = useMatch("/cabinet/games/history");
+  const trainingBoard = useMatch("/training");
+  const venuesBoard = useMatch("/venues/:id?");
+  const cityMap = /^\/venues\/?$/.test(location.pathname) && new URLSearchParams(location.search).get("map") === "1";
+  const gamesBoard = useMatch("/games");
+  const communityBoard = useMatch("/cabinet/community");
+  const catalog = useMatch("/clubs/:slug?");
+  const club = useMatch("/cabinet/clubs/:clubId?");
+  const invitation = useMatch("/invite/:token");
+  const overhead = isEntryPath(location.pathname) || home || inboxBoard || financeBoard || playerBoard || myField || personalGames || gameHistory || trainingBoard || venuesBoard || gamesBoard || communityBoard || catalog || club || invitation;
   const navigate = useNavigate();
   const handledStartParamRef = useRef<string | null>(null);
   const online = useOnlineStatus();
@@ -272,8 +253,8 @@ function AppShell() {
   }, [isTma]);
 
   useEffect(() => {
-    document.title = `${resolvePageTitle(location.pathname)} · Футбол`;
-  }, [location.pathname]);
+    document.title = `${sceneTitle(scene) ?? resolvePageTitle(location.pathname)} · Футбол`;
+  }, [location.pathname, scene]);
 
   // Query-string ?game_id=... deep-link (only fires when location.search actually contains game_id)
   useEffect(() => {
@@ -310,34 +291,29 @@ function AppShell() {
       {!overhead && <GameTopNavigation key={location.key} user={user} />}
       <Routes>
         <Route path="/" element={
-          <Suspense fallback={<p role="status">Открываем поле…</p>}>
-            {new URLSearchParams(location.search).get("mode") === "demo" ? <DemoField /> : <CallField />}
-          </Suspense>
+          new URLSearchParams(location.search).get("mode") === "demo" ? <DemoField /> : <CallField />
         } />
         <Route path="/field" element={<Navigate to={{ pathname: "/", search: location.search, hash: location.hash }} replace />} />
-        <Route path="/my-field" element={
-          <Suspense fallback={<p role="status">Открываем поле…</p>}><FieldPage /></Suspense>
-        } />
+        <Route path="/my-field" element={<FieldPage />} />
         <Route path="/games" element={<HomeRoute onCreateGame={handleCreateGame} />} />
 
-        <Route element={<ProfileArenaLayout />}>
-          <Route path="/training" element={
-            <Suspense fallback={<p>Загружаем тренировки…</p>}><TrainingPage /></Suspense>
-          } />
-          <Route path="/venues/:id?" element={
-            <Suspense fallback={<p>Загружаем площадки…</p>}><VenuesPage /></Suspense>
-          } />
-        </Route>
+        <Route path="/training" element={<TrainingPage />} />
+        <Route path="/venues/:id?" element={
+          cityMap ? <CityMap /> : <VenuesPage />
+        } />
 
         {/* Public & Auth Routes */}
-        <Route element={<PublicLayout />}>
-          <Route path="/clubs" element={<PublicClubsPage />} />
-          <Route path="/clubs/:slug" element={<PublicClubDetailPage />} />
+        <Route path="/clubs/:slug?" element={<ClubsPage />} />
+        <Route path="/invite/:token" element={<InviteAcceptPage />} />
+        <Route path="/cabinet/clubs" element={<RequireAuth><Outlet /></RequireAuth>}>
+          <Route index element={<ClubsPage mine />} />
+          <Route path=":clubId" element={<ClubWorkspacePage key={user?.id} />} />
+        </Route>
+        <Route element={<EntryScene />}>
           <Route path="/login" element={<LoginPage />} />
           <Route path="/register" element={<RegisterPage />} />
           <Route path="/verify-email" element={<VerifyEmailPage />} />
           <Route path="/reset-password" element={<ResetPasswordPage />} />
-          <Route path="/invite/:token" element={<InviteAcceptPage />} />
           <Route path="/app" element={<Navigate to="/" replace />} />
         </Route>
 
@@ -351,36 +327,24 @@ function AppShell() {
           }
         />
 
-        {/* Shared Console Arena Layer for all Profile Routes */}
-        <Route element={<RequireProfileArenaAuth />}>
-          <Route path="/cabinet/finance" element={
-            <Suspense fallback={<p>Открываем расчёты…</p>}><FinancePage /></Suspense>
+        <Route element={<RequireAuth><Outlet /></RequireAuth>}>
+          <Route path="/cabinet/notifications" element={<InboxPage key={user?.id} />} />
+          <Route path="/cabinet/finance" element={<FinancePage />} />
+          <Route path="/cabinet/community" element={<CommunityPage />} />
+          <Route path="/cabinet/profile" element={
+            profileSettings ? <MyProfilePage key={user?.id} activeTab={profileSettings} /> : <PlayerProfilePage />
           } />
-          <Route
-            path="/cabinet/community"
-            element={<Suspense fallback={<p>Открываем сообщество…</p>}><CommunityPage /></Suspense>}
-          />
-          <Route path="/cabinet/profile" element={<MyProfilePage />} />
-          <Route path="/cabinet/profile/edit" element={<ProfileEditPage />} />
-          <Route
-            path="/cabinet/profile/votes"
-            element={
-              <Suspense fallback={<p>Загружаем голосование…</p>}>
-                <VotesPage />
-              </Suspense>
-            }
-          />
+          <Route path="/cabinet/profile/edit" element={<ProfileEditPage key={user?.id} />} />
+          <Route path="/cabinet/profile/votes" element={<VotesPage key={user?.id} />} />
           <Route path="/cabinet/players/:userId" element={<PlayerProfilePage />} />
+          <Route path="/cabinet/games" element={<MyGamesPage key={user?.id} />} />
+          <Route path="/cabinet/games/history" element={<MyGamesPage key={"history:" + user?.id} history />} />
         </Route>
 
         {/* Protected Cabinet Routes */}
         <Route path="/cabinet" element={<RequireCabinetAuth />}>
           <Route index element={<Navigate to="/" replace />} />
-          <Route path="clubs" element={<MyClubsPage />} />
-          <Route path="clubs/:clubId" element={<ClubWorkspacePage />} />
           <Route path="live/:gameId?" element={<CabinetGameRoute liveOnly />} />
-          <Route path="games" element={<CabinetGameRoute />} />
-          <Route path="games/history" element={<GamesHistoryPage />} />
           <Route path="games/pitch" element={<PitchPreviewPage />} />
           <Route path="games/:gameId" element={<CabinetGameRoute />} />
         </Route>
@@ -389,7 +353,7 @@ function AppShell() {
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
 
-      {!overhead && <GameBottomNavigation onCreateGame={handleCreateGame} />}
+      {!overhead && <GameDock standalone action={{ label: "Создать игру", onClick: handleCreateGame }} />}
     </>
   );
 }
@@ -400,7 +364,9 @@ export function App() {
       <AuthProvider>
         <ToastProvider>
           <CityFilterProvider>
-            <AppShell />
+            <Suspense fallback={<div className="scene-loading"><LoadingState /></div>}>
+              <AppShell />
+            </Suspense>
           </CityFilterProvider>
         </ToastProvider>
       </AuthProvider>

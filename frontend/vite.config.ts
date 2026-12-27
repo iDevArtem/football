@@ -21,9 +21,9 @@ export default defineConfig({
         scope: "/",
         display: "standalone",
         display_override: ["standalone", "minimal-ui"],
-        orientation: "portrait-primary",
-        background_color: "#100b1f",
-        theme_color: "#100b1f",
+        orientation: "any",
+        background_color: "#123c2a",
+        theme_color: "#123c2a",
         categories: ["sports", "social"],
         icons: [
           {

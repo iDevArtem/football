@@ -1,9 +1,8 @@
 import { useState } from "react";
-import { Link } from "react-router-dom";
-import { resolveMediaUrl } from "../../api/client";
-import type { Contact, Me, Person, Report, Slot } from "../../types/community";
+import { CallAccess } from "./CallAccess";
+import type { Me, Report, Slot } from "../../types/community";
 import { levels } from "../../types/football";
-import { GameOffer, Pick, Safety, date, local, positions, val, type Run } from "./shared";
+import { Pick, date, local, positions, val, type Run } from "./shared";
 
 function Slots({ items, title, name }: { items: Slot[]; title: string; name: string }) {
   const [rows, setRows] = useState(items.map((s, key) => ({ ...s, key })));
@@ -47,8 +46,30 @@ function slots(f: FormData, key: string) {
     end: new Date(String(ends[i])).getTime(),
   }));
 }
+function TelegramAlerts({ me, open }: { me: Me; open?: boolean }) {
+  return (
+    <details open={open}>
+      <summary>Уведомления Telegram</summary>
+      <small>После /start в боте. Сводка раз в 15 минут с 9 до 21 по Киеву.</small>
+      <label className="fb-check">
+        <input name="alerts" type="checkbox" defaultChecked={me.card?.alerts} />
+        Отклики и приглашения
+      </label>
+      <label className="fb-check">
+        <input name="call_alerts" type="checkbox" defaultChecked={me.card?.call_alerts} />
+        Кличи по городу, позиции и времени
+      </label>
+    </details>
+  );
+}
 type Props = { me: Me; run: Run };
-export function Settings({ me, run, done }: Props & { done: () => void }) {
+export function Settings({
+  me,
+  run,
+  done,
+  embedded = false,
+  notifications = false,
+}: Props & { done: () => void; embedded?: boolean; notifications?: boolean }) {
   const c = me.card;
   return (
     <form
@@ -79,7 +100,8 @@ export function Settings({ me, run, done }: Props & { done: () => void }) {
           done();
       }}
     >
-      <h2>Игровая карточка</h2>
+      {!embedded && <h2>Игровая карточка</h2>}
+      {notifications && <TelegramAlerts me={me} open />}
       <small>Укажите игровое имя для кличей и откликов. Не добавляйте контакты, адрес или ссылки.</small>
       <label>
         Игровое имя
@@ -96,32 +118,25 @@ export function Settings({ me, run, done }: Props & { done: () => void }) {
         </label>
       </div>
       <div className="fb-inputs">
-        <Pick
-          title="Позиция"
-          name="position"
-          items={positions}
-          initial={c?.position}
-          empty="Не указана"
-        />
+        <Pick title="Позиция" name="position" items={positions} initial={c?.position} empty="Не указана" />
         <Pick title="Уровень" name="level" items={levels} initial={c?.level} empty="Не указан" />
       </div>
       <label>
         Кто найдёт меня в каталоге
-        <select
-          name="scope"
-          defaultValue={!me.wide && c?.scope === "city" ? "clubs" : c?.scope || "hidden"}
-        >
+        <select name="scope" defaultValue={!me.wide && c?.scope === "city" ? "clubs" : c?.scope || "hidden"}>
           <option value="hidden">Не показывать</option>
           <option value="clubs">Участники общих клубов</option>
           {me.wide && <option value="city">Все игроки в приложении</option>}
         </select>
       </label>
       {!me.wide && (
-        <small>
-          Возраст указывать необязательно. Для школьников и игроков без возраста доступны карточка в общих
-          клубах и приглашения от их организаторов. Можно самому откликаться на городские кличи.{" "}
-          <Link to="/cabinet/profile?tab=rating">Спортивный профиль</Link>
-        </small>
+        <>
+          <small>
+            Городские кличи могут создавать игроки с указанной возрастной группой от 18 лет.
+            Можно откликаться на кличи и играть в своих клубах без указания возраста.
+          </small>
+          {me.age_missing && <CallAccess reason="age" run={run} className="btn secondary" />}
+        </>
       )}
       <label className="fb-check">
         <input name="photo" type="checkbox" defaultChecked={c?.photo} />
@@ -137,122 +152,9 @@ export function Settings({ me, run, done }: Props & { done: () => void }) {
         <Slots title="Доступность" name="available" items={c?.available ?? []} />
         <Slots title="Исключения" name="exceptions" items={c?.exceptions ?? []} />
       </details>
-      <details>
-        <summary>Уведомления Telegram</summary>
-        <small>После /start в боте. Сводка раз в 15 минут с 9 до 21 по Киеву.</small>
-        <label className="fb-check">
-          <input name="alerts" type="checkbox" defaultChecked={c?.alerts} />
-          Отклики и приглашения
-        </label>
-        <label className="fb-check">
-          <input name="call_alerts" type="checkbox" defaultChecked={c?.call_alerts} />
-          Кличи по городу, позиции и времени
-        </label>
-      </details>
+      {!notifications && <TelegramAlerts me={me} />}
       <button className="fb-action">Сохранить карточку</button>
     </form>
-  );
-}
-
-export function Player({ p, me, run }: Props & { p: Person }) {
-  const games = me.games.filter((g) => p.invite_games?.includes(g.id));
-  const clubs = me.clubs.filter((c) => c.manage && p.invite_clubs?.includes(c.id));
-  const invite = (kind: string, subject?: string) => run("/contacts", { target: p.id, kind, subject });
-  return (
-    <article className="fb-panel">
-      <div className="cm-row">
-        {p.avatar && <img width="54" height="54" src={resolveMediaUrl(p.avatar)} alt="" />}
-        <div>
-          <h2>{p.alias}</h2>
-          <p>{[p.city, p.area].filter(Boolean).join(" · ")}</p>
-        </div>
-      </div>
-      <b>{[positions[p.position], levels[p.level]].filter(Boolean).join(" · ")}</b>
-      {me.card && p.can_invite && (
-        <details>
-          <summary>Пригласить</summary>
-          <div className="fb">
-            {games.map((g) => (
-              <button key={g.id} className="btn secondary" onClick={() => void invite("game", g.id)}>
-                {g.title} · {date(g.start)}
-              </button>
-            ))}
-            {clubs.map((c) => (
-              <button key={c.id} className="btn secondary" onClick={() => void invite("club", c.id)}>
-                В клуб «{c.name}»
-              </button>
-            ))}
-            {!games.length && !clubs.length && (
-              <small>Сейчас нет доступных игр или клубов для приглашения.</small>
-            )}
-          </div>
-        </details>
-      )}
-      {me.card && me.card.scope !== "hidden" && p.social && (
-        <div className="cm-row">
-          {p.can_invite && (
-            <button className="btn secondary" onClick={() => void invite("friend")}>
-              В друзья
-            </button>
-          )}
-          <button className="btn ghost" onClick={() => void invite("follow")}>
-            Подписаться
-          </button>
-        </div>
-      )}
-      <Safety run={run} target={{ user: p.id }} />
-    </article>
-  );
-}
-
-export function Connection({ item, run }: { item: Contact; run: Run }) {
-  const path = "/contacts/" + item.id;
-  const pending = item.state === "pending";
-  return (
-    <article className="fb-panel">
-      <small>
-        {item.kind === "follow"
-          ? item.incoming
-            ? "Ваш подписчик"
-            : "Подписка"
-          : item.kind === "friend"
-            ? pending
-              ? "Запрос в друзья"
-              : "Друзья"
-            : item.club_name
-              ? "В клуб «" + item.club_name + "»"
-              : "На игру"}
-        {pending && " · " + (item.incoming ? "Получено" : "Отправлено")}
-      </small>
-      <h2>{item.name}</h2>
-      {pending && <small>До {date(item.expires)}</small>}
-      {pending &&
-        item.incoming &&
-        (item.game ? (
-          <GameOffer game={item.game} path={path + "/accept"} run={run} />
-        ) : (
-          <button className="fb-action" onClick={() => void run(path + "/accept")}>
-            {item.club_name ? "Вступить в клуб" : "Принять дружбу"}
-          </button>
-        ))}
-      {!item.incoming && item.game && (
-        <p>
-          {item.game.title} · {date(item.game.start)}
-        </p>
-      )}
-      <button className="btn secondary" onClick={() => void run(path + "/close")}>
-        {pending
-          ? item.incoming
-            ? "Отклонить"
-            : "Отозвать"
-          : item.kind === "friend"
-            ? "Убрать из друзей"
-            : item.incoming
-              ? "Удалить подписчика"
-              : "Отписаться"}
-      </button>
-      <Safety run={run} target={{ user: item.user }} />
-    </article>
   );
 }
 
@@ -285,11 +187,7 @@ export function Complaints({ me, run, rows }: Props & { rows: Report[] }) {
         <h2>Блокировки</h2>
         {!me.blocked.length && <small>Заблокированных игроков нет.</small>}
         {me.blocked.map((id) => (
-          <button
-            className="btn secondary"
-            key={id}
-            onClick={() => void run("/blocks/" + id, {}, "DELETE")}
-          >
+          <button className="btn secondary" key={id} onClick={() => void run("/blocks/" + id, {}, "DELETE")}>
             Снять блокировку · …{id.slice(-6)}
           </button>
         ))}
@@ -307,7 +205,8 @@ export function Complaints({ me, run, rows }: Props & { rows: Report[] }) {
             <b>{stages[item.state]}</b>
             {item.decision && (
               <p>
-                {decisions[item.decision]} {item.until && "до " + date(item.until)}
+                {item.message && item.decision === "hide" ? "Сообщение скрыто" : decisions[item.decision]}{" "}
+                {item.until && "до " + date(item.until)}
               </p>
             )}
             {item.admin && (
@@ -345,11 +244,13 @@ export function Complaints({ me, run, rows }: Props & { rows: Report[] }) {
                     <label>
                       Решение
                       <select name="action">
-                        {["dismiss", "limit", ...(item.call ? ["hide"] : []), "restore"].map((a) => (
-                          <option value={a} key={a}>
-                            {actions[a]}
-                          </option>
-                        ))}
+                        {["dismiss", "limit", ...(item.call || item.message ? ["hide"] : []), "restore"].map(
+                          (a) => (
+                            <option value={a} key={a}>
+                              {item.message && a === "hide" ? "Скрыть сообщение" : actions[a]}
+                            </option>
+                          ),
+                        )}
                       </select>
                     </label>
                     <label>

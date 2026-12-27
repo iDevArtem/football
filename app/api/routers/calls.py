@@ -18,6 +18,9 @@ from app.api.routers.community import (
     terms,
 )
 from app.api.routers.games import CreateGameRequest
+from app.footbolink import CALENDAR
+from app.repositories.venues import VenueRepository
+from app.services.booking import get_space
 from app.services.community import (
     Level,
     Position,
@@ -35,6 +38,11 @@ from app.shared.contracts import Id, Input, Short, check, oid, safe_text
 router = APIRouter(prefix="/community/calls", tags=["community"])
 
 
+class Pitch(Input):
+    venue: Id
+    space: Id
+
+
 class Call(Window):
     intent: Literal["players", "keeper", "play", "team", "organize", "practice", "help"]
     direction: Literal["seek", "offer"]
@@ -48,6 +56,7 @@ class Call(Window):
     payer: Literal["player", "organizer"] = "player"
     club: Id | None = None
     game: Id | None = None
+    pitch: Pitch | None = None
     expires: int
     _safe = field_validator("description", "city", "area")(safe_text)
 
@@ -92,7 +101,7 @@ async def create(body: Call, ctx: Session):
     if club:
         check(club in ctx.members[ctx.uid])
     else:
-        check(adult(ctx.me), "Выберите общий клуб")
+        check(adult(ctx.me), "Городской клич доступен игрокам с указанной возрастной группой от 18 лет")
         await require_verified_user(ctx.account)
     check(
         millis() < body.expires <= body.end and body.end <= millis() + 90 * 86400000,
@@ -107,6 +116,11 @@ async def create(body: Call, ctx: Session):
             body.expires <= int(game["start_at"].timestamp() * 1000), "Закройте клич до начала встречи", 422
         )
     db = ctx.db
+    if body.pitch:
+        check(not body.game, "Выберите площадку или привяжите игру", 422)
+        doc = await VenueRepository(CALENDAR).read(db, body.pitch.venue)
+        get_space(doc, body.pitch.space, manager=False)
+        check(matches(doc["venue"], body.city), "Площадка находится в другом городе", 422)
     await rate(db, ctx.uid, "call", 60)
     busy = {"owner": ctx.uid, "expires": {"$gt": millis()}, "cancelled": {"$ne": True}}
     check(await db.calls.count_documents(busy) < 5, "У вас уже пять активных кличей", 429)
@@ -131,21 +145,16 @@ async def create(body: Call, ctx: Session):
     return {"id": str(row["_id"])}
 
 
-async def invitation(ctx, row):
-    if not row["game"]:
-        return None
-    game = await game_for(ctx, ctx.users[row["owner"]], row["game"])
+def invitation_blocker(ctx, owner, game):
     if not game:
-        return None
-    if adult(ctx.me):
-        return game
+        return "unavailable"
     cid = game.get("club_id")
-    if (
-        cid
-        and cid in ctx.shared(ctx.me, ctx.users[row["owner"]])
-        and ctx.manages(ctx.users[row["owner"]], cid)
+    if not adult(ctx.me) and not (
+        cid and cid in ctx.shared(ctx.me, owner) and ctx.manages(owner, cid)
     ):
-        return game
+        return "age" if not (ctx.me.get("football") or {}).get("age_group") else "club"
+    if not (ctx.me.get("community") or {}).get("invites"):
+        return "invites"
     return None
 
 
@@ -154,7 +163,9 @@ async def render_call(ctx, row):
     mine = ctx.uid == row["owner"]
     status = state(row)
     response = row["responses"].get(str(ctx.uid))
-    data = {k: row[k] for k in Call.model_fields if k not in ("game", "club")}
+    data = {k: row[k] for k in Call.model_fields if k not in ("game", "club", "pitch")}
+    if row.get("pitch"):
+        data["pitch"] = row["pitch"]
     data.update(
         id=str(row["_id"]),
         mine=mine,
@@ -178,13 +189,15 @@ async def render_call(ctx, row):
                     {"name": ctx.response_name(owner, other), "key": item["key"], "state": item["state"]}
                 )
     elif response and response["state"] in ("accepted", "joined") and status in ("open", "filled"):
-        game = await invitation(ctx, row)
-        if game and (ctx.me.get("community") or {}).get("invites"):
-            data["offer"] = await terms(ctx, game)
-        elif row.get("game"):
+        if row.get("game"):
             game = await game_for(ctx, owner, row["game"])
-            if game and game.get("is_public"):
+            blocker = invitation_blocker(ctx, owner, game)
+            if not blocker:
+                data["offer"] = await terms(ctx, game)
+            elif game and game.get("is_public"):
                 data["public_game"] = str(game["_id"])
+            elif response["state"] == "accepted":
+                data["join_blocker"] = blocker
     return data
 
 
@@ -285,6 +298,8 @@ async def respond(
     else:
         check(not mine)
     item = responses.get(uid)
+    if action in ("withdraw", "join") and body.key:
+        check(item and item["key"] == body.key, "Отклик изменился. Проверьте список.", 409)
     if action == "withdraw":
         check(item and item["state"] in ("pending", "accepted"))
         await commit(ctx, row, {"responses." + uid + ".state": "withdrawn"})
@@ -308,9 +323,10 @@ async def respond(
         check(count < 20, "У вас уже 20 откликов без ответа", 429)
         item = {"key": uuid4().hex, "state": "pending", "at": now()}
     elif action == "join":
-        check(item and item["state"] == "accepted" and ctx.me["community"].get("invites"))
-        game = await invitation(ctx, row)
-        check(game)
+        check(item and item["state"] == "accepted" and row.get("game"))
+        owner = ctx.users[row["owner"]]
+        game = await game_for(ctx, owner, row["game"])
+        check(not invitation_blocker(ctx, owner, game))
         await commit(ctx, row, {"responses." + uid + ".state": "joining"})
         success = False
         try:

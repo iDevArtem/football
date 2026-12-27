@@ -1,3 +1,4 @@
+import { ErrorState } from "./ui/Feedback";
 // frontend/src/components/PaymentBox.tsx
 import { useState } from "react";
 import { Banknote, Check, Copy, CreditCard } from "lucide-react";
@@ -151,9 +152,7 @@ export function PaymentBox({
       </div>
 
       {errorMsg ? (
-        <p className="red" role="alert">
-          {errorMsg}
-        </p>
+        <ErrorState>{errorMsg}</ErrorState>
       ) : null}
 
       {showInteractiveSection ? (

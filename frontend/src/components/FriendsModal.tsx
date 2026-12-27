@@ -1,3 +1,4 @@
+import { ErrorState } from "./ui/Feedback";
 // frontend/src/components/FriendsModal.tsx
 import { useEffect, useState, type FormEvent } from "react";
 import { Trash2, UserPlus } from "lucide-react";
@@ -99,9 +100,7 @@ export function FriendsModal({
       </p>
 
       {error ? (
-        <p className="red" role="alert">
-          {error}
-        </p>
+        <ErrorState>{error}</ErrorState>
       ) : null}
 
       {myFriends.length > 0 ? (

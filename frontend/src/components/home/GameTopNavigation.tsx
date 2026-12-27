@@ -1,101 +1,195 @@
-import { useEffect, useRef, useState } from "react";
-import { Link } from "react-router-dom";
+import { type ReactNode, useState } from "react";
+import { createPortal } from "react-dom";
 import {
-  ChartNoAxesColumn, CircleUserRound, Dumbbell, Goal, GraduationCap, ListChecks,
-  LogIn, MapPin, Menu, Settings, Shield, UserPlus, Users, Wallet, X,
+  Bell,
+  CalendarDays,
+  ChartNoAxesColumn,
+  Check,
+  ChevronRight,
+  CircleUserRound,
+  ContactRound,
+  Dumbbell,
+  Goal,
+  GraduationCap,
+  History,
+  ListChecks,
+  LogIn,
+  Menu,
+  MapPin,
+  Radio,
+  Settings,
+  Shield,
+  ShieldCheck,
+  Trophy,
+  UserPlus,
+  Users,
+  Wallet,
   type LucideIcon,
 } from "lucide-react";
 import type { User } from "../../types/domain";
+import { ModalSheet } from "../ui/ModalSheet";
 import { PlayerAvatar } from "../ui/PlayerAvatar";
+import { destinations, primary, type Destination } from "./navigation";
+import { primaryIcons, SceneLink } from "./SceneLink";
+import "../../styles/navigation.css";
 
-type Entry = [string, string, LucideIcon];
+type Entry = [Destination, LucideIcon];
 const catalog: Entry[] = [
-  ["Моё поле", "/my-field", Goal],
-  ["Клубы", "/clubs", Shield],
-  ["Площадки", "/venues", MapPin],
-  ["Игроки", "/cabinet/community?tab=players", Users],
-  ["Тренеры", "/training?tab=services&category=coaches", GraduationCap],
-  ["Тренировки", "/training", Dumbbell],
-  ["Услуги", "/training?tab=services", ListChecks],
+  ["mine", Goal],
+  ["live", Radio],
+  ["players", Users],
+  ["clubs", Shield],
+  ["venues", MapPin],
+  ["lessons", Dumbbell],
+  ["coaches", GraduationCap],
+  ["services", ListChecks],
 ];
-const profile: Entry[] = [
-  ["Мой профиль", "/cabinet/profile", CircleUserRound],
-  ["Мои клубы", "/cabinet/clubs", Shield],
-  ["Мои игры", "/cabinet/games", ListChecks],
-  ["Статистика", "/cabinet/profile?tab=rating", ChartNoAxesColumn],
-  ["Финансы", "/cabinet/finance", Wallet],
-  ["Доступ и уведомления", "/cabinet/profile?tab=account", Settings],
+const personal: Entry[] = [
+  ["inbox", Bell],
+  ["myGames", CalendarDays],
+  ["history", History],
+  ["myClubs", Shield],
+  ["rating", ChartNoAxesColumn],
+  ["awards", Trophy],
+  ["finance", Wallet],
+  ["contacts", ContactRound],
+  ["safety", ShieldCheck],
+  ["account", Settings],
 ];
 const guest: Entry[] = [
-  ["Войти", "/login", LogIn],
-  ["Регистрация", "/register", UserPlus],
+  ["login", LogIn],
+  ["register", UserPlus],
 ];
+type Tab = "catalog" | "profile";
+interface MenuProps {
+  user: User | null;
+  city?: string;
+  catalogExtra?: ReactNode;
+  compact?: boolean;
+  demoCalls?: () => void;
+}
 
-export function GameTopNavigation({ user }: { user: User | null }) {
-  const [open, setOpen] = useState<"catalog" | "profile" | null>(null);
-  const header = useRef<HTMLElement>(null);
+export function GameTopNavigation({ user, city, catalogExtra, compact, demoCalls }: MenuProps) {
+  const [tab, setTab] = useState<Tab | null>(null);
   const name = user?.display_name || user?.first_name || user?.username || user?.email || "Игрок";
   const unverified = user?.email && !user.email_verified;
-
-  useEffect(() => {
-    if (!open) return;
-    function dismiss(event: Event) {
-      if (!header.current?.contains(event.target as Node)) setOpen(null);
-    }
-    function escape(event: KeyboardEvent) {
-      if (event.key !== "Escape") return;
-      header.current?.querySelector<HTMLButtonElement>('[aria-expanded="true"]')?.focus();
-      setOpen(null);
-    }
-    document.addEventListener("pointerdown", dismiss);
-    document.addEventListener("focusin", dismiss);
-    document.addEventListener("keydown", escape);
-    return () => {
-      document.removeEventListener("pointerdown", dismiss);
-      document.removeEventListener("focusin", dismiss);
-      document.removeEventListener("keydown", escape);
-    };
-  }, [open]);
-
+  const close = () => setTab(null);
+  const trigger = (id: Tab) => {
+    const left = id === "catalog";
+    const label = left ? "Игровое меню" : "Меню профиля";
+    return (
+      <button
+        type="button"
+        className={compact ? "city-circle" : undefined}
+        aria-label={!left && unverified ? label + " — почта не подтверждена" : label}
+        aria-haspopup="dialog"
+        aria-expanded={tab === id}
+        title={label}
+        onClick={() => setTab(id)}
+      >
+        {left ? (
+          <Menu aria-hidden="true" />
+        ) : user ? (
+          <>
+            <PlayerAvatar name={name} avatarUrl={user.avatar_url} />
+            {unverified && <span className="dk-face-dot" />}
+          </>
+        ) : (
+          <CircleUserRound aria-hidden="true" />
+        )}
+      </button>
+    );
+  };
+  const sections = tab === "catalog";
+  const entries = sections ? catalog : user ? personal : guest;
   return (
-    <header className="game-top" ref={header}>
-      {(["catalog", "profile"] as const).map((id) => {
-        const left = id === "catalog";
-        const label = left ? "Каталоги" : "Меню профиля";
-        const expanded = open === id;
-        const entries = left ? catalog : user ? profile : guest;
-        return (
-          <div key={id} className="game-menu">
-            <button
-              type="button"
-              aria-label={!left && unverified ? label + " — почта не подтверждена" : label}
-              aria-expanded={expanded}
-              aria-controls={expanded ? id + "-links" : undefined}
-              onClick={() => setOpen(expanded ? null : id)}
-            >
-              {left ? (
-                expanded ? <X aria-hidden="true" /> : <Menu aria-hidden="true" />
-              ) : user ? (
-                <>
-                  <PlayerAvatar name={name} avatarUrl={user.avatar_url} />
-                  {unverified && <span className="dk-face-dot" />}
-                </>
-              ) : <CircleUserRound aria-hidden="true" />}
+    <>
+      {compact ? (
+        trigger("catalog")
+      ) : (
+        <header className="game-top">
+          <div className="game-menu">{trigger("catalog")}</div>
+          <div className="game-menu">{trigger("profile")}</div>
+        </header>
+      )}
+      {createPortal(
+        <ModalSheet open={!!tab} className="game-switcher" title="Игровое меню" onClose={close}>
+          <div className="switcher-tabs" role="group" aria-label="Вкладки меню">
+            <button type="button" aria-pressed={sections} onClick={() => setTab("catalog")}>
+              Разделы
             </button>
-            {expanded && (
-              <nav id={id + "-links"} aria-label={label}>
-                <strong>{left ? label : user ? name : "Профиль"}</strong>
-                {entries.map(([title, to, Icon]) => (
-                  <Link key={to} to={to} onClick={() => setOpen(null)}>
-                    <Icon size={19} aria-hidden="true" />
-                    {title}
-                  </Link>
-                ))}
-              </nav>
-            )}
+            <button type="button" aria-pressed={!sections} onClick={() => setTab("profile")}>
+              Личное
+            </button>
           </div>
-        );
-      })}
-    </header>
+          <nav key={tab ?? "closed"} aria-label={sections ? "Разделы" : "Личное"} className="switcher-body">
+            {sections ? (
+              <div className="switcher-scenes">
+                {primary.map((id) => {
+                  const Icon = primaryIcons[id];
+                  const content = (
+                    <>
+                      <span>
+                        <Icon aria-hidden="true" />
+                        {destinations[id][1]}
+                      </span>
+                      <Check className="switcher-check" size={17} aria-hidden="true" />
+                    </>
+                  );
+                  return id === "calls" && demoCalls ? (
+                    <button
+                      className="switcher-calls"
+                      type="button"
+                      key={id}
+                      onClick={() => {
+                        close();
+                        demoCalls();
+                      }}
+                    >
+                      {content}
+                    </button>
+                  ) : (
+                    <SceneLink key={id} id={id} className={"switcher-" + id} city={city} close={close}>
+                      {content}
+                    </SceneLink>
+                  );
+                })}
+              </div>
+            ) : user ? (
+              <SceneLink id="profile" city={city} className="switcher-player" close={close}>
+                <PlayerAvatar name={name} avatarUrl={user.avatar_url} />
+                <span>
+                  <strong>{name}</strong>
+                  <small>Мой профиль{user.city ? " · " + user.city : ""}</small>
+                </span>
+                <ChevronRight aria-hidden="true" />
+              </SceneLink>
+            ) : (
+              <div className="switcher-player">
+                <CircleUserRound size={40} aria-hidden="true" />
+                <span>
+                  <strong>Профиль игрока</strong>
+                  <small>Войдите, чтобы увидеть свои игры и приглашения</small>
+                </span>
+              </div>
+            )}
+            <div className="switcher-links">
+              {entries.map(([id, Icon]) => (
+                <SceneLink key={id} id={id} city={city} close={close}>
+                  <Icon size={20} aria-hidden="true" />
+                  {destinations[id][1]}
+                </SceneLink>
+              ))}
+            </div>
+            {sections && catalogExtra && (
+              <div className="switcher-extra" onClick={close}>
+                {catalogExtra}
+              </div>
+            )}
+          </nav>
+        </ModalSheet>,
+        document.body,
+      )}
+    </>
   );
 }

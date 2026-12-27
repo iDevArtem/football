@@ -49,6 +49,7 @@ async def test_create_indexes_creates_canonical_partial_and_ttl_indexes():
         "payments",
         "media",
         "calls",
+        "field_messages",
         "club_series",
         "club_seasons",
         "football_deliveries", "finance_spaces",
@@ -105,6 +106,7 @@ async def test_create_indexes_creates_canonical_partial_and_ttl_indexes():
     assert ("participants", [("user_id", 1), ("type", 1), ("status", 1)], {}) in calls
     # payments
     assert ("payments", [("game_id", 1), ("participant_id", 1)], {"unique": True}) in calls
+    assert ("field_messages", [("city", 1), ("at", -1), ("_id", -1)], {}) in calls
     assert ("reports", "erase_at", {"expireAfterSeconds": 0}) in calls
     assert ("games", "source_key", {"unique":True, "partialFilterExpression":{"source_key":{"$type":"string"}}}) in calls
     # media

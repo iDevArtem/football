@@ -13,9 +13,7 @@ export function PitchPreviewPage() {
   const { toast } = useToast();
 
   const [teams, setTeams] = useState<2 | 3>(2);
-  const [pitch, setPitch] = useState<number[]>(() =>
-    Array.from({ length: 15 }, (_, i) => i)
-  );
+  const [pitch, setPitch] = useState<number[]>(() => Array.from({ length: 15 }, (_, i) => i));
   const [chosen, setChosen] = useState<number | null>(null);
   const [scores, setScores] = useState<[number, number, number]>([3, 2, 1]);
 
@@ -40,10 +38,7 @@ export function PitchPreviewPage() {
     }
   };
 
-  const handleDragStart = (
-    e: DragEvent<HTMLButtonElement>,
-    slotGlobalIndex: number
-  ) => {
+  const handleDragStart = (e: DragEvent<HTMLButtonElement>, slotGlobalIndex: number) => {
     setChosen(slotGlobalIndex);
     e.dataTransfer.setData("text/plain", String(slotGlobalIndex));
     e.dataTransfer.effectAllowed = "move";
@@ -54,19 +49,11 @@ export function PitchPreviewPage() {
     e.dataTransfer.dropEffect = "move";
   };
 
-  const handleDrop = (
-    e: DragEvent<HTMLButtonElement>,
-    targetGlobalIndex: number
-  ) => {
+  const handleDrop = (e: DragEvent<HTMLButtonElement>, targetGlobalIndex: number) => {
     e.preventDefault();
     const raw = e.dataTransfer.getData("text/plain");
     const fromIdx = raw !== "" ? Number(raw) : chosen;
-    if (
-      fromIdx !== null &&
-      Number.isInteger(fromIdx) &&
-      fromIdx >= 0 &&
-      fromIdx < pitch.length
-    ) {
+    if (fromIdx !== null && Number.isInteger(fromIdx) && fromIdx >= 0 && fromIdx < pitch.length) {
       swapIndices(fromIdx, targetGlobalIndex);
     } else {
       setChosen(null);
@@ -81,10 +68,10 @@ export function PitchPreviewPage() {
   const handleBalance = () => {
     const activeCount = teams * 5;
     const sorted = [...pitch.slice(0, activeCount)].sort((a, b) =>
-      DEMO_PLAYERS[a].pos.localeCompare(DEMO_PLAYERS[b].pos)
+      DEMO_PLAYERS[a].pos.localeCompare(DEMO_PLAYERS[b].pos),
     );
     const distributed = Array.from({ length: teams }, (_, teamIdx) =>
-      sorted.filter((_, idx) => idx % teams === teamIdx)
+      sorted.filter((_, idx) => idx % teams === teamIdx),
     ).flat();
     const bench = pitch.slice(activeCount);
     setPitch([...distributed, ...bench]);
@@ -101,27 +88,23 @@ export function PitchPreviewPage() {
   };
 
   return (
-    <div className="stack">
-      <div className="row between wrap">
+    <div className="tactics">
+      <header className="row between wrap">
         <div className="row wrap">
           <SectionHeading as="h1">Расстановка</SectionHeading>
-          <Badge color="purple">Демо</Badge>
+          <Badge color="green">Демо</Badge>
         </div>
         <Link to="/cabinet/games" className="btn secondary">
-          <ArrowLeft
-            size={18}
-            strokeWidth={1.85}
-            className="i"
-            aria-hidden="true"
-          />
+          <ArrowLeft size={18} strokeWidth={1.85} className="i" aria-hidden="true" />
           <span>К матчам</span>
         </Link>
-      </div>
+      </header>
 
-      <div className="row wrap">
+      <div className="row wrap tactics-tools">
         <button
           type="button"
           className={`btn ${teams === 2 ? "active" : "ghost"}`}
+          aria-pressed={teams === 2}
           onClick={() => handleSetTeams(2)}
         >
           2 команды
@@ -129,33 +112,51 @@ export function PitchPreviewPage() {
         <button
           type="button"
           className={`btn ${teams === 3 ? "active" : "ghost"}`}
+          aria-pressed={teams === 3}
           onClick={() => handleSetTeams(3)}
         >
           3 команды
         </button>
         <button type="button" className="btn primary" onClick={handleBalance}>
-          <Shuffle
-            size={18}
-            strokeWidth={1.85}
-            className="i"
-            aria-hidden="true"
-          />
+          <Shuffle size={18} strokeWidth={1.85} className="i" aria-hidden="true" />
           <span>Автобаланс</span>
         </button>
       </div>
 
-      <p className="muted">
-        Нажмите на двух игроков, чтобы поменять их местами. На компьютере можно
-        перетащить игрока. Демонстрация будущего этапа.
+      <p className="muted" role="status">
+        {chosen === null
+          ? "Выберите двух игроков, чтобы поменять их местами."
+          : `${DEMO_PLAYERS[pitch[chosen]].name} · Выберите второго игрока для обмена.`}
       </p>
 
-      <div className={`grid${teams} fields`}>
+      <div className={`fields teams-${teams}`}>
         {Array.from({ length: teams }, (_, teamIdx) => (
-          <div key={TEAM_LABELS[teamIdx]} className="fieldgame">
-            <h3>Команда {TEAM_LABELS[teamIdx]}</h3>
-            {pitch
-              .slice(teamIdx * 5, teamIdx * 5 + 5)
-              .map((playerIdx, slotIdx) => {
+          <section key={TEAM_LABELS[teamIdx]} className="tactics-team">
+            <header>
+              <h3 data-team={TEAM_LABELS[teamIdx]}>Команда {TEAM_LABELS[teamIdx]}</h3>
+              <div className="tactics-score">
+                <button
+                  type="button"
+                  className="ib"
+                  aria-label={`Убрать гол команде ${TEAM_LABELS[teamIdx]}`}
+                  disabled={!scores[teamIdx]}
+                  onClick={() => handleScoreDelta(teamIdx, -1)}
+                >
+                  <Minus size={18} aria-hidden="true" />
+                </button>
+                <output aria-label={`Счёт команды ${TEAM_LABELS[teamIdx]}`}>{scores[teamIdx]}</output>
+                <button
+                  type="button"
+                  className="ib"
+                  aria-label={`Добавить гол команде ${TEAM_LABELS[teamIdx]}`}
+                  onClick={() => handleScoreDelta(teamIdx, 1)}
+                >
+                  <Plus size={18} aria-hidden="true" />
+                </button>
+              </div>
+            </header>
+            <div className="fieldgame">
+              {pitch.slice(teamIdx * 5, teamIdx * 5 + 5).map((playerIdx, slotIdx) => {
                 const player = DEMO_PLAYERS[playerIdx] ?? DEMO_PLAYERS[0];
                 const globalIndex = teamIdx * 5 + slotIdx;
                 const isMarked = chosen === globalIndex;
@@ -163,6 +164,8 @@ export function PitchPreviewPage() {
                   <button
                     key={`${teamIdx}-${slotIdx}`}
                     type="button"
+                    aria-pressed={isMarked}
+                    aria-label={player.name + ", " + player.pos}
                     draggable
                     className={`pitchPlayer slot${slotIdx}${isMarked ? " marked" : ""}`}
                     onClick={() => handleSlotClick(globalIndex)}
@@ -171,60 +174,17 @@ export function PitchPreviewPage() {
                     onDrop={(e) => handleDrop(e, globalIndex)}
                     onDragEnd={() => setChosen(null)}
                   >
-                    <PlayerAvatar
-                      name={player.name}
-                      avatarUrl={player.avatarUrl}
-                      size={45}
-                    />
+                    <PlayerAvatar name={player.name} avatarUrl={player.avatarUrl} size={45} />
                     <small>{player.name.split(" ")[0]}</small>
                     <PositionBadge code={player.pos} />
                   </button>
                 );
               })}
-          </div>
+            </div>
+          </section>
         ))}
       </div>
-
-      <div className="panel stack">
-        <h2>Протокол игры</h2>
-        <div className="row between wrap">
-          {Array.from({ length: teams }, (_, teamIdx) => (
-            <div key={TEAM_LABELS[teamIdx]} className="row">
-              <b>{TEAM_LABELS[teamIdx]}</b>
-              <button
-                type="button"
-                className="ib"
-                aria-label={`Убрать гол команде ${TEAM_LABELS[teamIdx]}`}
-                title="Убрать гол"
-                onClick={() => handleScoreDelta(teamIdx, -1)}
-              >
-                <Minus
-                  size={18}
-                  strokeWidth={1.85}
-                  className="i"
-                  aria-hidden="true"
-                />
-              </button>
-              <span className="time">{scores[teamIdx]}</span>
-              <button
-                type="button"
-                className="ib"
-                aria-label={`Добавить гол команде ${TEAM_LABELS[teamIdx]}`}
-                title="Добавить гол"
-                onClick={() => handleScoreDelta(teamIdx, 1)}
-              >
-                <Plus
-                  size={18}
-                  strokeWidth={1.85}
-                  className="i"
-                  aria-hidden="true"
-                />
-              </button>
-            </div>
-          ))}
-        </div>
-        <small>Счёт меняется только в этом макете.</small>
-      </div>
+      <small>Составы и счёт меняются только в демо.</small>
     </div>
   );
 }

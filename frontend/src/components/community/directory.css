@@ -1,0 +1,102 @@
+.directory-page .games-park {
+  background:#375e20 url(/assets/players-park.webp) left top / cover no-repeat;
+}
+.directory-page .games-tabs button { gap:5px; white-space:nowrap; }
+.directory-page .games-tabs button:first-child { flex:.8; }
+.directory-page .games-tabs button:nth-child(3) { flex:1.16; }
+.directory-page .games-tabs button:last-child { flex:1.13; }
+.directory-page .games-tabs i { flex:none; background:#e34824; height:8px; width:8px; }
+.directory-page .games-tabs [aria-pressed=true] i { background:#ffe276; }
+.directory-page .games-tags { padding:4px 6px; flex-wrap:wrap; }
+.directory-page .games-tags button { max-width:100%; }
+.directory-page .games-row { padding-inline:12px; min-height:clamp(80px,11vmin,100px); }
+.directory-page .games-count { max-width:34%; }
+.directory-page .games-row .games-count > * { max-width:100%; }
+.directory-page .games-row .games-name b { letter-spacing:-.04em; }
+.directory-page .games-row .ava { font-size:18px !important; }
+.directory-page [data-role="GK"] .ava { background:#fff0bc; color:#754204; }
+.directory-page [data-role="DEF"] .ava { background:#d9ebfa; color:#224d72; }
+.directory-page [data-role="FWD"] .ava { background:#fce2cb; color:#843914; }
+.directory-page .games-row > svg:first-of-type:not(:last-child) { color:var(--pine); margin:0; }
+.directory-preview .games-meta { justify-content:space-between; flex-wrap:nowrap; }
+.directory-preview .games-meta button {
+  display:grid; place-items:center; width:38px; height:34px; flex:none;
+  background:var(--mist); color:var(--ink); border-radius:22px;
+}
+.directory-page .games-picked .games-meta { padding-right:44px; }
+.directory-bio, .directory-ties, .directory-ties > *, .directory-choice { display:flex; align-items:center; gap:12px; }
+.directory-bio { margin:10px 0 4px; }
+.directory-bio > div { flex:1; }
+.directory-page .directory-bio h2 { margin:0 0 4px; }
+.directory-page .directory-preview p { margin:6px 0 0; line-height:1.3; }
+.directory-bio strong { display:block; margin-top:5px; font-size:clamp(14px,2.2vmin,18px); }
+.directory-pitch { width:20%; max-width:112px; }
+.directory-ties { gap:5px; flex-wrap:wrap; margin-top:10px; font-size:14px; }
+.directory-ties > * { color:var(--pine); padding:8px 10px; gap:6px; background:var(--mist); border-radius:24px; }
+.directory-page .directory-preview .games-buttons { margin-top:16px; flex-wrap:wrap; }
+.directory-preview .games-buttons > * { text-align:center; padding-inline:14px; }
+.directory-preview .games-buttons > .directory-star { flex:none; color:var(--pine); }
+.directory-ties:empty, .directory-preview .games-buttons:empty { display:none; }
+.directory-choice {
+  background:var(--mist); text-align:left; border-radius:20px; padding:13px;
+  font:700 16px/1.2 var(--gm-body); letter-spacing:-.03em;
+}
+.directory-choice span { display:grid; gap:5px; flex:1; }
+.directory-choice[aria-pressed=true] { color:var(--pine); background:#dbf2d7; }
+.directory-page :disabled { opacity:.55; cursor:default; }
+.directory-sheet .fb-panel .fb-inputs { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
+.directory-sheet .fb-panel .fb-check { display:flex; align-items:center; gap:10px; min-height:35px; }
+.directory-sheet .fb-panel .fb-check input { flex:none; width:21px; height:21px; min-height:21px; accent-color:var(--pine); }
+.directory-sheet .fb-panel summary { color:var(--pine); }
+.directory-sheet .fb-panel .fb { margin:10px 0; padding:10px; background:var(--mist); border-radius:14px; }
+.directory-sheet .fb-panel .fb .fb { margin:0; padding:0; }
+.directory-sheet .fb-panel .fb input { background:var(--paper); }
+.directory-sheet .fb-panel a { color:var(--pine); }
+.directory-sheet .fb-panel .fb-action { min-height:48px; font-size:17px; }
+@media (hover:hover) {
+  .directory-choice:hover, .directory-ties > :hover, .directory-preview .games-meta button:hover { background:#d9efd5; }
+}
+@media (orientation:portrait) {
+  .directory-page .games-park { bottom:60%; background-position:8% top; }
+  .directory-page .games-park::before {
+    content:""; position:absolute; inset:calc(var(--top) + var(--tap) - 22px) 0 0;
+    background:url(/assets/players-park.webp) 8% top / cover no-repeat;
+    mask-image:linear-gradient(transparent,black 20px);
+  }
+}
+@media (orientation:portrait), (max-height:540px), (max-width:940px) {
+  .directory-page .games-row { min-height:66px; padding:9px; gap:9px; }
+  .directory-page .games-row .ava { width:44px !important; height:44px !important; font-size:16px !important; }
+  .directory-page .directory-portrait { width:58px !important; height:58px !important; font-size:21px !important; }
+  .directory-page .directory-bio h2 { font-size:clamp(22px,5.5vw,26px); }
+  .directory-page .directory-bio { gap:9px; margin-top:8px; }
+  .directory-preview .games-buttons > * { font-size:16px; padding-inline:10px; }
+  .directory-preview .games-buttons { gap:6px; }
+  .directory-page .directory-preview .games-buttons { margin-top:10px; }
+  .directory-page .games-tabs button { font-size:clamp(13px,3.45vw,15px); }
+  .directory-pitch { width:18%; }
+}
+@media (max-width:366px), (orientation:landscape) and (max-width:719px) {
+  .directory-page .games-row { padding:7px 6px; gap:7px; min-height:58px; }
+  .directory-page .games-row .ava { width:36px !important; height:36px !important; font-size:14px !important; }
+  .directory-page .games-count { font-size:12px; max-width:35%; }
+  .directory-page .games-row > svg:last-child { display:none; }
+  .directory-page .games-tabs button { font-size:12px; gap:3px; letter-spacing:-.05em; }
+  .directory-page .games-tabs i { width:6px; height:6px; }
+  .directory-page .games-tabs { padding:3px; }
+  .directory-preview .games-buttons > * { font-size:14px; padding-inline:7px; gap:4px; }
+  .directory-preview .games-buttons > .directory-star { padding-inline:11px; }
+  .directory-page .directory-pitch { display:none; }
+}
+@media (orientation:landscape) and (max-height:540px) {
+  .directory-page .games-park::before {
+    content:""; position:absolute; inset:calc(var(--top) + var(--tap) - 22px) 0 0;
+    background:url(/assets/players-park.webp) left top / auto 100% no-repeat;
+    mask-image:linear-gradient(transparent,black 21px),linear-gradient(to right,black 48%,transparent 65%);
+    mask-composite:intersect;
+  }
+  .directory-page .directory-bio { margin-top:4px; }
+  .directory-preview .games-meta button { height:30px; }
+  .directory-page .directory-preview p { margin-top:3px; }
+  .directory-page .directory-preview .games-buttons { margin-top:8px; }
+}

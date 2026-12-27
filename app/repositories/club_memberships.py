@@ -23,6 +23,11 @@ class MembershipExistsError(ValueError):
     """Raised when creating a membership that already exists for (club_id, user_id)."""
 
 
+def request_stamp(membership: dict) -> int:
+    date = membership.get("updated_at") or membership.get("created_at") or membership["_id"].generation_time
+    return int(date.timestamp() * 1000)
+
+
 VALID_MEMBERSHIP_STATUSES = ("active", "pending", "rejected", "left", "banned")
 VALID_JOINED_VIA = ("creator", "invite", "request", "manual", "telegram_chat")
 _REMOVAL_STATUSES = ("left", "banned", "rejected")
@@ -274,6 +279,7 @@ class ClubMembershipRepository:
         roles: list[str] | None = None,
         joined_via: str | None = None,
         invited_by: ObjectId | str | None = None,
+        pending_at: int | None = None,
     ) -> dict:
         """Transition membership status (e.g. approve/reject/reactivate), guarding last owner."""
         mem_oid = _to_object_id(membership_id)
@@ -285,6 +291,12 @@ class ClubMembershipRepository:
         existing = await self.get_by_id(mem_oid)
         if existing is None:
             raise MembershipNotFoundError("Membership not found")
+
+        query = {"_id": mem_oid}
+        if pending_at is not None:
+            if existing["status"] != "pending" or request_stamp(existing) != pending_at:
+                raise MembershipNotFoundError("Request changed")
+            query.update(status="pending", updated_at=existing.get("updated_at"))
 
         normalized_roles = (
             _normalize_roles(roles, require_non_empty=(status == "active"))
@@ -331,7 +343,7 @@ class ClubMembershipRepository:
             set_fields["invited_by"] = invited_oid
 
         updated = await self.db.club_memberships.find_one_and_update(
-            {"_id": mem_oid},
+            query,
             {"$set": set_fields},
             return_document=ReturnDocument.AFTER,
         )

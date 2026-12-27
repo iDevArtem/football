@@ -1,0 +1,164 @@
+.clubs-page {
+  --gm-ink:var(--ink); --gm-soft:var(--muted); --gm-edge:transparent;
+  --gm-gold:var(--pine); --gm-gold-light:var(--pine); --gm-gold-fill:var(--pine);
+  --gm-ground:var(--paper); --white:var(--ink); --lime:var(--pine); --red:#aa3428;
+}
+.clubs-page .games-park {
+  background:#416813 url(/assets/clubs-park.webp) left top / cover no-repeat;
+}
+.clubs-page .games-row { padding-inline:12px; }
+.clubs-page .games-row .games-count { max-width:32%; }
+.clubs-page .games-row .games-count > * { max-width:100%; }
+.clubs-page .games-row small svg { vertical-align:-2px; }
+.clubs-page .crest { flex:none; filter:none; }
+.clubs-page > .club-card { background:radial-gradient(ellipse at top left,color-mix(in srgb,var(--club-color) 18%,transparent),transparent 74%),var(--paper); }
+.club-row .games-count small { display:flex; gap:5px; align-items:center; }
+.clubs-page .games-tabs i { width:7px; height:7px; }
+.club-paging { margin:12px; }
+.clubs-page .club-card { display:grid; gap:12px; grid-template-columns:minmax(0,1fr); }
+.club-card .games-meta { gap:7px; min-height:34px; }
+.club-card .games-meta button { display:grid; place-items:center; background:var(--mist); width:38px; height:34px; border-radius:30px; margin-left:auto; }
+.clubs-page .games-picked .club-card .games-meta { padding-right:44px; }
+.club-identity { display:flex; align-items:center; gap:12px; }
+.clubs-page .club-identity h2 { margin:0 0 5px; }
+.club-identity p svg:nth-of-type(2) { margin-left:8px; }
+.club-identity strong { display:block; margin-top:5px; font-size:15px; color:var(--pine); }
+.clubs-page .club-description { display:block; white-space:pre-line; line-height:1.38; }
+.clubs-page [role=alert], .clubs-page .red { color:var(--red); }
+.clubs-page .games-buttons { text-align:center; }
+.clubs-page .games-buttons > button { padding-inline:10px; }
+.clubs-page :disabled { opacity:.58; cursor:default; }
+.club-ticket {
+  position:absolute; display:grid; justify-items:center; text-align:center;
+  gap:16px; padding:var(--pad); border-radius:var(--radius); background:var(--paper);
+  right:var(--right); top:calc(var(--top) + var(--tap) + var(--edge));
+  max-height:calc(100% - var(--top) - var(--tap) - var(--edge) - var(--bottom));
+  width:var(--board); box-shadow:var(--shade); overflow:auto; overflow-wrap:anywhere;
+}
+.club-ticket > * { width:100%; justify-content:center; }
+.club-ticket > svg { width:auto; }
+.club-ticket .crest { width:90px; height:90px; }
+.club-ticket .tiny { color:var(--muted); }
+
+.club-board .games-heading .games-adjust { position:relative; flex:none; }
+.club-board .games-adjust i {
+  position:absolute; top:-4px; right:0; border-radius:20px; font:700 12px/18px var(--gm-body);
+  color:white; background:#b52b18; min-width:18px; padding-inline:3px;
+}
+.clubs-page .club-board h1 { font-size:clamp(23px,3.65vmin,36px); }
+.club-board .games-heading .club-title {
+  padding:0; background:none; color:var(--ink); font-size:clamp(18px,4vw,24px); max-width:100%;
+}
+.club-title span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.club-title .crest { flex:none; }
+.club-board .games-tabs button:first-child { flex:.73; }
+.club-board .games-tabs button:nth-child(3) { flex:1.35; }
+.club-board .games-tabs button:nth-child(4) { flex:1.16; }
+.club-add { width:100%; margin:12px 0; font-size:16px; }
+.club-lesson > svg:first-child { color:var(--pine); margin:0; }
+.clubs-page .club-content { margin-inline:calc(10px - var(--pad)); padding:4px 5px 16px; overflow-wrap:anywhere; }
+.club-content > .cl-stack, .club-content > .cl-aside, .club-content > .fb { margin:4px; gap:12px; }
+.club-content .panel, .club-content .fb .fb-panel, .club-content .fb fieldset {
+  border:none; background:none; padding:0; box-shadow:none; color:var(--ink);
+}
+.club-content .cl-blocked { padding:18px 6px; }
+.clubs-page .club-content :is(h2,h3) { font:750 20px/1.2 var(--gm-body); margin:8px 0; letter-spacing:-.04em; color:var(--ink); }
+.club-content .cl-aside { grid-template-columns:minmax(0,1fr); }
+.clubs-page .cl-menu { display:grid; grid-template-columns:repeat(3,1fr); gap:6px; }
+.clubs-page .cl-menu:has(> :nth-child(4)) { grid-template-columns:repeat(2,1fr); }
+.clubs-page .cl-menu button { flex:auto; justify-content:center; padding:8px 10px; min-height:39px; }
+.club-content .cl-header { gap:6px; }
+.club-content .cl-header .cl-search { width:auto; flex:1; min-width:min(200px,100%); }
+.club-content .cl-search { padding-left:12px; background:var(--mist); border-radius:22px; }
+.clubs-page .club-content .cl-search input { padding-left:0; }
+.club-content .cl-member-grid { grid-template-columns:minmax(0,1fr); gap:6px; }
+.club-content .cl-tile { display:flex; flex-wrap:wrap; align-items:center; padding:8px; gap:6px; border-radius:18px; }
+.club-content .cl-tile .cl-line { flex:1; min-width:min(230px,100%); }
+.club-content .cl-tile .cl-line > button:last-child { border-radius:50%; background:var(--mist); color:var(--pine); }
+.club-content .cl-squad-meta { font-size:14px; margin-top:2px; font-weight:550; }
+.clubs-page .cl-belt { border:none; padding:12px 0; }
+.clubs-page :is(.cl-note,.cl-fine,.cm-offer,.cm-badge,.cm-event) {
+  background:var(--mist); border:none; border-radius:16px; padding:12px; color:var(--ink);
+}
+.club-content .fb-panel > details { background:var(--mist); padding:3px 14px; border-radius:18px; }
+.club-content .fb a { color:var(--pine); }
+.club-content .fb .club-tools { background:var(--mist); padding:3px 14px; }
+.club-content .fb .club-tools .fb-panel { gap:8px; }
+.club-content .club-tools .fb-panel > details { background:var(--paper); }
+.club-content .fb .club-tools details :is(input:not([type=checkbox]),textarea,select) { background:var(--mist); }
+.club-content .fb .fb-outcomes { grid-template-columns:repeat(3,1fr); gap:5px; }
+.club-content .fb-outcomes span b { color:var(--pine); }
+.club-content .fb-outcomes span { background:var(--mist); border-radius:16px; padding:6px; }
+.clubs-page .club-content .cm-event { border:0; }
+.clubs-page .club-content .cm-event:hover { background:#dcf3d9; }
+.clubs-page .cl-editfile input[type=file]::file-selector-button { background:var(--paper); color:var(--pine); border:none; padding:6px 10px; border-radius:18px; cursor:pointer; font:600 14px var(--gm-body); }
+.club-content .fb .cm-event small { color:var(--muted); }
+.clubs-page .btn, .clubs-page .fb-action {
+  border:0; border-radius:24px; color:var(--pine); background:var(--mist); box-shadow:none;
+  font:700 15px/1.15 var(--gm-body); letter-spacing:-.03em; white-space:normal;
+}
+.clubs-page .btn:is(.active,.primary), .clubs-page .fb .fb-action {
+  color:white; background:var(--pine); border-radius:24px;
+}
+.clubs-page .btn.danger { color:var(--red); background:#ffede6; }
+.clubs-page .badge { background:#e3f4df; color:var(--pine); padding:5px 9px; font:700 13px/1.2 var(--gm-body); border:0; border-radius:18px; text-transform:none; letter-spacing:-.02em; }
+.clubs-page .cl-stack, .clubs-page .cl-field { font:600 15px/1.3 var(--gm-body); }
+.clubs-page :is(.club-content,.club-sheet) :is(input:not([type=checkbox]),textarea,select) {
+  min-width:0; max-width:100%; padding:11px 14px; border:none; border-radius:16px; box-shadow:none;
+  background:var(--mist); color:var(--ink); font:500 16px/1.35 var(--gm-body);
+}
+.clubs-page .club-content details :is(input:not([type=checkbox]),textarea,select) { background:var(--paper); }
+.clubs-page :is(.club-content,.club-sheet) :is(input,textarea)::placeholder { color:#616b62; }
+.clubs-page :is(.club-content,.club-sheet) :is(input,textarea,select):focus { outline:2px solid var(--pine); }
+.clubs-page .club-sheet .cl-grid { gap:10px; }
+.clubs-page .cl-actions > * { flex:1 0 auto; max-width:100%; }
+.clubs-page .club-sheet .sheetBody { grid-template-columns:minmax(0,1fr); overflow-wrap:anywhere; }
+@media (min-width:1300px) and (orientation:landscape) {
+  .clubs-page .cl-menu:has(> :nth-child(4)) { grid-template-columns:auto auto auto auto; }
+}
+@media (hover:hover) {
+  .club-card .games-meta button:hover,.club-content .cl-tile:hover,.clubs-page .btn.ghost:hover { background:#e5f4e2; }
+}
+@media (orientation:portrait) {
+  .clubs-page .games-park { bottom:59%; background-size:auto 90%; background-position:left bottom; }
+  .clubs-page .games-park::before {
+    content:""; position:absolute; inset:0; background:url(/assets/clubs-park.webp) left top / cover;
+    mask-image:linear-gradient(black 10%,transparent 24%);
+  }
+  .club-ticket {
+    top:max(calc(var(--top) + var(--tap) + 8px),27%); bottom:calc(var(--bottom) + var(--dock) + 10px);
+    left:var(--left); align-content:start;
+  }
+}
+@media (orientation:landscape) and (max-height:540px) {
+  .clubs-page .club-card { gap:7px; }
+  .club-identity .crest { width:50px; height:50px; }
+  .club-identity strong { font-size:13px; }
+  .clubs-page .club-board h1 { font-size:22px; }
+  .clubs-page .club-card .games-meta { min-height:26px; }
+  .club-card .games-meta button { height:28px; }
+}
+@media (max-width:719px) and (orientation:landscape) {
+  .club-ticket { width:56%; }
+  .club-title .crest { width:32px; height:32px; }
+}
+@media (max-width:480px), (max-height:480px) {
+  .clubs-page .games-row { padding-inline:6px; gap:7px; }
+  .clubs-page .club-row .crest { width:40px; height:40px; }
+  .club-content .cl-tile { padding:6px; }
+  .clubs-page .cl-menu button { padding:7px; font-size:13px; }
+  .clubs-page .cl-menu button svg { display:none; }
+  .club-board .games-tabs button { font-size:13px; }
+  .clubs-page .games-row .games-count { font-size:13px; }
+  .club-content .games-row .games-count { max-width:29%; }
+  .clubs-page .club-content .cl-grid { grid-template-columns:minmax(0,1fr); }
+}
+@media (max-width:365px), (max-height:370px) {
+  .clubs-page .games-row .games-count { font-size:12px; }
+  .clubs-page .club-row .crest { width:34px; height:34px; }
+  .club-board .games-tabs button { font-size:12px; }
+  .club-ticket { gap:8px; }
+  .club-ticket .cl-stack { gap:8px; }
+  .club-ticket .crest { width:52px; height:52px; }
+  .club-ticket .games-text { min-height:33px; }
+}

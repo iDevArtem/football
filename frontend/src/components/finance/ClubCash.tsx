@@ -1,10 +1,15 @@
+import { ErrorState, LoadingState } from "../ui/Feedback";
 import { useState } from "react";
+import { History, Plus, Scale, Users, ChevronRight } from "lucide-react";
+import { ModalSheet } from "../ui/ModalSheet";
+import { clubTools, feeSummary, totals } from "./ledger";
+import "../../styles/boardForms.css";
 import { Link } from "react-router-dom";
 import { useGameData } from "../../hooks/useGameData";
 import type { Book, Right, Collection, Entry } from "../../types/finance";
 import { cash, money, useVenueActions } from "../venues/shared";
 import { date, val, stamp } from "../community/shared";
-import { form, Note, Amount, Bill, feeSummary, ledgerKinds } from "./shared";
+import { form, Note, Amount, Bill, ledgerKinds } from "./shared";
 
 const roles: Record<Right, string> = {
   read: "Просмотр кассы",
@@ -37,11 +42,10 @@ function People({ book }: { book: Book }) {
 }
 function Access({ book, save }: Props) {
   return (
-    <details className="fb-panel">
-      <summary>Доступ к кассе</summary>
+    <div className="fb">
       <small>Доступ привязан к действующему членству. Все полномочия включают просмотр.</small>
       {Object.entries(book.grants).map(([uid, g]) => (
-        <div className="cm-offer fb" key={uid}>
+        <div className="fn-entry fb" key={uid}>
           <b>
             {person(book, uid)} · до {date(g.until)}
           </b>
@@ -85,14 +89,13 @@ function Access({ book, save }: Props) {
           ))}
         <button className="fb-action">Сохранить набор прав</button>
       </form>
-    </details>
+    </div>
   );
 }
 function Create({ book, save }: Props) {
   const [kind, setKind] = useState("income");
   return (
-    <details className="fb-panel">
-      <summary>Добавить операцию или взнос</summary>
+    <div className="fb">
       <form
         className="fb"
         onSubmit={async (e) => {
@@ -140,14 +143,13 @@ function Create({ book, save }: Props) {
               : "Передать на подтверждение"}
         </button>
       </form>
-    </details>
+    </div>
   );
 }
 function Fees({ book, save }: Props) {
   const full = book.rights.includes("read");
   return (
-    <section className="fb-panel fb">
-      <h2>{full ? "Взносы участников" : "Мои взносы"}</h2>
+    <section className="fb" aria-label={full ? "Взносы участников" : "Мои взносы"}>
       {!book.fees.length && <small>Взносы пока не начислялись.</small>}
       {book.fees
         .slice()
@@ -155,7 +157,7 @@ function Fees({ book, save }: Props) {
         .map((x) => {
           const bill = feeSummary(x);
           return (
-            <article className="cm-offer fb" key={x.id}>
+            <article className="fn-entry fb" key={x.id}>
               <b>
                 {full && person(book, x.member) + " · "}
                 {x.note}
@@ -173,7 +175,7 @@ function Fees({ book, save }: Props) {
                   }}
                 >
                   <Amount max={bill.debt} value={bill.debt} key={bill.debt} />
-                  <button className="btn secondary">Внести оплату взноса</button>
+                  <button className="fb-action">Внести оплату взноса</button>
                 </form>
               )}
               {!x.cancelled && book.rights.includes("confirm") && (
@@ -202,10 +204,10 @@ function Row({ book, save, x }: { x: Entry } & Props) {
   const limit = Math.abs(x.delta) - (x.returned || 0);
   const member = x.kind === "dues" && book.fees.find((f) => f.id === x.source)?.member;
   return (
-    <article className="cm-offer fb">
-      <div className="cm-row">
+    <article className="fn-entry fb" data-state={x.state}>
+      <div className="fn-caption">
         <span className="cm-badge">{ledgerKinds[x.kind]}</span>
-        <b>
+        <b className={x.delta > 0 ? "fn-credit" : "fn-debit"}>
           {x.delta > 0 ? "+" : ""}
           {money(x.delta)}
         </b>
@@ -283,8 +285,7 @@ function exportJournal(book: Book) {
 
 function Reconcile({ book, save }: Props) {
   return (
-    <details className="fb-panel">
-      <summary>Сверка кассы</summary>
+    <div className="fb">
       {!!book.entries.length && (
         <button
           className="btn secondary"
@@ -320,103 +321,215 @@ function Reconcile({ book, save }: Props) {
         <small>Сверка фиксирует расхождение. Остаток по журналу меняют только проведённые операции.</small>
         <button className="btn secondary">Зафиксировать сверку</button>
       </form>
-    </details>
+    </div>
   );
 }
+const tools = {
+  create: "Новая операция",
+  access: "Доступ к кассе",
+  reconcile: "Сверка кассы",
+  audit: "История действий",
+};
+type Tool = keyof typeof tools;
+
 export default function ClubCash({
   club,
   game,
   onChange,
+  startFees = false,
 }: {
   club: string;
   game?: Collection;
   onChange?: () => Promise<void>;
+  startFees?: boolean;
 }) {
   const path = "/finance/clubs/" + club;
   const feed = useGameData<Book>(path, 30000);
-  const { run, busy, error } = useVenueActions(path, async () => {
+  const { run, busy, error, clearError } = useVenueActions(path, async () => {
     await feed.refresh();
     await onChange?.();
   });
+  const [panel, setPanel] = useState<Tool>();
+  const [fees, setFees] = useState(startFees);
+  const [pending, onlyPending] = useState(false);
   const book = feed.data;
-  if (!book) return <p>{feed.error || "Открываем кассу…"}</p>;
-  const save: Save = (body) => run("", { version: book.version, ...body });
+  if (!book)
+    return feed.error ? (
+      <ErrorState retry={feed.refresh}>{feed.error}</ErrorState>
+    ) : (
+      <LoadingState>Открываем кассу…</LoadingState>
+    );
+  const rights = clubTools(book);
+  const showFees = fees || !rights.full;
+  const r = book.reconciliation;
+  const canOpen = panel && (panel === "audit" ? rights.full : rights[panel]);
+  const save: Save = async (body) => {
+    const result = await run("", { version: book.version, ...body });
+    if (result && panel === "create") setPanel(undefined);
+    return result;
+  };
   const props = { book, save };
-  const full = book.rights.includes("read"),
-    r = book.reconciliation;
+  const due = totals(book.fees.map(feeSummary));
+  const waiting = book.entries.filter((x) => x.state === "pending");
+  function open(next: Tool) {
+    clearError();
+    setPanel(next);
+  }
   return (
-    <section className="fb cm cm-page fn">
-      <div className="cm-row">
-        <h2>{book.name} · касса</h2>
-        <Link to="/cabinet/finance">Мои расчёты</Link>
-      </div>
-      {(error || feed.error) && <p role="alert">{error || feed.error}</p>}
-      <fieldset disabled={busy} className="cm-body">
-        {full ? (
-          <section className="fb-panel fb">
-            <small>Остаток по журналу клуба</small>
-            <strong className="fn-balance">{money(book.balance)}</strong>
-            <span>
-              К получению по взносам · {money(book.fees.reduce((s, x) => s + feeSummary(x).debt, 0))}
-            </span>
-            {r ? (
-              <small>
-                Сверка {date(r.at)} · фактически {money(r.actual)} · расхождение{" "}
-                {money(r.actual - r.expected)} · {r.note}
-              </small>
-            ) : (
-              <small>Сверка ещё не проводилась</small>
-            )}
-            <small>
-              Сборы за игры остаются у организаторов. Здесь только вручную проведённые операции.
-            </small>
-          </section>
-        ) : (
-          <p>Для просмотра журнала нужны права от владельца клуба. Свои взносы вы видите здесь.</p>
-        )}
-        {game?.eligible &&
-          book.rights.includes("confirm") &&
-          !book.entries.some((x) => x.kind === "rounding" && x.source === game.id) && (
-            <section className="fb-panel fb">
-              <h2>Внести разницу за игру</h2>
-              <p>
-                {game.title} · {date(game.at)}
-              </p>
-              <small>
-                Из собранных {money(game.net)} в журнал поступит только разница округления. Сначала
-                передайте её клубу.
-              </small>
-              <button
-                className="fb-action"
-                onClick={() => void save({ action: "rounding", target: game.id, amount: game.rounding })}
-              >
-                Подтверждаю внесение {money(game.rounding)}
+    <section className="fb cm fn board-form fn-book" aria-label={"Касса · " + book.name}>
+      {onChange && <h2>{book.name}</h2>}
+      {!canOpen && (error || feed.error) && <p role="alert">{error || feed.error}</p>}
+      <fieldset className="fb" disabled={busy}>
+        {rights.full ? (
+          <>
+            <div className="fn-collection fn-balance">
+              <div className="fn-caption">
+                <div>
+                  <small>Остаток кассы</small>
+                  <b>{money(book.balance)}</b>
+                </div>
+                {rights.create && (
+                  <button className="fb-action" onClick={() => open("create")}>
+                    <Plus size={17} />
+                    Добавить
+                  </button>
+                )}
+              </div>
+              <span>К получению по взносам · {money(due.debt)}</span>
+              {r ? (
+                <small>
+                  Сверка {date(r.at)} · фактически {money(r.actual)} · расхождение{" "}
+                  {money(r.actual - r.expected)} · {r.note}
+                </small>
+              ) : (
+                <small>Сверка ещё не проводилась</small>
+              )}
+            </div>
+            {game?.eligible &&
+              !game.posted &&
+              book.rights.includes("confirm") &&
+              !book.entries.some((x) => x.kind === "rounding" && x.source === game.id) && (
+                <section className="fn-collection fb">
+                  <h2>Внести разницу за игру</h2>
+                  <p>
+                    {game.title} · {date(game.at)}
+                  </p>
+                  <small>
+                    Из собранных {money(game.net)} в журнал поступит только разница округления. Сначала
+                    передайте её клубу.
+                  </small>
+                  <button
+                    className="fb-action"
+                    onClick={() => void save({ action: "rounding", target: game.id, amount: game.rounding })}
+                  >
+                    Подтверждаю внесение {money(game.rounding)}
+                  </button>
+                </section>
+              )}
+
+            <nav className="fn-tools" aria-label="Действия с кассой">
+              {rights.reconcile && (
+                <button onClick={() => open("reconcile")}>
+                  <Scale size={17} />
+                  Сверка
+                </button>
+              )}
+              {rights.access && (
+                <button onClick={() => open("access")}>
+                  <Users size={17} />
+                  Доступ
+                </button>
+              )}
+              <button onClick={() => open("audit")}>
+                <History size={17} />
+                История
               </button>
-            </section>
-          )}
-        {book.rights.includes("create") && <Create {...props} />}
-        {book.rights.includes("reconcile") && <Reconcile {...props} />}
-        {book.owner && <Access {...props} />}
-        <Fees {...props} />
-        {full && (
-          <section className="fb-panel fb">
-            <h2>Журнал операций</h2>
-            {!book.entries.length && <p>Проведённых операций пока нет.</p>}
-            {book.entries.map((x) => (
+            </nav>
+            <div className="fn-options" role="group" aria-label="Разделы кассы">
+              <button aria-pressed={!fees} onClick={() => setFees(false)}>
+                Журнал
+              </button>
+              <button aria-pressed={fees} onClick={() => setFees(true)}>
+                Взносы · {book.fees.length}
+              </button>
+            </div>
+          </>
+        ) : (
+          <>
+            {!onChange && (
+              <div className="fn-collection fn-balance">
+                <small>Мои взносы к оплате</small>
+                <b>{money(due.debt)}</b>
+                {due.refund_due > 0 && <span>К возврату {money(due.refund_due)}</span>}
+              </div>
+            )}
+            <p>Здесь видны только ваши взносы. Доступ к журналу выдаёт владелец клуба.</p>
+          </>
+        )}
+        {showFees ? (
+          <Fees {...props} />
+        ) : (
+          <>
+            {(waiting.length > 0 || pending) && (
+              <button className="fn-link" onClick={() => onlyPending(!pending)} aria-pressed={pending}>
+                {pending ? "Все операции" : "Ждут подтверждения · " + waiting.length}
+                <ChevronRight size={17} />
+              </button>
+            )}
+            {!book.entries.length ? (
+              <p>В журнале ещё нет операций.</p>
+            ) : pending && !waiting.length ? (
+              <p>Все заявки обработаны.</p>
+            ) : null}
+            {(pending ? waiting : book.entries).map((x) => (
               <Row key={x.id} x={x} {...props} />
             ))}
-            <details>
-              <summary>История действий</summary>
-              {book.audit.map((a, i) => (
-                <p key={i}>
-                  {date(a.at)} · {person(book, a.actor)} · {ledgerKinds[a.action]}{" "}
-                  {a.member && person(book, a.member)} {a.rights?.map((k) => roles[k]).join(", ")} {a.note}
-                </p>
-              ))}
-            </details>
-          </section>
+            <small>Сборы за игры остаются у организаторов. Остаток меняют только проведённые операции.</small>
+          </>
         )}
       </fieldset>
+      {!onChange && (
+        <Link className="fn-link" to="/cabinet/finance">
+          Мои расчёты
+          <ChevronRight size={16} />
+        </Link>
+      )}
+      {canOpen && (
+        <ModalSheet
+          open
+          className="games-sheet fn-sheet board-form"
+          title={tools[panel]}
+          onClose={() => {
+            if (!busy) {
+              setPanel(undefined);
+              clearError();
+            }
+          }}
+        >
+          <fieldset className="fb fn" disabled={busy}>
+            <strong>{book.name}</strong>
+            {error && <p role="alert">{error}</p>}
+            {panel === "access" && <Access {...props} />}
+            {panel === "create" && <Create {...props} />}
+            {panel === "reconcile" && <Reconcile {...props} />}
+            {panel === "audit" &&
+              (!book.audit.length ? (
+                <p>История пока пуста.</p>
+              ) : (
+                book.audit.map((a, i) => (
+                  <div className="fn-entry" key={i}>
+                    <b>{ledgerKinds[a.action] || a.action}</b>
+                    <small>
+                      {date(a.at)} · {person(book, a.actor)}
+                    </small>
+                    {a.member && <p>{person(book, a.member)}</p>}
+                    {a.rights?.map((k) => roles[k]).join(", ")} {a.note}
+                  </div>
+                ))
+              ))}
+          </fieldset>
+        </ModalSheet>
+      )}
     </section>
   );
 }

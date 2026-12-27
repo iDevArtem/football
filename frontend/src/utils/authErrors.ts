@@ -8,7 +8,7 @@ export function validUsername(username: string, limits?: FieldLimits) {
 }
 
 export function usernameHint(limits?: FieldLimits) {
-  const length = limits ? `${limits.min_username_length}–${limits.max_username_length} символов. ` : "";
+  const length = limits ? `От ${limits.min_username_length} до ${limits.max_username_length} символов. ` : "";
   return length + "Латинские буквы, цифры и знаки _ . - между ними. Две точки подряд нельзя.";
 }
 

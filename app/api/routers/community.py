@@ -3,7 +3,7 @@
 from datetime import UTC, datetime, timedelta
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, Response
+from fastapi import APIRouter, Depends, Query, Response
 from pymongo.errors import DuplicateKeyError
 
 from app.api.dependencies import get_current_user
@@ -28,6 +28,7 @@ from app.services.community import (
     rate,
     restricted,
 )
+from app.services.football import AgeGroup
 from app.shared.contracts import Id, Input, check, digest, oid
 
 router = APIRouter(prefix="/community", tags=["community"])
@@ -158,6 +159,7 @@ async def me(ctx: Session):
         "card": ctx.me.get("community"),
         "city": ctx.account.get("city"),
         "wide": adult(ctx.me),
+        "age_missing": not (ctx.me.get("football") or {}).get("age_group"),
         "clubs": clubs,
         "games": games,
         "limited": restricted(ctx.me),
@@ -173,6 +175,30 @@ async def save_card(body: Card, ctx: Session):
     return {"saved": True}
 
 
+class FirstAgeGroup(Input):
+    age_group: AgeGroup
+
+
+class InvitationSetting(Input):
+    invites: bool
+
+
+@router.patch("/me")
+async def update_call_settings(body: FirstAgeGroup | InvitationSetting, ctx: Session):
+    """Update just the selected field without replacing a card or football preferences."""
+    query = {"_id": ctx.uid}
+    if isinstance(body, FirstAgeGroup):
+        query["football.age_group"] = None
+        change = {"football.age_group": body.age_group}
+    else:
+        active(ctx)
+        query["community.alias"] = {"$exists": True}
+        change = {"community.invites": body.invites}
+    result = await ctx.db.users.update_one(query, {"$set": change})
+    check(result.matched_count, "Настройки изменились. Проверьте профиль.", 409)
+    return {"saved": True}
+
+
 @router.get("/players")
 async def players(
     ctx: Session,
@@ -184,19 +210,27 @@ async def players(
     end: int = 0,
     club: str = "",
     offset: int = 0,
+    q: Annotated[str, Query(max_length=64)] = "",
+    player_id: Id | None = None,
 ):
     check(not restricted(ctx.me))
     check((not start and not end) or 0 < start < end, "Проверьте время", 422)
     games = await ctx.db.games.find(managed_games(ctx), {"club_id": 1}).to_list()
     cid = oid(club) if club else None
     result = []
-    cursor = ctx.db.users.find({"community.scope": {"$in": ["clubs", "city"]}}, {"_id": 1}).sort("_id", 1)
+    name = q.strip().casefold()
+    query = {"community.scope": {"$in": ["clubs", "city"]}}
+    if player_id:
+        query["_id"] = oid(player_id)
+    cursor = ctx.db.users.find(query, {"_id": 1}).sort("_id", 1)
     while batch := await cursor.to_list(100):
         ids = [u["_id"] for u in batch]
         await ctx.load(ids)
         for uid in ids:
             target = ctx.users[uid]
             if not ctx.listed(ctx.me, target) or (cid and cid not in ctx.shared(ctx.me, target)):
+                continue
+            if name and name not in target["community"]["alias"].casefold():
                 continue
             if not matches(target["community"], city, area, position, level, start, end):
                 continue
@@ -279,6 +313,8 @@ async def contacts(ctx: Session):
             continue
         if "game" in info:
             info["game"] = await terms(ctx, info["game"])
+        if not incoming and row["kind"] == "club":
+            info["club_id"] = str(row["subject"])
         result.append(
             {
                 "id": row["_id"],
@@ -321,21 +357,36 @@ async def accept_club(ctx, row):
     check(changed.matched_count, "Участие изменилось", 409)
 
 
+class ContactDecision(Confirm):
+    # A notification refers to a specific pending invitation, never a later friendship.
+    pending_at: int | None = None
+
+
 @router.post("/contacts/{key}/{action}")
-async def respond(key: str, action: Literal["accept", "close"], body: Confirm, ctx: Session):
+async def respond(key: str, action: Literal["accept", "close"], body: ContactDecision, ctx: Session):
     db = ctx.db
     row = await db.contacts.find_one({"_id": key, "$or": [{"sender": ctx.uid}, {"recipient": ctx.uid}]})
     check(row, "Приглашение недоступно", 404)
-    if action == "close":
-        await db.contacts.update_one(
-            {"_id": key, "state": {"$in": ["active", "pending"]}}, {"$set": {"state": "closed", "at": now()}}
+    expected = {}
+    if body.pending_at is not None:
+        check(
+            row["state"] == "pending" and int(row["at"].timestamp() * 1000) == body.pending_at,
+            "Приглашение изменилось", 409,
         )
+        expected = {"state": "pending", "at": row["at"], "expires": {"$gt": now()}}
+    if action == "close":
+        changed = await db.contacts.update_one(
+            {"_id": key, "state": {"$in": ["active", "pending"]}, **expected},
+            {"$set": {"state": "closed", "at": now()}},
+        )
+        if expected:
+            check(changed.matched_count, "Приглашение изменилось", 409)
         return {"closed": True}
     active(ctx)
     check(row["recipient"] == ctx.uid and row["state"] == "pending" and row["expires"] > now())
     await ctx.load([row["sender"]])
     check(await permitted(ctx, row) is not None)
-    query = {"_id": key, "state": "pending", "expires": {"$gt": now()}}
+    query = {"_id": key, "state": "pending", "expires": {"$gt": now()}, **expected}
     if row["kind"] == "friend":
         check(
             (await db.contacts.update_one(query, {"$set": {"state": "active", "at": now()}})).matched_count,

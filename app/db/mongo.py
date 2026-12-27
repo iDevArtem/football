@@ -116,6 +116,7 @@ INDEXES = [
     ("club_teams", "club", {}),
     ("club_series", "club", {}),
     ("club_seasons", "club", {}),
+    ("field_messages", [("city", 1), ("at", -1), ("_id", -1)], {}),
     ("calls", [("owner", 1), ("expires", 1)], {}),
     ("calls", [("expires", 1), ("at", -1)], {}),
     ("contacts", [("recipient", 1), ("state", 1)], {}),

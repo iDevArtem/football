@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 import { date, stamp, val, local } from "../community/shared";
 import { cash } from "../venues/shared";
 import type { Category, Offer, Order, Provider } from "../../types/training";
@@ -125,9 +125,7 @@ function Editor({ data, run, row }: Props & { row?: Offer }) {
       >
         <Clubs data={data} club={row?.club} />
       </div>
-      {!club && data.wide && (
-        <small>Предложение и профиль исполнителя будут видны также гостям сайта.</small>
-      )}
+      {!club && data.wide && <small>Предложение и профиль исполнителя будут видны также гостям сайта.</small>}
       <label>
         Свободное время · {Intl.DateTimeFormat().resolvedOptions().timeZone}
         <input
@@ -288,6 +286,9 @@ export function Studio({ data, run }: Props) {
 }
 
 export function Listing({ row, request }: { row: Offer; request?: (t: number) => void }) {
+  const { search } = useLocation();
+  const [chosen, choose] = useState<number>();
+  const valid = chosen !== undefined && row.slots.includes(chosen);
   return (
     <article className="fb-panel fb">
       <div className="cm-row">
@@ -304,44 +305,50 @@ export function Listing({ row, request }: { row: Offer; request?: (t: number) =>
       <strong>
         {price(row.price)} · {row.duration} мин
       </strong>
-      {row.field_required && <small>Бронь поля оформляется отдельно до подтверждения заказа</small>}
-      {!row.slots.length ? (
+      {row.field_required && <small>Бронь поля оформляется отдельно до подтверждения заказа.</small>}
+      {row.mine ? (
+        <Link className="fb-action" to="/training?tab=studio">
+          Управление услугой
+        </Link>
+      ) : !row.slots.length ? (
         <small>Свободного времени пока нет</small>
-      ) : row.mine ? (
-        <Link to="/training?tab=studio">Управление услугой</Link>
       ) : (
-        <form
-          className="fb"
-          onSubmit={(e) => {
-            const f = form(e);
-            request?.(Number(f.get("start")));
-          }}
-        >
-          <label>
-            Начало в вашем часовом поясе
-            <select name="start" required>
-              {row.slots.map((t) => (
-                <option key={t} value={t}>
+        <>
+          <b>Свободное время</b>
+          <small>Ваш часовой пояс · {Intl.DateTimeFormat().resolvedOptions().timeZone}</small>
+          <div className="tr-slots">
+            {row.slots.map((t) =>
+              request ? (
+                <button type="button" key={t} aria-pressed={chosen === t} onClick={() => choose(t)}>
                   {date(t)}
-                </option>
-              ))}
-            </select>
-          </label>
+                </button>
+              ) : (
+                <span key={t}>{date(t)}</span>
+              ),
+            )}
+          </div>
           {request ? (
             <>
+              {chosen !== undefined && !valid && (
+                <p role="alert">Это время уже недоступно. Выберите другое.</p>
+              )}
               <small>После принятия заявки у вас будет до 30 минут для подтверждения.</small>
-              <button className="fb-action">Отправить заявку</button>
+              <button className="fb-action" disabled={!valid} onClick={() => valid && request(chosen)}>
+                Отправить заявку
+              </button>
             </>
           ) : (
-            <Link to="/login?next=%2Ftraining%3Ftab%3Dservices">Войти для заказа</Link>
+            <Link className="fb-action" to={"/login?next=" + encodeURIComponent("/training" + search)}>
+              Войти для заказа
+            </Link>
           )}
-        </form>
+        </>
       )}
     </article>
   );
 }
 
-const status = {
+export const status = {
   requested: "Заявка",
   held: "Время удерживается",
   confirmed: "Подтверждён",

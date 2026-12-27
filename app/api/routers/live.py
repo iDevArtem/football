@@ -106,8 +106,10 @@ def actions(live, actor, manager, settings):
         available -= {"FinalizeSession", "SetRules", "ShuffleTeams", "ReadySession", "StartSession"}
     if live["state"] != "review":
         available.discard("ReviseGoal")
-    if live["state"] not in {"running", "paused"}:
+    if not live["current_match"] or live["state"] not in rules.ACTIVE:
         available.discard("Substitute")
+    if live["state"] != "break_time" or not live["current_match"]:
+        available.discard("SwapEnds")
     if live["state"] not in rules.ACTIVE:
         available.discard("AttributeGoal")
     if not settings.live_writes_enabled:
@@ -119,7 +121,7 @@ async def view(db, game, people, user, manager, settings, after=None, revision=N
     live = game["live"]
     actor = str(user["_id"])
     allowed = sorted(actions(live, actor, manager, settings))
-    masked = await serialize_roster_for_viewer(db, people, user)
+    masked = await serialize_roster_for_viewer(db, people, user, games=[game])
     if manager:
         for participant, raw in zip(masked, people):
             if raw.get("type") == "guest":
