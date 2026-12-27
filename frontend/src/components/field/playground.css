@@ -1,18 +1,39 @@
 .field-park {
   position: absolute;
   inset: var(--gm-safe-top) 0 var(--gm-safe);
-  container-type: size;
+  container: park / size;
   overflow: clip;
 }
+/* Only the out-of-focus scenery fills unused space. The scene, bench and
+   playing area share the original artwork's coordinates. */
 .field-park::before {
   content: "";
   position: absolute;
+  inset: -32px;
+  background: url(/assets/field-wide.webp) center / cover;
+  filter: blur(22px) brightness(.73);
+}
+.field-ground {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: min(100cqw, 100cqh * 1672 / 941);
+  aspect-ratio: 1672 / 941;
+  container-type: size;
+}
+.field-ground::before {
+  content: "";
+  position: absolute;
   inset: 0;
-  background: url(/assets/field-wide.webp) center / 100% 100% no-repeat;
+  background: url(/assets/field-wide.webp) center / contain no-repeat;
+  mask-image: linear-gradient(90deg, transparent, black 4% 96%, transparent),
+              linear-gradient(transparent, black 8% 96%, transparent);
+  mask-composite: intersect;
 }
 .playground {
   position: absolute;
-  inset: 16% 8% 19%;
+  inset: 16% 9% 20%;
 }
 .playground .pitch-person {
   position: absolute;
@@ -81,7 +102,14 @@
   height: 14%;
   bottom: -1%;
 }
-.pitch-person.kicking .field-actor { rotate: -5deg; }
+/* Both the cutout and its cast shadow use the exact same frame. */
+.pitch-person .field-actor[data-playing]:not([data-gesture]) { --flip: 1; }
+.pitch-person .field-actor[data-playing]:not([data-gesture])::before,
+.pitch-person .field-actor[data-playing]:not([data-gesture])::after {
+  background-image: var(--motion);
+  background-size: 800% 800%;
+  background-position: var(--pose);
+}
 .pitch-person[data-leader=true] { z-index: 1; }
 .pitch-person[data-running] { z-index: 3; pointer-events: none; }
 .pitch-person[data-running=left] .field-actor { --turn: -1; }
@@ -201,9 +229,10 @@
 }
 .pitch-bench .field-actor { width: 145%; margin-left: -22%; }
 .pitch-bench button b { top: auto; bottom: 100%; }
-@media (orientation: portrait) {
-  .field-park::before { background-image: url(/assets/field-portrait.webp); }
-  .field-park .playground { inset: max(13%, calc(var(--tap) + 18px)) 12% max(17%, calc(var(--dock) + 22px)); }
+@container park (aspect-ratio <= 1) {
+  .field-ground { width: min(100cqw, 50cqh); aspect-ratio: 1 / 2; }
+  .field-ground::before { background-image: url(/assets/field-portrait.webp); }
+  .field-park .playground { inset: max(15%, calc(var(--tap) + 18px)) 15% max(17%, calc(var(--dock) + 22px)); }
   .field-park:has(.field-more) .playground { bottom: max(20%, calc(var(--dock) + 68px)); }
   .field-park .pitch-bench { left: 94%; top: 30%; bottom: auto; flex-direction: column; gap: 6cqh; }
   .field-park .pitch-bench button { width: clamp(29px, 8cqw, 48px); transform: translateY(-50%); --turn: -1; }
@@ -217,16 +246,15 @@
   .pitch-person[data-compact=true] .call-preview { font-size: 13px; padding: 4px 8px; }
   .pitch-person[data-compact=true] .call-preview span { font-size: 10px; }
 }
-@media (orientation: landscape) and (max-width: 940px), (orientation: landscape) and (max-height: 540px) {
+@container park (aspect-ratio > 1) and ((max-width: 940px) or (max-height: 540px)) {
   .field-park .playground { inset-block: max(16%, 60px) max(19%, 62px); }
   .field-park .pitch-bench { left: 81%; bottom: 0; }
 }
-@media (prefers-reduced-motion: no-preference) {
-  .playground[data-paused=false] .field-actor::after { animation: field-ready 1.4s infinite ease-in-out alternate; }
-  .playground .field-actor[data-frame="1"]::after { animation-delay: -.9s; }
-  .playground .field-actor[data-frame="2"]::after { animation-delay: -1.5s; }
+@media (orientation: landscape) and (max-width: 800px) {
+  .call-field:has(.field-park [data-seat]) .field-dock {
+    right: max(calc(19vw + 40px), calc(50vw - 55dvh + 40px));
+  }
 }
-@keyframes field-ready { to { scale: 1 .968; } }
 .call-city { display: flex; align-items: center; gap: 8px; margin-top: 4px; }
 .bubble-action {
   display: grid;

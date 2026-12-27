@@ -14,7 +14,7 @@ function cells(count: number, width: number, height: number, columns: number) {
 function formation(count: number, w: number, h: number, close: boolean) {
   if (count <= 4) {
     const limit = [0, 1, 0.52, 0.46, 0.41][count];
-    const unit = Math.min(w * limit, h * (count < 3 ? 0.76 : 0.68), close ? 420 : 92);
+    const unit = Math.min(w * limit, h * (count < 3 ? 0.76 : 0.68), close ? 360 : 108);
     const dx = Math.min((w - unit) * 0.42, w * 0.255, unit * (close ? 0.78 : 1.02));
     const dy = Math.min(h * 0.5 - unit * 0.61, unit * 0.34);
     const positions = [
@@ -79,7 +79,8 @@ export function arrange(groups: number[], width: number, height: number, close =
     return spots.map(({ x, y, size, reachX, reachY }, i) => ({
       x: area.x + x,
       y: area.y + headroom / 2 + y,
-      size,
+      // Farther players are slightly smaller without enlarging the cell.
+      size: size * (1 - (close ? .16 : .09) * (1 - (area.y + y) / height)),
       preview:
         !close && i === 0
           ? {
@@ -94,20 +95,56 @@ export function arrange(groups: number[], width: number, height: number, close =
           : undefined,
       reachX,
       reachY,
-      inward: Math.sign(-x),
+      inward: Math.sign(-x) || Math.sign(spots[(i + 1) % spots.length].x - x) || 1,
+      solo: spots.length === 1,
     }));
   });
 }
 
 type Layout = ReturnType<typeof arrange>;
 
+// Rows 0–2 of each 8×8 atlas are a full stride. Row 3 plants the foot
+// and turns towards the camera. Mirror only at the front-facing pose.
+export function strideFrame(cycle: number) {
+  return Math.floor((cycle % 1) * 24);
+}
+
+function dribble(home: Layout[number], i: number, time: number) {
+  const distance = home.reachX * 2;
+  const strides = Math.max(1, Math.round(distance / (home.size * .7)));
+  const run = strides * (.84 + (i % 3) * .04);
+  const pivot = .32;
+  const leg = run + pivot * 2;
+  const clock = time + leg * (.5 + i * .73);
+  const facing = Math.floor(clock / leg) % 2 ? -1 : 1;
+  const elapsed = clock % leg;
+  const progress = Math.min(1, Math.max(0, (elapsed - pivot) / run));
+  const cycle = strides * progress;
+  const turn = Math.max(0, 1 - Math.min(elapsed, leg - elapsed) / pivot);
+  const plant = turn * turn * (3 - 2 * turn);
+  const touch = cycle % .5;
+  return {
+    x: home.x + facing * distance * (progress - .5),
+    y: home.y + home.reachY * facing * Math.sin(progress * Math.PI),
+    facing,
+    frame: turn ? 23 + Math.ceil(turn * 8) : strideFrame(cycle),
+    lead: facing * (1 - plant) * (.245 + .055 * Math.sin(touch * Math.PI * 2)),
+    contact: turn === 0 && touch < .09,
+  };
+}
+
 export function walk(layout: Layout, i: number, time: number) {
   const home = layout[i];
-  const phase = time * 0.52 + i * 2.4;
-  const x = home.x + home.reachX * Math.sin(phase);
-  const y = home.y + home.reachY * Math.sin(phase * 1.47);
-  const facing = home.inward || (Math.cos(phase) >= 0 ? 1 : -1);
-  return { x, y, facing };
+  if (home.solo) return dribble(home, i, time);
+  const phase = time * (1.42 + (i % 4) * .08) + i * 2.4;
+  return {
+    x: home.x + home.reachX * Math.sin(phase),
+    y: home.y + home.reachY * Math.sin(phase * 1.47),
+    facing: home.inward,
+    frame: 48 + Math.floor(((phase * 2 / Math.PI) % 1) * 16),
+    lead: home.inward * .235,
+    contact: false,
+  };
 }
 
 // The first slot in each group belongs to the author. Keep each passing cycle local.
@@ -121,11 +158,11 @@ export function ballGroups(sizes: number[]) {
 }
 
 function foot(layout: Layout, i: number, time: number) {
-  const { x, y } = walk(layout, i, time);
-  const touch = Math.sin(time * Math.PI * 4);
+  const { x, y, lead, contact } = walk(layout, i, time);
   return {
-    x: x + layout[i].size * (0.32 * layout[i].inward + 0.045 * touch),
-    y: y + layout[i].size * 0.41,
+    x: x + layout[i].size * lead,
+    y: y + layout[i].size * .39,
+    contact,
   };
 }
 
@@ -136,16 +173,23 @@ export function playBall(
   start = 0,
 ) {
   const { first, count, turn } = group;
+  if (count === 1) {
+    const { x, y, contact } = foot(layout, first, time);
+    return { x, y, kick: contact ? first : -1, lift: 0, strike: undefined };
+  }
   const release = turn - 1.15;
   const index = Math.floor((time - start) / turn);
   const from = first + (index % count);
   const to = first + ((index + 1) % count);
   const possession = start + index * turn;
   const elapsed = time - possession;
+  // Rows 4–5 cover the wind-up, contact (frame 41) and follow-through.
+  const frame = 41 + Math.floor((elapsed - release) * 20);
+  const strike = frame >= 32 && frame < 48 ? { player: from, frame } : undefined;
   if (elapsed < release) {
-    return { ...foot(layout, from, time), kick: -1, lift: 0 };
+    return { ...foot(layout, from, time), strike, kick: -1, lift: 0 };
   }
-  // Aim at where the receiver will be, even when the only player is dribbling.
+  // Aim at where the receiver will be, including their step during the pass.
   const a = foot(layout, from, possession + release);
   const b = foot(layout, to, possession + turn);
   const t = (elapsed - release) / (turn - release);
@@ -153,7 +197,8 @@ export function playBall(
   return {
     x: a.x + (b.x - a.x) * travel,
     y: a.y + (b.y - a.y) * travel,
+    strike,
     kick: t < 0.19 ? from : -1,
-    lift: 4 * t * (1 - t) * layout[from].size * (count > 1 ? 0.25 : 0.12),
+    lift: 4 * t * (1 - t) * layout[from].size * 0.25,
   };
 }

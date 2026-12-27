@@ -31,6 +31,11 @@ export function dress(
     canvas.width,
     canvas.height,
   );
+  tintKit(ctx, colors);
+}
+
+export function tintKit(ctx: CanvasRenderingContext2D, colors: string[]) {
+  const { canvas } = ctx;
   const rgb = colors.map((color) =>
     kits[color]
       .slice(1)

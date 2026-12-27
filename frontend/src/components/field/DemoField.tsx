@@ -9,7 +9,7 @@ import { demoCalls, publishDemoCall, replyInDemo, type DemoCall } from "./demo";
 import { GroupView } from "./GroupView";
 import { FieldChat } from "./FieldChat";
 import { useFieldChat } from "./useFieldChat";
-import { Playground } from "./Playground";
+import { FieldPark, Playground } from "./Playground";
 import { group } from "./players";
 
 const DemoMap = lazy(() => import("../city/CityMap").then(module => ({ default: module.DemoMap })));
@@ -57,7 +57,7 @@ export default function DemoField() {
   return (
     <main className="overhead call-field">
       <CallHeader demoCalls={() => open("list")} frozen={paused} toggle={() => setPaused(!paused)} />
-      <div className="field-park">
+      <FieldPark>
         <Playground
           rows={rows}
           selected={selected}
@@ -65,7 +65,7 @@ export default function DemoField() {
           speech={chat.speech}
           paused={paused || (!!panel && !chatting)}
         />
-      </div>
+      </FieldPark>
       {row && (
         <GroupView
           key={row.id}

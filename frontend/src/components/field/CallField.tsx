@@ -34,7 +34,7 @@ import { GroupView } from "./GroupView";
 import { Portrait } from "./Footballer";
 import { FieldChat } from "./FieldChat";
 import { useFieldChat } from "./useFieldChat";
-import { Playground } from "./Playground";
+import { FieldPark, Playground } from "./Playground";
 import { defaultFieldCity } from "./players";
 import "../../styles/overhead.css";
 import "./playground.css";
@@ -336,7 +336,7 @@ export default function CallField() {
           }}
         />
       )}
-      <div className="field-park">
+      <FieldPark>
         {pending ? (
           <LoadingState>Открываем поле…</LoadingState>
         ) : account?.limited ? (
@@ -357,7 +357,7 @@ export default function CallField() {
             paused={paused || guide || (!!panel && !chatting)}
           />
         )}
-      </div>
+      </FieldPark>
       {row && (
         <GroupView
           key={row.id}

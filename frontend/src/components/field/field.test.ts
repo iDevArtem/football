@@ -47,6 +47,49 @@ it("keeps walking players and the ball inside portrait and landscape fields", ()
   }
 });
 
+it("dribbles through both turns, changing sides only in the front-facing pose", () => {
+  const layout = arrange([1], 620, 380);
+  const [team] = ballGroups([1]);
+  const frames = new Set<number>();
+  let turns = 0;
+  let last = walk(layout, 0, 0);
+  let previousBall = playBall(layout, 0, team);
+  for (let n = 1; n <= 720; n++) {
+    const player = walk(layout, 0, n / 60);
+    const ball = playBall(layout, n / 60, team);
+    frames.add(player.frame);
+    if (player.facing !== last.facing) {
+      turns++;
+      assert.equal(last.frame, 31);
+      assert.equal(player.frame, 31);
+    }
+    assert.ok((ball.x - player.x) * player.facing >= 0);
+    assert.ok(Math.hypot(ball.x - previousBall.x, ball.y - previousBall.y) < layout[0].size * .04);
+    last = player;
+    previousBall = ball;
+  }
+  assert.ok(turns >= 2);
+  assert.deepEqual([...frames].sort((a, b) => a - b), Array.from({ length: 32 }, (_, i) => i));
+});
+
+it("times the swing, ball release and recovery to the passer's own turn", () => {
+  const layout = arrange([1, 2], 860, 420);
+  const team = ballGroups([1, 2])[1];
+  const start = 3;
+  for (const player of [1, 2]) {
+    const release = start + player * team.turn - 1.15;
+    const before = playBall(layout, release - .2, team, start);
+    const contact = playBall(layout, release + .001, team, start);
+    const after = playBall(layout, release + .25, team, start);
+    assert.equal(before.lift, 0);
+    assert.ok(before.strike.player === player && before.strike.frame < 41);
+    assert.deepEqual(contact.strike, { player, frame: 41 });
+    assert.equal(contact.kick, player);
+    assert.ok(after.strike.frame > 41 && after.lift > 0);
+    assert.equal(playBall(layout, release + .5, team, start).strike, undefined);
+  }
+});
+
 it("passes to each moving player without jumping at the handover", () => {
   const layout = arrange([3, 1, 2], 660, 420);
   const teams = ballGroups([3, 1, 2]);

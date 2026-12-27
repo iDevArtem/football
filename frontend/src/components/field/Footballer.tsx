@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react";
-import { dress } from "../home/kitArt";
+import { dress, tintKit } from "../home/kitArt";
 import { prefersReducedMotion } from "../home/homeUtils";
 import { reactions, type Reaction } from "./chat";
 
@@ -32,16 +32,54 @@ function cutout(team: number, frame: number, sheet: number) {
   return cutouts.get(key)!;
 }
 
+// Share a tinted sheet between players in the same kit. Only retain it
+// while it is on screen, especially the larger close-up version.
+const playing = new Map<string, { url: Promise<string>; users: number }>();
+
+function loadMotion(team: number, model: number, close: boolean) {
+  const key = [team, model, close].join("-");
+  if (!playing.has(key)) {
+    const image = new Image();
+    image.src = "/assets/field-play-" + model + ".webp";
+    const url = image.decode().then(() => {
+      const canvas = document.createElement("canvas");
+      canvas.width = canvas.height = close ? image.naturalWidth : 8 * 128;
+      const ctx = canvas.getContext("2d", { willReadFrequently: true })!;
+      ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
+      tintKit(ctx, [shirts[team], shirts[team]]);
+      return new Promise<string>((resolve, reject) => {
+        canvas.toBlob(blob => blob ? resolve(URL.createObjectURL(blob)) : reject());
+      });
+    });
+    playing.set(key, { url, users: 0 });
+  }
+  const sheet = playing.get(key)!;
+  sheet.users++;
+  return {
+    url: sheet.url,
+    release() {
+      if (--sheet.users === 0) {
+        playing.delete(key);
+        sheet.url.then(url => URL.revokeObjectURL(url), () => {});
+      }
+    },
+  };
+}
+
 export function Footballer({
   team,
   index,
   seated = false,
   reaction,
+  reactionId,
+  motion,
 }: {
   team: number;
   index: number;
   seated?: boolean;
   reaction?: Reaction | null;
+  reactionId?: string;
+  motion?: "field" | "close";
 }) {
   const actor = useRef<HTMLSpanElement>(null);
   const frame = seated ? 3 : frames[index % 3];
@@ -62,6 +100,27 @@ export function Footballer({
       active = false;
     };
   }, [frame, team, sheet]);
+  useEffect(() => {
+    if (!motion) return;
+    const el = actor.current;
+    const model = index % 3 === 0 ? sheet : 1 + index % 3;
+    const atlas = loadMotion(team, model, motion === "close");
+    let active = true;
+    atlas.url.then(url => {
+      if (active) {
+        el.style.setProperty("--motion", "url(" + url + ")");
+        el.dataset.playing = "true";
+      }
+    }).catch(() => {
+      // The individual still is already available if the motion sheet fails.
+    });
+    return () => {
+      active = false;
+      delete el.dataset.playing;
+      el.style.removeProperty("--motion");
+      atlas.release();
+    };
+  }, [team, index, sheet, motion]);
   useEffect(() => {
     if (!reaction || prefersReducedMotion()) return;
     const el = actor.current;
@@ -86,7 +145,7 @@ export function Footballer({
       window.clearTimeout(timer);
       finish();
     };
-  }, [index, team, sheet, reaction]);
+  }, [index, team, sheet, reaction, reactionId]);
   return <span className="field-actor" ref={actor} aria-hidden="true" data-frame={frame} />;
 }
 

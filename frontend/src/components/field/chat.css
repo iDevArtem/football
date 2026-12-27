@@ -44,10 +44,6 @@
   .call-field:has(.field-chat[open]) .field-motion { right: calc(var(--chat-w) + 2 * var(--right) + var(--tap) + 8px); }
 }
 @media (orientation: landscape) {
-  .call-field:has(.field-chat[open]) .field-park::before {
-    background-size: max(100%, 146cqh) 100%;
-    mask-image: linear-gradient(to right, black 97%, transparent);
-  }
   .call-field:has(.field-chat[open]) .field-park .call-preview {
     font-size: clamp(13px, 2cqw, 18px);
     padding: 7px 10px;
@@ -258,9 +254,8 @@
     height: var(--chat-h);
   }
   .call-field:has(.field-chat[open]) .field-park { right: 0; bottom: calc(var(--chat-h) + var(--gm-safe)); }
-  .call-field:has(.field-chat[open]) .field-park::before { background-size: cover; }
   .call-field:has(.field-chat[open]) .field-dock { display: none; }
-  .call-field:has(.field-chat[open]) .field-park .playground { inset: max(17%, 60px) 10% 9%; }
+  .call-field:has(.field-chat[open]) .field-park .playground { inset: max(17%, 60px) 15% 18%; }
   .call-field:has(.field-chat[open]) .field-park:has(.field-sideline) .playground { bottom: 29%; }
   .call-field:has(.field-chat[open]) .field-sideline { bottom: 5%; }
   .call-field:has(.field-chat[open]) .field-demo { visibility: hidden; }
@@ -275,7 +270,7 @@
   .field-sideline { bottom: max(13%, calc(var(--dock) + 16px)); }
   .field-park:has(.field-sideline) .playground { bottom: max(30%, calc(var(--dock) + 95px)); }
   .field-park:has(.field-sideline) .field-more { left: calc(var(--left) + 204px); }
-  .call-field:has(.field-chat[open]) .field-park .playground { inset: max(16%, 62px) 7% 18%; }
+  .call-field:has(.field-chat[open]) .field-park .playground { inset: max(16%, 62px) 15% 18%; }
   .call-field:has(.field-chat[open]) .field-park:has(.field-sideline) .playground { bottom: 32%; }
   .call-field:has(.field-chat[open]) .field-sideline { bottom: 7%; }
   .field-chat header { padding: 11px 52px 6px 14px; }

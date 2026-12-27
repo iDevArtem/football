@@ -15,7 +15,7 @@
   position: absolute;
   inset: 0;
   container-type: size;
-  background: url(/assets/field-close.webp) center/100% 100% no-repeat;
+  background: url(/assets/field-close.webp) left bottom / cover no-repeat;
   overflow: hidden;
 }
 .group-scene .playground { inset: 12% calc(var(--panel) + var(--safe-r)) 22% 4%; }
@@ -38,8 +38,8 @@
 .group-stage .pitch-bench {
   left: 0;
   bottom: 0;
-  height: 44%;
-  width: 31%;
+  height: max(44cqh, 29.33cqw);
+  width: max(31cqw, 46.5cqh);
   transform: none;
 }
 .arena-dialog .group-stage .pitch-bench button {
@@ -164,12 +164,10 @@
     position: relative;
     width: calc(100% + var(--safe-l) + var(--safe-r));
     height: calc(100% + 26px);
-    background-size: 126% 100%;
-    background-position: left center;
   }
   .group-scene .playground { inset: 18% 3% 22% 9%; }
   .group-scene:has([data-seat]) .playground { inset: 15% 3% 26% 16%; }
-  .group-stage .pitch-bench { width: 36%; bottom: 10%; }
+  .group-stage .pitch-bench { bottom: 5%; }
   .group-stage .group-panel { width: min(100%, 510px); max-height: calc(var(--gm-viewport) * .6 - var(--safe-b)); }
   .group-panel .group-body { align-content: start; }
 }
