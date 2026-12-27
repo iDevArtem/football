@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { it } from "node:test";
 import { arrange, ballGroups, behindPlayer, stepTeam } from "./movement.ts";
-import { aim, moveBall, pitchBounds, releaseBall } from "./shots.ts";
+import { aim, moveBall, pitchBounds, releaseBall, retrieve, startRetrieval } from "./shots.ts";
 
 const free = new Set<number>();
 const fields = [
@@ -96,7 +96,36 @@ it("absorbs a goal in either net, but reflects an off-target shot", () => {
   }
 });
 
-it("runs after a loose ball, walks into the goal and retrieves it before resuming play", () => {
+it("keeps the ball at ground level and the player's boots on the turf at all four goals", () => {
+  for (const { pitch, w, h } of fields) {
+    const { vertical, low, high, goal, frontLow, frontHigh } = pitch;
+    const [{ size }] = arrange([1], w, h, false, pitch);
+    const radius = Math.max(4, size * .095);
+    for (const far of [false, true]) {
+      const along = low + (high - low) * (far ? .25 : .75);
+      const home = vertical ? { x: goal, y: along } : { x: along, y: goal };
+      const state = startRetrieval(pitch, "goal", home, home);
+      let lastDepth = Infinity, touched = false, pulled = false;
+      for (let i = 0; i < 1200; i++) {
+        const { ball, feet, done } = retrieve(pitch, state, home, size, radius, 1 / 60, false);
+        const boot = vertical ? feet.y : feet.x;
+        const depth = far ? (vertical ? ball.y : ball.x) - high : low - (vertical ? ball.y : ball.x);
+        assert.ok(boot > frontLow && boot < frontHigh);
+        assert.ok(depth <= radius * 1.25 + .001);
+        if (state.collected && state.pause) {
+          assert.ok(depth <= lastDepth + .001 && lastDepth - depth < radius);
+          if (ball.inNet) touched = true;
+          if (touched && !ball.inNet) pulled = true;
+        }
+        lastDepth = depth;
+        if (done) break;
+      }
+      assert.ok(touched && pulled);
+    }
+  }
+});
+
+it("runs after a loose ball, walks to the goal and retrieves it before resuming play", () => {
   for (const { pitch, w, h } of fields) {
     for (const count of [1, 3]) {
       const layout = arrange([count], w, h, false, pitch);
@@ -124,7 +153,11 @@ it("runs after a loose ball, walks into the goal and retrieves it before resumin
             if (player.frame >= 36 && player.frame < 72) walked = true;
           }
         } else if (state?.collected && ball.inNet) {
-          assert.ok(Math.hypot(ball.x - player.x, ball.y - player.y - layout[team.from].size * .39) < 1);
+          const size = layout[team.from].size;
+          const feet = player.y + size * .39;
+          const along = pitch.vertical ? feet : player.x;
+          assert.ok(along > pitch.frontLow && along < pitch.frontHigh);
+          assert.ok(Math.hypot(ball.x - player.x, ball.y - feet) <= size * .65);
           pickedUp = true;
         }
         if (pickedUp && !state) resumed = true;

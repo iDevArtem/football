@@ -178,14 +178,10 @@ body.pwa-standalone .call-field {
 }
 .pitch-person[data-highlight=true] .player-name,
 .pitch-bench button[data-highlight=true] b { visibility: visible; opacity: 1; }
-.pitch-person[data-leader=true] {
-  --bubble-anchor: clamp(calc(100% - var(--preview-right)), 50%, var(--preview-left));
-}
-.pitch-person[data-away] .call-preview { translate: var(--anchor-offset); }
-.pitch-person[data-away] .call-preview::after { display: none; }
 .call-preview {
   pointer-events: auto;
-  transform: translateX(calc(-1 * var(--bubble-anchor)));
+  top: 50%;
+  bottom: auto;
   display: grid;
   gap: 2px;
   padding: 9px 15px;
@@ -202,7 +198,7 @@ body.pwa-standalone .call-field {
 .call-preview::after, .pitch-hello::after {
   content: "";
   position: absolute;
-  left: var(--bubble-anchor, 50%);
+  left: 50%;
   bottom: -6px;
   width: 14px;
   height: 14px;
@@ -210,6 +206,20 @@ body.pwa-standalone .call-field {
   background: inherit;
   transform: translateX(-50%) rotate(45deg);
 }
+.call-preview[data-side]::after {
+  left: clamp(16px, var(--pointer), 100% - 16px);
+  top: 100%;
+  bottom: auto;
+  transform: translate(-50%, -50%) rotate(45deg);
+}
+.call-preview[data-side=below]::after { top: 0; border-radius: 3px 0 0; }
+.call-preview:is([data-side=left], [data-side=right])::after {
+  top: clamp(14px, var(--pointer), 100% - 14px);
+  left: 100%;
+  border-radius: 0 3px 0 0;
+}
+.call-preview[data-side=right]::after { left: 0; border-radius: 0 0 0 3px; }
+.call-preview[data-side=below] ~ .player-name { top: auto; bottom: 100%; }
 .call-preview > :is(strong,span) { text-overflow: ellipsis; overflow: hidden; }
 .pitch-person[data-multiline=true] .call-preview > :is(strong,span) {
   display: -webkit-box;
@@ -243,8 +253,10 @@ body.pwa-standalone .call-field {
   border-radius: 50%;
   background: radial-gradient(ellipse 55% 24% at 50% 80%, #14240496, transparent);
 }
+.pitch-pass[data-under-preview] { z-index: 1; }
 .pitch-pass[data-behind] { z-index: 0; }
-.pitch-pass[data-net]::after {
+.pitch-pass[data-mesh] span { filter: brightness(.78); }
+.pitch-pass[data-mesh]::after {
   content: "";
   position: absolute;
   inset: 0;
@@ -298,7 +310,7 @@ body.pwa-standalone .call-field {
   .call-preview { padding: 7px 8px; font-size: clamp(13px, 3.6vmin, 16px); border-radius: 16px; }
   .call-preview span { font-size: 12px; }
   .call-preview small { top: -15px; }
-  .call-preview::after { bottom: -4px; width: 11px; height: 11px; }
+  .call-preview::after { width: 11px; height: 11px; }
   .pitch-person[data-compact=true] .call-preview { font-size: 13px; padding: 4px 8px; }
   .pitch-person[data-compact=true] .call-preview span { font-size: 10px; }
 }

@@ -8,7 +8,7 @@ import { rememberSeats, runToGroup, type Positions } from "./arrivals";
 import { chatAppearance, placeSpeech, type Speech } from "./chat";
 import { Footballer } from "./Footballer";
 import { startFieldClock } from "./fieldClock";
-import { actionFrame, arrange, ballGroups, behindPlayer, occupied, rollBall, stepTeam } from "./movement";
+import { actionFrame, arrange, ballGroups, behindPlayer, occupied, placePreview, rollBall, stepTeam, type Box } from "./movement";
 import { pitchBounds } from "./shots";
 import { fieldPage, group, waiting } from "./players";
 
@@ -120,7 +120,7 @@ export function Playground({ rows, paused, selected, select, closeTeam, speech =
       const team = previous?.first === fresh.first ? previous : fresh;
       const ball = nodes[i];
       const icon = ball.querySelector("span")!;
-      return { id, team, ball, icon, diameter: 0, x: 0, y: 0, frame: -1 };
+      return { id, team, ball, icon, diameter: 0, x: 0, y: 0, lift: 0, frame: -1 };
     });
     game.current = new Map(balls.map(b => [b.id, b.team]));
     const before = last.current;
@@ -130,28 +130,69 @@ export function Playground({ rows, paused, selected, select, closeTeam, speech =
     last.current = { keys, active, points, participant };
     let origin: DOMRect;
     let layout: ReturnType<typeof arrange>;
+    let width: number, height: number;
     const busy = new Set<number>();
     const runners = Array.from(actors, (actor, i) => {
       const point = { x: 0, y: 0 };
       points.set(players[i].key, point);
       const sprite = actor.querySelector<HTMLElement>(".field-actor")!;
-      return { actor, sprite, point, facing: 0, pose: -1 };
+      return { actor, sprite, point, facing: 0, pose: -1, x: 0, y: 0 };
     });
+    const previews = runners.flatMap(({ actor }, i) => {
+      const label = actor.querySelector<HTMLElement>(".call-preview");
+      return label ? [{ label, i, w: 0, h: 0 }] : [];
+    });
+    function positionPreviews(roaming: number) {
+      const placed: Box[] = [];
+      // Reserve the path through other groups for the player and the ball.
+      if (roaming >= 0) {
+        const { x, y } = runners[roaming];
+        const r = layout[roaming].size / 2;
+        placed.push({ left: x - r * .45, right: x + r * .45, top: y - r, bottom: y + r * 1.2 });
+      }
+      function position({ label, i, w, h }: typeof previews[number]) {
+        const { x, y } = runners[i];
+        const box = placePreview(layout[i], x, y, w, h, width, height, placed);
+        placed.push(box);
+        const side = box.side === "left" || box.side === "right";
+        const arrow = side ? y - box.top : x - box.left;
+        if (label.dataset.side !== box.side) label.dataset.side = box.side;
+        label.style.transform = `translate(${(box.left - x).toFixed(2)}px, ${(box.top - y).toFixed(2)}px)`;
+        label.style.setProperty("--pointer", arrow.toFixed(2) + "px");
+      }
+      const visitor = previews.find(item => item.i === roaming);
+      for (const item of previews) if (item !== visitor) position(item);
+      if (visitor) position(visitor);
+      if (roaming >= 0) placed.shift();
+      for (const { ball, x, y, lift, diameter } of balls) {
+        const r = diameter / 2;
+        ball.toggleAttribute("data-under-preview", placed.some(b => x + r > b.left && x - r < b.right &&
+          y - lift + r > b.top && y - lift - r < b.bottom));
+      }
+    }
     function draw(dt = 0) {
       if (!layout) return;
       busy.clear();
       runners.forEach(({ actor }, i) => {
         if (occupied(actor.dataset)) busy.add(i);
       });
+      let roaming = -1;
       balls.forEach(item => {
         const { team, ball, icon } = item;
         const clear = !balls.some(other => other.team !== team && other.team.shooting);
         const pass = stepTeam(layout, team, dt, busy, item.diameter / 2, clear);
+        if (team.retrieval) roaming = team.from;
         ball.toggleAttribute("data-behind", behindPlayer(layout, team.first, pass));
         ball.toggleAttribute("data-net", pass.inNet);
+        const field = layout[team.first].pitch;
+        const covered = field && (field.vertical
+          ? pass.y > field.frontHigh && Math.abs(pass.x - field.goal) < field.halfMouth
+          : (pass.x < field.frontLow || pass.x > field.frontHigh) && Math.abs(pass.y - field.goal) < field.halfMouth);
+        ball.toggleAttribute("data-mesh", !!covered);
         const frame = rollBall(team.spin, dt ? pass.x - item.x : 0, dt ? pass.y - item.y : 0, item.diameter);
         item.x = pass.x;
         item.y = pass.y;
+        item.lift = pass.lift;
         ball.style.transform = `translate3d(${pass.x}px, ${pass.y}px, 0) translate(-50%, -50%)`;
         icon.style.transform = `translateY(${-pass.lift}px)`;
         if (frame !== item.frame) {
@@ -162,17 +203,8 @@ export function Playground({ rows, paused, selected, select, closeTeam, speech =
           const index = team.first + j;
           const runner = runners[index];
           const { actor, sprite, point } = runner;
-          const home = layout[index];
-          if (home.preview && (team.retrieval || actor.hasAttribute("data-away"))) {
-            // Keep the call reachable in its own cell when its author goes
-            // all the way to the net. Only the avatar leaves the cell.
-            const dx = home.x - x;
-            const dy = home.y - y;
-            const offsetX = dx - Math.max(-home.reachX, Math.min(dx, home.reachX));
-            const offsetY = dy - Math.max(-home.reachY, Math.min(dy, home.reachY));
-            actor.toggleAttribute("data-away", Math.abs(offsetX) + Math.abs(offsetY) > 1);
-            actor.style.setProperty("--anchor-offset", offsetX + "px " + offsetY + "px");
-          }
+          runner.x = x;
+          runner.y = y;
           point.x = origin.left + x;
           point.y = origin.top + y;
           actor.style.transform = `translate3d(${x}px, ${y}px, 0) translate(-50%, -50%)`;
@@ -189,12 +221,15 @@ export function Playground({ rows, paused, selected, select, closeTeam, speech =
           }
         });
       });
+      positionPreviews(roaming);
     }
     function measure() {
       origin = root.getBoundingClientRect();
       rememberSeats(seats.current, points);
       const { clientWidth: w, clientHeight: h } = root;
       if (!w || !h) return;
+      width = w;
+      height = h;
       const ground = root.parentElement;
       const bounds = close ? undefined
         : pitchBounds(ground.clientWidth, ground.clientHeight, root.offsetLeft, root.offsetTop);
@@ -204,8 +239,6 @@ export function Playground({ rows, paused, selected, select, closeTeam, speech =
         actor.style.setProperty("--runner", size + "px");
         if (preview) {
           actor.style.setProperty("--preview-width", preview.width + "px");
-          actor.style.setProperty("--preview-left", preview.left + "px");
-          actor.style.setProperty("--preview-right", preview.right + "px");
           actor.dataset.compact = String(preview.compact);
           actor.dataset.multiline = String(preview.multiline);
         }
@@ -215,10 +248,15 @@ export function Playground({ rows, paused, selected, select, closeTeam, speech =
         item.diameter = diameter;
         item.ball.style.setProperty("--ball", diameter + "px");
       });
+      for (const item of previews) {
+        item.w = item.label.offsetWidth;
+        item.h = item.label.offsetHeight;
+      }
       draw();
     }
     const resize = new ResizeObserver(measure);
     resize.observe(root);
+    for (const { label } of previews) resize.observe(label, { box: "border-box" });
     measure();
     if (layout && before && before.keys !== keys && (close || !selected)) {
       actors.forEach((actor, i) => {

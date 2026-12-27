@@ -118,6 +118,51 @@ export function arrange(groups: number[], width: number, height: number, close =
 
 type Layout = ReturnType<typeof arrange>;
 
+export type Box = { left: number; top: number; right: number; bottom: number };
+
+// Work in the same local coordinates as the player. Only the bubble moves
+// to make room at an edge, its pointer always aims back at the author.
+export function placePreview(home: Layout[number], x: number, y: number, w: number, h: number,
+  width: number, height: number, occupied: Box[] = []) {
+  const gap = home.size / 2 + 10;
+  const sideGap = home.size * .34 + 12;
+  const { left, right } = home.preview!;
+  const anchor = Math.max(w - right, Math.min(w / 2, left));
+  const clamp = (n: number, max: number) => Math.max(0, Math.min(max, n));
+  const column = clamp(x - anchor, width - w);
+  const row = clamp(y - h / 2, height - h);
+  function box(side: "above" | "below" | "left" | "right", left: number, top: number) {
+    return { side, left, top, right: left + w, bottom: top + h };
+  }
+  const above = box("above", column, y - gap - h);
+  const below = box("below", column, y + gap + 4);
+  const east = box("right", x + sideGap, row);
+  const west = box("left", x - sideGap - w, row);
+  const sides = x < width / 2 ? [east, west] : [west, east];
+  const nearSide = x - anchor < 0 || x - anchor + w > width;
+  const options = nearSide ? [...sides, above, below] : [above, below, ...sides];
+  const fits = options.filter(b => b.left >= 0 && b.right <= width && b.top >= 0 && b.bottom <= height);
+  const overlaps = (b: Box, a: Box) => b.right + 3 > a.left && b.left < a.right + 3 &&
+    b.bottom + 3 > a.top && b.top < a.bottom + 3;
+  for (const b of fits) {
+    const obstacle = occupied.find(a => overlaps(b, a));
+    if (!obstacle) return b;
+    // Slide a little before flipping, keeping the pointer on the straight
+    // part of the edge. This leaves room for a player passing between calls.
+    const horizontal = b.side === "above" || b.side === "below";
+    const span = horizontal ? w : h;
+    const pointer = horizontal ? x : y;
+    const min = horizontal ? obstacle.left : obstacle.top;
+    const max = horizontal ? obstacle.right : obstacle.bottom;
+    const start = pointer < min ? min - 3 - span : max + 3;
+    if (start < 0 || start + span > (horizontal ? width : height) ||
+      pointer < start + 16 || pointer > start + span - 16) continue;
+    const shifted = horizontal ? box(b.side, start, b.top) : box(b.side, b.left, start);
+    if (!occupied.some(a => overlaps(shifted, a))) return shifted;
+  }
+  return fits[0] ?? (y < height / 2 ? below : above);
+}
+
 // Each leg ends with a planted foot. A solo player walks a longer circuit,
 // while teammates alternate short runs and recovery steps in their own space.
 const path = [
@@ -309,7 +354,9 @@ function chase(layout: Layout, team: Team, p: Pitch, poses: ReturnType<typeof wa
   actor.away = dy < -Math.abs(dx) * .9;
   actor.facing = Math.sign(dx) || actor.facing;
   if (held) actor.frame = 88;
-  else if (state.elapsed < .35) {
+  else if (state.collected && state.ball.inNet && state.pause > 0) {
+    actor.frame = swing(.16 - state.pause, false, dx, dy);
+  } else if (state.elapsed < .35) {
     const target = onScreen(p, state.target);
     actor.frame = swing(state.elapsed, true, target.x - feet.x, target.y - feet.y);
     actor.facing = Math.sign(target.x - feet.x) || actor.facing;

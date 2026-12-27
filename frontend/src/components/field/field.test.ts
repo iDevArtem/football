@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { it } from "node:test";
 import type { Call } from "../../types/community";
 import { runToGroup } from "./arrivals.ts";
-import { actionFrame, arrange, ballGroups, occupied, rollBall, stepTeam, walk } from "./movement.ts";
+import { actionFrame, arrange, ballGroups, occupied, placePreview, rollBall, stepTeam, walk } from "./movement.ts";
 import { callTime, callTitle, fieldPage, group, waiting } from "./players.ts";
 
 function call(props: Partial<Call>) {
@@ -199,19 +199,43 @@ it("leaves enough space to center a solo invitation through both turns", () => {
   }
 });
 
+it("flips the invitation around the author, including a return from beyond the layout area", () => {
+  const [home] = arrange([1], 275, 534);
+  for (const [x, y, side] of [[130, -12, "below"], [130, 45, "below"], [130, 521, "above"],
+    [-4, 234, "right"], [265, 290, "left"], [130, 200, "above"]] as const) {
+    const bubble = placePreview(home, x, y, 100, 49, 275, 534);
+    assert.equal(bubble.side, side);
+    assert.ok(bubble.left >= 0 && bubble.right <= 275 && bubble.top >= 0 && bubble.bottom <= 534);
+  }
+  for (let y = -10; y < 535; y++) {
+    const box = placePreview(home, 130, y, 105, 76, 275, 534);
+    assert.ok(box.bottom <= y - home.size / 2 || box.top >= y + home.size / 2);
+    assert.equal((box.left + box.right) / 2, 130);
+    assert.equal(Math.min(Math.abs(box.bottom - y), Math.abs(box.top - y)),
+      home.size / 2 + (box.side === "below" ? 14 : 10));
+  }
+  const above = placePreview(home, 135, 120, 105, 76, 275, 534);
+  assert.equal(placePreview(home, 135, 120, 105, 76, 275, 534, [above]).side, "below");
+  const visitor = { left: 170, right: 190, top: 30, bottom: 68 };
+  const shifted = placePreview(home, 135, 120, 105, 76, 275, 534, [visitor]);
+  assert.equal(shifted.side, "above");
+  assert.ok(shifted.left < 135 && shifted.right > 135 && shifted.right < visitor.left);
+  const lower = { left: 65, right: 170, top: 112, bottom: 162 };
+  const beside = placePreview(home, 20, 90, 95, 66, 275, 534, [lower]);
+  assert.equal(beside.side, "right");
+  assert.ok(beside.top < 90 && beside.bottom > 90 && beside.bottom < lower.top);
+});
+
 it("keeps moving previews on the pitch and clear of each other", () => {
   for (const [width, height] of [[243, 396], [300, 404], [360, 643], [688, 194], [1270, 561]]) {
     for (const sizes of [[1], [3, 2, 1, 4], [15, 12, 3, 1, 1, 1], [1, 1, 1, 1, 1, 61]]) {
       const layout = arrange(sizes, width, height);
       for (let t = 0; t < 16; t += .25) {
-        const labels = layout.flatMap(({ preview, size }, index) => {
+        const labels = layout.flatMap(({ preview }, index) => {
           if (!preview) return [];
           const { x, y } = walk(layout, index, t);
-          const anchor = Math.max(preview.width - preview.right, Math.min(preview.width / 2, preview.left));
-          const left = x - anchor;
-          const bottom = y - size * .56 - 9;
-          const height = preview.multiline ? 88 : preview.compact ? 24 : 38;
-          return [{ left, right: left + preview.width, bottom, top: bottom - height }];
+          const h = preview.multiline ? 88 : preview.compact ? 24 : 38;
+          return [placePreview(layout[index], x, y, preview.width, h, width, height)];
         });
         assert.equal(labels.length, sizes.length);
         labels.forEach((a, i) => {
