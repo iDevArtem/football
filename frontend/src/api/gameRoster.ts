@@ -9,6 +9,10 @@ export function joinGame(gameId: string, invite?: string | null) {
   );
 }
 
+export function leaveGame(gameId: string) {
+  return apiRequest<{ status: "declined" }>(`/games/${gameId}/leave`, { method: "POST" });
+}
+
 export function addParticipant(
   gameId: string,
   value: string,

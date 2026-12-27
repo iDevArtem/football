@@ -51,8 +51,30 @@ it("shows the full registration count and the next step for a three-team game", 
     note: "Запись закрыта", action: "Открыть игру",
   });
   assert.equal(preview({ status: "game_started" }, "u").entry.action, "Открыть матч");
-  const participants = [{ type: "player", user_id: "u", status: "confirmed" }] as GameSummary["participants"];
-  assert.deepEqual(preview({ participants }, "u").entry, { note: "Вы в игре", action: "Открыть игру" });
+});
+
+it("offers cancellation only for my active registration while the game accepts changes", () => {
+  const entry = (status: GameSummary["status"], player: Record<string, unknown>, uid?: string) => {
+    const participants = [
+      { type: "player", user_id: "u", status: "confirmed", ...player },
+    ] as GameSummary["participants"];
+    const match = { ...game, status, participants };
+    return cityData(city, [venue], [match], [], now, uid).spots[0].activities[0].entry;
+  };
+  assert.deepEqual(entry("registration_open", {}, "u"), {
+    note: "Вы в игре", action: "Открыть игру", leave: "confirmed",
+  });
+  assert.deepEqual(entry("full", { status: "reserve" }, "u"), {
+    note: "Вы в резерве", action: "Открыть игру", leave: "reserve",
+  });
+  assert.equal(entry("friends_allowed", { status: "reserve", queue_number: null }, "u").leave, "reserve");
+  assert.equal(entry("registration_closed", {}, "u").leave, undefined);
+  assert.equal(entry("game_started", {}, "u").leave, undefined);
+  assert.equal(entry("registration_open", {}, "another").leave, undefined);
+  assert.equal(entry("registration_open", {}, undefined).leave, undefined);
+  assert.equal(entry("registration_open", { type: "friend" }, "u").leave, undefined);
+  assert.equal(entry("registration_open", { is_masked: true }, "u").leave, undefined);
+  assert.equal(entry("registration_open", { status: "declined" }, "u").join, true);
 });
 
 it("keeps registration on the selected pitch and time, including shared links", () => {

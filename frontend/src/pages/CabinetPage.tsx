@@ -18,7 +18,7 @@ import {
   X,
 } from "lucide-react";
 import { apiRequest } from "../api/client";
-import { joinGame } from "../api/gameRoster";
+import { joinGame, leaveGame } from "../api/gameRoster";
 import { FriendsModal } from "../components/FriendsModal";
 import { beforeKickoff, gameRoster, placeLabel, registrationStatuses } from "../components/game/lobby";
 import { GameHeroBanner } from "../components/GameHeroBanner";
@@ -191,7 +191,7 @@ export function CabinetPage({
     setErrorMsg(null);
     hapticImpact("medium");
     try {
-      await apiRequest(`/games/${game.id}/leave`, { method: "POST" });
+      await leaveGame(game.id);
       setDeclinedByGameId((prev) => ({ ...prev, [game.id]: true }));
       setShowDeclineModal(false);
       hapticNotification("success");

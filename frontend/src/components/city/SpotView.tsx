@@ -15,7 +15,7 @@ import {
 } from "lucide-react";
 import { useAuth } from "../../hooks/useAuth";
 import { useGameData } from "../../hooks/useGameData";
-import { joinGame } from "../../api/gameRoster";
+import { joinGame, leaveGame } from "../../api/gameRoster";
 import { resolveMediaUrl } from "../../api/client";
 import type { Me } from "../../types/community";
 import { copyToClipboard } from "../../utils/clipboard";
@@ -44,6 +44,62 @@ type Props = {
   goTo: (a: EventInfo) => void;
   change: (values: Record<string, string>, replace?: boolean) => void;
 };
+
+function LeaveButton({
+  activity,
+  refreshGames,
+}: {
+  activity: EventInfo;
+  refreshGames: Props["refreshGames"];
+}) {
+  const { toast } = useToast();
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const reserve = activity.entry.leave === "reserve";
+
+  async function confirm() {
+    if (busy || !activity.entry.leave) return;
+    setBusy(true);
+    try {
+      await leaveGame(activity.id);
+      toast("Запись отменена");
+      setOpen(false);
+    } catch (err) {
+      toast(err instanceof Error ? err.message : "Не удалось отменить запись", "error");
+    } finally {
+      await refreshGames?.();
+      setBusy(false);
+    }
+  }
+
+  return (
+    <>
+      <button className="city-action city-leave" disabled={busy} onClick={() => setOpen(true)}>
+        Отменить запись
+      </button>
+      <ModalSheet
+        open={open}
+        className="city-sheet"
+        title="Отменить запись?"
+        onClose={() => { if (!busy) setOpen(false); }}
+      >
+        <b>{activity.title} · {callTime(activity.start)}</b>
+        <p>
+          {reserve ? "Вы покинете резерв." : "Ваше место может перейти игроку из резерва."}{" "}
+          Записи приглашённых друзей сохранятся.
+        </p>
+        <div className="city-actions">
+          <button className="city-action" disabled={busy} onClick={() => setOpen(false)}>
+            Остаться
+          </button>
+          <button className="city-action city-leave" disabled={busy} onClick={confirm}>
+            {busy ? "Отменяем…" : "Отменить запись"}
+          </button>
+        </div>
+      </ModalSheet>
+    </>
+  );
+}
 
 export function SpotView({
   spot,
@@ -287,6 +343,13 @@ export function SpotView({
             Расписание
             <ChevronRight />
           </button>
+        ) : activity?.entry.leave ? (
+          <div className="city-actions">
+            <LeaveButton key={activity.id} activity={activity} refreshGames={refreshGames} />
+            <button className="city-action" onClick={() => goTo(activity)}>
+              {activity.entry.action}
+            </button>
+          </div>
         ) : activity ? (
           <button className="city-action" onClick={openActivity} disabled={joining}>
             {joining ? "Записываем…" : activity.entry.action}

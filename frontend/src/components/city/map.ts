@@ -21,7 +21,7 @@ export type EventInfo = {
   cost?: string;
   format?: string;
   space?: string;
-  entry: { note: string; action: string; join?: boolean };
+  entry: { note: string; action: string; join?: boolean; leave?: "confirmed" | "reserve" };
 };
 export type Spot = {
   id: string;
@@ -71,11 +71,16 @@ export function callInfo(c: Call): EventInfo {
   };
 }
 
-function gameEntry(game: GameSummary, userId?: string) {
+function gameEntry(game: GameSummary, userId?: string): EventInfo["entry"] {
   if (game.status === "game_started")
     return { note: "Идёт матч", action: userId ? "Открыть матч" : "Войти и открыть матч" };
   const player = getHomeMatchCta(game, userId);
-  if (player.isJoined) return { note: player.label, action: "Открыть игру" };
+  if (player.isJoined) {
+    const entry: EventInfo["entry"] = { note: player.label, action: "Открыть игру" };
+    if (registrationStatuses.includes(game.status))
+      entry.leave = player.isReserve ? "reserve" : "confirmed";
+    return entry;
+  }
   if (game.status === "registration_closed")
     return { note: "Запись закрыта", action: userId ? "Открыть игру" : "Войти и открыть игру" };
   const note = player.isFull ? "Набор в резерв" : "Свободно " + (game.max_players - game.confirmed_count);
