@@ -98,11 +98,10 @@ export function Playground({ rows, paused, selected, select, closeTeam, speech =
         icon.style.transform = `translateY(${-pass.lift}px) rotate(${(t - start) * 230}deg)`;
       });
       actors.forEach((actor, i) => {
-        const { x, y, facing, shift } = walk(layout, i, t);
+        const { x, y, facing } = walk(layout, i, t);
         points.set(players[i].key, { x: origin.left + x, y: origin.top + y });
         actor.style.transform = `translate3d(${x}px, ${y}px, 0) translate(-50%, -50%)`;
         actor.style.setProperty("--turn", String(facing));
-        if (layout[i].preview) actor.style.setProperty("--shift", shift + "px");
         actor.classList.toggle("kicking", kicks.has(i));
       });
     }
@@ -117,7 +116,10 @@ export function Playground({ rows, paused, selected, select, closeTeam, speech =
         actor.style.setProperty("--runner", size + "px");
         if (preview) {
           actor.style.setProperty("--preview-width", preview.width + "px");
+          actor.style.setProperty("--preview-left", preview.left + "px");
+          actor.style.setProperty("--preview-right", preview.right + "px");
           actor.dataset.compact = String(preview.compact);
+          actor.dataset.multiline = String(preview.multiline);
         }
       });
       balls.forEach(({ team, ball }) => {

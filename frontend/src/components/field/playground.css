@@ -112,9 +112,12 @@
 }
 .pitch-person[data-highlight=true] .player-name,
 .pitch-bench button[data-highlight=true] b { display: block; }
+.pitch-person[data-leader=true] {
+  --bubble-anchor: clamp(calc(100% - var(--preview-right)), 50%, var(--preview-left));
+}
 .call-preview {
   pointer-events: auto;
-  transform: translateX(calc(-50% + var(--shift)));
+  transform: translateX(calc(-1 * var(--bubble-anchor)));
   display: grid;
   gap: 2px;
   padding: 9px 15px;
@@ -131,7 +134,7 @@
 .call-preview::after, .pitch-hello::after {
   content: "";
   position: absolute;
-  left: 50%;
+  left: var(--bubble-anchor, 50%);
   bottom: -6px;
   width: 14px;
   height: 14px;
@@ -140,6 +143,14 @@
   transform: translateX(-50%) rotate(45deg);
 }
 .call-preview > :is(strong,span) { text-overflow: ellipsis; overflow: hidden; }
+.pitch-person[data-multiline=true] .call-preview > :is(strong,span) {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  white-space: normal;
+  text-wrap: balance;
+}
+.call-preview strong { overflow-wrap: anywhere; }
 .call-preview > span { color: #52554e; font-size: .8em; font-weight: 500; letter-spacing: -.02em; }
 .call-preview small {
   position: absolute;
@@ -201,6 +212,7 @@
 @media (max-width: 940px), (max-height: 540px) {
   .call-preview { padding: 7px 8px; font-size: clamp(13px, 3.6vmin, 16px); border-radius: 16px; }
   .call-preview span { font-size: 12px; }
+  .call-preview small { top: -15px; }
   .call-preview::after { bottom: -4px; width: 11px; height: 11px; }
   .pitch-person[data-compact=true] .call-preview { font-size: 13px; padding: 4px 8px; }
   .pitch-person[data-compact=true] .call-preview span { font-size: 10px; }

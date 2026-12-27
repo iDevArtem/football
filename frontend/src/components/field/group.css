@@ -96,6 +96,12 @@
   text-transform: none;
   color: inherit;
 }
+.group-panel .group-body h2[data-long=true] {
+  font-size: 1.15em;
+  font-weight: 650;
+  line-height: 1.25;
+  letter-spacing: -.025em;
+}
 .group-panel .group-body h3 {
   margin-top: 5px;
   font: 700 1.22em/1.05 var(--gm-body);

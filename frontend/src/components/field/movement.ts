@@ -73,8 +73,8 @@ export function arrange(groups: number[], width: number, height: number, close =
   const areas = cells(groups.length, width, height, Math.min(columns, groups.length));
   return areas.flatMap((area, team) => {
     const compact = area.h < 146;
-    const headroom = close ? 0 : compact ? 38 : Math.min(74, area.h * 0.28 + 13);
-    const previewWidth = Math.min(area.w - 6, area.w < 200 ? 142 : 198);
+    const multiline = area.h >= 170;
+    const headroom = close ? 0 : multiline ? 100 : compact ? 38 : Math.min(74, area.h * 0.28 + 13);
     const spots = formation(groups[team], area.w, Math.max(1, area.h - headroom), close);
     return spots.map(({ x, y, size, reachX, reachY }, i) => ({
       x: area.x + x,
@@ -83,10 +83,13 @@ export function arrange(groups: number[], width: number, height: number, close =
       preview:
         !close && i === 0
           ? {
-              width: previewWidth,
+              // Reserve the full walk on both sides. The bubble moves with the player
+              // and only needs an off-centre pointer in a tight formation.
+              width: Math.min(300, area.w - 2 * reachX - 6),
+              left: area.w / 2 + x - reachX - 3,
+              right: area.w / 2 - x - reachX - 3,
               compact,
-              center: area.x,
-              range: Math.min((area.w - previewWidth) / 2 - 2, size * 0.35),
+              multiline,
             }
           : undefined,
       reachX,
@@ -104,11 +107,7 @@ export function walk(layout: Layout, i: number, time: number) {
   const x = home.x + home.reachX * Math.sin(phase);
   const y = home.y + home.reachY * Math.sin(phase * 1.47);
   const facing = home.inward || (Math.cos(phase) >= 0 ? 1 : -1);
-  const label = home.preview;
-  const shift = label
-    ? label.center + Math.max(-label.range, Math.min(label.range, x - label.center)) - x
-    : 0;
-  return { x, y, facing, shift };
+  return { x, y, facing };
 }
 
 // The first slot in each group belongs to the author. Keep each passing cycle local.

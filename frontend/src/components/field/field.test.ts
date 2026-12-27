@@ -67,19 +67,44 @@ it("keeps the complete call on its author for a single expandable preview", () =
   const description = "Кто с нами? ".repeat(23);
   const runners = group(call({ description, left: 2 }));
   assert.deepEqual(runners.map(p => p.description), [description, undefined, undefined]);
+  assert.equal(runners[0].title, description.trim());
+});
+
+it("shows the author's invitation over the player for any call intent", () => {
+  const description = "Го футбол пятница 21:00?!";
+  const row = call({ direction: "offer", intent: "play", description });
+  assert.equal(group(row)[0].title, description);
+  assert.equal(group({ ...row, intent: "keeper", direction: "seek" })[0].title, description);
+  assert.equal(group({ ...row, description: " " })[0].title, "Давайте сыграем!");
+});
+
+it("leaves enough space to center a solo invitation through both turns", () => {
+  for (const [width, height] of [[1235, 509], [299, 590]]) {
+    const layout = arrange([1], width, height);
+    const { preview, reachX } = layout[0];
+    assert.ok(preview.multiline);
+    assert.ok(preview.left >= preview.width / 2 && preview.right >= preview.width / 2);
+    assert.ok(reachX > width * .15);
+    for (const t of [0, 1, 3, 7, 9]) {
+      const { x } = walk(layout, 0, t);
+      assert.ok(x >= preview.width / 2 && x <= width - preview.width / 2);
+    }
+  }
 });
 
 it("keeps moving previews on the pitch and clear of each other", () => {
-  for (const [width, height] of [[300, 404], [360, 643], [688, 194], [1270, 561]]) {
+  for (const [width, height] of [[243, 396], [300, 404], [360, 643], [688, 194], [1270, 561]]) {
     for (const sizes of [[1], [3, 2, 1, 4], [15, 12, 3, 1, 1, 1], [1, 1, 1, 1, 1, 61]]) {
       const layout = arrange(sizes, width, height);
       for (let t = 0; t < 16; t += .25) {
         const labels = layout.flatMap(({ preview, size }, index) => {
           if (!preview) return [];
-          const { x, y, shift } = walk(layout, index, t);
-          const left = x + shift - preview.width / 2;
+          const { x, y } = walk(layout, index, t);
+          const anchor = Math.max(preview.width - preview.right, Math.min(preview.width / 2, preview.left));
+          const left = x - anchor;
           const bottom = y - size * .56 - 9;
-          return [{ left, right: left + preview.width, bottom, top: bottom - (preview.compact ? 24 : 38) }];
+          const height = preview.multiline ? 88 : preview.compact ? 24 : 38;
+          return [{ left, right: left + preview.width, bottom, top: bottom - height }];
         });
         assert.equal(labels.length, sizes.length);
         labels.forEach((a, i) => {

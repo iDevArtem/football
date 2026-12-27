@@ -38,7 +38,7 @@ export function group(row?: Call): Runner[] {
       name: row.mine ? "Вы" : row.name,
       self: row.mine,
       description: row.description,
-      title: callTitle(row),
+      title: row.description?.trim() || headline(row),
       time: row.start ? callTime(row.start) : "",
       pending: row.replies?.filter((r) => r.state === "pending").length,
     },

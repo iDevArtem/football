@@ -187,7 +187,7 @@
   position: absolute;
   bottom: calc(100% + 7px);
   left: 50%;
-  transform: translateX(calc(-50% + var(--shift, 0px)));
+  transform: translateX(calc(-1 * var(--bubble-anchor, 50%)));
   width: max-content;
   max-width: min(var(--preview-width, 156px), 30cqw);
   padding: 7px 11px;
@@ -204,7 +204,7 @@
   content: "";
   position: absolute;
   bottom: -4px;
-  left: calc(50% - 5px);
+  left: calc(var(--bubble-anchor, 50%) - 5px);
   width: 10px; height: 10px;
   transform: rotate(45deg);
   background: inherit;

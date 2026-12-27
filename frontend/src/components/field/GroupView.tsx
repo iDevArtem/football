@@ -15,7 +15,6 @@ import { positions, states, type Run } from "../community/shared";
 import { accessHelp, CallAccess } from "../community/CallAccess";
 import { ArenaDialog } from "../live/ArenaDialog";
 import { Portrait } from "./Footballer";
-import { callDescription } from "../community/callLabel";
 import { Playground } from "./Playground";
 import { callTime, callTitle, group } from "./players";
 import { useCallMotion } from "./useCallMotion";
@@ -89,14 +88,14 @@ function Primary({ row, busy, create, preview, respond, details, needsCard, swit
 
 export function GroupView(props: Props) {
   const { row, team, back, paused, busy, details, respond, demo } = props;
-  const title = callTitle(row);
-  const description = callDescription(row, title);
-  const location = [row.city, row.area, row.club].filter(Boolean).join(" · ");
   const members = group(row);
+  const invitation = members[0].title;
+  const long = invitation.length > 64;
+  const location = [row.city, row.area, row.club].filter(Boolean).join(" · ");
   const queue = row.mine ? (row.replies ?? []).filter((r) => r.state === "pending") : [];
   const scene = useCallMotion(paused);
   return (
-    <ArenaDialog back={back} label={title}>
+    <ArenaDialog back={back} label={long ? callTitle(row) : invitation}>
       <div className="group-stage" ref={scene}>
         <button className="group-back" onClick={back}>
           <ChevronLeft /> Все кличи
@@ -118,8 +117,7 @@ export function GroupView(props: Props) {
                 <Ellipsis />
               </button>
             </header>
-            <h2>{title}</h2>
-            {description && <p>{description}</p>}
+            <h2 data-long={long}>{invitation}</h2>
             <div className="group-terms">
               <div>
                 <Clock3 />
