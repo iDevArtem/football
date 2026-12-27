@@ -1,5 +1,5 @@
 // frontend/src/App.tsx
-import { lazy, Suspense, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import {
   BrowserRouter,
   Navigate,
@@ -38,7 +38,7 @@ const ProfileEditPage = lazy(() => import("./pages/ProfileEditPage").then(m => (
 import { RegisterPage } from "./pages/RegisterPage";
 import { ResetPasswordPage } from "./pages/ResetPasswordPage";
 import { VerifyEmailPage } from "./pages/VerifyEmailPage";
-import { isStandalonePwa } from "./utils/pwa";
+import { isIosDevice, isStandalonePwa } from "./utils/pwa";
 import { telegramStartPath } from "./utils/telegramLinks";
 
 const ClubsPage = lazy(() => import("./pages/ClubsPage"));
@@ -233,22 +233,27 @@ function AppShell() {
     }
   }, [user, location.pathname, navigate]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
+    const { body } = document;
+    const ios = isIosDevice();
     const syncStandalone = () => {
-      document.body.classList.toggle(
-        "pwa-standalone",
-        isStandalonePwa() && !isTma
-      );
+      const standalone = isStandalonePwa() && !isTma;
+      body.classList.toggle("pwa-standalone", standalone);
+      if (standalone && ios && window.innerWidth === screen.width) {
+        body.style.setProperty("--pwa-screen-height", `${screen.height}px`);
+      } else {
+        body.style.removeProperty("--pwa-screen-height");
+      }
     };
     syncStandalone();
-    const mq =
-      typeof window !== "undefined" && typeof window.matchMedia === "function"
-        ? window.matchMedia("(display-mode: standalone)")
-        : null;
+    const mq = window.matchMedia?.("(display-mode: standalone)");
     mq?.addEventListener?.("change", syncStandalone);
+    if (ios) window.addEventListener("resize", syncStandalone);
     return () => {
       mq?.removeEventListener?.("change", syncStandalone);
-      document.body.classList.remove("pwa-standalone");
+      window.removeEventListener("resize", syncStandalone);
+      body.style.removeProperty("--pwa-screen-height");
+      body.classList.remove("pwa-standalone");
     };
   }, [isTma]);
 

@@ -1,3 +1,8 @@
+/* At standalone launch iOS can exclude the status bar from dvh until
+   the first scroll. Only restore the missing part of that inset. */
+body.pwa-standalone .call-field {
+  --gm-viewport: clamp(100dvh, var(--pwa-screen-height, 100dvh), 100dvh + var(--gm-safe-top));
+}
 .field-park {
   position: absolute;
   inset: var(--gm-safe-top) var(--park-right, 0px) calc(var(--gm-safe) + var(--park-bottom, 0px)) 0;
@@ -12,23 +17,40 @@
   aspect-ratio: 1672 / 941;
   container-type: size;
 }
-.field-ground::before {
-  content: "";
+.field-ground::before, .field-ground::after {
   position: absolute;
   inset: 0;
   pointer-events: none;
+  z-index: -1;
   /* Keep the pitch and benches in the centre slice. Only the surrounding
      park extends past the viewport and under the chat panel. */
   --park-x: 29cqw;
   --park-y: 43cqh;
   --margin-x: calc(50vw - 50cqw + 2px);
   --margin-y: calc((var(--gm-viewport) - var(--park-bottom, 0px) - 100cqh) / 2 + 2px);
-  --scenery:
-    max(var(--park-y), var(--margin-y) + var(--gm-safe-top) / 2)
-    max(var(--park-x), var(--margin-x) + var(--park-right, 0px) / 2)
-    max(var(--park-y), var(--margin-y) + var(--gm-safe) / 2)
-    max(var(--park-x), var(--margin-x));
-  border-image: url(/assets/park-wide.webp) 232 282 245 282 fill / var(--scenery) / var(--scenery);
+  --north: max(var(--park-y), var(--margin-y) + var(--gm-safe-top) / 2);
+  --east: max(var(--park-x), var(--margin-x) + var(--park-right, 0px) / 2);
+  --south: max(var(--park-y), var(--margin-y) + var(--gm-safe) / 2);
+  --west: max(var(--park-x), var(--margin-x));
+  --wide: url(/assets/park-wide.webp);
+  --portrait: url(/assets/park-portrait.webp);
+  border-image: var(--art) fill / var(--scenery) / var(--scenery);
+}
+.field-ground::after {
+  content: "";
+  --art: var(--wide) 232 282 245 282;
+  --scenery: var(--north) var(--east) var(--south) var(--west);
+}
+/* After the first turn, keep the previous park behind the loading image.
+   The rotated slices align the goal lines with the new pitch. */
+.field-ground[data-turned]::before {
+  content: "";
+  inset: 50% auto auto 50%;
+  width: 100cqh;
+  height: 100cqw;
+  transform: translate(-50%, -50%) rotate(90deg);
+  --art: var(--portrait) 310 261 287 260;
+  --scenery: var(--east) var(--south) var(--west) var(--north);
 }
 .playground {
   position: absolute;
@@ -231,11 +253,15 @@
 .pitch-bench button b { top: auto; bottom: 100%; }
 @container park (aspect-ratio <= 1) {
   .field-ground { width: min(100cqw, 50cqh); aspect-ratio: 1 / 2; }
-  .field-ground::before {
+  .field-ground::before, .field-ground::after {
     --park-x: 52cqw;
     --park-y: 18cqh;
-    border-image-source: url(/assets/park-portrait.webp);
-    border-image-slice: 223 281 165 275 fill;
+  }
+  .field-ground::after { --art: var(--portrait) 223 281 165 275; }
+  .field-ground[data-turned]::before {
+    transform: translate(-50%, -50%) rotate(-90deg);
+    --art: var(--wide) 247 184 264 142;
+    --scenery: var(--west) var(--north) var(--east) var(--south);
   }
   .field-park .playground { inset: max(15%, calc(var(--tap) + 18px)) 15% max(17%, calc(var(--dock) + 22px)); }
   .field-park:has(.field-more) .playground { bottom: max(20%, calc(var(--dock) + 68px)); }

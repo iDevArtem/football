@@ -44,6 +44,7 @@ export function FieldPark({ children }: { children: ReactNode }) {
       const width = ground.offsetWidth;
       const tall = x <= y;
       previous = { chat, x, y, width, tall };
+      if (before && before.tall !== tall) ground.setAttribute("data-turned", "");
       if (!before || before.chat === chat || !width || !ground.animate || prefersReducedMotion()) return;
       motion?.cancel();
       const from = tall === before.tall
