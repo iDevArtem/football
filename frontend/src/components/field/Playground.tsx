@@ -8,7 +8,8 @@ import { rememberSeats, runToGroup, type Positions } from "./arrivals";
 import { chatAppearance, placeSpeech, type Speech } from "./chat";
 import { Footballer } from "./Footballer";
 import { startFieldClock } from "./fieldClock";
-import { actionFrame, arrange, ballGroups, occupied, rollBall, stepTeam } from "./movement";
+import { actionFrame, arrange, ballGroups, behindPlayer, occupied, rollBall, stepTeam } from "./movement";
+import { pitchBounds } from "./shots";
 import { fieldPage, group, waiting } from "./players";
 
 interface Props {
@@ -144,7 +145,9 @@ export function Playground({ rows, paused, selected, select, closeTeam, speech =
       });
       balls.forEach(item => {
         const { team, ball, icon } = item;
-        const pass = stepTeam(layout, team, dt, busy);
+        const pass = stepTeam(layout, team, dt, busy, item.diameter / 2);
+        ball.toggleAttribute("data-behind", behindPlayer(layout, team.first, pass));
+        ball.toggleAttribute("data-net", pass.inNet);
         const frame = rollBall(team.spin, dt ? pass.x - item.x : 0, dt ? pass.y - item.y : 0, item.diameter);
         item.x = pass.x;
         item.y = pass.y;
@@ -179,7 +182,10 @@ export function Playground({ rows, paused, selected, select, closeTeam, speech =
       rememberSeats(seats.current, points);
       const { clientWidth: w, clientHeight: h } = root;
       if (!w || !h) return;
-      layout = arrange(sizes.split(",").map(Number), w, h, close);
+      const ground = root.parentElement;
+      const bounds = close ? undefined
+        : pitchBounds(ground.clientWidth, ground.clientHeight, root.offsetLeft, root.offsetTop);
+      layout = arrange(sizes.split(",").map(Number), w, h, close, bounds);
       actors.forEach((actor, i) => {
         const { size, preview } = layout[i];
         actor.style.setProperty("--runner", size + "px");

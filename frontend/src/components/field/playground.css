@@ -67,6 +67,7 @@ body.pwa-standalone .call-field {
   }
 }
 .playground .pitch-person {
+  z-index: 1;
   position: absolute;
   display: grid;
   place-items: center;
@@ -140,7 +141,7 @@ body.pwa-standalone .call-field {
   background-size: 800% 1300%;
   background-position: var(--pose);
 }
-.pitch-person[data-leader=true] { z-index: 1; }
+.pitch-person[data-leader=true] { z-index: 2; }
 .pitch-person[data-running] { z-index: 3; pointer-events: none; }
 .pitch-person[data-running=left] .field-actor { --turn: -1; }
 .pitch-person[data-running=right] .field-actor { --turn: 1; }
@@ -233,6 +234,16 @@ body.pwa-standalone .call-field {
   aspect-ratio: 1;
   border-radius: 50%;
   background: radial-gradient(ellipse 55% 24% at 50% 80%, #14240496, transparent);
+}
+.pitch-pass[data-behind] { z-index: 0; }
+.pitch-pass[data-net]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background:
+    repeating-linear-gradient(90deg, #fff9 0 1px, transparent 1px 4px),
+    repeating-linear-gradient(0deg, #fff9 0 1px, transparent 1px 4px);
 }
 .pitch-pass span {
   display: block;
