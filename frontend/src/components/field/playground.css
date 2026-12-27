@@ -56,6 +56,16 @@ body.pwa-standalone .call-field {
   position: absolute;
   inset: 16% 9% 20%;
 }
+/* A lone guest can now reach the lower and right touchlines. */
+.field-guest ~ .field-park .playground {
+  bottom: max(20%, calc(50cqh - 30dvh + 60px));
+}
+@media (orientation: landscape) and (max-height: 540px) {
+  .field-guest ~ .field-park .playground {
+    right: max(9%, calc(50cqw - 50vw + 152px));
+    bottom: max(19%, 62px);
+  }
+}
 .playground .pitch-person {
   position: absolute;
   display: grid;
@@ -127,7 +137,7 @@ body.pwa-standalone .call-field {
 .pitch-person .field-actor[data-playing]:not([data-gesture]) { --flip: 1; }
 .pitch-person .field-actor[data-playing]:not([data-gesture])::before,
 .pitch-person .field-actor[data-playing]:not([data-gesture])::after {
-  background-size: 800% 800%;
+  background-size: 800% 1300%;
   background-position: var(--pose);
 }
 .pitch-person[data-leader=true] { z-index: 1; }
@@ -222,16 +232,13 @@ body.pwa-standalone .call-field {
   width: var(--ball);
   aspect-ratio: 1;
   border-radius: 50%;
-  background: #172b1366;
-  box-shadow: 3px 3px 3px #15280773;
+  background: radial-gradient(ellipse 55% 24% at 50% 80%, #14240496, transparent);
 }
-.pitch-pass svg {
-  box-shadow: inset -2px -3px 5px #14140387, 1px 2px 4px #17220366;
+.pitch-pass span {
   display: block;
   width: 100%;
-  height: auto;
-  border-radius: 50%;
-  background: radial-gradient(circle at 33% 30%, white 42%, #c4cabf);
+  height: 100%;
+  background: url(../../../assets/field-ball.webp) no-repeat 0 0 / 3200% 800%;
 }
 .pitch-bench {
   display: flex;

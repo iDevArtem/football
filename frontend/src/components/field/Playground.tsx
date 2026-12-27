@@ -3,13 +3,12 @@ import { ChevronRight } from "lucide-react";
 import type { Call } from "../../types/community";
 import { getTelegramWebApp } from "../../utils/pwa";
 import { Presence, useExitProps } from "../ui/Presence";
-import { SoccerBallGlyph } from "../ui/SoccerBallGlyph";
 import { prefersReducedMotion } from "../home/homeUtils";
 import { rememberSeats, runToGroup, type Positions } from "./arrivals";
 import { chatAppearance, placeSpeech, type Speech } from "./chat";
 import { Footballer } from "./Footballer";
 import { startFieldClock } from "./fieldClock";
-import { arrange, ballGroups, playBall, strideFrame, walk } from "./movement";
+import { actionFrame, arrange, ballGroups, occupied, rollBall, stepTeam } from "./movement";
 import { fieldPage, group, waiting } from "./players";
 
 interface Props {
@@ -19,6 +18,7 @@ interface Props {
   paused: boolean;
   closeTeam?: number;
   speech?: Speech[];
+  typing?: boolean;
 }
 
 function SpeechBubble({ message }: { message: Speech }) {
@@ -67,7 +67,7 @@ export function FieldPark({ children }: { children: ReactNode }) {
   );
 }
 
-export function Playground({ rows, paused, selected, select, closeTeam, speech = [] }: Props) {
+export function Playground({ rows, paused, selected, select, closeTeam, speech = [], typing }: Props) {
   const close = closeTeam !== undefined;
   const [small] = useState(() => matchMedia("(max-width: 940px), (max-height: 540px)"));
   const [compact, setCompact] = useState(small.matches);
@@ -101,7 +101,8 @@ export function Playground({ rows, paused, selected, select, closeTeam, speech =
   const last = useRef<{ keys: string; active: Set<string>; participant?: string; points: Positions }>();
   const benchKeys = bench.map((p) => p.key).join(",");
   const time = useRef(0);
-  const starts = useRef(new Map<string, number>());
+  const game = useRef(new Map<string, ReturnType<typeof ballGroups>[number]>());
+  const writer = typing && players.find(p => p.self);
   const [aiming, setAiming] = useState<string>();
   const target = [...players, ...bench].find((p) => p.key === aiming);
   const stopped = paused || !!selected || !!target;
@@ -112,13 +113,15 @@ export function Playground({ rows, paused, selected, select, closeTeam, speech =
     const actors = root.querySelectorAll<HTMLElement>(".pitch-person");
     const teams = ballGroups(groups.map((g) => g.length));
     const nodes = root.querySelectorAll<HTMLElement>(".pitch-pass");
-    const balls = teams.map((team, i) => {
-      const id = groups[i][0].key;
+    const balls = teams.map((fresh, i) => {
+      const id = groups[i].map(p => p.key).join(",");
+      const previous = game.current.get(id);
+      const team = previous?.first === fresh.first ? previous : fresh;
       const ball = nodes[i];
-      const start = starts.current.get(id) ?? time.current;
-      return { id, start, team, ball, radius: 0, icon: ball.querySelector("svg")! };
+      const icon = ball.querySelector("span")!;
+      return { id, team, ball, icon, diameter: 0, x: 0, y: 0, frame: -1 };
     });
-    starts.current = new Map(balls.map((b) => [b.id, b.start]));
+    game.current = new Map(balls.map(b => [b.id, b.team]));
     const before = last.current;
     const points: Positions = new Map();
     const active = new Set(players.map((p) => p.key));
@@ -126,40 +129,49 @@ export function Playground({ rows, paused, selected, select, closeTeam, speech =
     last.current = { keys, active, points, participant };
     let origin: DOMRect;
     let layout: ReturnType<typeof arrange>;
-    const strikes = new Map<number, number>();
+    const busy = new Set<number>();
     const runners = Array.from(actors, (actor, i) => {
       const point = { x: 0, y: 0 };
       points.set(players[i].key, point);
       const sprite = actor.querySelector<HTMLElement>(".field-actor")!;
       return { actor, sprite, point, facing: 0, pose: -1 };
     });
-    function draw() {
+    function draw(dt = 0) {
       if (!layout) return;
-      const t = time.current;
-      strikes.clear();
-      balls.forEach(({ team, start, ball, radius, icon }) => {
-        const pass = playBall(layout, t, team, start);
-        if (pass.strike) strikes.set(pass.strike.player, pass.strike.frame);
-        ball.style.transform = `translate3d(${pass.x}px, ${pass.y}px, 0) translate(-50%, -50%)`;
-        icon.style.transform = `translateY(${-pass.lift}px) rotate(${pass.x / radius}rad)`;
+      busy.clear();
+      runners.forEach(({ actor }, i) => {
+        if (occupied(actor.dataset)) busy.add(i);
       });
-      runners.forEach((runner, i) => {
-        const { actor, sprite, point } = runner;
-        const { x, y, facing, frame } = walk(layout, i, t);
-        point.x = origin.left + x;
-        point.y = origin.top + y;
-        actor.style.transform = `translate3d(${x}px, ${y}px, 0) translate(-50%, -50%)`;
-        if (runner.facing !== facing) {
-          runner.facing = facing;
-          actor.style.setProperty("--turn", String(facing));
+      balls.forEach(item => {
+        const { team, ball, icon } = item;
+        const pass = stepTeam(layout, team, dt, busy);
+        const frame = rollBall(team.spin, dt ? pass.x - item.x : 0, dt ? pass.y - item.y : 0, item.diameter);
+        item.x = pass.x;
+        item.y = pass.y;
+        ball.style.transform = `translate3d(${pass.x}px, ${pass.y}px, 0) translate(-50%, -50%)`;
+        icon.style.transform = `translateY(${-pass.lift}px)`;
+        if (frame !== item.frame) {
+          item.frame = frame;
+          icon.style.backgroundPosition = `${frame % 32 * 100 / 31}% ${Math.floor(frame / 32) * 100 / 7}%`;
         }
-        const pose = actor.dataset.running ? strideFrame(t * 1.45) : strikes.get(i) ?? frame;
-        if (runner.pose !== pose) {
-          runner.pose = pose;
-          const column = pose % 8;
-          const row = Math.floor(pose / 8);
-          sprite.style.setProperty("--pose", `${column * 100 / 7}% ${row * 100 / 7}%`);
-        }
+        pass.poses.forEach(({ x, y, facing, frame }, j) => {
+          const runner = runners[team.first + j];
+          const { actor, sprite, point } = runner;
+          point.x = origin.left + x;
+          point.y = origin.top + y;
+          actor.style.transform = `translate3d(${x}px, ${y}px, 0) translate(-50%, -50%)`;
+          if (runner.facing !== facing) {
+            runner.facing = facing;
+            actor.style.setProperty("--turn", String(facing));
+          }
+          const pose = actionFrame(actor.dataset, time.current, frame);
+          if (runner.pose !== pose) {
+            runner.pose = pose;
+            const column = pose % 8;
+            const row = Math.floor(pose / 8);
+            sprite.style.setProperty("--pose", `${column * 100 / 7}% ${row * 100 / 12}%`);
+          }
+        });
       });
     }
     function measure() {
@@ -181,7 +193,7 @@ export function Playground({ rows, paused, selected, select, closeTeam, speech =
       });
       balls.forEach((item) => {
         const diameter = Math.max(8, layout[item.team.first].size * (close ? 0.15 : 0.19));
-        item.radius = diameter / 2;
+        item.diameter = diameter;
         item.ball.style.setProperty("--ball", diameter + "px");
       });
       draw();
@@ -206,7 +218,7 @@ export function Playground({ rows, paused, selected, select, closeTeam, speech =
     }
     const stop = stopped ? undefined : startFieldClock(compact, (elapsed) => {
       time.current += elapsed;
-      draw();
+      draw(elapsed);
     }, getTelegramWebApp());
     return () => {
       resize.disconnect();
@@ -259,7 +271,7 @@ export function Playground({ rows, paused, selected, select, closeTeam, speech =
                   reactionId={message?.id}
                   team={team}
                   index={i}
-                  reaction={stopped ? null : message?.reaction}
+                  reaction={stopped || message?.reaction === "👋" ? null : message?.reaction}
                 />
                 {!!i && (
                   <span className="pitch-hello" aria-hidden="true">
@@ -293,6 +305,7 @@ export function Playground({ rows, paused, selected, select, closeTeam, speech =
                 data-self={p.self}
                 data-reaction={message?.reaction}
                 data-speaking={!!message}
+                data-typing={writer?.key === p.key || undefined}
                 data-conversation={conversations.has(p.call)}
                 data-leader={i === 0}
                 onPointerEnter={(e) => {
@@ -327,7 +340,7 @@ export function Playground({ rows, paused, selected, select, closeTeam, speech =
         )}
         {groups.map((g) => (
           <div className="pitch-pass" key={g[0].key} aria-hidden="true">
-            <SoccerBallGlyph size={24} />
+            <span />
           </div>
         ))}
       </div>

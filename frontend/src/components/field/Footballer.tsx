@@ -41,7 +41,7 @@ function loadMotion(team: number, model: number, close: boolean) {
   const key = [team, model, close].join("-");
   if (!playing.has(key)) {
     const image = new Image();
-    // Both sheets have 8×8 frames. Only the close-up needs 256px per frame.
+    // Both sheets have 8×13 frames. The close-up uses 200px instead of 108px.
     image.src = close
       ? new URL(`../../../assets/field-play-${model}.webp`, import.meta.url).href
       : new URL(`../../../assets/field-small-${model}.webp`, import.meta.url).href;

@@ -62,6 +62,7 @@ export default function DemoField() {
           selected={selected}
           select={show}
           speech={chat.speech}
+          typing={chat.typing}
           paused={paused || (!!panel && !chatting)}
         />
       </FieldPark>

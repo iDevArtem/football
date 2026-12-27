@@ -24,7 +24,7 @@ async function paint({ id, bitmap, color }: Sheet) {
   self.postMessage({ id, blob });
 }
 
-// One 2048² close-up alone requires 16 MiB of RGBA storage.
+// One 1600×2600 close-up alone requires 16 MiB of RGBA storage.
 let queue = Promise.resolve();
 self.onmessage = ({ data }: MessageEvent<Sheet>) => {
   queue = queue.then(() => paint(data));

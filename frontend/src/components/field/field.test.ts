@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { it } from "node:test";
 import type { Call } from "../../types/community";
 import { runToGroup } from "./arrivals.ts";
-import { arrange, ballGroups, playBall, walk } from "./movement.ts";
+import { actionFrame, arrange, ballGroups, occupied, rollBall, stepTeam, walk } from "./movement.ts";
 import { callTime, callTitle, fieldPage, group, waiting } from "./players.ts";
 
 function call(props: Partial<Call>) {
@@ -33,14 +33,15 @@ it("keeps walking players and the ball inside portrait and landscape fields", ()
     for (const sizes of [[1], [3, 2, 1, 4], [1, 2, 3, 4, 5, 6], [61]]) {
       const layout = arrange(sizes, width, height);
       assert.equal(layout.length, sizes.reduce((n, size) => n + size));
+      const teams = ballGroups(sizes);
       for (let t = 0; t < 20; t += .125) {
         layout.forEach(({ size }, i) => {
           const { x, y } = walk(layout, i, t);
           assert.ok(x >= size / 2 && x <= width - size / 2);
           assert.ok(y >= size * .6 && y <= height - size * .6);
         });
-        for (const team of ballGroups(sizes)) {
-          const ball = playBall(layout, t, team);
+        for (const team of teams) {
+          const ball = stepTeam(layout, team, .125, new Set());
           assert.ok(ball.x > 0 && ball.x < width && ball.y > 0 && ball.y < height);
         }
       }
@@ -48,46 +49,72 @@ it("keeps walking players and the ball inside portrait and landscape fields", ()
   }
 });
 
-it("dribbles through both turns, changing sides only in the front-facing pose", () => {
-  const layout = arrange([1], 620, 380);
-  const [team] = ballGroups([1]);
-  const frames = new Set<number>();
-  let turns = 0;
-  let last = walk(layout, 0, 0);
-  let previousBall = playBall(layout, 0, team);
-  for (let n = 1; n <= 720; n++) {
-    const player = walk(layout, 0, n / 60);
-    const ball = playBall(layout, n / 60, team);
-    frames.add(player.frame);
-    if (player.facing !== last.facing) {
-      turns++;
-      assert.equal(last.frame, 31);
-      assert.equal(player.frame, 31);
+it("walks around the pitch alone, pausing to kick and catching up after each touch", () => {
+  for (const [w, h] of [[620, 380], [300, 530]]) {
+    const layout = arrange([1], w, h);
+    const [home] = layout;
+    const [team] = ballGroups([1]);
+    const free = new Set<number>();
+    const seen = new Set<string>();
+    let last = stepTeam(layout, team, 0, free);
+    let kicks = 0;
+    for (let n = 0; n < home.route.duration * 60; n++) {
+      const ball = stepTeam(layout, team, 1 / 60, free);
+      const player = ball.poses[0];
+      const dx = player.x - last.poses[0].x;
+      const dy = player.y - last.poses[0].y;
+      const speed = Math.hypot(dx, dy) / home.size * 60;
+      assert.ok(speed < .6);
+      assert.ok(Math.hypot(ball.x - last.x, ball.y - last.y) < home.size * .04);
+      if (player.frame >= 88) seen.add("rest");
+      else if (player.frame >= 72) {
+        if (ball.kick === 0 && last.kick < 0) kicks++;
+        assert.equal(speed, 0);
+      } else {
+        assert.ok(player.frame >= 36);
+        if (speed > .01) {
+          const direction = Math.abs(dy) > Math.abs(dx) * .9 ? (dy > 0 ? "down" : "up") : dx > 0 ? "right" : "left";
+          seen.add(direction);
+          assert.equal(player.facing, Math.sign(dx));
+          assert.equal(Math.floor(player.frame / 12), direction === "up" ? 5 : direction === "down" ? 4 : 3);
+        }
+      }
+      last = ball;
     }
-    assert.ok((ball.x - player.x) * player.facing >= 0);
-    assert.ok(Math.hypot(ball.x - previousBall.x, ball.y - previousBall.y) < layout[0].size * .04);
-    last = player;
-    previousBall = ball;
+    assert.ok(kicks >= 5);
+    assert.deepEqual(seen, new Set(["rest", "left", "right", "up", "down"]));
   }
-  assert.ok(turns >= 2);
-  assert.deepEqual([...frames].sort((a, b) => a - b), Array.from({ length: 32 }, (_, i) => i));
 });
 
-it("times the swing, ball release and recovery to the passer's own turn", () => {
+it("plants the passer through wind-up, contact and recovery", () => {
   const layout = arrange([1, 2], 860, 420);
   const team = ballGroups([1, 2])[1];
-  const start = 3;
+  const free = new Set<number>();
+  let time = 0;
+  function at(target: number) {
+    while (time + .01 < target) {
+      stepTeam(layout, team, .01, free);
+      time += .01;
+    }
+    const frame = stepTeam(layout, team, target - time, free);
+    time = target;
+    return frame;
+  }
   for (const player of [1, 2]) {
-    const release = start + player * team.turn - 1.15;
-    const before = playBall(layout, release - .2, team, start);
-    const contact = playBall(layout, release + .001, team, start);
-    const after = playBall(layout, release + .25, team, start);
+    const release = player * team.turn - 1.15;
+    const before = at(release - .2);
+    const contact = at(release + .001);
+    const after = at(release + .25);
+    const i = player - 1;
     assert.equal(before.lift, 0);
-    assert.ok(before.strike.player === player && before.strike.frame < 41);
-    assert.deepEqual(contact.strike, { player, frame: 41 });
+    assert.ok(before.poses[i].frame >= 72 && before.poses[i].frame < 81);
+    assert.equal(contact.poses[i].frame, 81);
     assert.equal(contact.kick, player);
-    assert.ok(after.strike.frame > 41 && after.lift > 0);
-    assert.equal(playBall(layout, release + .5, team, start).strike, undefined);
+    assert.ok(after.poses[i].frame > 81 && after.poses[i].frame < 88 && after.lift > 0);
+    assert.equal(before.poses[i].x, after.poses[i].x);
+    assert.equal(before.poses[i].y, after.poses[i].y);
+    const recovered = at(release + .5).poses[i].frame;
+    assert.ok(recovered < 72 || recovered >= 88);
   }
 });
 
@@ -95,16 +122,51 @@ it("passes to each moving player without jumping at the handover", () => {
   const layout = arrange([3, 1, 2], 660, 420);
   const teams = ballGroups([3, 1, 2]);
   const kicks = teams.map(() => new Set<number>());
+  const free = new Set<number>();
   teams.forEach((team, i) => {
-    const start = i * 4.3;
-    for (let t = start; t < start + 20; t += .05) {
-      const frame = playBall(layout, t, team, start);
+    for (let t = 0; t < 20; t += .05) {
+      const frame = stepTeam(layout, team, .04999, free);
       if (frame.kick >= 0) kicks[i].add(frame.kick);
-      const next = playBall(layout, t + .00001, team, start);
+      const next = stepTeam(layout, team, .00001, free);
       assert.ok(Math.hypot(next.x - frame.x, next.y - frame.y) < .02);
     }
   });
   assert.deepEqual(kicks.map(set => [...set]), [[0, 1, 2], [3], [4, 5]]);
+});
+
+it("keeps a busy player planted, skips them in passes and resumes the same stride", () => {
+  for (const count of [1, 3]) {
+    const layout = arrange([count], 780, 510);
+    const [team] = ballGroups([count]);
+    const i = count === 1 ? 0 : 1;
+    const free = new Set<number>();
+    const busy = new Set([i]);
+    const before = stepTeam(layout, team, .98, free);
+    const held = before.poses[i];
+    const kicks = new Set<number>();
+    for (let tick = 0; tick < 420; tick++) {
+      const ball = stepTeam(layout, team, 1 / 60, busy);
+      assert.equal(ball.poses[i].frame, 88);
+      assert.equal(ball.poses[i].x, held.x);
+      assert.equal(ball.poses[i].y, held.y);
+      if (ball.kick >= 0) kicks.add(ball.kick);
+      if (count === 1) assert.deepEqual([ball.x, ball.y], [before.x, before.y]);
+    }
+    assert.deepEqual([...kicks], count === 1 ? [] : [0, 2]);
+    const next = stepTeam(layout, team, 1 / 60, free).poses[i];
+    assert.deepEqual(next, walk(layout, i, .73 * i + .98 + 1 / 60));
+    assert.ok(Math.hypot(next.x - held.x, next.y - held.y) < layout[i].size * .025);
+  }
+});
+
+it("uses distance and direction for rolling, with no spin at rest", () => {
+  const spin = { phase: 0, row: 0 };
+  const quarter = Math.PI * 18 / 4;
+  assert.equal(rollBall(spin, quarter, 0, 18), 8);
+  assert.equal(rollBall(spin, 0, 0, 18), 8);
+  assert.equal(rollBall(spin, -quarter, 0, 18), 0);
+  assert.equal(rollBall(spin, 0, quarter, 18), 4 * 32 + 8);
+  assert.equal(rollBall(spin, 0, -quarter, 18), 4 * 32);
 });
 
 it("keeps the complete call on its author for a single expandable preview", () => {
@@ -230,4 +292,37 @@ it("skips both the run and the greeting when motion is reduced", () => {
     querySelector: () => ({ animate: () => assert.fail("unexpected greeting") }),
   };
   runToGroup(actor as unknown as HTMLElement, { x: 90, y: 60 }, true, true);
+});
+
+it("uses fixed-foot poses while writing or waving and runs in the arrival direction first", () => {
+  const data = { speaking: "false" };
+  assert.equal(occupied(data), false);
+  for (const action of [{ typing: "true" }, { greeting: "true" }, { speaking: "true", reaction: "👋" }]) {
+    assert.ok(occupied(action));
+    const first = action.typing ? 96 : 100;
+    const frames = new Set(Array.from({ length: 60 }, (_, n) => actionFrame(action, n / 60, 88)));
+    assert.deepEqual([...frames], [first, first + 1, first + 2, first + 3]);
+  }
+  assert.equal(actionFrame({ running: "up", greeting: "true" }, 0, 88), 24);
+  assert.equal(actionFrame({ running: "down", greeting: "true" }, 0, 88), 12);
+  assert.equal(actionFrame(data, 0, 42), 42);
+});
+
+it("interrupts a shot for speech without losing the ball or restarting the group", () => {
+  const layout = arrange([2], 850, 480);
+  const [team] = ballGroups([2]);
+  const free = new Set<number>();
+  const busy = new Set([0]);
+  for (let n = 0; n < 60; n++) stepTeam(layout, team, 1 / 60, free);
+  const start = stepTeam(layout, team, 0, free);
+  assert.ok(start.poses[0].frame >= 72 && start.poses[0].frame < 81);
+  for (let n = 0; n < 90; n++) {
+    const ball = stepTeam(layout, team, 1 / 30, busy);
+    assert.equal(ball.kick, -1);
+    assert.deepEqual([ball.x, ball.y], [start.x, start.y]);
+    assert.equal(ball.poses[0].frame, 88);
+  }
+  assert.deepEqual(stepTeam(layout, team, 0, free).poses[0], start.poses[0]);
+  for (let n = 0; n < 16; n++) stepTeam(layout, team, 1 / 60, free);
+  assert.equal(stepTeam(layout, team, 0, free).kick, 0);
 });

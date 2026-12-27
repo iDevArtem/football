@@ -369,6 +369,7 @@ export default function CallField() {
             selected={row?.id}
             select={(id) => (id ? select(id) : open("new"))}
             speech={chat.speech}
+            typing={chat.typing}
             paused={paused || guide || (!!panel && !chatting)}
           />
         )}

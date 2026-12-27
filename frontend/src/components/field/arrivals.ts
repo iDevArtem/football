@@ -20,12 +20,17 @@ export function runToGroup(actor: HTMLElement, from: Point | undefined, newcomer
   if (duration) {
     actor.animate([{ translate: dx + "px " + dy + "px" }, { translate: "0px 0px" }],
       { duration, easing: "ease-in-out" });
-    actor.dataset.running = dx < 0 ? "right" : "left";
+    actor.dataset.running = Math.abs(dy) > Math.abs(dx) * .9
+      ? (dy > 0 ? "up" : "down") : (dx < 0 ? "right" : "left");
     window.setTimeout(() => { delete actor.dataset.running; }, duration);
   }
   if (newcomer) {
-    actor.querySelector(".pitch-hello")?.animate([
+    const hello = actor.querySelector(".pitch-hello")?.animate([
       { opacity: 0 }, { opacity: 1, offset: .06 }, { opacity: 1, offset: .88 }, { opacity: 0 },
     ], { duration: 2100, delay: duration });
+    if (hello) {
+      actor.dataset.greeting = "true";
+      hello.onfinish = hello.oncancel = () => { delete actor.dataset.greeting; };
+    }
   }
 }

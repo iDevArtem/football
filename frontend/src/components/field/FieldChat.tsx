@@ -55,6 +55,12 @@ function MessageRow({ message, actions }: { message: Message; actions?: () => vo
 export function FieldChat({ city, chat, close, me, demo, run, busy }: Props) {
   const { user } = useAuth();
   const [draft, setDraft] = useState("");
+  const [focused, setFocused] = useState(false);
+  const writing = focused && !!draft.trim();
+  useLayoutEffect(() => {
+    chat.setComposing(writing);
+    return () => chat.setComposing(false);
+  }, [writing, chat.setComposing]);
   const [cursor, setCursor] = useState<string>();
   const [target, setTarget] = useState<string>();
   const [pinned, pin] = useState(true);
@@ -232,6 +238,8 @@ export function FieldChat({ city, chat, close, me, demo, run, busy }: Props) {
                 >
                   <input
                     value={draft}
+                    onFocus={() => setFocused(true)}
+                    onBlur={() => setFocused(false)}
                     onChange={(e) => setDraft(e.target.value)}
                     maxLength={180}
                     aria-label="Сообщение в чат города"

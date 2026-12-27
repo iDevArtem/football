@@ -25,6 +25,7 @@ export function useFieldChat(city: string, rows: Call[], open: boolean, mode: "c
   const seen = useRef<string>();
   const [busy, setBusy] = useState(false);
   const sending = useRef(false);
+  const [composing, setComposing] = useState(false);
   const [error, setError] = useState("");
   const [, tick] = useState(0);
   const latest = mode === "demo" ? demo : (feed.data?.items ?? []);
@@ -82,6 +83,8 @@ export function useFieldChat(city: string, rows: Call[], open: boolean, mode: "c
   return {
     latest,
     speech,
+    typing: open && (composing || busy),
+    setComposing,
     busy,
     send,
     unread: unreadCity === city && !open,
