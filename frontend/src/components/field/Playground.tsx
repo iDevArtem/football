@@ -412,7 +412,7 @@ export function Playground({ rows, paused, selected, select, closeTeam, speech =
                 data-team={team}
                 aria-label={
                   !p.call
-                    ? "Дать клич"
+                    ? "Ищу игру"
                     : p.name +
                       (i ? " · Клич группы" : " · " + p.description + " · " + p.time) +
                       (p.pending ? " · Откликов без ответа " + p.pending : "")

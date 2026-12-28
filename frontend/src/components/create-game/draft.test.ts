@@ -119,7 +119,7 @@ it("switches between personal and club settings, preserving zero rent and cleari
       own.duration_minutes,
       own.max_players,
     ],
-    [undefined, "Киев", user.default_location, false, 600, 90, 15],
+    [undefined, "Киев", user.default_location, false, 0, 90, 10],
   );
 });
 
@@ -274,4 +274,41 @@ it("restores valid personal settings without overriding access, rate or a rental
   const booked = newDraft(user, limits, undefined, gameRental(item, slot, now));
   assert.equal(restorePreferences(booked, limits, saved).durationMinutes, "90");
   assert.equal(restorePreferences(valid, limits, { ...saved, teamsCount:"999" }), valid);
+});
+
+it("sends an explicit pending venue and flexible cap without a stale training program", () => {
+  const quick: Draft = { ...valid, kind: "practice", flexible: true, venue: "", program: " Удары " };
+  const body = payload(quick);
+  assert.equal(body.kind, "practice");
+  assert.equal(payload({ ...quick, teamsCount: "", playersPerTeam: "" }).teams_count, body.teams_count);
+  assert.equal(body.program, "Удары");
+  assert.equal(body.max_players, 60);
+  assert.equal(body.location_pending, true);
+  assert.equal(body.location, undefined);
+  assert.equal(body.flexible_capacity, true);
+  assert.equal(payload({ ...quick, kind: "pickup" }).program, undefined);
+  assert.equal(payload({ ...quick, flexible: false }).max_players, Number(valid.maxPlayers));
+  assert.equal(canCreateFromCall({ ...call, club_id: "", searching: true }, undefined, now), false);
+});
+
+it("keeps play simple, separates minimum from capacity and only sends relevant options", () => {
+  const simple = payload({ ...valid, coach: "Миша", paymentTiming: "before", targetPlayers: "6" });
+  assert.equal(simple.team_format, false);
+  assert.equal(simple.payment_timing, undefined);
+  assert.equal(simple.coach, undefined);
+  assert.equal(simple.target_players, 6);
+  assert.equal(simple.max_players, 10);
+  assert.equal(payload({ ...valid, teamFormat: true }).team_format, true);
+  assert.ok(gameStepError("format", { ...valid, targetPlayers: "11" }, limits));
+  const session = payload({ ...valid, teamFormat: true, kind: "training", coach: " Миша ",
+    program: "Пенальти", flexible: true, hourlyRate: "300", paymentTiming: "before" });
+  assert.equal(session.team_format, false);
+  const single = { ...valid, maxPlayers: "1", targetPlayers: "1" };
+  assert.ok(gameStepError("format", single, limits));
+  assert.equal(payload({ ...single, kind: "training", coach: "Олег" }).max_players, 1);
+  assert.equal(payload({ ...single, kind: "training" }).target_players, 1);
+  assert.equal(session.coach, "Миша");
+  assert.equal(session.target_players, 10);
+  assert.equal(session.max_players, 60);
+  assert.equal(session.payment_timing, "before");
 });

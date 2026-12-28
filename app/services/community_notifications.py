@@ -7,6 +7,7 @@ from app.config.settings import get_settings
 from app.db import mongo
 from app.services.community import Audience, matches, now, permitted, restricted
 from app.services.delivery import deliver
+from app.services.game_calls import refresh_recruitment
 from app.services.dm_notifications import MiniAppLink, notify_user_dm
 from app.shared.contracts import oid
 
@@ -58,6 +59,10 @@ async def has_news(ctx, user, since):
                 row["position"] and row["position"] != card["position"]
             ):
                 continue
+            if row.get("direct"):
+                await refresh_recruitment(ctx, [row], uid)
+                if row.get("unavailable") or row["confirmed"] >= row["places"]:
+                    continue
             if card.get("available") and not matches(card, start=row["start"], end=row["end"]):
                 continue
             await ctx.load([row["owner"]])

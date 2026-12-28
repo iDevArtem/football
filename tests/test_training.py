@@ -34,6 +34,11 @@ class Desk:
         assert res.status_code == 200, res.text
         return res.json()
 
+    async def schedule(self, who):
+        res = await self.p.c.get("/training/schedule", headers={"test": str(who)})
+        assert res.status_code == 200, res.text
+        return res.json()
+
     async def update(self, **values):
         await self.db.football_training.update_one({"_id": self.owner}, {"$set": values})
 
@@ -79,37 +84,39 @@ async def desk(pilot):
     return Desk(pilot)
 
 
-async def test_series_fifo_pass_attendance_and_payment(desk):
+async def test_series_fifo_single_lesson_attendance_and_payment(desk):
     d = desk
     a, b = (await d.create(count=2))["ids"]
     await d.act(a, "publish", future=True)
     await d.act(a, "program", exercises=[{"name": "Пасы", "minutes": 15}])
     assert not (await d.doc())["lessons"][b]["exercises"]
-    ticket = (await d.send("/tickets", player=d.ids[2], count=1, price=5000,
-                           until=d.start + 14 * 86400000))["id"]
-    await d.act(a, "join", 2, ticket=ticket)
-    await d.act(b, "join", 2, 409, ticket=ticket)
+    await d.send("/tickets", code=404, player=d.ids[2], count=1, price=5000, until=d.start + MIN)
+    await d.act(a, "join", 2, 422, ticket=str(oid()))
+    await d.act(a, "join", 2)
+    await d.act(b, "join", 2)
     await d.act(a, "join", 3)
     assert (await d.view(3))["lessons"][0]["my"]["state"] == "reserve"
-    assert (await d.view(2))["tickets"][0]["held"] == 1
+    assert "tickets" not in await d.view(2)
     await d.act(a, "leave", 2)
     assert (await d.view(3))["lessons"][0]["my"]["state"] == "main"
-    await d.act(b, "join", 2, ticket=ticket)
-    assert not (await d.view(3))["tickets"]
+    assert "tickets" not in await d.doc()
     await d.update(**{f"lessons.{b}.start": stamp() - MIN})
     await d.act(b, "start")
     await d.act(b, "finish", code=409)
     entry = (await d.doc())["lessons"][b]["players"][d.ids[2]]["entry"]
     await d.act(b, "attendance", player=entry, present=False)
     await d.act(b, "finish")
-    assert (await d.view(2))["tickets"][0]["remaining"] == 1
     await d.act(b, "review", 2, 403, note="Тест", stars=4)
-    bill = dict(kind="ticket", id=ticket, amount=5000, revision=1, key=key())
+    await d.send("/payments", code=422, kind="ticket", id=str(oid()), amount=5000, revision=1)
+    revision = (await d.doc())["lessons"][b]["revision"]
+    bill = dict(kind="lesson", id=b, player=entry, amount=5000, revision=revision, key=key())
     await d.send("/payments", **bill)
     await d.send("/payments", **bill)
-    await d.send("/payments", code=409, **{**bill, "revision": 2, "key": key()})
-    await d.send("/payments", kind="ticket", id=ticket, amount=1000, revision=2, refund=True)
-    assert (await d.view(2))["tickets"][0]["bill"]["refunded"] == 1000
+    await d.send("/payments", code=409, **{**bill, "revision": revision+1, "key": key()})
+    await d.send("/payments", kind="lesson", id=b, player=entry, amount=1000, revision=revision+1, refund=True)
+    bills = {lesson["id"]: lesson["my"]["bill"] for lesson in (await d.view(2))["lessons"]}
+    assert bills[b]["paid"] == 5000 and bills[b]["refunded"] == 1000
+    assert bills[a]["paid"] == bills[a]["refunded"] == 0
 
 
 async def test_overlap_holds_disputes_and_deadlines(desk):
@@ -218,7 +225,7 @@ async def club_for(d):
     return str(club)
 
 
-async def test_coaching_manual_reserve_consumption_and_private_advice(desk):
+async def test_coaching_manual_reserve_attendance_and_private_advice(desk):
     d = desk
     await d.profile()
     check_id = (await d.send("/credentials", category="coach", proof="Реестр"))["id"]
@@ -226,23 +233,22 @@ async def test_coaching_manual_reserve_consumption_and_private_advice(desk):
                  until=d.start + 86400000, note="Проверено")
     a = (await d.create(coach="coach"))["id"]
     await d.act(a, "publish")
-    ticket = (await d.send("/tickets", player=d.ids[2], count=1, price=0, until=d.start + MIN))["id"]
-    await d.act(a, "join", 2, ticket=ticket)
+    await d.act(a, "join", 2)
     entry = (await d.view())["lessons"][0]["players"][0]["entry"]
     await d.act(a, "join", 3, 422, player=entry)
     await d.act(a, "reserve", player=entry)
     await d.act(a, "join", 3)
     await d.act(a, "leave", 3)
-    assert (await d.view(2))["tickets"][0]["held"] == 0
+    assert (await d.view(2))["lessons"][0]["my"]["state"] == "reserve"
     assert (await d.view(2))["lessons"][0]["my"]["manual"]
     await d.act(a, "promote", player=entry)
     await d.update(**{f"lessons.{a}.start": stamp() - MIN})
     await d.act(a, "start")
     await d.act(a, "attendance", player=entry, present=True)
-    assert (await d.view(2))["tickets"][0]["held"] == 1
+    assert (await d.view(2))["lessons"][0]["my"]["present"]
     await d.act(a, "finish")
     await d.act(a, "finish", code=409)
-    assert (await d.view(2))["tickets"][0]["spent"] == 1
+    assert (await d.view(2))["lessons"][0]["state"] == "finished"
     await d.act(a, "recommend", player=entry, note="Работай левой")
     await d.act(a, "review", 2, stars=4, note="Полезно")
     assert (await d.view())["lessons"][0]["rating"] == 4
@@ -307,7 +313,7 @@ async def test_automatic_completion_and_private_rating(desk):
     assert not (await d.view(3))["offers"][0]["reviews"]
 
 
-async def test_series_conflict_is_atomic_and_cancel_releases_pass(desk):
+async def test_series_conflict_is_atomic_and_move_preserves_single_booking(desk):
     d = desk
     a, b = (await d.create(count=2))["ids"]
     other = (await d.create(start=d.start + 7 * 86400000))["id"]
@@ -317,11 +323,11 @@ async def test_series_conflict_is_atomic_and_cancel_releases_pass(desk):
     assert (await d.doc())["lessons"][a]["state"] == "draft"
     await d.act(other, "cancel")
     await d.act(a, "publish", future=True)
-    ticket = (await d.send("/tickets", player=d.ids[2], count=1, until=d.start + MIN, price=0))["id"]
-    await d.act(a, "join", 2, ticket=ticket)
-    await d.act(a, "move", start=d.start + 60 * MIN, code=409)
+    await d.act(a, "join", 2)
+    await d.act(a, "move", start=d.start + 60 * MIN)
+    assert (await d.view(2))["lessons"][0]["my"]["bill"]["amount"] == 5000
     await d.act(a, "cancel", future=True)
-    assert (await d.view(2))["tickets"][0]["remaining"] == 1
+    assert (await d.view(2))["lessons"][0]["state"] == "cancelled"
     assert (await d.doc())["lessons"][b]["state"] == "cancelled"
 
 
@@ -336,6 +342,11 @@ async def test_club_practice_without_age_and_minute_reminder(desk, monkeypatch):
     await d.send(f"/{d.ids[2]}/lessons/{lesson}", 2, action="publish", revision=1)
     await d.send(f"/{d.ids[2]}/lessons/{lesson}", 1, action="join", revision=2)
     assert not (await d.view(3))["lessons"]
+    assert not await d.schedule(3)
+    [row] = await d.schedule(1)
+    assert row["id"] == lesson and row["my"] == {"state": "main"}
+    assert not {"players", "reviews", "invites", "owner", "exercises", "bill"} & row.keys()
+    assert "players" not in (await d.schedule(2))[0]
     await d.send("/alerts", enabled=True)
     await d.db.users.update_one({"_id": oid(d.owner)}, {"$set": {"bot_started": True}})
     dm = AsyncMock()

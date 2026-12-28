@@ -16,7 +16,6 @@ import {
   Search,
   Shield,
   SlidersHorizontal,
-  Ticket,
   Wallet,
   X,
 } from "lucide-react";
@@ -56,7 +55,7 @@ const icons = {
   game: Goal,
   fee: Shield,
   lesson: Dumbbell,
-  ticket: Ticket,
+  archive: ReceiptText,
   order: ClipboardList,
   booking: MapPin,
 };
@@ -113,7 +112,7 @@ function Row({ item, filter, open }: { item: Activity; filter: Filter; open: () 
             ? "Возвращено"
             : b.net
               ? "Внесено"
-              : "Закрыто";
+              : item.type === "game" && item.game.provisional ? "Предоплата" : "Закрыто";
   const deadline = item.type === "fee" && item.fee.until && due;
   return (
     <button className="fn-row" onClick={open} aria-haspopup="dialog">
@@ -149,6 +148,7 @@ function Row({ item, filter, open }: { item: Activity; filter: Filter; open: () 
 function Receipt({ item, close }: { item: Exclude<Activity, { type: "game" }>; close: () => void }) {
   const fee = item.type === "fee" ? item.fee : null;
   const op = item.type === "service" ? item.op : null;
+  const route = op && serviceRoute(op);
   const kind = op ? categories[op.kind] : "Взнос";
   return (
     <ModalSheet open className="games-sheet fn-sheet board-form" title={kind} onClose={close}>
@@ -169,17 +169,15 @@ function Receipt({ item, close }: { item: Exclude<Activity, { type: "game" }>; c
           <Link className="games-action" to={"?club=" + item.club.id + "&fees=1"}>
             Открыть взносы
           </Link>
-        ) : (
-          <Link className="games-action" to={serviceRoute(item.op)}>
+        ) : route ? (
+          <Link className="games-action" to={route}>
             {op.venue
               ? "Открыть брони"
               : op.kind === "order"
                 ? "Открыть заказ"
-                : op.kind === "lesson"
-                  ? "К тренировке"
-                  : "К абонементам"}
+                : "К тренировке"}
           </Link>
-        )}
+        ) : null}
       </div>
     </ModalSheet>
   );

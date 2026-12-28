@@ -39,7 +39,7 @@ export type Notice = NoticeBase &
         payer: "player" | "organizer";
         start: number;
       } & (
-        | { kind: "reply"; key: string; available: boolean }
+        | { kind: "reply"; key: string; available: boolean; searching?: boolean }
         | {
             kind: "call";
             key: string;

@@ -7,10 +7,10 @@ import { canCreateFromCall } from "../../utils/createGame";
 import { callTime, callTitle, group } from "../field/players";
 import { Portrait } from "../field/Footballer";
 import { ModalSheet } from "../ui/ModalSheet";
-import { callDescription } from "./callLabel";
+import { availability, callCost, callDescription } from "./callLabel";
 import { callStatus } from "./feed";
 import { accessHelp, CallAccess } from "./CallAccess";
-import { CallOptions, CallReplies } from "./Calls";
+import { CallOptions, CallReplies, SuggestGame } from "./Calls";
 import { date, GameOffer, positions, states, type Run } from "./shared";
 
 type Item = { row: Call; now: number; team: number };
@@ -30,6 +30,7 @@ function statusLabel(row: Call, { active, state, pending }: ReturnType<typeof ca
         joining: "Запись…",
       }[row.response] || states[row.response]
     );
+  if (row.searching) return "Ищут игру";
   return state === "filled" ? "Мест нет" : "Свободно";
 }
 
@@ -57,9 +58,7 @@ export function FeedRow({
         </small>
         <small>
           {row.mine ? "Вы" : row.name} ·{" "}
-          {row.price
-            ? row.price + " ₴" + (row.payer === "organizer" ? " от организатора" : "")
-            : "Бесплатно"}
+          {callCost(row)}
         </small>
       </span>
       <span
@@ -74,7 +73,7 @@ export function FeedRow({
       >
         <strong>{statusLabel(row, status)}</strong>
         <small>
-          {active ? row.left + " из " + row.places : row.mine ? "Ваш клич" : states[response]}
+          {active ? row.searching ? row.places + " чел." : row.left + " из " + row.places : row.mine ? "Ваш клич" : states[response]}
         </small>
       </span>
       <ChevronRight size={17} />
@@ -96,9 +95,7 @@ export function FeedPreview({
   const description = callDescription(row, title);
   const area = [row.city, row.area, row.club].filter(Boolean).join(" · ");
   const role = [positions[row.position], levels[row.level]].filter(Boolean).join(" · ");
-  const price = row.price
-    ? row.price + " ₴ " + (row.payer === "organizer" ? "от организатора" : "с игрока")
-    : "Бесплатно";
+  const price = callCost(row);
   const path = "/calls/" + row.id + "/action/";
   const game = row.game_id || row.public_game || (row.response === "joined" && row.offer?.id);
   const offer = active && row.response === "accepted" && row.offer;
@@ -106,7 +103,7 @@ export function FeedPreview({
   const deadline = callTime(row.expires, undefined, now)
     .replace("Сегодня, ", "")
     .replace("Завтра, ", "завтра в ");
-  const members = 1 + row.places - row.left;
+  const members = group(row).length;
   const map =
     row.pitch &&
     "/venues?" +
@@ -143,6 +140,7 @@ export function FeedPreview({
           Условия записи
         </button>
       );
+    if (canReply && row.searching && me.card) return <SuggestGame row={row} me={me} run={run} />;
     if (canReply)
       return me.card ? (
         <button className="games-action" disabled={busy} onClick={() => void run(path + "reply")}>
@@ -191,7 +189,7 @@ export function FeedPreview({
         >
           <Portrait team={team} index={0} />
           <span>{row.mine ? "Ваш клич" : row.name}</span>
-          {row.mine ? (
+          {row.mine && !row.direct ? (
             <b>{pending ? "Ждут · " + pending : "Отклики · " + (row.replies?.length ?? 0)}</b>
           ) : (
             <b>
@@ -202,7 +200,7 @@ export function FeedPreview({
           <ChevronRight size={16} />
         </button>
         <span>
-          {state === "open" ? "Свободно " + row.left + " из " + row.places : states[state]}
+          {state === "open" ? availability(row) : states[state]}
           <small>{active ? "До " + deadline : date(row.expires)}</small>
         </span>
       </div>
@@ -270,7 +268,7 @@ export function CallDetailSheet({
                 </div>
               ))}
             </div>
-            {row.mine && (
+            {row.mine && !row.direct && (
               <>
                 <h3>Отклики · {row.replies?.length || 0}</h3>
                 {!row.replies?.length && <p>Откликов пока нет.</p>}

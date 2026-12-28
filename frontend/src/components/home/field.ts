@@ -1,5 +1,6 @@
 import type { GameParticipant, GameSummary, PositionCode } from "../../types/domain";
 import type { Live, Team } from "../../types/live";
+import { hasTeams } from "../game/lobby.ts";
 import { parseUtcDate } from "../../utils/dates.ts";
 
 export function myEntry(game: GameSummary, userId: string) {
@@ -10,6 +11,7 @@ export function myEntry(game: GameSummary, userId: string) {
 // /games/my also includes the user's clubs and friends, even without a personal entry.
 export function fieldGame(games: GameSummary[], userId: string, now: number, match?: string | null) {
   const next = games.filter(game => {
+    if (!hasTeams(game)) return false;
     if (match && game.id !== match) return false;
     if (!myEntry(game, userId) && !game.can_manage) return false;
     if (game.status === "game_started") return true;

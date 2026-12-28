@@ -164,9 +164,9 @@ it("does not promote membership or read rights to cash management", () => {
   assert.equal(clubTools({ ...book, owner: true }).access, true);
 });
 
-it("continues service operations in the corresponding booking, order, lesson or subscription", () => {
+it("opens active services and leaves archived payments read-only", () => {
   assert.equal(serviceRoute(order), "/training?tab=mine&order=o");
   assert.equal(serviceRoute({ ...order, kind: "lesson" }), "/training?tab=mine&lesson=o");
-  assert.equal(serviceRoute({ ...order, kind: "ticket" }), "/training?tab=mine&tickets=1");
+  assert.equal(serviceRoute({ ...order, kind: "archive" }), null);
   assert.equal(serviceRoute({ ...order, kind: "booking", venue: "abc" }), "/venues/abc?tab=bookings");
 });

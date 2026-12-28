@@ -8,6 +8,7 @@ from pydantic import Field, field_validator, model_validator
 from app.api.dependencies import require_verified_user
 from app.api.routers.calls import on_field
 from app.api.routers.community import Session, active, millis
+from app.services.game_calls import refresh_recruitment
 from app.services.community import adult, matches, paired, rate, restricted
 from app.shared.contracts import Id, Input, Short, check, oid, safe_text
 
@@ -76,6 +77,7 @@ async def characters(ctx, city, calls, speakers):
         return
     rows = await ctx.db.calls.find({"_id": {"$in": [oid(key) for key in calls]}}).to_list()
     await ctx.load([r["owner"] for r in rows])
+    await refresh_recruitment(ctx, rows, ctx.uid)
     for row in rows:
         if not matches(row, city) or not ctx.visible(ctx.me, row) or not on_field(ctx, row):
             continue

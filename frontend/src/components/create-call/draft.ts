@@ -4,6 +4,7 @@ import { local } from "../../utils/localTime.ts";
 export type Audience = Pick<Me, "wide" | "age_missing" | "clubs" | "games">;
 export type CallPayload = Pick<
   Call,
+  | "searching"
   | "pitch"
   | "city"
   | "area"
@@ -44,6 +45,9 @@ export interface Draft {
 export type Step = "target" | "schedule" | "terms";
 export type Patch = (p: Partial<Draft>) => void;
 const minute = 60000;
+export const searchExamples: Readonly<Record<string, string>> = {
+  play: "Хочу сыграть в футбол", team: "Ищу команду", practice: "Ищу тренировку",
+};
 
 export function newCall(city: string, area: string, now = Date.now(), demo = false): Draft {
   const start = new Date(now);

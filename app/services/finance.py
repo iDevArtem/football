@@ -2,9 +2,11 @@
 
 from collections import defaultdict
 
+from app.repositories.games import EDITABLE_REGISTRATION_STATUSES
+
 from app.repositories.club_memberships import ClubMembershipRepository
 from app.footbolink import CALENDAR, PRODUCT
-from app.services.game_money import balance, belongs, has_collection, money_state
+from app.services.game_money import balance, belongs, estimated_share, has_collection, money_state
 from app.services.permissions import can_manage_game
 from app.services.privacy import serialize_roster_for_viewer
 from app.services.training import order_state
@@ -29,6 +31,12 @@ def collects(ctx, game):
     return (direct or started) and can_manage_game(ctx.account, game, membership)
 
 
+def taking_advances(game):
+    return game.get("payment_timing") == "before" and game["status"] in (
+        *EDITABLE_REGISTRATION_STATUSES, "game_started", "finished"
+    )
+
+
 def active(player):
     return player.get("status") in ("confirmed", "reserve")
 
@@ -50,12 +58,17 @@ def payment_history(payment):
             for row in money_state(payment)["history"]]
 
 
-def payment_line(ctx, pay, person, manager, cancelled):
+def payment_line(ctx, pay, person, manager, cancelled, provisional=False):
     mine = belongs(ctx.uid, person)
     if not manager and not mine:
         return None
     included = not cancelled and active(person) and pay["status"] != "not_played"
+    if provisional:
+        included = included and person.get("status") == "confirmed"
     bill = balance(pay, included)
+    if provisional and included:
+        # A deposit is held until the final split. It is not an outstanding debt or a refund.
+        bill.update(amount=bill["net"], debt=0, refund_due=0)
     if not included and not bill["net"] and not bill["returned"]:
         return None
     return {**bill, "id": str(pay["participant_id"]), "mine": mine,
@@ -65,7 +78,7 @@ def payment_line(ctx, pay, person, manager, cancelled):
 async def history_for(ctx, gid, pid, version):
     missing = "Запись оплаты не найдена"
     game = await ctx.db.games.find_one(
-        {"_id": gid, "status": {"$in": ["payment_collection", "closed", "cancelled"]}},
+        {"_id": gid},
         {"live": 0, "payment_details": 0},
     )
     check(game, missing, 404)
@@ -74,8 +87,8 @@ async def history_for(ctx, gid, pid, version):
     check(manager or belongs(ctx.uid, person), missing, 404)
     pay = await ctx.db.payments.find_one({"game_id": gid, "participant_id": pid}, {"settlement.receipts": 0})
     cancelled = game["status"] == "cancelled"
-    check(pay and (cancelled or has_collection(game, [pay])), missing, 404)
-    line = payment_line(ctx, pay, person, manager, cancelled)
+    check(pay and (cancelled or taking_advances(game) or has_collection(game, [pay])), missing, 404)
+    line = payment_line(ctx, pay, person, manager, cancelled, taking_advances(game))
     check(line, missing, 404)
     check(line["version"] == version, "Запись изменилась. Обновите расчёт.", 409)
     return payment_history(pay)
@@ -85,30 +98,38 @@ def collection(ctx, game, payments, participants, names, *, summary):
     manager = collects(ctx, game)
     gid = game["_id"]
     cancelled = game["status"] == "cancelled"
-    if (cancelled and not payments) or (not cancelled and not has_collection(game, payments)):
+    provisional = taking_advances(game)
+    if (cancelled and not payments) or (not cancelled and not provisional and not has_collection(game, payments)):
         return None
     people = {p["_id"]: p for p in participants}
     payers = {p["participant_id"] for p in payments}
     lines = []
     for pay in payments:
         person = people.get(pay["participant_id"], {})
-        line = payment_line(ctx, pay, person, manager, cancelled)
+        line = payment_line(ctx, pay, person, manager, cancelled, taking_advances(game))
         if not line:
             continue
         line["name"] = names.get(line["id"]) or "Участник"
         if not summary:
             line["history"] = payment_history(pay)
         lines.append(line)
+    if provisional and manager:
+        for pid, person in people.items():
+            if pid not in payers and person["status"] == "confirmed":
+                line = payment_line(ctx, {"participant_id": pid, "status": "pending"}, person, manager, False, True)
+                lines.append({**line, "history": [], "name": names.get(str(pid)) or "Участник"})
     if not lines and (cancelled or not manager):
         return None
     result = {"id": str(gid), "manager": manager, "title": game.get("title") or "Футбол",
               "at": millis(game.get("start_at")), "state": game["status"], "lines": lines}
+    if provisional:
+        result.update(provisional=True, suggested=estimated_share(game) * 100)
     if manager:
         info = game.get("collection") or {}
         total = int(game.get("total_cost") or 0) * 100
         charged = sum(x["amount"] for x in lines)
         net = sum(x["net"] for x in lines)
-        missing = not cancelled and any(active(p) and p["_id"] not in payers for p in participants)
+        missing = not provisional and not cancelled and any(active(p) and p["_id"] not in payers for p in participants)
         final = (not missing and charged == net and all(not (x["debt"] or x["refund_due"]) for x in lines))
         rounding = int(info.get("rounding", 0))
         unchanged = (info.get("product") == PRODUCT and charged == total + rounding
@@ -150,9 +171,11 @@ async def game_rows(ctx, *, summary=False):
     own = await ctx.db.participants.distinct("game_id", {"$or": [
         {"type": "player", "user_id": ctx.uid}, {"type": "friend", "added_by_user_id": ctx.uid}
     ]})
-    query = {"status": {"$in": ["payment_collection", "closed", "cancelled"]},
-             "$or": [{"created_by": ctx.uid}, {"co_organizers": ctx.uid},
-                     {"collection.started_by": ctx.uid}, {"_id": {"$in": own}}]}
+    query = {"$and": [
+        {"$or": [{"status": {"$in": ["payment_collection", "closed", "cancelled"]}}, {"payment_timing": "before"}]},
+        {"$or": [{"created_by": ctx.uid}, {"co_organizers": ctx.uid},
+                 {"collection.started_by": ctx.uid}, {"_id": {"$in": own}}]},
+    ]}
     games = await ctx.db.games.find(query, {"live": 0, "payment_details": 0}).sort("start_at", -1).to_list()
     return await collections_for(ctx, games, summary=summary)
 
@@ -187,7 +210,7 @@ async def training_rows(db, actor):
             "players": {"$cond": [manager, "$$x.v.players", {actor: mine}]},
         }),
         "tickets": selected("tickets", {"$eq": ["$$x.v.player", actor]},
-                            fields("player", "created", "until", "bill")),
+                            fields("player", "created", "bill")),
     }
     return await db.football_training.aggregate([
         {"$project": projection},
@@ -221,15 +244,17 @@ async def statements(ctx, now):
                 if player != actor and not manager:
                     continue
                 cancelled = reg["state"] != "main" or item["state"] == "cancelled"
-                if reg["ticket"] or cancelled and not reg["bill"]["paid"]:
+                if reg.get("ticket") or cancelled and not reg["bill"]["paid"]:
                     continue
                 rows.append(obligation(item, reg["bill"], "lesson", item["title"], manager,
                                        "cancelled" if cancelled else item["state"], item["start"], cancelled,
                                        mine=player == actor, entry=reg["entry"][-6:]))
-        for item in doc["tickets"]:
-            if manager or item["player"] == actor:
-                rows.append(obligation(item, item["bill"], "ticket", "Абонемент", manager,
-                                       "expired" if item["until"] <= now else "issued",
+        # Only historical receipts are visible. Never charge a remaining balance or a covered lesson.
+        for item in doc.get("tickets") or ():
+            bill = item["bill"]
+            if bill["paid"] and (manager or item["player"] == actor):
+                rows.append(obligation(item, {**bill, "amount": bill["paid"] - bill["refunded"]},
+                                       "archive", "Оплата тренировок", manager, "archived",
                                        item["created"], mine=item["player"] == actor))
     return sorted(rows, key=lambda x: x["at"], reverse=True)
 

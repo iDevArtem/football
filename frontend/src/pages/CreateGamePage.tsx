@@ -20,7 +20,8 @@ import {
   type Rental,
 } from "../components/create-game/draft";
 import { FieldPicker, type PickerMode } from "../components/create-game/FieldPicker";
-import { Format, Organizer, Place, Schedule, Terms } from "../components/create-game/GameSteps";
+import { emptyRecruitment, recruit, RecruitmentFields } from "../components/game/Recruitment";
+import { Format, Kind, Organizer, Place, Schedule, Terms, Training } from "../components/create-game/GameSteps";
 import { GameReview } from "../components/create-game/MatchPreviewTicket";
 import { ArenaDialog } from "../components/live/ArenaDialog";
 import { ModalSheet } from "../components/ui/ModalSheet";
@@ -36,6 +37,7 @@ import {
   calculateMatchCost,
   formatPreviewDate,
   canCreateFromCall,
+  paymentWhen,
   gameStepError,
   gameSteps,
   validateCreateGameForm,
@@ -47,11 +49,11 @@ import "../components/live/preparation.css";
 import "../styles/create-game.css";
 
 const titles = {
-  organizer: "Организатор и доступ",
-  place: "Выбор поля",
-  schedule: "Когда играем?",
-  format: "Формат игры",
-  terms: "Условия игры",
+  organizer: "Кто увидит",
+  place: "Где",
+  schedule: "Когда",
+  format: "Игроки",
+  terms: "Оплата и друзья",
 };
 
 export default function CreateGamePage() {
@@ -61,6 +63,7 @@ export default function CreateGamePage() {
   const callId = params.get("call")?.trim();
   const clubId = !callId && params.get("club_id")?.trim();
   const state = useLocation().state;
+  const city = state?.city || params.get("city")?.trim();
   const rental = state?.rental as Rental | undefined;
   const home = useProfileDefault("default_location", !callId && !clubId && !rental && !state?.field);
   const source = useGameData<Call[]>(
@@ -92,7 +95,7 @@ export default function CreateGamePage() {
             {message ? (
               <ErrorState retry={again}>{message}</ErrorState>
             ) : (
-              <LoadingState>Загружаем настройки матча…</LoadingState>
+              <LoadingState>Загружаем настройки игры…</LoadingState>
             )}
             {call?.game_id && (
               <Link className="btn primary" to={"/cabinet/games/" + call.game_id}>
@@ -107,7 +110,7 @@ export default function CreateGamePage() {
   }
   if (!user || !loaded || home.loading || source.loading || venue.loading || account.loading || (clubId && memberships.loading))
     return unavailable();
-  if (!limits) return unavailable("Не удалось загрузить настройки матча.", retry);
+  if (!limits) return unavailable("Не удалось загрузить настройки игры.", retry);
   if (!user.is_super_admin && limits.max_active_games_per_user === 0)
     return unavailable("Создание игр отключено.");
   if (clubId && !club)
@@ -138,9 +141,12 @@ export default function CreateGamePage() {
     : limits;
   return (
     <CreateGameForm
-      key={[user.id, clubId, callId].join(":")}
+      key={[user.id, clubId, callId, params.get("kind"), city].join(":")}
+      startTraining={params.get("kind") === "training"}
       limits={rules}
-      user={home.value ? { ...user, default_location: home.value } : user}
+      user={city && city !== user.city
+        ? { ...user, city, default_location: null }
+        : home.value ? { ...user, default_location: home.value } : user}
       clubs={clubs}
       club={club}
       call={call}
@@ -154,6 +160,7 @@ export default function CreateGamePage() {
 }
 
 type Props = {
+  startTraining: boolean;
   user: User;
   clubs: ClubDetail[];
   club?: ClubDetail;
@@ -167,6 +174,7 @@ type Props = {
 };
 
 function CreateGameForm({
+  startTraining,
   user,
   limits,
   clubs,
@@ -181,6 +189,7 @@ function CreateGameForm({
   const preferenceKey = "football.game.preferences." + user.id;
   const [draft, setDraft] = useState<Draft>(() => {
     const initial = { ...newDraft(user, limits, club, rental, call), ...(field && chooseField(field)) };
+    if (startTraining) return { ...initial, kind: "training", title: "Тренировка" };
     if (call || club) return initial;
     try {
       return restorePreferences(initial, limits, JSON.parse(localStorage.getItem(preferenceKey) || "null"));
@@ -188,6 +197,9 @@ function CreateGameForm({
       return initial;
     }
   });
+  const [recruiting, setRecruiting] = useState(false);
+  const openedForCall = useRef(false);
+  const [details, setDetails] = useState(emptyRecruitment);
   const [linkBooking, setLinkBooking] = useState(false);
   const form = useRef<HTMLFormElement>(null);
   const slot = draft.rental;
@@ -202,6 +214,10 @@ function CreateGameForm({
   const navigate = useNavigate();
   const fixedCity = !!(draft.selectedClubId || call);
   const update: Patch = (changes) => {
+    if ("selectedClubId" in changes || "isPublic" in changes) {
+      openedForCall.current = false;
+      setRecruiting(false);
+    }
     if ("rental" in changes || "date" in changes || "time" in changes || "durationMinutes" in changes)
       setLinkBooking(false);
     setDraft((previous) => ({ ...previous, ...changes }));
@@ -213,7 +229,11 @@ function CreateGameForm({
     else exit();
   }
   function fail(message: string, at?: GameStep) {
-    if (at) form.current?.querySelector<HTMLElement>("#game-" + at)?.focus();
+    if (at) {
+      const heading = form.current?.querySelector<HTMLElement>("#game-" + at);
+      heading?.parentElement?.querySelectorAll("details").forEach((el) => { el.open = true; });
+      heading?.focus();
+    }
     setError(message);
     hapticNotification("error");
   }
@@ -230,6 +250,9 @@ function CreateGameForm({
       );
     if (!call && draft.selectedClubId && !clubs.some((c) => c.id === draft.selectedClubId))
       return fail("Клуб недоступен. Выберите организатора.", "organizer");
+    if (recruiting && !draft.city.trim()) return fail("Для клича укажите город", "place");
+    if (recruiting && details.description.trim().length === 1)
+      return fail("Добавьте текст клича от двух символов или оставьте его пустым", "organizer");
     lock.current = true;
     setSaving(true);
     setError("");
@@ -246,7 +269,7 @@ function CreateGameForm({
             method: "POST",
             body: JSON.stringify(creationRequest(payload, creationKeys.current)),
           })).id;
-      if (!call && !draft.selectedClubId) {
+      if (!call && !draft.selectedClubId && (!draft.kind || draft.kind === "match")) {
         try {
           localStorage.setItem(preferenceKey, JSON.stringify(gamePreferences(draft)));
         } catch { /* Storage may be unavailable in a private webview. */ }
@@ -264,16 +287,26 @@ function CreateGameForm({
               key: Array.from(crypto.getRandomValues(new Uint32Array(4))).join("-"),
             }),
           });
-          bookingMessage = "Игра создана и связана с бронью";
+          bookingMessage = (training ? "Тренировка" : "Игра") + " создана и связана с бронью";
         } catch {
           // The match already exists. Never offer to create it again after a failed link.
-          bookingMessage = "Игра создана. Не удалось подтвердить связь с бронью.";
+          bookingMessage = (training ? "Тренировка" : "Игра") + " создана. Не удалось подтвердить связь с бронью.";
         }
       }
-      hapticNotification("success");
+      let callMessage: string | undefined;
+      let callLink: string | undefined;
+      if (recruiting && !call) {
+        try {
+          callLink = "/?call=" + (await recruit(id, details)).id;
+        } catch (err) {
+          callMessage = "Не удалось подтвердить публикацию клича. " +
+            (err instanceof Error ? err.message : "") + " Повторите через «Поделиться».";
+        }
+      }
+      hapticNotification(callMessage ? "error" : "success");
       navigate("/cabinet/games/" + id, {
         replace: true,
-        state: { createdGameId: id, bookingMessage, bookingLink },
+        state: { createdGameId: id, bookingMessage, bookingLink, callLink, callMessage },
       });
     } catch (err) {
       lock.current = false;
@@ -285,17 +318,20 @@ function CreateGameForm({
     }
   }
   const props = { draft, update, limits, call };
+  const training = draft.kind === "training";
+  const art = training ? "organizer" : draft.teamFormat ? "format" : "schedule";
+  const createLabel = training ? "Создать тренировку" : "Создать игру";
   const cost = calculateMatchCost(draft.hourlyRate, draft.durationMinutes, draft.maxPlayers);
   return (
-    <ArenaDialog label="Новая игра" back={back}>
-      <div className="arena-stage prep-stage cg-stage" data-step="format">
-        <CreationArt step="format" size={Number(draft.playersPerTeam)} />
-        <nav aria-label="Создание игры">
+    <ArenaDialog label={createLabel} back={back}>
+      <div className="arena-stage prep-stage cg-stage" data-step={art}>
+        <CreationArt step={art} size={Number(draft.playersPerTeam)} />
+        <nav aria-label={createLabel}>
           <button aria-label="Назад" disabled={saving} onClick={back}><ChevronLeft /></button>
         </nav>
         <form ref={form} className="arena-card prep-card cg-card cg-single" id="create-game-form"
           noValidate onSubmit={submit}>
-          <header><h2>{call ? "Игра из клича" : "Новая игра"}</h2></header>
+          <header><fieldset disabled={saving}><Kind {...props} /></fieldset></header>
           <div className="cg-scroll">
             {gameSteps.map((step) => (
               <fieldset key={step} disabled={saving} aria-labelledby={"game-" + step}>
@@ -303,28 +339,50 @@ function CreateGameForm({
                 {step === "organizer" && (
                   <>
                     <Organizer {...props} user={user} clubs={clubs} loading={loadingClubs} />
+                    {!call && <>
+                      <label className="cg-link">
+                        <input type="checkbox" checked={recruiting} onChange={(e) => {
+                          if (e.target.checked && !draft.selectedClubId && !draft.isPublic) {
+                            update({ isPublic: true });
+                            openedForCall.current = true;
+                          } else if (!e.target.checked && openedForCall.current) {
+                            update({ isPublic: false });
+                          }
+                          setRecruiting(e.target.checked);
+                        }} />
+                        {draft.isPublic ? "Дать клич на поле города" : draft.selectedClubId
+                          ? "Дать клич в клубе" : "Опубликовать в афише и дать клич"}
+                      </label>
+                      {recruiting && <RecruitmentFields city={draft.isPublic} value={details} change={setDetails} />}
+                    </>}
                     {retryClubs && <button type="button" onClick={retryClubs}>Повторить загрузку клубов</button>}
                   </>
                 )}
                 {step === "place" && <Place {...props} pick={setPanel} />}
                 {step === "schedule" && <Schedule {...props} />}
-                {step === "format" && <Format {...props} />}
-                {step === "terms" && <Terms {...props} review={() => setPanel("review")} />}
+                {step === "format" && <>
+                  <Format {...props} />
+                  {training && <Training {...props} />}
+                </>}
+                {step === "terms" && <details>
+                  <summary>{cost.totalRent ? cost.totalRent + " ₴ · " + paymentWhen(draft.kind, draft.paymentTiming) : "Бесплатно · изменить"}</summary>
+                  <div className="cg-block"><Terms {...props} review={() => setPanel("review")} /></div>
+                </details>}
               </fieldset>
             ))}
           </div>
           <footer>
             <button className="cg-summary" type="button" disabled={saving} onClick={() => setPanel("review")}>
-              {formatPreviewDate(draft.date)} · {draft.time} · {draft.durationMinutes} мин · {cost.totalRent.toLocaleString("ru-RU")} ₴
+              {formatPreviewDate(draft.date)} · {draft.time} · {draft.durationMinutes} мин · {cost.totalRent ? cost.totalRent.toLocaleString("ru-RU") + " ₴" : "Бесплатно"}
             </button>
             {compatible && <label className="cg-link">
               <input type="checkbox" checked={linkBooking} disabled={saving}
                 onChange={(e) => setLinkBooking(e.target.checked)} />
-              Связать игру с выбранной бронью
+              Связать с выбранной бронью
             </label>}
             {error && <small role="alert">{error}</small>}
             <button type="submit" className="main-action" disabled={saving}>
-              {saving ? "Создаём игру…" : linkBooking && compatible ? "Создать и связать с бронью" : "Создать игру"}
+              {saving ? "Создаём…" : linkBooking && compatible ? "Создать и связать с бронью" : recruiting ? createLabel + " и дать клич" : createLabel}
             </button>
           </footer>
         </form>
@@ -335,11 +393,12 @@ function CreateGameForm({
             draft={draft}
             clubName={call?.club || clubs.find((c) => c.id === draft.selectedClubId)?.name}
           />
+          {recruiting && <p>{draft.isPublic ? "Клич на поле города" : "Клич в клубе"} · {details.description || "Нужны игроки"}</p>}
           {!user.is_super_admin && (
             <small>Лимит активных игр на одного владельца — {limits.max_active_games_per_user}.</small>
           )}
           <button onClick={() => setPanel(undefined)} className="main-action">
-            К условиям игры
+            К условиям
           </button>
         </ModalSheet>
       )}</Presence>

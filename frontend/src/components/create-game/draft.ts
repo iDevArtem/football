@@ -121,13 +121,17 @@ export function changeFormat(teamsCount: string, playersPerTeam: string, limits:
 export function organizerDefaults(user: User, limits: FieldLimits, club?: ClubDetail, rental?: Rental) {
   const baseDefaultLocation = club ? club.default_location : user.default_location;
   return {
+    teamFormat: false,
+    flexible: false,
+    targetPlayers: "",
+    paymentTiming: "after" as const,
     selectedClubId: club?.id || "",
     isPublic: club?.visibility === "public",
     venue: getLocationLabel(baseDefaultLocation),
     baseDefaultLocation,
     city: (club ? club.city : user.city)?.trim() || "",
-    ...capacityValues(String(club?.default_max_players ?? 15), limits),
-    hourlyRate: String(club?.default_hourly_rate ?? 600),
+    ...capacityValues(String(club?.default_max_players ?? 10), limits),
+    hourlyRate: String(club?.default_hourly_rate ?? 0),
     durationMinutes: String(club?.default_duration_minutes ?? 90),
     field: undefined,
     rental: undefined,
@@ -175,6 +179,11 @@ export function creationRequest(payload: CreateGamePayload, keys: Map<string, st
 
 export function callPayload(payload: CreateGamePayload) {
   return {
+    ...(payload.kind && payload.kind !== "match" && { kind: payload.kind }),
+    ...(payload.coach && { coach: payload.coach }),
+    ...(payload.payment_timing && { payment_timing: payload.payment_timing }),
+    ...(payload.target_players && payload.target_players !== payload.max_players && { target_players: payload.target_players }),
+    ...(payload.program && { program: payload.program }),
     title: payload.title,
     capacity: payload.max_players,
     hourly_rate: payload.hourly_rate,
@@ -216,7 +225,7 @@ export function restorePreferences(draft: Draft, limits: FieldLimits, saved: unk
   }
   const next = { ...draft, ...preferences };
   if (draft.rental) next.durationMinutes = draft.durationMinutes;
-  if (gameStepError("format", next, limits) || gameStepError("terms", next, limits)
+  if (gameStepError("format", { ...next, teamFormat: true }, limits) || gameStepError("terms", next, limits)
     || Number(next.durationMinutes) < limits.min_duration_minutes
     || Number(next.durationMinutes) > limits.max_duration_minutes) return draft;
   return next;

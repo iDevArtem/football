@@ -14,7 +14,7 @@ export const categories = {
   booking: "Аренда",
   lesson: "Тренировка",
   order: "Услуга",
-  ticket: "Абонемент",
+  archive: "Архивный платёж",
   fee: "Взнос",
   game: "Игра",
 };
@@ -28,7 +28,7 @@ export const states: Record<string, string> = {
   disputed: "Спор · расчёт приостановлен",
   open: "Идёт набор",
   expired: "Срок истёк",
-  issued: "Выдан",
+  archived: "Архив",
   running: "Идёт занятие",
 };
 export type Club = Dashboard["clubs"][number];
@@ -81,7 +81,7 @@ export function activity(data: Dashboard, tab: Tab, clubId?: string | null): Ite
         bill: totals(rows),
         title: game.title,
         at: game.at,
-        caption: game.state === "cancelled" ? "Матч отменён" : personal
+        caption: game.provisional ? "Предоплата" : game.state === "cancelled" ? "Матч отменён" : personal
           ? rows.length > 1
             ? "Записей · " + rows.length
             : "Игра"
@@ -139,7 +139,7 @@ export function matches(item: Item, filter: Filter, text = "") {
   if (filter === "all") return true;
   if (isFrozen(item)) return false;
   if (filter === "settled")
-    return !item.bill.debt && !item.bill.refund_due && !(item.type === "game" && item.incomplete);
+    return !(item.type === "game" && item.game.provisional) && !item.bill.debt && !item.bill.refund_due && !(item.type === "game" && item.incomplete);
   return item.bill[filter] > 0;
 }
 export function payable(game: Collection, line: Line) {
@@ -157,7 +157,7 @@ export function clubTools(book: Book) {
 export function serviceRoute(op: Operation) {
   if (op.venue) return "/venues/" + encodeURIComponent(op.venue) + "?tab=bookings";
   const p = new URLSearchParams({ tab: "mine" });
-  if (op.kind === "ticket") p.set("tickets", "1");
+  if (op.kind === "archive") return null;
   if (op.kind === "order" || op.kind === "lesson") p.set(op.kind, op.id);
   return "/training?" + p;
 }

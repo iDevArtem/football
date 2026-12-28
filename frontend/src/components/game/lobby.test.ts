@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import type { GameParticipant, GameSummary } from "../../types/domain";
 import {
   beforeKickoff, canManageActiveGame, canRegister, directions, endTime, gameLabel,
-  gameRoster, invitationPath, liveInProgress, placeLabel, publicationTargets, terms,
+  gameRoster, invitationPath, liveInProgress, placeLabel, publicationTargets, terms, turnout, isLive, hasTeams, isFreeGame,
 } from "./lobby.ts";
 
 function game(fields: Partial<GameSummary> = {}) {
@@ -170,4 +170,27 @@ test("Формат, оценка стоимости полного состав�
   });
   assert.equal(endTime(game({ start_at: "2026-12-27T23:00:00" })), "–" + end);
   assert.equal(endTime(game({ start_at: "" })), "");
+});
+
+test("Для практики с открытым набором показывается общая ставка и скрыт формат команд", () => {
+  assert.equal(terms(game({ kind: "practice", flexible_capacity: true })), "Тренировка · 800 ₴/ч на всех");
+  assert.equal(terms(game({ kind: "pickup", hourly_rate: 0 })), "Игра · Бесплатно");
+  assert.equal(terms(game({ kind: "training" })), "Тренировка · ≈ 120 ₴ с игрока");
+});
+
+test("Без сбора закрывается только бесплатная игра без авансов", () => {
+  assert.equal(isFreeGame(game({ hourly_rate: 0 })), true);
+  assert.equal(isFreeGame(game({ hourly_rate: 0, payment_timing: "before" })), false);
+  assert.equal(isFreeGame(game({ hourly_rate: 0, price: 100 })), false);
+  assert.equal(isFreeGame(game()), false);
+});
+
+test("Набор считается по основе, обычный старт не включает табло", () => {
+  const session = game({ team_format: false, confirmed_count: 7, target_players: 8, reserve_count: 2 });
+  assert.equal(turnout(session), "Нужно ещё 1");
+  assert.equal(turnout({ ...session, confirmed_count: 8 }), "Можно играть");
+  assert.equal(hasTeams(session), false);
+  assert.equal(terms({ ...session, payment_timing: "before" }), "Игра · ≈ 150 ₴ с игрока · до игры");
+  assert.equal(isLive({ ...session, status: "game_started" }), false);
+  assert.equal(isLive({ ...session, status: "game_started", live_active: true }), true);
 });

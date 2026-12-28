@@ -1,3 +1,4 @@
+import { gameKinds } from "../../utils/createGame.ts";
 import { headline } from "../community/callLabel.ts";
 import { local } from "../../utils/localTime.ts";
 import type { Call } from "../../types/community";
@@ -31,7 +32,7 @@ export function group(row?: Call): Runner[] {
         call: "",
         name: "Вы",
         self: true,
-        description: "Дать клич",
+        description: "Ищу игру",
         title: "Кто на футбол?",
       },
     ];
@@ -49,8 +50,9 @@ export function group(row?: Call): Runner[] {
     },
   ];
   const visible = row.replies?.filter((r) => onField(r.state)) ?? [];
-  const participating = !row.mine && onField(row.response);
-  for (let i = 0; i < row.places - row.left; i++) {
+  const participating = !row.mine && (row.direct ? row.playing : onField(row.response));
+  const seats = row.places - row.left - Number(!!row.author_playing);
+  for (let i = 0; i < seats; i++) {
     const self = participating && i === 0;
     const slot = self ? "me" : (visible[i]?.key ?? "slot" + (i - Number(participating)));
     players.push({
@@ -95,6 +97,8 @@ export function waiting(row: Call): Runner[] {
 }
 
 export function callTitle(row: Call) {
+  if (row.direct) return gameKinds[row.kind ?? "match"];
+  if (row.searching) return row.intent === "play" ? "Ищу игру" : headline(row);
   const intro = row.description?.trim().match(/^[^.!?\n]{1,16}(?:[!?]|$)/)?.[0];
   if (row.intent === "players" && intro) return intro;
   return headline(row);

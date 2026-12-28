@@ -1,7 +1,7 @@
 import { it } from "node:test";
 import assert from "node:assert/strict";
 import type { Dashboard, Lesson, Offer, Order } from "../../types/training";
-import { lessonsFor, offersFor, personal, entryKey, sectionOf, tabQuery, sections } from "./catalog.ts";
+import { trainingLink, offersFor, personal, entryKey, sectionOf, tabQuery, sections } from "./catalog.ts";
 
 const now = Date.parse("2026-01-02T21:30:00Z");
 const offer = {
@@ -64,25 +64,14 @@ const lesson = {
   count: 2,
   capacity: 3,
 } as Lesson;
-it("uses the local date of the lesson and distinguishes a free place from reserve or invitation only", () => {
-  const rows: Lesson[] = [
-    lesson,
-    { ...lesson, start: now },
-    { ...lesson, state: "draft" },
-    { ...lesson, club: "d" },
-    { ...lesson, zone: "UTC" },
-    { ...lesson, count: 3 },
-    { ...lesson, can_join: false },
-    { ...lesson, my: { state: "main" } as Lesson["my"] },
-    { ...lesson, id: "again", my: { state: "left" } as Lesson["my"] },
-  ];
-  const p = params("club=c&day=2026-01-03&format=group");
-  assert.equal(lessonsFor(rows, p, "", now).length, 5);
-  p.set("available", "1");
-  assert.deepEqual(
-    lessonsFor(rows, p, "", now).map((l) => l.id),
-    ["l", "again"],
-  );
+it("routes training creation, club and search links to games while preserving existing records", () => {
+  assert.equal(trainingLink(params()), "/games?kind=training");
+  assert.equal(trainingLink(params("available=1&q=coach")), "/games?kind=training&q=coach&free=1");
+  assert.equal(trainingLink(params("tab=new&club=c")), "/games/new?kind=training&club_id=c");
+  assert.equal(trainingLink(params("tab=new&club=c&call=k")), "/games/new?kind=training&call=k");
+  assert.equal(trainingLink(params("club=c")), "/cabinet/clubs/c?tab=training");
+  for (const target of ["club=c&lesson=abc", "tab=mine", "tab=services", "tab=studio", "order=o"])
+    assert.equal(trainingLink(params(target)), null);
 });
 it("merges invitations and my orders by time and keeps moderation separate from history", () => {
   const order = { id: "l", state: "requested", start: now } as Order;
@@ -93,13 +82,13 @@ it("merges invitations and my orders by time and keeps moderation separate from 
   assert.deepEqual(personal(dashboard, false).map(entryKey), ["order:l", "lesson:l"]);
   assert.deepEqual(personal(dashboard, true).map(entryKey), ["lesson:done", "order:cancel"]);
 });
-it("round trips the four sections and opens direct lesson, studio and notification links", () => {
+it("round trips the service sections and opens direct lesson, studio and notification links", () => {
   for (const tab of Object.keys(sections) as Array<keyof typeof sections>) {
     const p = tabQuery(tab, "Киев");
     assert.equal(sectionOf(p), tab);
     assert.equal(p.get("city"), "Киев");
   }
   assert.equal(sectionOf(params("tab=mine")), "mine");
-  assert.equal(sectionOf(params("lesson=abc")), "lessons");
+  assert.equal(sectionOf(params("lesson=abc")), "mine");
   assert.equal(sectionOf(params("tab=studio")), "services");
 });

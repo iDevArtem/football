@@ -10,7 +10,7 @@ import { useLiveSession } from "../../hooks/useLiveSession";
 import { openMapsLocation } from "../../utils/pwa";
 import { MemberRow } from "../MemberRow";
 import { PlayerAvatar } from "../ui/PlayerAvatar";
-import { gameRoster, gameTerms, placeLabel, directions, canRegister } from "../game/lobby";
+import { countLabel, turnout, hasTeams, isLive, gameRoster, gameTerms, placeLabel, directions, canRegister } from "../game/lobby";
 import { formatHomeMatchWhen, getMatchVenue, isPubliclyVisiblePlayer, personalPaymentLabel } from "./homeUtils";
 import { kits } from "./kitArt";
 import { completed, freePlaces, scoreLine, acceptingReserves } from "./schedule";
@@ -94,7 +94,7 @@ export function MatchPreview({
         : game.can_manage
           ? "Вы организатор"
           : n
-            ? "Свободно " + n
+            ? game.flexible_capacity ? "Открытый набор" : "Свободно " + n
             : waiting
               ? "Набор в резерв"
               : "Запись закрыта";
@@ -109,7 +109,7 @@ export function MatchPreview({
         {live && (
           <strong>
             <i />
-            LIVE
+            {isLive(game) ? "LIVE" : "Идёт"}
           </strong>
         )}
         <span>
@@ -130,6 +130,10 @@ export function MatchPreview({
           {detail.error || detail.stale || stale}
         </ErrorState>
       )}
+      {game.coach && <p>Тренер · {game.coach}</p>}
+      {game.program && <p>{game.program}</p>}
+      {ended && game.score && <b>Счёт · {game.score.join(":")}</b>}
+      {ended && game.finish_note && <p>{game.finish_note}</p>}
       {scoreboard && (
         <Score key={summary.session_id} gameId={game.id} summary={summary} refresh={detail.refresh} />
       )}
@@ -138,9 +142,7 @@ export function MatchPreview({
           onClick={roster}
           aria-label={
             "Показать состав · " +
-            game.confirmed_count +
-            " из " +
-            game.max_players +
+            countLabel(game) +
             " · Резерв " +
             game.reserve_count
           }
@@ -151,13 +153,13 @@ export function MatchPreview({
             ))}
             {!faces.length && <Users size={18} />}
           </span>
-          {game.confirmed_count} из {game.max_players}
+          {countLabel(game)}
           {game.reserve_count > 0 && <small title="В резерве">+{game.reserve_count}</small>}
           <ChevronRight size={16} />
         </button>
         {!live && !ended && (
           <small>
-            {note}
+            {note}{canRegister(game, now) && " · " + turnout(game)}
             {n > 0 && (game.friends_allowed || game.status === "friends_allowed")
               ? " · Можно с друзьями"
               : ""}
@@ -199,7 +201,7 @@ export function MatchPreview({
           </button>
         )}
       </div>
-      {(mine || game.can_manage) && !ended && game.status !== "cancelled" && (
+      {hasTeams(game) && (mine || game.can_manage) && !ended && game.status !== "cancelled" && (
         <Link className="games-text" to={"/cabinet/games/" + game.id + "?lineup=1"}>Расстановка</Link>
       )}
     </PreviewCard>
@@ -218,7 +220,7 @@ export function MatchRoster({ game, uid }: { game: GameSummary; uid?: string }) 
       ) : (
         <>
           <h3>
-            Основа · {game.confirmed_count} из {game.max_players}
+            Основа · {countLabel(game)}
           </h3>
           {!base.length && <p>Пока никто не записался</p>}
           {base.map((p, index) => (

@@ -1,6 +1,6 @@
 import logging
 from datetime import datetime, timedelta, timezone
-from typing import List, Literal, Optional
+from typing import Annotated, List, Literal, Optional
 
 from bson import ObjectId
 from fastapi import APIRouter, Depends, HTTPException, status
@@ -12,6 +12,7 @@ from app.api.dependencies import (
     require_game_owner,
     require_verified_user,
 )
+from app.services.game_registration import minimum_players
 from app.api.routers.games import (
     CreateGameRequest,
     _attach_payment_fields,
@@ -80,9 +81,12 @@ async def _set_personal_payment_details(
 
 
 class EditGameRequest(BaseModel):
+    target_players: int | None = Field(default=None, ge=1, le=limits.max_players, strict=True)
+    team_format: bool | None = Field(default=None, strict=True)
+    venue: str | None = Field(default=None, min_length=1, max_length=limits.max_location_title_length)
     title: Optional[str] = Field(default=None, min_length=1, max_length=limits.max_game_title_length)
     start_at: Optional[datetime] = None
-    max_players: Optional[int] = Field(default=None, ge=limits.min_players, le=limits.max_players)
+    max_players: Optional[int] = Field(default=None, ge=1, le=limits.max_players)
     teams_count: Optional[int] = Field(default=None, ge=limits.min_teams, le=limits.max_teams)
     players_per_team: Optional[int] = Field(default=None, ge=limits.min_players_per_team, le=limits.max_players_per_team)
     hourly_rate: Optional[int] = Field(default=None, ge=limits.min_hourly_rate, le=limits.max_hourly_rate)
@@ -126,7 +130,11 @@ class CancelGameRequest(BaseModel):
     reason: Optional[str] = Field(default="Игра отменена организатором", max_length=limits.max_cancel_reason_length)
 
 
+Goals = Annotated[int, Field(ge=0, le=999, strict=True)]
+
+
 class FinishGameRequest(BaseModel):
+    score: tuple[Goals, Goals] | None = None
     finish_note: Optional[str] = Field(default=None, max_length=limits.max_finish_note_length)
 
 
@@ -243,6 +251,21 @@ async def edit_game(
     db = _get_db()
 
     update_fields: dict = {}
+    minimum = minimum_players(game.get("kind"))
+    if any(n is not None and n < minimum for n in (req.max_players, req.target_players)):
+        raise HTTPException(422, "Для игры нужны хотя бы два игрока")
+    if req.target_players is not None:
+        if current_status not in EDITABLE_REGISTRATION_STATUSES or req.target_players > (req.max_players or game["max_players"]):
+            raise HTTPException(422, "Проверьте минимум игроков и число мест")
+        update_fields["target_players"] = req.target_players
+    if req.team_format is not None:
+        if current_status not in EDITABLE_REGISTRATION_STATUSES or game.get("kind") in ("training", "practice"):
+            raise HTTPException(422, "Формат команд доступен до начала игры")
+        update_fields["team_format"] = req.team_format
+    if req.venue is not None:
+        if current_status not in EDITABLE_REGISTRATION_STATUSES or not req.venue.strip():
+            raise HTTPException(422, "Укажите площадку до начала игры")
+        update_fields["location"] = {"title": req.venue.strip(), "address": ""}
     if req.title is not None:
         update_fields["title"] = req.title.strip()
     if req.start_at is not None:
@@ -274,18 +297,21 @@ async def edit_game(
         update_fields["updated_at"] = datetime.now(timezone.utc)
         if format_changed:
             teams, players = req.teams_count, req.players_per_team
+            preserve_places = req.team_format is not None and req.max_players is None
             if teams is None and players is None:
                 teams, players = infer_format_from_max_players(req.max_players)
             try:
                 await GameRepository(db).update_format(
                     game_id, fields=update_fields, teams_count=teams,
-                    players_per_team=players, max_players=req.max_players,
+                    players_per_team=players, max_players=req.max_players, preserve_places=preserve_places,
                 )
             except ValueError as exc:
                 raise HTTPException(400, str(exc)) from exc
         else:
             query = {"_id": ObjectId(game_id)}
-            if "start_at" in update_fields:
+            if "target_players" in update_fields:
+                query["max_players"] = game["max_players"]
+            if update_fields.keys() & {"start_at", "location", "target_players", "team_format"}:
                 query.update(status={"$in": EDITABLE_REGISTRATION_STATUSES}, start_at=game["start_at"])
             result = await db.games.update_one(query, {"$set": update_fields})
             if not result.matched_count:
@@ -438,11 +464,14 @@ async def finish_game_endpoint(
 
     if game.get("live", {}).get("state") in LOCKED:
         raise HTTPException(409, "Сначала подтвердите итог в LIVE.")
-    if not await game_repo.finish_game(game_id, finish_note=req.finish_note):
+    if req.score is not None and game.get("kind") in ("training", "practice"):
+        raise HTTPException(422, "Счёт доступен только для игры")
+    score = {"score": list(req.score)} if req.score is not None else {}
+    if not await game_repo.finish_game(game_id, finish_note=req.finish_note, **score):
         raise HTTPException(status_code=409, detail="Статус игры изменился")
     trigger_sync(game_id)
 
-    return {"status": "finished", "finish_note": req.finish_note}
+    return {"status": "finished", "finish_note": req.finish_note, **score}
 
 
 @router.post("/games/{game_id}/close")
@@ -775,7 +804,7 @@ async def publish_game(
         game_id,
         game.get("friends_allowed", False),
         game.get("status"),
-        location=game.get("location"),
+        game=game, location=game.get("location"),
         participants=participants,
     )
     link_preview = get_game_link_preview_options(game)

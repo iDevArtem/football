@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { ApiError } from "../api/client";
 import { joinGame } from "../api/gameRoster";
+import { gameTerms } from "../components/game/lobby";
 import { ModalSheet } from "../components/ui/ModalSheet";
 import { useToast } from "../components/ui/ToastContext";
 import type { GameSummary } from "../types/domain";
@@ -15,17 +16,27 @@ export function useGameJoin(
   const { hapticImpact, hapticNotification } = useTelegram();
   const [joining, setJoining] = useState(false);
   const [reserveFor, setReserveFor] = useState<{ id: string; version?: string }>();
+  const [paid, setPaid] = useState<{ id: string; version?: string; reserve: boolean }>();
   const locked = useRef(false);
-  useEffect(() => setReserveFor(undefined), [game?.id]);
+  useEffect(() => { setReserveFor(undefined); setPaid(undefined); }, [game?.id]);
 
-  async function join(allowReserve: boolean) {
+  function join(allowReserve: boolean) {
+    if (!game || locked.current) return;
+    if (game.price > 0 || game.hourly_rate > 0) {
+      setPaid({ id: game.id, version: game.join_version, reserve: allowReserve });
+      return;
+    }
+    return submit(allowReserve, game.join_version);
+  }
+
+  async function submit(allowReserve: boolean, version?: string) {
     if (!game || locked.current) return;
     locked.current = true;
     setJoining(true);
     hapticImpact("medium");
     let needsConsent = false;
     try {
-      const version = reserveFor?.id === game.id ? reserveFor.version : game.join_version;
+      setPaid(undefined);
       const result = await joinGame(game.id, invite, allowReserve, version);
       setReserveFor(undefined);
       hapticNotification("success");
@@ -57,6 +68,22 @@ export function useGameJoin(
   }
 
   const confirmation = (
+    <>
+    {game && paid && paid.id === game.id && (
+      <ModalSheet open onClose={() => setPaid(undefined)} title="Подтвердите условия">
+        <div className="stack">
+          <b>{game.title} · {gameTerms(game).cost}</b>
+          {game.hourly_rate > 0 && <p>Аренда {game.hourly_rate} ₴/ч, {game.duration_minutes} мин.
+            Итоговую сумму делят между сыгравшими.</p>}
+          {paid.version !== game.join_version
+            ? <p role="alert">Условия изменились. Проверьте карточку ещё раз.</p>
+            : <button className="btn primary" disabled={joining} onClick={() => void submit(paid.reserve, paid.version)}>
+                {paid.reserve ? "Согласен, в резерв" : "Согласен, записаться"}
+              </button>}
+          <button className="btn secondary" onClick={() => setPaid(undefined)}>Назад</button>
+        </div>
+      </ModalSheet>
+    )}
     <ModalSheet
       open={!!game && reserveFor?.id === game.id}
       onClose={declineReserve}
@@ -64,7 +91,7 @@ export function useGameJoin(
     >
       <div className="stack">
         <p>Вы ещё не записаны на «{game?.title}». Встать в резерв на случай, если место освободится?</p>
-        <button className="btn primary" disabled={joining} onClick={() => void join(true)}>
+        <button className="btn primary" disabled={joining} onClick={() => void submit(true, reserveFor?.version)}>
           Встать в резерв
         </button>
         <button className="btn secondary" disabled={joining} onClick={declineReserve}>
@@ -72,6 +99,7 @@ export function useGameJoin(
         </button>
       </div>
     </ModalSheet>
+    </>
   );
   return { join, joining, confirmation };
 }

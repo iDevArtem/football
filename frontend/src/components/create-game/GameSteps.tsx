@@ -5,15 +5,17 @@ import type { ClubDetail, FieldLimits, User } from "../../types/domain";
 import type { Call } from "../../types/community";
 import {
   FORMAT_PRESETS,
+  gameKinds,
   formatPreviewDate,
   getDefaultGameDate,
+  isTraining,
+  minimumPlayers,
   pluralizeRu,
 } from "../../utils/createGame";
 import { PlayerAvatar } from "../ui/PlayerAvatar";
 import { NumberStepper } from "./NumberStepper";
 import { MatchPreviewTicket } from "./MatchPreviewTicket";
 import {
-  capacityValues,
   changeFormat,
   endLabel,
   matchesRental,
@@ -24,6 +26,40 @@ import {
 import type { PickerMode } from "./FieldPicker";
 
 type Props = { draft: Draft; update: Patch; limits: FieldLimits; call?: Call };
+
+export function Kind({ draft: d, update }: Props) {
+  const kind = isTraining(d.kind) ? "training" : "match";
+  return (
+    <div className="prep-row cg-kinds" role="group" aria-label="Что собираем">
+      {(["match", "training"] as const).map((key) => (
+        <button type="button" key={key} aria-pressed={kind === key}
+          onClick={() => update({
+            kind: key,
+            title: d.title === "Футбол" || d.title === gameKinds[kind]
+              ? key === "match" ? "Футбол" : gameKinds[key]
+              : d.title,
+          })}>
+          {gameKinds[key]}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+export function Training({ draft: d, update }: Props) {
+  return <>
+    <label>
+      Что отрабатываем
+      <input maxLength={500} value={d.program ?? ""} placeholder="Например, удары по воротам"
+        onChange={(e) => update({ program: e.target.value })} />
+    </label>
+    <details>
+      <summary>{d.coach?.trim() ? "Тренер · " + d.coach : "Добавить тренера"}</summary>
+      <input aria-label="Имя тренера" maxLength={80} value={d.coach ?? ""} placeholder="Имя тренера"
+        onChange={(e) => update({ coach: e.target.value })} />
+    </details>
+  </>;
+}
 
 export function Organizer({
   draft: d,
@@ -37,6 +73,8 @@ export function Organizer({
   const selected = clubs.find((c) => c.id === d.selectedClubId);
   return (
     <>
+      <details>
+        <summary>{d.title || "Название"} · {call?.club || selected?.name || "От своего имени"}</summary>
       <label>
         Название
         <input
@@ -47,7 +85,7 @@ export function Organizer({
           onChange={(e) => update({ title: e.target.value })}
         />
       </label>
-      <label>
+      {(!!clubs.length || loading || !!call) && <label>
         Организатор
         <span className="cg-control">
           <PlayerAvatar
@@ -84,14 +122,14 @@ export function Organizer({
             </>
           )}
         </span>
-      </label>
+      </label>}
+      </details>
       <div className="cg-block">
-        <span>Доступ</span>
         {call ? (
-          <p>Закрытая игра из клича. Каждый участник подтверждает запись сам.</p>
+          <p>Доступ по приглашению. Каждый участник подтверждает запись сам.</p>
         ) : (
           <>
-            <div className="prep-row cg-switch" role="group" aria-label="Доступ к игре">
+            <div className="prep-row cg-switch" role="group" aria-label="Доступ">
               {[true, false].map((value) => (
                 <button
                   type="button"
@@ -106,7 +144,7 @@ export function Organizer({
             <small>
               {d.isPublic ? (
                 user.is_verified ? (
-                  "Игру увидят в афише"
+                  "Видно в общей афише"
                 ) : (
                   <>
                     Для публикации привяжите Telegram или подтвердите email в{" "}
@@ -114,7 +152,7 @@ export function Organizer({
                   </>
                 )
               ) : (
-                "Игра не появится в общей афише"
+                "По приглашению, без публикации в афише"
               )}
             </small>
           </>
@@ -161,7 +199,7 @@ export function Place({
             aria-label="Название поля"
             name="venue"
             value={d.venue}
-            placeholder="Название поля"
+            placeholder={call ? "Название поля" : "Поле или адрес"}
             required={!!call}
             maxLength={limits.max_location_title_length}
             onChange={(e) =>
@@ -191,25 +229,12 @@ export function Place({
           <small>{d.baseDefaultLocation.address}</small>
         )}
       </div>
-      <button className="cg-line" type="button" onClick={() => pick("catalog")}>
-        <MapPin />
-        Выбрать из каталога
-        <ChevronRight />
-      </button>
-      {!call && (
-        <button className="cg-line" type="button" onClick={() => pick("bookings")}>
-          <CalendarDays />
-          Мои брони
-          <ChevronRight />
-        </button>
-      )}
-      <small>
-        {d.rental
-          ? "Данные из брони. Проверьте ставку и время."
-          : call
-            ? "Укажите поле для клича. Бронь оформляется отдельно."
-            : "Выбор поля не создаёт бронь. Можно вписать название вручную."}
-      </small>
+      <div className="cg-sources">
+        <button className="cg-line" type="button" onClick={() => pick("catalog")}>Каталог полей<ChevronRight /></button>
+        {!call && <button className="cg-line" type="button" onClick={() => pick("bookings")}>Мои брони<ChevronRight /></button>}
+      </div>
+      {d.rental && <small>Данные из брони. Проверьте ставку и время.</small>}
+      {d.field && !d.rental && <small>Выбор поля не создаёт бронь.</small>}
     </>
   );
 }
@@ -273,26 +298,10 @@ export function Schedule({ draft: d, update, limits, call }: Props) {
           </span>
         </label>
       </div>
-      {!call && (
-        <div className="prep-row cg-presets" role="group" aria-label="Длительность в минутах">
-          {[30, 60, 90, 120]
-            .filter((n) => n >= limits.min_duration_minutes && n <= limits.max_duration_minutes)
-            .map((n) => (
-              <button
-                type="button"
-                aria-pressed={Number(d.durationMinutes) === n}
-                key={n}
-                onClick={() => update({ durationMinutes: String(n) })}
-              >
-                {n}
-              </button>
-            ))}
-        </div>
-      )}
       {end && (
         <div className="cg-note">
           <Clock3 />
-          Игра до {end}
+          {isTraining(d.kind) ? "Тренировка" : "Игра"} до {end}
         </div>
       )}
       {call && <small>Начало и длительность заданы в кличе.</small>}
@@ -308,6 +317,7 @@ export function Schedule({ draft: d, update, limits, call }: Props) {
 }
 
 export function Format({ draft: d, update, limits, call }: Props) {
+  const match = !isTraining(d.kind) && !call;
   const n = Number(d.playersPerTeam),
     teams = Number(d.teamsCount);
   const small = FORMAT_PRESETS.filter(
@@ -326,7 +336,33 @@ export function Format({ draft: d, update, limits, call }: Props) {
   }
   return (
     <>
-      {!call && (
+      <div className="cg-step-row">
+        <span>{d.flexible ? "Сколько нужно" : "Мест"}</span>
+        <NumberStepper name="max_players" label="Сколько игроков" min={minimumPlayers(d.kind, limits)}
+          max={limits.max_players} value={d.maxPlayers} onChange={(v) => update({ maxPlayers: v })} />
+      </div>
+      <details>
+        <summary>{d.flexible ? "Открытый набор" : d.targetPlayers ? "Нужно от " + d.targetPlayers : "Условия набора"}
+          {match && d.teamFormat ? " · " + teams + " " + pluralizeRu(teams, "команда", "команды", "команд") + " по " + n : ""}
+        </summary>
+        <div className="cg-block">
+          {!call && <label className="cg-link">
+            <input type="checkbox" checked={!!d.flexible} onChange={(e) => update({ flexible: e.target.checked })} />
+            Принимать сверх минимума
+          </label>}
+          {d.flexible
+            ? <small>Продолжим запись до {limits.max_players} человек.</small>
+            : <label className="cg-step-row">Минимум
+                <input type="number" inputMode="numeric" value={d.targetPlayers ?? ""}
+                  min={minimumPlayers(d.kind, limits)} max={d.maxPlayers} placeholder={d.maxPlayers}
+                  onChange={(e) => update({ targetPlayers: e.target.value })} />
+              </label>}
+          {match && <label className="cg-link">
+            <input type="checkbox" checked={!!d.teamFormat}
+              onChange={(e) => update({ teamFormat: e.target.checked })} />
+            Задать формат команд
+          </label>}
+      {match && d.teamFormat && <>
         <div className="prep-row cg-presets" role="group" aria-label="Формат матча">
           {small.map((v) => (
             <button type="button" key={v} aria-pressed={n === v} onClick={() => preset(v)}>
@@ -353,13 +389,6 @@ export function Format({ draft: d, update, limits, call }: Props) {
             </select>
           </label>
         </div>
-      )}
-      {call ? (
-        <p>
-          При таком лимите игра получит формат {n}×{n} · {teams}{" "}
-          {pluralizeRu(teams, "команда", "команды", "команд")}
-        </p>
-      ) : (
         <div className="cg-step-row">
           <span>Команды</span>
           <NumberStepper
@@ -371,22 +400,10 @@ export function Format({ draft: d, update, limits, call }: Props) {
             onChange={(v) => update(changeFormat(v, d.playersPerTeam, limits))}
           />
         </div>
-      )}
-      <div className="cg-step-row">
-        <span>Мест в основе</span>
-        <NumberStepper
-          name="max_players"
-          label="Мест в основе"
-          min={limits.min_players}
-          max={limits.max_players}
-          value={d.maxPlayers}
-          onChange={(v) => update(call ? capacityValues(v, limits) : { maxPlayers: v })}
-        />
-      </div>
-      <small>
-        {n * teams !== Number(d.maxPlayers) ? "Формат и лимит различаются. " : ""}После заполнения основы
-        запись идёт в резерв.
-      </small>
+        {n * teams !== Number(d.maxPlayers) && <small>Формат и число мест различаются.</small>}
+      </>}
+        </div>
+      </details>
     </>
   );
 }
@@ -416,6 +433,17 @@ export function Terms({ draft: d, update, limits, call, review }: Props & { revi
           <span>₴</span>
         </span>
       </label>
+      {Number(d.hourlyRate) > 0 && <>
+        <div className="prep-row cg-switch" role="group" aria-label="Когда оплачивать">
+          {(["before", "after"] as const).map((timing) => (
+            <button type="button" key={timing} aria-pressed={(d.paymentTiming ?? "after") === timing}
+              onClick={() => update({ paymentTiming: timing })}>
+              {timing === "before" ? "До начала" : "После окончания"}
+            </button>
+          ))}
+        </div>
+        {d.paymentTiming === "before" && <small>Отметьте полученные деньги в карточке. После встречи они зачтутся при расчёте.</small>}
+      </>}
       <MatchPreviewTicket draft={d} review={review} />
       <details>
         <summary>Запись друзей · {Number(d.friendsOpenAfterHours) ? "через " + d.friendsOpenAfterHours + " ч" : "сразу"}</summary>

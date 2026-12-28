@@ -250,7 +250,7 @@ export function SpotView({
       {user ? (
         <button onClick={() => { setSchedule(false); setCreating(true); }}>
           <Megaphone />
-          Дать клич
+          Ищу игру
         </button>
       ) : (
         !activity && <Link to={login}>Войти</Link>
@@ -440,7 +440,7 @@ export function SpotView({
             publish={(body) => run("/calls", body)}
           />
         ) : (
-          <ModalSheet open className="city-sheet" title="Дать клич" onClose={() => setCreating(false)}>
+          <ModalSheet open className="city-sheet" title="Ищу игру" onClose={() => setCreating(false)}>
             {me.loading ? (
               <LoadingState />
             ) : me.error ? (

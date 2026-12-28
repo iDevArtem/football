@@ -13,6 +13,7 @@ import {
   callError,
   callPayload,
   newCall,
+  searchExamples,
   type Audience,
   type CallPayload,
   type Draft,
@@ -41,7 +42,8 @@ export default function CreateCall({ me, city, area, pitch, demo = false, close,
   const { user } = useAuth();
   const { hapticImpact, hapticNotification } = useTelegram();
   const verified = demo || !!user?.is_verified;
-  const [draft, setDraft] = useState<Draft>(() => ({ ...newCall(city, area, Date.now(), demo), pitch }));
+  const [draft, setDraft] = useState<Draft>(() => ({ ...newCall(city, area, Date.now(), demo), pitch,
+    ...(!demo && { intent: "play", description: searchExamples.play }) }));
   const [step, setStep] = useState<Step>("target");
   const [panel, setPanel] = useState<Panel>();
   const [error, setError] = useState("");
@@ -49,7 +51,7 @@ export default function CreateCall({ me, city, area, pitch, demo = false, close,
   const lock = useRef(false);
   const index = steps.indexOf(step);
   const titles = {
-    target: draft.direction === "seek" ? "Кого ищем?" : "Что предлагаем?",
+    target: demo ? "Кого ищем?" : "Что ищете?",
     schedule: "Где и когда?",
     terms: "Условия",
   };
@@ -92,7 +94,7 @@ export default function CreateCall({ me, city, area, pitch, demo = false, close,
     lock.current = true;
     setSaving(true);
     try {
-      if (await publish(callPayload(draft))) {
+      if (await publish({ ...callPayload(draft), ...(!demo && { searching: true }) })) {
         hapticNotification("success");
         return;
       }
@@ -104,7 +106,7 @@ export default function CreateCall({ me, city, area, pitch, demo = false, close,
   }
   const props = { d: draft, update, open: setPanel, demo };
   return (
-    <ArenaDialog label="Новый клич" back={back}>
+    <ArenaDialog label={demo ? "Новый клич" : "Ищу игру"} back={back}>
       <div className="arena-stage prep-stage cg-stage cc-stage" data-step={step}>
         <CallArt d={draft} step={step} />
         <nav aria-label="Создание клича">
@@ -114,7 +116,7 @@ export default function CreateCall({ me, city, area, pitch, demo = false, close,
         </nav>
         {!me.wide && !me.clubs.length ? (
           <section className="arena-card prep-card cg-card">
-            <h2>Новый клич</h2>
+            <h2>Ищу игру</h2>
             <div className="cc-requirements">
               <p>Городские кличи могут давать игроки от 18 лет с подтверждённым аккаунтом.</p>
               <p>До 18 лет и без указания возраста можно давать кличи в своих клубах и откликаться на городские.</p>
@@ -133,7 +135,7 @@ export default function CreateCall({ me, city, area, pitch, demo = false, close,
           <form className="arena-card prep-card cg-card" key={step} noValidate onSubmit={submit}>
             <header aria-live="polite">
               <small>
-                {demo ? "Демо · " : ""}Новый клич · {index + 1} из {steps.length}
+                {demo ? "Демо · Новый клич" : "Ищу игру"} · {index + 1} из {steps.length}
               </small>
               <h2>{titles[step]}</h2>
             </header>

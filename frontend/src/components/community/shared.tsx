@@ -13,7 +13,7 @@ export const intents: Record<string, string> = {
   play: "Сыграть в футбол",
   team: "Команда",
   organize: "Организовать игру",
-  practice: "Совместная практика",
+  practice: "Тренировка",
   help: "Помощь на поле",
 };
 export const positions: Record<string, string> = {

@@ -1,5 +1,5 @@
 import type { ClubRole, ClubSummary } from "../../types/domain";
-import type { Lesson } from "../../types/training";
+import type { ScheduledLesson } from "../../types/training";
 import { parseUtcDate } from "../../utils/dates.ts";
 
 export function privileged(role: ClubRole) {
@@ -68,7 +68,7 @@ export function entryAction(club: ClubSummary, signedIn: boolean) {
 export const clubPath = (club: ClubSummary) => "/clubs/" + encodeURIComponent(club.slug || club.id);
 export const workspacePath = (id: string) => "/cabinet/clubs/" + encodeURIComponent(id);
 
-export function clubLessons(items: Lesson[], clubId: string, now: number) {
+export function clubLessons(items: ScheduledLesson[], clubId: string, now: number) {
   return items
     .filter((x) => x.club === clubId && (x.state === "running" || (x.state === "open" && x.start > now)))
     .sort((a, b) => Number(b.state === "running") - Number(a.state === "running") || a.start - b.start);

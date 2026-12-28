@@ -10,7 +10,7 @@ import { RosterList } from "../RosterList";
 import { GAME_STATE_MAP } from "../ui/Badges";
 import { LoadingState } from "../ui/Feedback";
 import { MatchProgress } from "../ui/MatchMeter";
-import { type gameRoster, placeLabel, registrationStatuses } from "./lobby";
+import { countLabel, hasTeams, isFreeGame, type gameRoster, placeLabel, registrationStatuses } from "./lobby";
 
 const AdminControls = lazy(() =>
   import("../AdminControls").then(({ AdminControls }) => ({ default: AdminControls })),
@@ -47,27 +47,25 @@ function Participation({
 }: GameDetailsProps) {
   const { mine: myParticipant, base, reserve } = roster;
   if (!registrationOpen) {
+    if (!game.finish_note && ["finished", "payment_collection", "closed"].includes(game.status)) return null;
     return (
       <div className="panel stack summaryPass">
         {game.status === "cancelled" ? (
           <>
             <h3 className="red">Причина отмены</h3>
-            <p>{game.cancel_reason || "Матч отменён организатором."}</p>
+            <p>{game.cancel_reason || "Игра отменена организатором."}</p>
           </>
         ) : game.status === "registration_closed" ? (
           <p>Организатор остановил запись. Состав зафиксирован.</p>
         ) : registrationStatuses.includes(game.status) ? (
-          <p>Время начала матча наступило. Запись и отмена закрыты.</p>
+          <p>Время начала игры наступило. Запись и отмена закрыты.</p>
         ) : game.status === "game_started" ? (
           <>
             <b className="red">Идёт игра</b>
             <p>Запись и отмена участия закрыты.</p>
           </>
         ) : (
-          <>
-            <h3>Итоги матча</h3>
-            <p>{game.finish_note || "Игра завершена"}</p>
-          </>
+          <p>{game.finish_note}</p>
         )}
       </div>
     );
@@ -134,6 +132,11 @@ export function GameDetails(props: GameDetailsProps) {
   return (
     <>
       <GameHeroBanner game={game} />
+      {(game.can_collect_advance || !!game.advance_minor) && !game.payment_summary && (
+        <Link className="btn secondary" to={"/cabinet/finance?game=" + game.id}>
+          {game.can_collect_advance ? "Предоплаты игроков" : "Моя предоплата"}
+        </Link>
+      )}
       {game.payment_summary && (
         <Link
           className="btn secondary"
@@ -165,18 +168,27 @@ export function GameDetails(props: GameDetailsProps) {
           ) : null}
 
           <Participation {...props} />
-          <RosterList game={game} canManage={game.can_manage} canLinkPlayers onRefresh={onRefresh} />
+          <RosterList
+            game={game}
+            canManage={game.can_manage && (game.status !== "finished" || !isFreeGame(game))}
+            canLinkPlayers
+            onRefresh={onRefresh}
+          />
         </div>
         <aside className="stack">
           <div className="panel stack">
-            <MatchProgress
-              confirmed={game.confirmed_count}
-              reserve={game.reserve_count}
-              maxPlayers={game.max_players}
-              playersPerTeam={game.players_per_team}
-              status={game.status}
-              formatDescription={game.format_description}
-            />
+            {game.flexible_capacity ? (
+              <b>{countLabel(game)}</b>
+            ) : (
+              <MatchProgress
+                confirmed={game.confirmed_count}
+                reserve={game.reserve_count}
+                maxPlayers={game.max_players}
+                playersPerTeam={hasTeams(game) ? game.players_per_team : undefined}
+                status={game.status}
+                formatDescription={hasTeams(game) ? game.format_description : ""}
+              />
+            )}
             <button className="btn secondary" onClick={share} aria-haspopup="dialog">
               <Share2 size={18} aria-hidden="true" /> Поделиться
             </button>

@@ -788,3 +788,166 @@ async def test_map_call_binds_only_a_published_football_pitch_in_the_same_city(g
     data = (await client.get(url, params={"city": "Киев"})).json()
     assert data[0]["pitch"] == pitch
     assert not (await db.venues.find_one({}))["bookings"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("kind", ["match", "training", "practice", "pickup"])
+async def test_game_kinds_and_open_capacity(group, kind):
+    from app.services.render import GAME_KINDS, format_game_header
+
+    db, c, _, users, login, _ = group
+    login(0)
+    program = "Удары <с лёта>" if kind in ("training", "practice") else ""
+    body = dict(kind=kind, title="На стадионе", city="Киев", start_at=stamp(5),
+                program=program, flexible_capacity=True, location_pending=True,
+                creation_key="game_kinds_1234", is_public=True)
+    await db.users.update_one({"_id": users[0]["_id"]}, {"$set": {"default_location": {"title": "Дом"}}})
+    created = await c.post("/games", json=body)
+    assert created.status_code == 201, created.text
+    game = created.json()
+    assert game["max_players"] == 60 and game["flexible_capacity"] and not game["location"]
+    assert game["kind"] == kind and game["program"] == program
+    assert (await c.post("/games", json=body)).json()["id"] == game["id"]
+    assert (await c.post("/games", json={**body, "kind": "invalid"})).status_code == 422
+    assert (await c.post("/games", json={**body, "max_players": 9})).status_code == 422
+    path = "/games/" + game["id"]
+    detail = (await c.get(path)).json()
+    assert bool(detail.get("live_summary")) == (kind in ("match", "pickup"))
+    header = format_game_header(await db.games.find_one({"_id": ObjectId(game["id"])}), 0)
+    if kind != "match":
+        assert game["format_description"] == GAME_KINDS[kind] and GAME_KINDS[kind] in header
+    if program:
+        assert "Удары &lt;с лёта&gt;" in header
+    assert (await c.patch("/admin" + path, json={"venue": "Парк", "max_players": 6})).status_code == 200
+    updated = (await c.get(path)).json()
+    assert updated["location"]["title"] == "Парк" and updated["max_players"] == 6
+    assert not updated["flexible_capacity"] and updated["join_version"] != detail["join_version"]
+
+
+@pytest.mark.asyncio
+async def test_recruitment_tracks_the_game_and_only_the_game_owns_seats(group):
+    db, c, _, users, login, _ = group
+    login(0)
+    game = (await c.post("/games", json=dict(
+        kind="practice", start_at=stamp(4), city="Киев", max_players=2, hourly_rate=200,
+        duration_minutes=60, is_public=True,
+    ))).json()
+    path = "/games/" + game["id"]
+    calls = BASE + "/calls"
+    url = calls + "/recruit/" + game["id"]
+    payload = {"position": "GK", "description": "Нужен вратарь", "area": "Центр"}
+    assert (await c.post(url, json={"description": "https://example.org"})).status_code == 422
+    key = (await c.post(url, json=payload)).json()["id"]
+    assert (await c.post(url, json=payload)).json()["id"] == key
+    assert await db.calls.count_documents({"game": ObjectId(game["id"])}) == 1
+    login(5)
+    assert (await c.post(url, json={})).status_code == 409
+    field = calls + "?field=true&city=Киев"
+    row, = (await c.get(field)).json()
+    assert row["game_id"] == game["id"] and row["kind"] == "practice"
+    assert row["left"] == 2 and row["price"] == 100 and row["position"] == "GK"
+    assert (await c.post(calls + "/" + key + "/action/reply", json={})).status_code == 409
+    assert (await c.post(path + "/join", params={"version": game["join_version"]})).status_code == 200
+    row, = (await c.get(field)).json()
+    assert row["playing"] and row["left"] == 1 and not row.get("replies")
+    assert (await db.calls.find_one({"_id": ObjectId(key)}))["responses"] == {}
+    login(0)
+    new_time = stamp(2)
+    assert (await c.patch("/admin" + path, json={"start_at": new_time, "hourly_rate": 500})).status_code == 200
+    login(6)
+    assert (await c.post(path + "/join", params={"version": game["join_version"]})).status_code == 409
+    assert not (await c.get(field + "&budget=150")).json()
+    row, = (await c.get(field, params={"field": True, "city": "Киев", "start": stamp(1), "end": stamp(3)})).json()
+    assert row["price"] == 250 and row["start"] == new_time
+    assert (await c.post(path + "/join")).status_code == 200
+    login(4)
+    assert (await c.get(field)).json() == []
+    login(5)
+    assert (await c.get(field)).json()[0]["state"] == "filled"
+    assert (await c.post(path + "/leave")).status_code == 200
+    assert (await c.get(field)).json()[0]["left"] == 1
+    login(0)
+    assert (await c.patch("/admin" + path, json={"is_public": False})).status_code == 200
+    login(4)
+    assert (await c.get(field)).json() == []
+    assert (await c.get(field + "&focus=" + key)).status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_recruitment_cannot_open_private_games_or_leak_club_posts(group):
+    db, c, path, users, login, cid = group
+    login(0)
+    url = BASE + "/calls/recruit/" + path.split("/")[-1]
+    await db.games.update_one({}, {"$set": {"city": "Киев", "is_public": False, "club_id": None}})
+    assert (await c.post(url, json={})).status_code == 409
+    await db.games.update_one({}, {"$set": {"club_id": ObjectId(cid), "max_players": 20}})
+    key = (await c.post(url, json={})).json()["id"]
+    field = BASE + "/calls?field=true&focus=" + key
+    login(5)
+    assert (await c.get(field)).status_code == 404
+    login(1)
+    row, = (await c.get(field)).json()
+    assert row["club"] == "Факел" and row["left"] == 5 and row["playing"]
+    login(0)
+    assert (await c.post(BASE + "/calls/" + key + "/action/cancel", json={})).status_code == 200
+    assert (await db.games.find_one({}))["status"] == "registration_open"
+    assert await db.participants.count_documents({"status": "confirmed"}) == 15
+
+
+@pytest.mark.asyncio
+async def test_search_accepts_public_game_suggestions_without_booking(group):
+    db, c, path, users, login, _ = group
+    login(5)
+    url = BASE + "/calls"
+    key = (await c.post(url, json=example(intent="play", searching=True))).json()["id"]
+    base = url + "/" + key
+    assert (await c.post(base + "/game", json=dict(title="Игра", capacity=10, hourly_rate=0, field="Парк"))).status_code == 409
+    login(0)
+    reply = base + "/action/reply"
+    assert (await c.post(reply, json={})).status_code == 422
+    assert (await c.post(reply, json={"suggestion": path.split("/")[-1]})).status_code == 200
+    login(5)
+    row, = (await c.get(url + "?mine=true")).json()
+    offer, = row["replies"]
+    assert offer["game"] == path.split("/")[-1]
+    assert (await c.post(base + "/action/accept", json={"key": offer["key"]})).status_code == 409
+    await db.games.update_one({}, {"$set": {"is_public": False}})
+    assert "game" not in (await c.get(url + "?mine=true")).json()[0]["replies"][0]
+
+
+@pytest.mark.asyncio
+async def test_simple_game_coach_optional_score_and_target(group):
+    db, c, _, users, login, _ = group
+    login(0)
+    body = dict(title="Во дворе", start_at=stamp(3), city="Киев", hourly_rate=0,
+                max_players=12, target_players=8, team_format=False)
+    for bad in ({"max_players": 1, "target_players": 1}, {"target_players": 1}, {"coach": "Иван"}, {"payment_timing": "before"}, {"target_players": 13}):
+        assert (await c.post("/games", json={**body, **bad})).status_code == 422
+    game = (await c.post("/games", json=body)).json()
+    assert not game["team_format"] and game["format_description"] == "Игра"
+    assert game["target_players"] == 8 and not game["live_active"]
+    assert (await c.patch("/admin/games/" + game["id"], json={
+        "team_format": True, "teams_count": 2, "players_per_team": 4,
+    })).is_success
+    changed = (await c.get("/games/" + game["id"])).json()
+    assert changed["max_players"] == 12 and changed["team_format"] and changed["players_per_team"] == 4
+    path = "/games/" + game["id"]
+    assert (await c.patch("/admin" + path, json={"target_players": 1})).status_code == 422
+    assert (await c.patch("/admin" + path, json={"target_players": 13})).status_code == 422
+    assert (await c.patch("/admin" + path, json={"target_players": 7})).status_code == 200
+    assert (await c.post("/admin" + path + "/start")).status_code == 200
+    started = (await c.get(path)).json()
+    assert started["target_players"] == 7 and not started["live_active"] and "score" not in started
+    finish = "/admin" + path + "/finish"
+    assert (await c.post(finish, json={"score": [0, -1]})).status_code == 422
+    assert (await c.post(finish, json={"score": [0, 0]})).status_code == 200
+    assert (await c.get(path)).json()["score"] == [0, 0]
+    lesson = (await c.post("/games", json={**body, "kind": "training", "coach": " Игорь ", "max_players": 1, "target_players": 1})).json()
+    assert lesson["coach"] == "Игорь" and not lesson["team_format"]
+    assert lesson["max_players"] == lesson["target_players"] == 1
+    path = "/games/" + lesson["id"]
+    assert (await c.patch("/admin" + path, json={"max_players": 2})).is_success
+    assert (await c.patch("/admin" + path, json={"max_players": 1})).is_success
+    assert (await c.post("/admin" + path + "/finish", json={"score": [2, 3]})).status_code == 422
+    assert (await c.post("/admin" + path + "/finish", json={})).status_code == 200
+    assert "score" not in (await c.get(path)).json()

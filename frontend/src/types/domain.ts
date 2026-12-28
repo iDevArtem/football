@@ -267,7 +267,19 @@ export interface PaymentSummary {
   collected_minor: number;
 }
 
+export type GameKind = "match" | "training" | "practice" | "pickup";
+
 export interface GameSummary {
+  coach?: string;
+  team_format?: boolean;
+  target_players?: number | null;
+  payment_timing?: "before" | "after";
+  live_active?: boolean;
+  advance_minor?: number;
+  can_collect_advance?: boolean;
+  kind?: GameKind;
+  program?: string;
+  flexible_capacity?: boolean;
   join_version?: string;
   payment_summary?: PaymentSummary;
   my_payment?: { debt: number; refund_due: number; friends: number };
@@ -292,6 +304,7 @@ export interface GameSummary {
   hourly_rate: number;
   price: number;
   total_cost?: number | null;
+  score?: [number, number];
   finish_note?: string | null;
   cancel_reason?: string | null;
   location?: ClubLocation | null;

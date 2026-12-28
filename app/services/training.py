@@ -123,31 +123,11 @@ def create_lessons(doc, body, now):
     return {"id": result[0], "ids": result}
 
 
-def ticket_counts(doc, ticket_id):
-    held = spent = 0
-    for item in doc["lessons"].values():
-        for player in item["players"].values():
-            if player["ticket"] != ticket_id or player["state"] != "main":
-                continue
-            if item["state"] in ("open", "running"):
-                held += 1
-            elif item["state"] == "finished" and player["present"]:
-                spent += 1
-    return held, spent
-
-
-def usable(doc, ticket_id, actor, item, now):
-    ticket = doc["tickets"].get(ticket_id)
-    return bool(ticket and ticket["player"] == actor and ticket["until"] >= item["start"]
-                and ticket["until"] > now and ticket["series"] in (None, item["series"])
-                and sum(ticket_counts(doc, ticket_id)) < ticket["count"])
-
-
 def main_count(item):
     return sum(p["state"] == "main" for p in item["players"].values())
 
 
-def fill(doc, item, now, eligible, target=None, joining=None):
+def fill(doc, item, eligible, target=None, joining=None):
     for actor in item["queue"]:
         if main_count(item) >= item["capacity"]:
             break
@@ -156,8 +136,6 @@ def fill(doc, item, now, eligible, target=None, joining=None):
             continue
         if target and target != actor or player["manual"] and not target:
             continue
-        if player["ticket"] and not usable(doc, player["ticket"], actor, item, now):
-            continue
         player.update(state="main", manual=False)
         if actor != joining:
             doc["outbox"][actor] = uid()
@@ -165,7 +143,7 @@ def fill(doc, item, now, eligible, target=None, joining=None):
 
 def apply_payment(doc, body, actor, now):
     check(actor == doc["_id"])
-    items = {"lesson": doc["lessons"], "ticket": doc["tickets"], "order": doc["orders"]}
+    items = {"lesson": doc["lessons"], "order": doc["orders"]}
     item = items[body.kind].get(body.id)
     check(item and item["revision"] == body.revision, "Обновите расчёт", 409)
     bill = item["bill"] if body.kind != "lesson" else None
@@ -174,12 +152,10 @@ def apply_payment(doc, body, actor, now):
         check(player and (body.refund or player["state"] == "main" and item["state"] != "cancelled"))
         bill = player["bill"]
         recipient = body.player
-    elif body.kind == "order":
+    else:
         check(item["state"] in ("confirmed", "performed", "completed") or
               body.refund and item["state"] == "cancelled", "Расчёт сейчас недоступен", 409)
         recipient = item["client"]
-    else:
-        recipient = item["player"]
     net = bill["paid"] - bill["refunded"]
     check(0 < body.amount <= (net if body.refund else bill["amount"] - net), "Проверьте сумму", 409)
     field = "refunded" if body.refund else "paid"
@@ -243,10 +219,6 @@ async def lesson_action(ctx, doc, item, body, now, bind, *, from_call=False):
                        place=body.place or row["place"], rental=body.rental.model_dump() if body.rental else None)
             check(state == "open" or not body.rental)
             validate_time(doc, row, now)
-            for p in players.values():
-                if p["ticket"] and p["state"] == "main":
-                    check(doc["tickets"][p["ticket"]]["until"] >= row["start"],
-                          "На новую дату истекает абонемент участника", 409)
             await bind(row["rental"], row["start"], row["end"])
             row["history"].append({"at": now, "action": "reschedule", "by": actor, "start": row["start"]})
         elif action == "program":
@@ -277,13 +249,11 @@ async def lesson_action(ctx, doc, item, body, now, bind, *, from_call=False):
                 check(not old or old["bill"]["paid"] == old["bill"]["refunded"],
                       "Уточните возврат у организатора", 409)
                 check(len(row["queue"]) < 180, "Резерв заполнен", 409)
-                check(not body.ticket or usable(doc, body.ticket, actor, row, now),
-                      "Абонемент недоступен", 409)
-                bill = invoice(0 if body.ticket else row["price"])
+                bill = invoice(row["price"])
                 if old:
                     bill.update({k: old["bill"][k] for k in ("payments", "paid", "refunded")})
                 players[actor] = {"entry": old["entry"] if old else uid(), "state": "reserve", "manual": False, "present": None,
-                                  "ticket": body.ticket, "bill": bill, "advice": ""}
+                                  "bill": bill, "advice": ""}
                 row["queue"].append(actor)
             elif action == "leave":
                 check(actor in row["queue"])
@@ -294,10 +264,10 @@ async def lesson_action(ctx, doc, item, body, now, bind, *, from_call=False):
                 person.update(state="reserve", manual=True)
             else:
                 check(person and person["state"] == "reserve")
-            fill(doc, row, now, lambda a: lesson_access(ctx, doc, row, a),
+            fill(doc, row, lambda a: lesson_access(ctx, doc, row, a),
                  target=target if action == "promote" else None, joining=actor if action == "join" else None)
             if action == "promote":
-                check(person["state"] == "main", "Нет места или недоступен абонемент", 409)
+                check(person["state"] == "main", "Нет места в основном составе", 409)
             recipients = [target or owner]
         elif action == "start":
             check(state == "open" and row["start"] <= now, "Занятие ещё не началось", 409)

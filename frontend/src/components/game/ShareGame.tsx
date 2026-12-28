@@ -9,7 +9,8 @@ import { shareOrOpenTelegram } from "../../utils/pwa";
 import { ErrorState, LoadingState } from "../ui/Feedback";
 import { ModalSheet } from "../ui/ModalSheet";
 import { useToast } from "../ui/ToastContext";
-import { canManageActiveGame, invitationPath, publicationTargets } from "./lobby";
+import { RecruitGame } from "./Recruitment";
+import { canRegister, canManageActiveGame, invitationPath, publicationTargets } from "./lobby";
 
 export function useGameShare(game?: GameSummary) {
   const { isTma, switchInlineQuery, hapticNotification } = useTelegram();
@@ -30,7 +31,7 @@ export function useGameShare(game?: GameSummary) {
     if (isTma && switchInlineQuery(`game_${game.id}`, ["groups", "users"])) {
       return;
     }
-    const text = game.title || "Приглашение на матч";
+    const text = game.title || "Приглашение на игру";
     const tgShareUrl = `https://t.me/share/url?url=${encodeURIComponent(
       shareUrl,
     )}&text=${encodeURIComponent(text)}`;
@@ -114,7 +115,7 @@ export function ShareGame({
         body: JSON.stringify({ is_public: !isPublic }),
       });
       hapticNotification("success");
-      toast(!isPublic ? "Матч открыт в афише" : "Матч скрыт из афиши");
+      toast(!isPublic ? "Игра открыта в афише" : "Игра скрыта из афиши");
       await onRefresh();
     } catch (err: unknown) {
       hapticNotification("error");
@@ -176,6 +177,9 @@ export function ShareGame({
       <button className="btn primary" disabled={loading} onClick={share.invite}>
         <Send size={18} aria-hidden="true" /> Отправить в Telegram
       </button>
+      {game.can_manage && canRegister(game) && (isPublic || game.club_id
+        ? <RecruitGame key={String(isPublic)} id={gameId} city={isPublic} disabled={loading} />
+        : <small>Чтобы дать клич на поле города, откройте игру в разделе «Группы и афиша».</small>)}
       {canManageActiveGame(game) && (
         <button
           className="btn secondary"
@@ -196,7 +200,7 @@ export function ShareGame({
           <div className="stack">
             <h3>Группы с ботом</h3>
             {!limits ? (
-              <p>Для публикации нужны настройки матча.</p>
+              <p>Для публикации нужны настройки игры.</p>
             ) : chatsError ? (
               <ErrorState retry={() => setAttempt((n) => n + 1)}>{chatsError}</ErrorState>
             ) : !chats ? (

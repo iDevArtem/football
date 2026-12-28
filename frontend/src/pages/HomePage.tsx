@@ -16,11 +16,12 @@ import { ALL_CITIES, useCityFilter } from "../hooks/useCityFilter";
 import type { ClubSummary, GameSummary } from "../types/domain";
 import { GameDock } from "../components/home/GameBottomNavigation";
 import { GameTopNavigation } from "../components/home/GameTopNavigation";
-import { MatchEventCard } from "../components/home/MatchEventCard";
+import type { ScheduledLesson } from "../types/training";
+import { LessonRow, MatchEventCard } from "../components/home/MatchEventCard";
 import { MatchFilters, GamesFilterSheet } from "../components/home/MatchFilters";
 import { MatchPreview, MatchRoster } from "../components/home/MatchPreview";
 import { formatHomeMatchWhen, HOME_DATE_TABS } from "../components/home/homeUtils";
-import { matchBoard, personalList, schedule, scopes, type Scope, type Filters } from "../components/home/schedule";
+import { matchBoard, personalList, schedule, scheduledLessons, withLessons, scopes, type Scope, type Filters } from "../components/home/schedule";
 import { personalGamesPath } from "../components/home/navigation";
 import { ModalSheet } from "../components/ui/ModalSheet";
 import "../styles/overhead.css";
@@ -37,7 +38,7 @@ const empty: Record<Scope, string> = {
   live: "Сейчас нет матчей в эфире",
   results: "Здесь появятся итоги игр",
 };
-const reset = { free: false, day: "all", city: "", search: "" } as const;
+const reset = { kind: undefined, free: false, day: "all", city: "", search: "" } as const;
 
 export function HomePage({ onCreateGame, mode }: HomePageProps) {
   const { user } = useAuth();
@@ -50,8 +51,10 @@ export function HomePage({ onCreateGame, mode }: HomePageProps) {
   const role = ["manager", "player", "clubs"].includes(params.get("role")) ? params.get("role") : "all";
   const city = params.get("city")?.trim() || (mode ? ALL_CITIES : selectedCity);
   const scope: Scope = archive ? "results" : boards ? "live" : mode ? "my" : (Object.keys(scopes) as Scope[]).find((k) => k === params.get("tab")) ?? "upcoming";
+  const kind = params.get("kind");
   const filters: Filters = {
     scope,
+    kind: scope !== "live" && (kind === "training" || kind === "match") ? kind : undefined,
     city: city === ALL_CITIES ? "" : city,
     search: params.get("q")?.trim() || "",
     day: archive ? "all" : HOME_DATE_TABS.find((t) => t.key === params.get("day"))?.key || "all",
@@ -67,7 +70,8 @@ export function HomePage({ onCreateGame, mode }: HomePageProps) {
     60000,
   );
   const clubs = useGameData<ClubSummary[]>(mode === "my" && role === "clubs" ? "/clubs/my" : null, 60000);
-  const feeds = [publicFeed, personal, history, clubs];
+  const prior = useGameData<ScheduledLesson[]>(user && filters.kind !== "match" && scope !== "live" ? "/training/schedule" : null, 60000);
+  const feeds = [publicFeed, personal, history, clubs, prior];
   const loading = feeds.some((feed) => feed.loading);
   const errors = feeds.filter((feed) => feed.error);
   const stale = feeds.find(feed => feed.stale);
@@ -82,25 +86,26 @@ export function HomePage({ onCreateGame, mode }: HomePageProps) {
       : schedule(publicFeed.data ?? [], personal.data ?? [], history.data ?? [], f, now),
     filters, picked, narrow, now,
   );
+  const entries = withLessons(games, scheduledLessons(prior.data ?? [], filters, now, role), now);
   const cities = useMemo(
     () => Array.from(new Set([ALL_CITIES, city, ...availableCities])),
     [city, availableCities],
   );
-  const filterActive = !!(filters.city || filters.search || filters.free || filters.day !== "all");
+  const filterActive = !!(filters.kind || filters.city || filters.search || filters.free || filters.day !== "all");
   const hasLive =
     schedule(
       publicFeed.data ?? [],
       personal.data ?? [],
       [],
-      { ...filters, scope: "live", day: "all", free: false },
+      { ...filters, scope: "live", kind: undefined, day: "all", free: false },
       now,
     ).length > 0;
 
   useEffect(() => {
     registerCities(
-      [...(publicFeed.data ?? []), ...(personal.data ?? []), ...(history.data ?? [])].map((g) => g.city),
+      [...(publicFeed.data ?? []), ...(personal.data ?? []), ...(history.data ?? []), ...(prior.data ?? [])].map((g) => g.city),
     );
-  }, [publicFeed.data, personal.data, history.data, registerCities]);
+  }, [publicFeed.data, personal.data, history.data, prior.data, registerCities]);
   useEffect(() => {
     if (!selected && sheet === "roster") setSheet(undefined);
   }, [selected, sheet]);
@@ -118,6 +123,7 @@ export function HomePage({ onCreateGame, mode }: HomePageProps) {
     if (patch.scope && patch.scope !== scope) {
       const query = new URLSearchParams(params);
       for (const key of ["match", "tab", "role", "day"]) query.delete(key);
+      if (patch.scope === "live") query.delete("kind");
       if (!patch.free) query.delete("free");
       if (patch.scope === "my") return navigate(personalGamesPath(query));
       if (patch.scope !== "upcoming") query.set("tab", patch.scope);
@@ -132,6 +138,7 @@ export function HomePage({ onCreateGame, mode }: HomePageProps) {
       free: next.free ? "1" : "",
       city: next.city,
       q: next.search,
+      kind: next.kind || "",
       match: "",
     });
     scroller.current?.scrollTo(0, 0);
@@ -147,6 +154,11 @@ export function HomePage({ onCreateGame, mode }: HomePageProps) {
   function close() {
     setSheet(undefined);
   }
+  const training = filters.kind === "training";
+  const create = training
+    ? () => navigate("/games/new?kind=training", { state: { city: filters.city } })
+    : onCreateGame;
+  const createLabel = training ? "Создать тренировку" : "Создать игру";
   const preview = selected && (
     <MatchPreview
       key={user?.id + ":" + selected.id}
@@ -165,7 +177,7 @@ export function HomePage({ onCreateGame, mode }: HomePageProps) {
   );
   let lastDay = "";
   return (
-    <main className="overhead games-page" data-scene={games.length ? scope : "empty"}>
+    <main className="overhead games-page" data-scene={entries.length ? scope : "empty"}>
       <div className="games-park" aria-hidden="true" />
       <GameTopNavigation user={user} city={filters.city} />
       <button
@@ -178,7 +190,7 @@ export function HomePage({ onCreateGame, mode }: HomePageProps) {
         <span>{city}</span>
         <ChevronDown size={16} />
       </button>
-      <GameDock city={filters.city} action={{ label: "Создать игру", onClick: onCreateGame }} />
+      <GameDock city={filters.city} action={{ label: createLabel, onClick: create }} />
       <section className="games-board" id="list" aria-label="Афиша игр">
         <MatchFilters value={filters} change={change} hasLive={hasLive} archive={archive} open={setSheet} />
         <div className="games-list" ref={scroller} tabIndex={0} aria-label="Список игр">
@@ -201,7 +213,7 @@ export function HomePage({ onCreateGame, mode }: HomePageProps) {
           {stale && <ErrorState retry={stale.refresh}>{stale.stale}</ErrorState>}
           {!!errors.length && (
             <ErrorState retry={() => Promise.all(errors.map((feed) => feed.refresh()))}>
-              {games.length ? "Не все игры загрузились" : errors[0].error}
+              {entries.length ? "Не все игры загрузились" : errors[0].error}
             </ErrorState>
           )}
           {picked && !selected && !loading && !!games.length && (
@@ -210,11 +222,19 @@ export function HomePage({ onCreateGame, mode }: HomePageProps) {
               <button onClick={() => update({ match: "" })}>К играм</button>
             </div>
           )}
-          {games.map((game) => {
-            const when = formatHomeMatchWhen(game.start_at, game.duration_minutes, new Date(now));
+          {entries.map((entry) => {
+            const duration = "game" in entry ? entry.game.duration_minutes : entry.lesson.duration;
+            const when = formatHomeMatchWhen(entry.start_at, duration, new Date(now));
             const date = when.dayLabel;
             const first = date !== lastDay;
             lastDay = date;
+            if ("lesson" in entry) return (
+              <div key={entry.id}>
+                {first && <h2>{date}</h2>}
+                <LessonRow lesson={entry.lesson} now={now} />
+              </div>
+            );
+            const { game } = entry;
             return (
               <div key={game.id}>
                 {first && <h2>{date}</h2>}
@@ -235,18 +255,18 @@ export function HomePage({ onCreateGame, mode }: HomePageProps) {
           {loading && (
             <LoadingState>Загружаем игры…</LoadingState>
           )}
-          {!loading && !errors.length && !games.length && (
+          {!loading && !errors.length && !entries.length && (
             <div className="games-empty" role="status">
               <CalendarSearch />
-              <b>{filterActive ? "Нет подходящих игр" : empty[scope]}</b>
+              <b>{training ? "Нет подходящих тренировок" : filterActive ? "Нет подходящих игр" : empty[scope]}</b>
               {more && <p>В списке есть ещё матчи. Загрузите следующую страницу.</p>}
               {filterActive ? (
                 <button className="games-action" onClick={() => change(reset)}>
                   Сбросить фильтры
                 </button>
               ) : scope === "upcoming" ? (
-                <button className="games-action" onClick={onCreateGame}>
-                  Создать игру
+                <button className="games-action" onClick={create}>
+                  {createLabel}
                 </button>
               ) : (
                 <button className="games-action" onClick={() => change({ scope: "upcoming" })}>

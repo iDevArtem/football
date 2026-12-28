@@ -25,7 +25,7 @@ export interface Props {
   data: Dashboard;
   run: Run;
 }
-export function Clubs({ data, club, training }: { data: Dashboard; club?: string; training?: boolean }) {
+export function Clubs({ data, club }: { data: Dashboard; club?: string }) {
   return (
     <label>
       Кому доступно
@@ -39,12 +39,6 @@ export function Clubs({ data, club, training }: { data: Dashboard; club?: string
           </option>
         ))}
       </select>
-      {training && (
-        <small>
-          Любой участник клуба может организовать бесплатное занятие без тренера. Для других занятий нужны
-          права организатора или тренера клуба.
-        </small>
-      )}
       {!data.wide && <small>Публикации доступны в общих клубах. Возраст указывать необязательно.</small>}
     </label>
   );
@@ -165,7 +159,7 @@ export function Feedback({ row, act }: { row: Reviews; act?: Act }) {
 }
 interface PayProps {
   bill: Bill;
-  kind: "lesson" | "ticket" | "order";
+  kind: "lesson" | "order";
   item: { id: string; revision: number };
   player?: string;
   run?: Run;

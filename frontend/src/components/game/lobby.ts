@@ -1,5 +1,5 @@
 import type { GameParticipant, GameSummary } from "../../types/domain";
-import { calculateMatchCost } from "../../utils/createGame.ts";
+import { calculateMatchCost, gameKinds, isTraining, paymentWhen } from "../../utils/createGame.ts";
 import { parseUtcDate } from "../../utils/dates.ts";
 
 export const registrationStatuses = ["registration_open", "friends_allowed", "full"];
@@ -88,19 +88,47 @@ export function endTime(game: GameSummary) {
   return "–" + end.toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" });
 }
 
+export function isFreeGame(game: GameSummary) {
+  return game.hourly_rate === 0 && !game.price && game.payment_timing !== "before";
+}
+
+export function hasTeams(game: GameSummary) {
+  return !isTraining(game.kind) && (game.team_format ?? game.kind !== "pickup");
+}
+
+export function isLive(game: GameSummary) {
+  return game.status === "game_started" && !isTraining(game.kind) && !!game.live_active;
+}
+
+export function turnout(game: GameSummary) {
+  const target = game.target_players || (!game.flexible_capacity && game.max_players);
+  if (!target) return "Открытый набор";
+  const missing = target - game.confirmed_count;
+  return missing > 0 ? "Нужно ещё " + missing : isTraining(game.kind) ? "Группа набрана" : "Можно играть";
+}
+
+export function countLabel(game: GameSummary) {
+  return game.flexible_capacity ? "Собрались · " + game.confirmed_count : game.confirmed_count + " из " + game.max_players;
+}
+
 export function gameTerms(game: GameSummary) {
+  const seats = game.target_players || game.max_players;
   const price =
     game.price > 0
       ? game.price
-      : calculateMatchCost(game.hourly_rate, game.duration_minutes, game.max_players).perPlayer;
+      : calculateMatchCost(game.hourly_rate, game.duration_minutes, seats).perPlayer;
   const n = game.players_per_team;
-  const format = n
+  const format = !hasTeams(game) ? gameKinds[game.kind ?? "match"] : n
     ? game.teams_count > 2
       ? game.teams_count + (game.teams_count < 5 ? " команды по " : " команд по ") + n
       : n + "×" + n
     : game.format_description;
-  const cost = price ? (game.price > 0 ? "" : "≈ ") + price + " ₴ с игрока" : "Бесплатно";
-  return { format, cost };
+  const cost = game.flexible_capacity && !game.target_players && game.hourly_rate > 0 && !game.price
+    ? game.hourly_rate + " ₴/ч на всех"
+    : price ? (game.price > 0 ? "" : "≈ ") + price + " ₴ с игрока" : "Бесплатно";
+  const timing = game.payment_timing && !game.price && game.hourly_rate > 0
+    ? " · " + paymentWhen(game.kind, game.payment_timing) : "";
+  return { format, cost: cost + timing };
 }
 
 export function terms(game: GameSummary) {

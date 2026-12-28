@@ -23,7 +23,7 @@ export function heading(row: Notice) {
           ? "Вас приняли в клуб"
           : "Заявка отклонена";
     case "reply":
-      return "Отклик на клич";
+      return row.searching ? "Вам предложили игру" : "Отклик на клич";
     case "call":
       return row.state === "accepted"
         ? "Ваш отклик принят"

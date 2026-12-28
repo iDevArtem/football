@@ -1,7 +1,7 @@
 import { Presence, PreviewSlot } from "../components/ui/Presence";
 import { ErrorState, LoadingState } from "../components/ui/Feedback";
 import { useEffect, useState } from "react";
-import { Link, useLocation, useSearchParams } from "react-router-dom";
+import { Link, Navigate, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import {
   CalendarCheck,
   ChevronDown,
@@ -11,7 +11,7 @@ import {
   MapPin,
   Plus,
   SlidersHorizontal,
-  Ticket,
+  Bell,
   UserRoundCog,
   ClipboardCheck,
   Dumbbell,
@@ -24,7 +24,7 @@ import { BoardFrame } from "../components/home/BoardFrame";
 import { ModalSheet } from "../components/ui/ModalSheet";
 import { CityPicker } from "../components/ui/CityPicker";
 import { useVenueActions as useKeyedActions } from "../components/venues/shared";
-import { LessonCard, NewLesson, Tickets } from "../components/training/Lessons";
+import { LessonCard } from "../components/training/Lessons";
 import { Listing, Moderation, OrderCard, Studio } from "../components/training/Services";
 import { TrainingRow, TrainingPreview } from "../components/training/TrainingCards";
 import { TrainingFilters } from "../components/training/TrainingFilters";
@@ -32,7 +32,7 @@ import {
   entryKey,
   sectionOf,
   sections,
-  lessonsFor,
+  trainingLink,
   offersFor,
   tabQuery,
   personal,
@@ -41,29 +41,30 @@ import {
   type Section,
 } from "../components/training/catalog";
 import type { Dashboard, Offer } from "../types/training";
-import type { Call } from "../types/community";
 import "../styles/boardForms.css";
 import "../components/training/training.css";
 import "../components/training/arena.css";
 
-const titles = { lessons: "Тренировки", mine: "Мои дела", services: "Специалисты", coaches: "Специалисты" };
+const titles = { mine: "Мои дела", services: "Услуги", coaches: "Услуги" };
 const sheets = {
-  new: "Новая тренировка",
   studio: "Я исполнитель",
   admin: "Проверки",
-  tickets: "Абонементы и уведомления",
+  alerts: "Уведомления",
   lesson: "Тренировка",
   order: "Заказ",
   offer: "Услуга",
 };
 type Sheet = keyof typeof sheets;
 function sheetOf(p: URLSearchParams): Sheet | undefined {
-  for (const k of ["new", "studio", "admin"] as const) if (p.get("tab") === k) return k;
-  for (const k of ["lesson", "offer", "order", "tickets"] as const) if (p.get(k)) return k;
+  for (const k of ["studio", "admin"] as const) if (p.get("tab") === k) return k;
+  for (const k of ["lesson", "offer", "order", "alerts"] as const) if (p.get(k)) return k;
 }
 
 export default function TrainingPage() {
   const { user } = useAuth();
+  const [params] = useSearchParams();
+  const to = trainingLink(params);
+  if (to) return <Navigate replace to={to} />;
   return <TrainingBoard key={user?.id ?? "guest"} />;
 }
 function TrainingBoard() {
@@ -71,7 +72,8 @@ function TrainingBoard() {
   const { registerCities, selectedCity } = useCityFilter();
   const compact = useCompactBoard();
   const [p, show] = useSearchParams();
-  const { state, search } = useLocation();
+  const { search } = useLocation();
+  const navigate = useNavigate();
   const [panel, setPanel] = useState<"menu" | "filters" | "city">();
   const priv = useGameData<Dashboard>(user ? "/training" : null, 30000);
   const guest = useGameData<{ offers: Offer[] }>(user ? null : "/training/public", 60000);
@@ -83,20 +85,14 @@ function TrainingBoard() {
   const service = section === "services" || section === "coaches";
   const mine = section === "mine";
   const city = p.get("city")?.trim() ?? (p.get("club") || selectedCity === ALL_CITIES ? "" : selectedCity);
-  const source = p.get("call");
-  const call = state?.call as Call | undefined;
   const past = p.get("past") === "1";
   const filtered =
-    ["q", "rate", "role", "club", "day", "format", "available", "verified"].some((k) => p.get(k)) ||
+    ["q", "rate", "role", "available", "verified"].some((k) => p.get(k)) ||
     (service && !!p.get("category"));
   const now = Date.now();
   const items: Entry[] = service
     ? offersFor(feed.data?.offers ?? [], p, city, now).map((row) => ({ kind: "offer", row }))
-    : !data
-      ? []
-      : mine
-        ? personal(data, past)
-        : lessonsFor(data.lessons, p, city, now).map((row) => ({ kind: "lesson", row }));
+    : data ? personal(data, past) : [];
   const selected = items.find((x) => entryKey(x) === p.get("pick")) ?? items[0];
   useEffect(() => {
     if (feed.data)
@@ -109,7 +105,7 @@ function TrainingBoard() {
   }
   function patch(values: Record<string, string>) {
     const next = new URLSearchParams(p);
-    for (const k of ["pick", "offer", "order", "lesson", "tickets"]) next.delete(k);
+    for (const k of ["pick", "offer", "order", "lesson", "alerts"]) next.delete(k);
     for (const [k, v] of Object.entries(values)) v || k === "city" ? next.set(k, v) : next.delete(k);
     change(next);
   }
@@ -125,17 +121,13 @@ function TrainingBoard() {
       return;
     }
     if (busy) return;
-    if (sheet === "new" || sheet === "studio" || sheet === "admin") {
+    if (sheet === "studio" || sheet === "admin") {
       const next = tabQuery(section, city);
-      if (sheet === "new" && p.get("club")) next.set("club", p.get("club"));
       change(next);
     } else patch({ pick: p.get("pick") || "" });
   }
   function create() {
-    const next = tabQuery("lessons", city);
-    next.set("tab", "new");
-    if (p.get("club")) next.set("club", p.get("club"));
-    change(next);
+    navigate("/games/new?kind=training", { state: { city } });
   }
   function studio() {
     const next = tabQuery(service ? section : "services", city);
@@ -189,28 +181,14 @@ function TrainingBoard() {
     if (!data) return null;
     const props = { data, run };
     switch (sheet) {
-      case "new":
-        return source && source !== call?.id ? (
-          <Link className="fb-action" to="/cabinet/community">
-            Открыть исходный клич
-          </Link>
-        ) : (
-          <NewLesson
-            {...props}
-            club={p.get("club")}
-            city={city}
-            call={source ? call : undefined}
-            done={(id) => change(new URLSearchParams({ tab: "mine", lesson: id }))}
-          />
-        );
       case "studio":
         return <Studio {...props} />;
       case "admin":
         return data.admin ? <Moderation {...props} /> : <p>Проверки доступны администратору.</p>;
-      case "tickets":
+      case "alerts":
         return (
           <>
-            <b>Мой ID для приглашений и абонементов</b>
+            <b>Мой ID для приглашений</b>
             <code>{data.id}</code>
             <label className="fb-check">
               <input
@@ -220,7 +198,6 @@ function TrainingBoard() {
               />
               Изменения и напоминания в Telegram после /start
             </label>
-            <Tickets {...props} />
           </>
         );
       case "lesson": {
@@ -244,9 +221,9 @@ function TrainingBoard() {
       city={city}
       location={
         mine ? (
-          <button className="call-location" onClick={() => patch({ tickets: "1" })}>
-            <Ticket size={18} />
-            <span>Абонементы</span>
+          <button className="call-location" onClick={() => patch({ alerts: "1" })}>
+            <Bell size={18} />
+            <span>Уведомления</span>
           </button>
         ) : (
           <button
@@ -303,7 +280,7 @@ function TrainingBoard() {
             <Ellipsis size={22} />
           </button>
         </header>
-        <nav className="games-tabs" aria-label="Тренировки и услуги">
+        <nav className="games-tabs" aria-label="Услуги и записи">
           {(Object.keys(sections) as Section[]).filter(k => k !== "coaches").map((k) => (
             <button key={k} aria-pressed={section === k || (k === "services" && service)} onClick={() => tab(k)}>
               {sections[k]}
@@ -353,8 +330,8 @@ function TrainingBoard() {
           ) : !user && !service ? (
             <div className="games-empty">
               <Dumbbell />
-              <b>{mine ? "Ваши записи и заказы" : "Расписание тренировок"}</b>
-              <p>Войдите, чтобы увидеть доступные занятия и приглашения.</p>
+              <b>Ваши записи и заказы</b>
+              <p>Войдите, чтобы увидеть свои записи и приглашения.</p>
               {login}
               <button className="games-text" onClick={() => tab("coaches")}>
                 Посмотреть тренеров
@@ -368,12 +345,10 @@ function TrainingBoard() {
                   ? past
                     ? "История пока пуста"
                     : "Нет текущих записей"
-                  : service
-                    ? "Предложений пока нет"
-                    : "Нет подходящих занятий"}
+                  : "Предложений пока нет"}
               </b>
               {mine ? (
-                <button className="games-secondary" onClick={() => tab("lessons")}>
+                <button className="games-secondary" onClick={() => navigate("/games?kind=training")}>
                   Найти тренировку
                 </button>
               ) : (
@@ -383,8 +358,8 @@ function TrainingBoard() {
                       Показать по всей стране
                     </button>
                   )}
-                  <button className="games-text" onClick={service ? studio : create}>
-                    {service ? "Предложить услугу" : "Создать тренировку"}
+                  <button className="games-text" onClick={studio}>
+                    Предложить услугу
                   </button>
                 </>
               )}
@@ -427,7 +402,7 @@ function TrainingBoard() {
       )}</Presence>
       <Presence>{panel === "filters" && (
         <ModalSheet open className="games-sheet" title="Поиск и фильтры" onClose={close}>
-          <TrainingFilters section={section} params={p} clubs={data?.clubs ?? []} apply={patch} />
+          <TrainingFilters section={section} params={p} apply={patch} />
         </ModalSheet>
       )}</Presence>
       <Presence>{panel === "menu" && (
@@ -441,9 +416,9 @@ function TrainingBoard() {
               <CalendarCheck />
               Мои дела
             </button>
-            <button onClick={() => patch({ tickets: "1" })}>
-              <Ticket />
-              Абонементы и уведомления
+            <button onClick={() => patch({ alerts: "1" })}>
+              <Bell />
+              Уведомления
             </button>
             <button onClick={studio}>
               <UserRoundCog />Я исполнитель
@@ -462,7 +437,7 @@ function TrainingBoard() {
           key={sheet}
           open
           className="games-sheet tr-sheet"
-          title={sheet === "new" && source ? "Тренировка из клича" : sheets[sheet]}
+          title={sheets[sheet]}
           onClose={close}
         >
           <div className="fb cm tr board-form">

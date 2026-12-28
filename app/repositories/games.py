@@ -8,6 +8,7 @@ from bson import ObjectId
 from app.repositories.live import publication_guard, terminate_game
 from app.repositories.participants import ParticipantRepository, roster_lock
 from app.config.limits import limits
+from app.services.game_registration import minimum_players
 from app.config.settings import get_settings
 from app.utils.dates import to_utc
 from app.utils.location import validate_coordinates
@@ -152,6 +153,13 @@ class GameRepository:
         source_key: str | None = None,
         team_id: ObjectId | None = None,
         creation_signature: str | None = None,
+        kind: str = "match",
+        program: str = "",
+        coach: str = "",
+        payment_timing: str = "after",
+        target_players: int | None = None,
+        team_format: bool | None = None,
+        flexible_capacity: bool = False,
     ) -> dict:
         created_by_oid = _to_object_id(created_by)
         if created_by_oid is None:
@@ -174,6 +182,13 @@ class GameRepository:
             "inline_messages": [],
             "dm_messages": [],
             "title": title,
+            "kind": kind,
+            "program": program,
+            "coach": coach,
+            "payment_timing": payment_timing,
+            "target_players": target_players,
+            "team_format": kind == "match" if team_format is None else team_format,
+            "flexible_capacity": flexible_capacity,
             "start_at": normalized_start,
             "location": safe_location,
             "city": city.strip() if isinstance(city, str) and city.strip() else None,
@@ -627,12 +642,15 @@ class GameRepository:
             {"$set": {"all_paid_notified": False}},
         )
 
-    async def close_game(self, game_id: str) -> bool:
+    async def close_game(self, game_id: str, *, free_only: bool = False) -> bool:
         if not ObjectId.is_valid(game_id):
             return False
         now = datetime.now(timezone.utc)
+        query = {"_id": ObjectId(game_id), "status": {"$in": ["payment_collection", "finished", "closed"]}}
+        if free_only:
+            query.update(status="finished", hourly_rate=0, price={"$in": [0, None]}, payment_timing={"$ne": "before"})
         res = await self.db.games.update_one(
-            {"_id": ObjectId(game_id), "status": {"$in": ["payment_collection", "finished", "closed"]}},
+            query,
             {"$set": {
                 "status": "closed",
                 "friends_allowed": False,
@@ -693,6 +711,7 @@ class GameRepository:
         media_items: list[dict] | None = None,
         media_type: str | None = None,
         media_file_id: str | None = None,
+        score: list[int] | None = None,
     ) -> bool:
         if not ObjectId.is_valid(game_id):
             return False
@@ -701,6 +720,8 @@ class GameRepository:
             "friends_allowed": False,
             "updated_at": datetime.now(timezone.utc),
         }
+        if score is not None:
+            update_data["score"] = score
         if finish_note is not None:
             update_data["finish_note"] = finish_note
         if media_items is not None:
@@ -795,19 +816,30 @@ class GameRepository:
 
     async def update_format(
         self, game_id: str, *, teams_count: int | None = None, players_per_team: int | None = None,
-        fields: dict | None = None, max_players: int | None = None,
+        fields: dict | None = None, max_players: int | None = None, preserve_places: bool = False,
     ) -> dict:
         async with roster_lock(game_id):
             game = await self.get(game_id)
             if not game or game["status"] not in EDITABLE_REGISTRATION_STATUSES:
                 raise ValueError("После начала игры менять формат нельзя.")
             changes = dict(fields or {})
+            if fields is None and (teams_count is not None or players_per_team is not None):
+                if game.get("kind") in ("training", "practice"):
+                    raise ValueError("Для тренировки можно менять число мест без команд.")
+                changes["team_format"] = True
             teams = teams_count if teams_count is not None else int(game.get("teams_count") or 3)
             players = players_per_team if players_per_team is not None else int(game.get("players_per_team") or 5)
-            maximum = max_players if max_players is not None else teams * players
-            if not limits.min_players <= maximum <= limits.max_players:
-                raise ValueError(f"Лимит игроков должен быть от {limits.min_players} до {limits.max_players}.")
-            changes.update(teams_count=teams, players_per_team=players, max_players=maximum,
+            maximum = game["max_players"] if preserve_places else max_players if max_players is not None else teams * players
+            minimum = minimum_players(game.get("kind"))
+            if not minimum <= maximum <= limits.max_players:
+                raise ValueError(f"Лимит игроков должен быть от {minimum} до {limits.max_players}.")
+            target = changes.get("target_players", game.get("target_players"))
+            if target and target > maximum:
+                if "target_players" in changes:
+                    raise ValueError("Минимум игроков больше числа мест.")
+                changes["target_players"] = maximum
+            changes.update(flexible_capacity=bool(preserve_places and game.get("flexible_capacity")),
+                           teams_count=teams, players_per_team=players, max_players=maximum,
                            updated_at=datetime.now(timezone.utc))
             query = {"_id": game["_id"], "status": {"$in": EDITABLE_REGISTRATION_STATUSES}}
             if "previous_start_at" in changes:

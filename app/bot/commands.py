@@ -78,6 +78,7 @@ async def new_game(message: Message) -> None:
         game_kwargs = {
             "title": "Футбол",
             "start_at": start_at,
+            "team_format": False,
         }
     elif len(parts) == 8:
         _, date_raw, time_raw, teams_raw, players_raw, price_raw, duration_minutes, friends_open_after_hours = parts
@@ -186,7 +187,7 @@ async def new_game(message: Message) -> None:
     sync_if_changed = watch_publication(game_id, message.bot, db)
 
     link_preview = cards.get_game_link_preview_options(game)
-    markup = game_keyboard(game_id, False, game.get("status"), location=game.get("location"))
+    markup = game_keyboard(game_id, False, game.get("status"), game=game, location=game.get("location"))
 
     if is_group:
         await chat_repo.upsert_chat(

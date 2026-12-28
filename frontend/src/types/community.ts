@@ -49,6 +49,15 @@ export interface Me {
   games: Offer[];
 }
 export interface Call extends Slot {
+  searching?: boolean;
+  direct?: boolean;
+  kind?: import("./domain").GameKind;
+  author_playing?: boolean;
+  playing?: boolean;
+  rate?: number;
+  flexible_capacity?: boolean;
+  target_players?: number;
+  payment_timing?: "before" | "after";
   pitch?: { venue: string; space: string };
   id: string;
   name: string;
@@ -77,7 +86,7 @@ export interface Call extends Slot {
   public_game?: string;
   keeper?: boolean;
   my_keeper?: boolean;
-  replies?: { key: string; name: string; state: string; keeper?: boolean }[];
+  replies?: { game?: string; title?: string; key: string; name: string; state: string; keeper?: boolean }[];
 }
 export interface Contact {
   id: string;

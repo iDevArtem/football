@@ -69,6 +69,8 @@ class PaymentRepository:
                 "confirmed_by_admin": is_excluded, "updated_by_user_id": updated_by_oid,
                 "updated_at": now,
             }
+            if not is_excluded and existing and existing.get("advance") and balance(existing)["net"] >= amount * 100:
+                fields.update(status="paid", confirmed_by_admin=True, payment_method=existing.get("payment_method"))
             query = {"game_id": game_oid, "participant_id": pid}
             if existing:
                 query["status"] = existing["status"]

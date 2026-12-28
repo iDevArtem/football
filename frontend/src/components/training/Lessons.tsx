@@ -1,16 +1,12 @@
 import { useState } from "react";
-import { Link } from "react-router-dom";
-import type { Call } from "../../types/community";
 import type { Exercise, Lesson } from "../../types/training";
-import { date, local, stamp, val } from "../community/shared";
-import { cash, when } from "../venues/shared";
+import { local, val } from "../community/shared";
+import { when } from "../venues/shared";
 import {
   Account,
   Booking,
-  Clubs,
   Feedback,
   Finance,
-  Tariff,
   categories,
   formats,
   form,
@@ -95,141 +91,6 @@ function Exercises({ initial = [] }: { initial?: Exercise[] }) {
         </div>
       ))}
     </>
-  );
-}
-
-export function NewLesson({
-  data,
-  run,
-  call,
-  club,
-  city,
-  done,
-}: Props & { call?: Call; club?: string; city?: string; done: (id: string) => void }) {
-  const [format, setFormat] = useState("group");
-  const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
-  const coaches = (["coach", "keeper_coach"] as const).filter(
-    (key) => (data.checks[key]?.until || 0) > Date.now(),
-  );
-  return (
-    <form
-      className="fb-panel fb"
-      onSubmit={async (e) => {
-        const f = form(e);
-        const created = await run("/lessons", {
-          title: val(f, "title"),
-          city: val(f, "city"),
-          place: val(f, "place"),
-          club: val(f, "club") || null,
-          coach: val(f, "coach") || null,
-          format,
-          capacity: format === "group" ? Number(f.get("capacity")) : format === "pair" ? 2 : 1,
-          private: f.has("private"),
-          price: cash(f.get("price")),
-          start: stamp(f, "start"),
-          zone,
-          duration: Number(f.get("duration")),
-          count: Number(f.get("count") || 1),
-          weeks: Number(f.get("weeks") || 1),
-          exercises: program(f),
-          call: call?.id,
-        });
-        if (created) done(created.id);
-      }}
-    >
-      {call && (
-        <p>Клич будет связан с одной тренировкой. После публикации принятые игроки сами подтвердят запись.</p>
-      )}
-      <label>
-        Название
-        <input required name="title" maxLength={64} placeholder="Например, техника удара" />
-      </label>
-      <label>
-        Кто ведёт
-        <select name="coach">
-          <option value="">Организую без тренера</option>
-          {coaches.map((key) => (
-            <option key={key} value={key}>
-              Я · {categories[key]}
-            </option>
-          ))}
-        </select>
-      </label>
-      {!coaches.length && <Link to="/training?tab=studio">Подтвердить квалификацию тренера</Link>}
-      {call ? (
-        <>
-          <input type="hidden" name="club" value={call.club_id || ""} />
-          <small>Аудитория клича · {call.club || "открытый поиск"}</small>
-        </>
-      ) : (
-        <Clubs data={data} club={club} training />
-      )}
-      <div className="fb-inputs">
-        <label>
-          Город
-          <input name="city" required maxLength={64} defaultValue={call?.city || city} />
-        </label>
-        <label>
-          Место
-          <input name="place" required maxLength={64} defaultValue={call?.area} />
-        </label>
-        <label>
-          Формат
-          <select value={format} onChange={(e) => setFormat(e.target.value)}>
-            {Object.entries(formats).map(([k, v]) => (
-              <option key={k} value={k}>
-                {v}
-              </option>
-            ))}
-          </select>
-        </label>
-        {format === "group" && (
-          <label>
-            Мест
-            <input type="number" required name="capacity" min={3} max={60} defaultValue={10} />
-          </label>
-        )}
-        <label>
-          Начало · {zone}
-          <input type="datetime-local" required name="start" defaultValue={local(call?.start)} />
-        </label>
-        <label>
-          Длительность, мин
-          <input
-            type="number"
-            required
-            name="duration"
-            min={15}
-            max={480}
-            defaultValue={
-              call ? Math.min(480, Math.max(15, Math.round((call.end - call.start) / 60000))) : 60
-            }
-          />
-        </label>
-        {!call && (
-          <>
-            <label>
-              Число занятий
-              <input name="count" type="number" defaultValue={1} required min={1} max={52} />
-            </label>
-            <label>
-              Интервал, недель
-              <input name="weeks" type="number" defaultValue={1} required min={1} max={12} />
-            </label>
-          </>
-        )}
-        <label>
-          За игрока, ₴<Tariff />
-        </label>
-      </div>
-      <label className="fb-check">
-        <input type="checkbox" name="private" defaultChecked={!!call} />
-        Только по приглашению
-      </label>
-      <Exercises />
-      <small>Ноль означает бесплатное участие. Бронь поля можно привязать при публикации каждой даты.</small>
-      <button className="fb-action">Сохранить в черновики</button>
-    </form>
   );
 }
 
@@ -374,7 +235,7 @@ function Manage({ row, data, act }: ManageProps) {
             }}
           >
             {row.state !== "running" && <Future />}
-            <small>Места абонементов освободятся. Аренду и возвраты нужно оформить отдельно.</small>
+            <small>Аренду и возвраты нужно оформить отдельно.</small>
             <button className="btn secondary">Подтвердить отмену</button>
           </form>
         </details>
@@ -400,7 +261,7 @@ function Roster({ row, act, run }: ManageProps) {
             {p.name} · {states[p.state]} {p.manual && p.state === "reserve" ? "вручную" : ""}
           </b>
           <small>
-            Код записи · {p.entry.slice(-6)} {p.ticket && "· По абонементу"}
+            Код записи · {p.entry.slice(-6)}
           </small>
           {row.state === "open" && row.start > Date.now() && p.state !== "left" && (
             <button
@@ -461,14 +322,6 @@ export function LessonCard({ row, data, run, expanded }: Props & { row: Lesson; 
     run("/" + row.owner + "/lessons/" + row.id, { action, revision: row.revision, ...extra });
   const my = row.my,
     joined = my && my.state !== "left";
-  const tickets = data.tickets.filter(
-    (t) =>
-      !t.mine &&
-      t.owner === row.owner &&
-      t.remaining > 0 &&
-      t.until >= row.start &&
-      (!t.series || t.series === row.series),
-  );
   const props = { row, act, run, data };
   return (
     <article className="fb-panel fb">
@@ -517,7 +370,6 @@ export function LessonCard({ row, data, run, expanded }: Props & { row: Lesson; 
           <b>
             {states[my.state]} {row.position && "№" + row.position}{" "}
             {my.manual && my.state === "reserve" ? "· вручную" : ""}
-            {my.ticket ? " · Абонемент" : ""}
           </b>
           <small>Код записи · {my.entry.slice(-6)}</small>
           {row.state === "finished" && my.state === "main" && (
@@ -538,30 +390,9 @@ export function LessonCard({ row, data, run, expanded }: Props & { row: Lesson; 
         </>
       )}
       {row.can_join && !joined && (
-        <form
-          className="fb"
-          onSubmit={(e) => {
-            const f = form(e);
-            void act("join", { ticket: val(f, "ticket") || null });
-          }}
-        >
-          {!!tickets.length && (
-            <label>
-              Способ участия
-              <select name="ticket">
-                <option value="">Разовое · {price(row.price)}</option>
-                {tickets.map((t) => (
-                  <option key={t.id} value={t.id}>
-                    Абонемент · {t.remaining} до {date(t.until)}
-                  </option>
-                ))}
-              </select>
-            </label>
-          )}
-          <button className="fb-action">
-            {row.count >= row.capacity ? "Встать в резерв" : "Записаться"}
-          </button>
-        </form>
+        <button className="fb-action" onClick={() => void act("join")}>
+          {row.count >= row.capacity ? "Встать в резерв" : "Записаться"}
+        </button>
       )}
       {row.mine && (
         <details open={expanded || row.state === "running"}>
@@ -574,83 +405,5 @@ export function LessonCard({ row, data, run, expanded }: Props & { row: Lesson; 
       )}
       <Feedback row={row} act={row.state === "finished" && my?.present && !row.reviewed ? act : undefined} />
     </article>
-  );
-}
-
-export function Tickets({ data, run }: Props) {
-  const series = new Map(
-    data.lessons.filter((x) => x.mine).map((x) => [x.series, x.title + " · " + date(x.start)]),
-  );
-  return (
-    <section className="fb-panel fb">
-      <h2>Абонементы</h2>
-      <small>
-        В резерве посещение свободно. В составе оно удерживается до отметки явки и завершения тренировки.
-      </small>
-      {series.size > 0 && (
-        <details>
-          <summary>Выдать абонемент</summary>
-          <form
-            className="fb"
-            onSubmit={async (e) => {
-              const el = e.currentTarget;
-              const f = form(e);
-              if (
-                await run("/tickets", {
-                  player: val(f, "player"),
-                  series: val(f, "series") || null,
-                  count: Number(f.get("count")),
-                  until: stamp(f, "until"),
-                  price: cash(f.get("price")),
-                })
-              )
-                el.reset();
-            }}
-          >
-            <Account label="Игрок" />
-            <label>
-              Занятия
-              <select name="series">
-                <option value="">Все мои занятия</option>
-                {Array.from(series).map(([id, label]) => (
-                  <option value={id} key={id}>
-                    {label}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label>
-              Посещений
-              <input name="count" type="number" min={1} max={200} defaultValue={8} required />
-            </label>
-            <label>
-              Действует до
-              <input type="datetime-local" name="until" required />
-            </label>
-            <label>
-              За весь абонемент, ₴<Tariff />
-            </label>
-            <button className="fb-action">Выдать игроку</button>
-          </form>
-        </details>
-      )}
-      {!data.tickets.length && <small>Абонементов пока нет</small>}
-      {data.tickets.map((t) => (
-        <article className="cm-offer fb" key={t.id}>
-          <b>
-            {t.mine ? "Выдан · " + t.player : t.name} ·{" "}
-            {t.series ? series.get(t.series) || "На серию" : "Все занятия"}
-          </b>
-          <span>
-            {t.until > Date.now() ? "До " : "Истёк "}
-            {date(t.until)} · Осталось {t.remaining} из {t.count}
-          </span>
-          <small>
-            Удержано {t.held} · Использовано {t.spent}
-          </small>
-          <Finance kind="ticket" item={t} bill={t.bill} run={t.mine ? run : undefined} />
-        </article>
-      ))}
-    </section>
   );
 }

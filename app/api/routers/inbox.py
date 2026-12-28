@@ -79,14 +79,15 @@ async def responses(ctx, ts, summary=False):
         info = dict(title=row["description"], start=row["start"], area=row["area"],
                     city=row["city"], expires=row["expires"], price=row["price"], payer=row["payer"])
         if row["owner"] == ctx.uid:
-            left = calls.state(row) == "open"
+            left = not row.get("searching") and calls.state(row) == "open"
             for key, reply in row["responses"].items():
                 if reply["state"] != "pending":
                     continue
                 other = ctx.users.get(oid(key))
                 if paired(ctx.me, other) and ctx.visible(other, row):
                     yield notice("reply", "requests", target, stamp(reply["at"]), revision=reply["key"],
-                                 key=reply["key"], available=left, name=ctx.response_name(ctx.me, other), **info)
+                                 key=reply["key"], available=left, searching=bool(row.get("searching")),
+                                 name=ctx.response_name(ctx.me, other), **info)
         else:
             reply = row["responses"][actor]
             view = await calls.render_call(ctx, row)

@@ -5,7 +5,7 @@ from fastapi import APIRouter
 from app.api.routers.community import Session, millis
 from app.db import mongo
 from app.repositories.training import write
-from app.services.training_views import offer_view, workspace
+from app.services.training_views import lesson_view, offer_view, workspace
 from app.services import training as rules, training_models as models
 from app.services.booking import uid
 from app.services.community import Audience, adult, restricted
@@ -130,7 +130,7 @@ async def lessons(body: models.Lesson, ctx: Session):
         created = rules.create_lessons(doc, body, now)
         if body.call:
             source = await ctx.db.calls.find_one_and_update({
-                "_id": oid(body.call), "owner": ctx.uid, "game": None, "start": {"$gt": now},
+                "_id": oid(body.call), "owner": ctx.uid, "searching": {"$ne": True}, "game": None, "start": {"$gt": now},
                 "club": oid(body.club) if body.club else None, "cancelled": {"$ne": True},
                 "hidden": {"$ne": True}, "expires": {"$gt": now}, "target": {"$in": [None, "training"]},
             }, {"$set": {"target": "training"}, "$inc": {"version": 1}})
@@ -172,27 +172,6 @@ async def accepted(ctx, item, owner):
     }, {"_id": 1})
 
 
-@router.post("/tickets")
-async def ticket(body: models.Pass, ctx: Session):
-    owner = str(ctx.uid)
-    await ctx.load([oid(body.player)])
-    check(owner != body.player and rules.allowed(ctx, owner, body.player))
-
-    async def change(doc, now, bind):
-        check(body.until > now, "Проверьте срок действия", 422)
-        check(any(not body.series or x["series"] == body.series for x in doc["lessons"].values()),
-              "Сначала создайте занятия", 409)
-        ident = uid()
-        doc["tickets"][ident] = {
-            **body.model_dump(exclude={"key", "price"}), "id": ident, "revision": 1,
-            "created": now, "bill": rules.invoice(body.price), "history": [],
-        }
-        doc["outbox"][body.player] = uid()
-        return {"id": ident}
-
-    return await run(ctx, owner, "ticket", body, change)
-
-
 @router.post("/{owner}/orders")
 async def order(owner: Id, body: models.RequestOrder, ctx: Session):
     async def change(doc, now, bind):
@@ -227,6 +206,23 @@ async def payments(body: models.Payment, ctx: Session):
 @router.get("")
 async def dashboard(ctx: Session):
     return await workspace(ctx, millis(), accepted)
+
+
+@router.get("/schedule")
+async def schedule(ctx: Session):
+    """Show existing sessions in the games feed without fetching the provider dashboard."""
+    now = millis()
+    docs = await ctx.db.football_training.find(
+        {"lessons": {"$exists": True, "$ne": {}}}, {"profile.name": 1, "checks": 1, "lessons": 1},
+    ).to_list()
+    await ctx.load([oid(doc["_id"]) for doc in docs])
+    rows = []
+    for doc in docs:
+        for item in doc["lessons"].values():
+            row = await lesson_view(ctx, doc, item, now, accepted, summary=True)
+            if row:
+                rows.append(row)
+    return rows
 
 
 @router.get("/public")

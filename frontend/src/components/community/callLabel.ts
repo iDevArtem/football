@@ -1,3 +1,6 @@
+import { paymentWhen } from "../../utils/createGame.ts";
+import type { Call } from "../../types/community";
+
 export const goals = {
   players: ["Игроков", "Игроков"],
   keeper: ["Вратаря", "Вратаря"],
@@ -28,4 +31,25 @@ export function callDescription(row: { description: string }, title: string) {
   return text === title || (/[!?]$/.test(title) && text.startsWith(title))
     ? text.slice(title.length).trim()
     : text;
+}
+
+export function callCost(row: Call) {
+  if (row.direct && row.rate && row.target_players)
+    return "≈ " + row.price + " ₴ с игрока · " + paymentWhen(row.kind, row.payment_timing);
+  if (row.direct && row.rate) return row.rate + " ₴/ч на всех";
+  if (!row.price) return "Бесплатно";
+  if (row.searching && row.payer === "player") return "До " + row.price + " ₴ с игрока";
+  return row.price + " ₴ " + (row.payer === "organizer" ? "от организатора" : "с игрока");
+}
+
+export function availability(row: Call) {
+  if (row.searching) return "Ищут мест · " + row.places;
+  if (row.direct && row.target_players) {
+    const count = row.places - row.left;
+    const need = row.target_players - count;
+    return (need > 0 ? "Нужно ещё " + need : "Состав набран") + (row.left ? " · Уже " + count : " · Резерв");
+  }
+  if (!row.left) return "Набор закрыт";
+  if (row.flexible_capacity) return "Открытый набор";
+  return "Свободно " + row.left + " из " + row.places;
 }

@@ -222,7 +222,7 @@ async def load_game_card(
         game_id,
         game.get("friends_allowed", False),
         game.get("status") or "registration_open",
-        location=game.get("location"),
+        game=game, location=game.get("location"),
         participants=participants,
     )
     return participants, payments, reply_markup, get_game_link_preview_options(game)

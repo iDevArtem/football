@@ -1,11 +1,28 @@
 // frontend/src/utils/createGame.ts
-import type { ClubLocation, FieldLimits } from "../types/domain";
+import type { ClubLocation, FieldLimits, GameKind } from "../types/domain";
 import type { Call, Me } from "../types/community";
+
+export const gameKinds = {
+  match: "Игра", training: "Тренировка", practice: "Тренировка", pickup: "Игра",
+} satisfies Record<GameKind, string>;
+
+export function isTraining(kind?: GameKind) {
+  return kind === "training" || kind === "practice";
+}
+
+export function paymentWhen(kind: GameKind | undefined, timing?: "before" | "after") {
+  const event = isTraining(kind) ? "тренировки" : "игры";
+  return (timing === "before" ? "до " : "после ") + event;
+}
+
+export function minimumPlayers(kind: GameKind | undefined, limits: FieldLimits) {
+  return isTraining(kind) ? 1 : limits.min_players;
+}
 
 export const FORMAT_PRESETS = [5, 6, 7, 8, 11] as const;
 
 export function canCreateFromCall(row: Call | undefined, me?: Me, now = Date.now()): boolean {
-  return !!(row?.mine && !row.linked && ["open", "filled"].includes(row.state) &&
+  return !!(row?.mine && !row.searching && !row.linked && ["open", "filled"].includes(row.state) &&
     row.start > now && (!row.club_id || me?.clubs.some(c => c.id === row.club_id && c.manage)));
 }
 
@@ -126,6 +143,13 @@ export function pluralizeRu(
 }
 
 export interface CreateGameFormValues {
+  kind?: GameKind;
+  program?: string;
+  flexible?: boolean;
+  targetPlayers?: string;
+  teamFormat?: boolean;
+  coach?: string;
+  paymentTiming?: "before" | "after";
   title: string;
   date: string;
   time: string;
@@ -143,6 +167,14 @@ export interface CreateGameFormValues {
 }
 
 export interface CreateGamePayload {
+  kind?: GameKind;
+  program?: string;
+  flexible_capacity?: boolean;
+  target_players?: number;
+  team_format?: boolean;
+  coach?: string;
+  payment_timing?: "before" | "after";
+  location_pending?: boolean;
   title: string;
   start_at: string;
   teams_count: number;
@@ -161,7 +193,7 @@ export type ValidateCreateGameResult =
   | { ok: true; payload: CreateGamePayload }
   | { ok: false; error: string };
 
-export const gameSteps = ["organizer", "place", "schedule", "format", "terms"] as const;
+export const gameSteps = ["place", "schedule", "format", "organizer", "terms"] as const;
 export type GameStep = (typeof gameSteps)[number];
 
 export function gameStepError(
@@ -171,6 +203,8 @@ export function gameStepError(
   nowMs = Date.now(),
 ): string | undefined {
   if (step === "organizer") {
+    if (isTraining(values.kind) && (values.coach?.trim().length ?? 0) > 80) return "Имя тренера слишком длинное";
+    if (isTraining(values.kind) && (values.program?.trim().length ?? 0) > 500) return "Программа может содержать до 500 символов";
     if (!values.title.trim()) return "Введите название игры";
     if (values.title.trim().length > limits.max_game_title_length) {
       return `Название игры может содержать до ${limits.max_game_title_length} символов`;
@@ -186,7 +220,7 @@ export function gameStepError(
       return `Название поля может содержать до ${limits.max_location_title_length} символов`;
   }
   if (step === "schedule") {
-    if (!values.date || !values.time) return "Укажите дату и время начала матча";
+    if (!values.date || !values.time) return "Укажите дату и время начала игры";
     const start = new Date(`${values.date}T${values.time}:00`);
     if (
       Number.isNaN(start.getTime()) ||
@@ -196,10 +230,16 @@ export function gameStepError(
       return "Некорректная дата или время";
     if (start.getTime() <= nowMs) return "Нельзя создать игру в прошлом";
   }
+  const match = !isTraining(values.kind) && values.teamFormat !== false;
+  if (step === "format" && !values.flexible && values.targetPlayers) {
+    const target = Number(values.targetPlayers);
+    if (!Number.isInteger(target) || target < minimumPlayers(values.kind, limits) || target > Number(values.maxPlayers))
+      return "Минимум игроков должен быть от " + minimumPlayers(values.kind, limits) + " до числа мест";
+  }
   const fields = [
     [
       "format",
-      values.teamsCount,
+      match ? values.teamsCount : String(limits.min_teams),
       limits.min_teams,
       limits.max_teams,
       "Количество команд должно быть целым числом",
@@ -207,7 +247,7 @@ export function gameStepError(
     ],
     [
       "format",
-      values.playersPerTeam,
+      match ? values.playersPerTeam : String(limits.min_players_per_team),
       limits.min_players_per_team,
       limits.max_players_per_team,
       "Игроков в команде должно быть целым числом",
@@ -216,7 +256,7 @@ export function gameStepError(
     [
       "format",
       values.maxPlayers,
-      limits.min_players,
+      minimumPlayers(values.kind, limits),
       limits.max_players,
       "Лимит игроков должен быть целым числом",
       "",
@@ -265,12 +305,25 @@ export function validateCreateGameForm(
     if (error) return { ok: false, error };
   }
 
+  const capacity = values.flexible ? limits.max_players : Number(values.maxPlayers);
+  const training = isTraining(values.kind);
+  const teams = !training && values.teamFormat !== false;
+  const format = teams ? values : inferFormatFromMaxPlayers(Number(values.maxPlayers), limits);
   const payload: CreateGamePayload = {
+    kind: values.kind ?? "match",
+    team_format: teams,
+    target_players: Number((!values.flexible && values.targetPlayers) || values.maxPlayers),
+    ...(Number(values.hourlyRate) > 0 && values.paymentTiming === "before" && { payment_timing: "before" as const }),
+    ...(training && values.coach?.trim() && { coach: values.coach.trim() }),
+    ...(training && values.program?.trim()
+      ? { program: values.program.trim() } : {}),
+    ...(values.flexible && { flexible_capacity: true }),
+    ...(!values.venue.trim() && { location_pending: true }),
     title: values.title.trim(),
     start_at: new Date(`${values.date}T${values.time}:00`).toISOString(),
-    teams_count: Number(values.teamsCount),
-    players_per_team: Number(values.playersPerTeam),
-    max_players: Number(values.maxPlayers),
+    teams_count: Number(format.teamsCount),
+    players_per_team: Number(format.playersPerTeam),
+    max_players: capacity,
     hourly_rate: Number(values.hourlyRate),
     duration_minutes: Number(values.durationMinutes),
     friends_open_after_hours: Number(values.friendsOpenAfterHours),

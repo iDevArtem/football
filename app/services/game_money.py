@@ -10,6 +10,17 @@ class CollectionConflict(Exception):
     """The game, roster or a payment changed during review."""
 
 
+def estimated_share(game):
+    """Use the recruitment goal before attendance is known, never the technical cap."""
+    total = round(game["duration_minutes"] / 60 * game["hourly_rate"])
+    seats = game.get("target_players") or game["max_players"]
+    return (total + seats - 1) // seats
+
+
+def free_game(game):
+    return game.get("hourly_rate") == 0 and not game.get("price") and game.get("payment_timing") != "before"
+
+
 def money_state(payment):
     state = payment.get("settlement")
     if state:
@@ -127,9 +138,9 @@ def track_mark(existing, query, fields, *, preserve=False):
         delta = max(0, amount - net)
     elif status == "pending" and not preserve:
         # Undo the full-payment shortcut without losing a prior partial receipt.
-        delta = -(state.get("shortcut") or net)
+        delta = -state.get("shortcut", net)
     if status == "paid" and old.get("status") == "paid" and old.get("payment_method") != fields["payment_method"]:
-        switch = state.get("shortcut") or net
+        switch = state.get("shortcut", net)
         split = allocate(allocate(split, old.get("payment_method"), -switch), fields["payment_method"], switch)
     if existing is not None:
         query["settlement.version"] = state["version"] or {"$exists": False}
@@ -144,7 +155,7 @@ def track_mark(existing, query, fields, *, preserve=False):
     fields["settlement"] = updated
 
 
-async def adjust_payment(db, payment, active, actor, command):
+async def adjust_payment(db, payment, active, actor, command, *, provisional=False):
     """Manual receipts, corrections and explicit returns. A retry cannot apply twice."""
     state = money_state(payment)
     key = digest([PRODUCT, str(actor), command.key])
@@ -155,7 +166,10 @@ async def adjust_payment(db, payment, active, actor, command):
     bill = balance(payment, active)
     check(command.version == bill["version"], "Расчёт изменился, обновите страницу", 409)
     action, amount = command.action, command.amount
-    if action == "receive":
+    if action == "advance":
+        check(provisional and active and not bill["net"], "Предоплата уже внесена или недоступна", 409)
+        delta = amount
+    elif action == "receive":
         check(amount <= bill["debt"], "Поступление больше долга", 409)
         delta = amount
     elif action == "refund":
@@ -171,12 +185,15 @@ async def adjust_payment(db, payment, active, actor, command):
     updated["receipts"] = {**state["receipts"], key: signature}
     paid = bill["net"] + delta >= bill["amount"]
     status = "not_played" if not active or payment["status"] == "not_played" else "paid" if paid else "pending"
+    if provisional:
+        # The actual charge is determined only after attendance is reviewed.
+        status = payment["status"]
     result = await db.payments.update_one(
         {"_id": payment["_id"], "status": payment["status"],
          "settlement.version": state["version"] or {"$exists": False}},
         {"$set": {"settlement": updated, "status": status, "updated_by_user_id": actor, "updated_at": now,
                   "confirmed_by_admin": status == "paid", "confirmed_by_user": False,
-                  "payment_method": command.method if status == "paid" else None}},
+                  "payment_method": command.method if status == "paid" or provisional else None}},
     )
     check(result.matched_count, "Расчёт изменился, обновите страницу", 409)
 

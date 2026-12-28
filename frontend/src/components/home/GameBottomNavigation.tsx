@@ -47,12 +47,12 @@ export function DockLinks({ city, action, call }: { city?: string; action?: Acti
           <div className="switcher-body">
             <div className="switcher-links">
               <button type="button" disabled={action?.disabled}
-                onClick={() => { close(); action ? action.onClick() : navigate("/games/new"); }}>
-                <CalendarPlus size={20} />Создать игру
+                onClick={() => { close(); action ? action.onClick() : navigate("/games/new", { state: { city } }); }}>
+                <CalendarPlus size={20} />{action?.label || "Создать игру"}
               </button>
               <button type="button" disabled={call?.disabled}
                 onClick={() => { close(); call ? call.onClick() : createCall(); }}>
-                <Megaphone size={20} />Дать клич
+                <Megaphone size={20} />Ищу игру
               </button>
             </div>
           </div>

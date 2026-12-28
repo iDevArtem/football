@@ -2,18 +2,19 @@ import { Presence } from "../ui/Presence";
 import { ErrorState, LoadingState } from "../ui/Feedback";
 import { useState, type ReactNode } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { CalendarDays, ChevronRight, Dumbbell, Plus, Settings, Wallet } from "lucide-react";
+import { CalendarDays, ChevronRight, Plus, Settings, Wallet } from "lucide-react";
 import { useAuth } from "../../hooks/useAuth";
 import { useCompactBoard } from "../../hooks/useCompactBoard";
 import { useGameData } from "../../hooks/useGameData";
 import type { ClubDetail, GameSummary } from "../../types/domain";
-import type { Dashboard } from "../../types/training";
+import type { ScheduledLesson } from "../../types/training";
 import { formatHomeMatchWhen, sortGamesByStartAt } from "../home/homeUtils";
-import { MatchEventCard } from "../home/MatchEventCard";
+import { LessonRow, MatchEventCard } from "../home/MatchEventCard";
 import { MatchPreview, MatchRoster } from "../home/MatchPreview";
 import { ModalSheet } from "../ui/ModalSheet";
 import { ClubCrest } from "../ui/ClubCrest";
-import { when } from "../venues/shared";
+import { isTraining } from "../../utils/createGame";
+import { withLessons } from "../home/schedule";
 import { ClubFrame } from "./ClubFrame";
 import { ClubPreview } from "./ClubPreview";
 import { clubLessons, sections, type WorkspaceTab } from "./clubs";
@@ -36,11 +37,12 @@ export function ClubBoard({
   const compact = useCompactBoard();
   const [info, setInfo] = useState(false);
   const navigate = useNavigate();
+  const training = tab === "training";
   const create =
     manage && club.my_status === "active"
       ? {
-          label: "Создать игру",
-          onClick: () => navigate("/games/new?club_id=" + encodeURIComponent(club.id)),
+          label: training ? "Создать тренировку" : "Создать игру",
+          onClick: () => navigate("/games/new?club_id=" + encodeURIComponent(club.id) + (training ? "&kind=training" : "")),
         }
       : undefined;
   const card = <ClubPreview club={club} workspace />;
@@ -99,8 +101,7 @@ export function ClubBoard({
           ))}
         </nav>
         <div className="games-list club-content" key={tab} tabIndex={0} aria-label="Содержимое раздела">
-          {tab === "games" && <ClubGames club={club.id} create={create?.onClick} />}
-          {tab === "training" && <ClubTraining club={club.id} />}
+          {(tab === "games" || training) && <ClubGames club={club.id} training={training} create={create?.onClick} />}
           {children}
         </div>
       </section>
@@ -118,51 +119,54 @@ export function ClubBoard({
   );
 }
 
-function ClubGames({ club, create }: { club: string; create?: () => void }) {
+function ClubGames({ club, training, create }: { club: string; training: boolean; create?: () => void }) {
   const { user } = useAuth();
   const navigate = useNavigate();
   const feed = useGameData<GameSummary[]>("/games/my?club_id=" + encodeURIComponent(club));
   const [selection, pick] = useState<string>();
   const [roster, showRoster] = useState(false);
   const now = Date.now();
-  const games = sortGamesByStartAt(feed.data ?? [], now);
+  const prior = useGameData<ScheduledLesson[]>(training ? "/training/schedule" : null, 60000);
+  const games = sortGamesByStartAt((feed.data ?? []).filter(g => isTraining(g.kind) === training), now);
+  const entries = withLessons(games, training ? clubLessons(prior.data ?? [], club, now) : [], now);
   const selected = games.find((g) => g.id === selection);
-  const labels = games.map((g) => formatHomeMatchWhen(g.start_at, g.duration_minutes, new Date(now)));
+  const labels = entries.map(g => formatHomeMatchWhen(g.start_at,
+    "game" in g ? g.game.duration_minutes : g.lesson.duration, new Date(now)));
   if (feed.error)
     return (
       <ErrorState retry={feed.refresh}>{feed.error}</ErrorState>
     );
-  if (feed.loading) return <LoadingState>Загружаем игры…</LoadingState>;
+  if (feed.loading || prior.loading) return <LoadingState>Загружаем расписание…</LoadingState>;
   return (
     <>
-      {!games.length && (
+      {prior.error && <ErrorState retry={prior.refresh}>{prior.error}</ErrorState>}
+      {!entries.length && !prior.error && (
         <div className="games-empty">
           <CalendarDays />
-          <b>Пока нет игр</b>
-          <p>Здесь появятся матчи клуба, когда организатор объявит сбор.</p>
+          <b>{training ? "Пока нет тренировок" : "Пока нет игр"}</b>
         </div>
       )}
       {feed.stale && <ErrorState retry={feed.refresh}>{feed.stale}</ErrorState>}
-      {games.map((game, i) => (
-        <div key={game.id}>
+      {entries.map((entry, i) => (
+        <div key={entry.id}>
           {labels[i - 1]?.dayLabel !== labels[i].dayLabel && <h2>{labels[i].dayLabel}</h2>}
-          <MatchEventCard
-            game={game}
+          {"lesson" in entry ? <LessonRow lesson={entry.lesson} now={now} /> : <MatchEventCard
+            game={entry.game}
             uid={user?.id}
-            selected={game.id === selection}
+            selected={entry.game.id === selection}
             now={now}
             when={labels[i]}
             onSelect={() => {
               showRoster(false);
-              pick(game.id);
+              pick(entry.game.id);
             }}
-          />
+          />}
         </div>
       ))}
       {create && (
         <button className="games-secondary club-add" onClick={create}>
           <Plus size={18} />
-          Создать игру
+          {training ? "Создать тренировку" : "Создать игру"}
         </button>
       )}
       <Presence>{selected && (
@@ -189,58 +193,6 @@ function ClubGames({ club, create }: { club: string; create?: () => void }) {
           )}
         </ModalSheet>
       )}</Presence>
-    </>
-  );
-}
-
-function ClubTraining({ club }: { club: string }) {
-  const feed = useGameData<Dashboard>("/training", 30000);
-  if (feed.error)
-    return (
-      <ErrorState retry={feed.refresh}>{feed.error}</ErrorState>
-    );
-  if (!feed.data) return <LoadingState>Загружаем занятия…</LoadingState>;
-  const lessons = clubLessons(feed.data.lessons, club, Date.now());
-  const path = "/training?club=" + encodeURIComponent(club);
-  return (
-    <>
-      {!lessons.length && (
-        <div className="games-empty">
-          <Dumbbell />
-          <b>Пока нет тренировок</b>
-        </div>
-      )}
-      {lessons.map((x) => (
-        <Link className="games-row club-lesson" key={x.id} to={path + "&lesson=" + encodeURIComponent(x.id)}>
-          <Dumbbell size={23} />
-          <span className="games-name">
-            <small>{when(x.start, x.zone)}</small>
-            <b>{x.title}</b>
-            <small>{[x.host, x.place].filter(Boolean).join(" · ")}</small>
-          </span>
-          <span className="games-count">
-            <strong>
-              {x.state === "running"
-                ? "Идёт"
-                : x.my?.state === "main"
-                  ? "Вы в составе"
-                  : x.my?.state === "reserve"
-                    ? "В резерве"
-                    : x.duration + " мин"}
-            </strong>
-            <small>
-              {x.count} из {x.capacity}
-            </small>
-          </span>
-          <ChevronRight size={17} />
-        </Link>
-      ))}
-      {feed.data.clubs.some((c) => c.id === club) && (
-        <Link to={path + "&tab=new"} className="games-secondary club-add">
-          <Plus size={18} />
-          Создать тренировку
-        </Link>
-      )}
     </>
   );
 }

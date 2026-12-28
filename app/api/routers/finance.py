@@ -1,5 +1,6 @@
 """Authenticated finance endpoints of Footbolink. No external accounts or gateway."""
 
+from datetime import UTC, datetime
 from typing import Literal
 
 from fastapi import APIRouter
@@ -20,7 +21,7 @@ router = APIRouter(prefix="/finance", tags=["finance"])
 
 class Adjustment(Input):
     key: finance.Key
-    action: Literal["receive", "refund", "correct"]
+    action: Literal["receive", "refund", "correct", "advance"]
     version: int = Field(ge=0)
     amount: finance.Amount
     method: Literal["cash", "card"]
@@ -65,14 +66,31 @@ async def adjust(game_id: Id, participant: Id, body: Adjustment, ctx: Session):
         game = await db.games.find_one({"_id": oid(game_id)})
         check(game and reports.collects(ctx, game))
         cancelled = game["status"] == "cancelled"
-        if cancelled:
+        provisional = reports.taking_advances(game)
+        if body.action == "advance":
+            check(provisional and game.get("hourly_rate", 0) > 0, "Предоплата не открыта", 409)
+        elif provisional:
+            check(body.action in ("refund", "correct"), "Доступна только предоплата", 409)
+        elif cancelled:
             check(body.action in ("refund", "correct"), "Матч отменён. Доступны только возврат и исправление.", 409)
         else:
             check(game["status"] in ("payment_collection", "closed"), "Сбор ещё не начат", 409)
-        row = await db.payments.find_one({"game_id": oid(game_id), "participant_id": oid(participant)})
-        check(row, "Запись оплаты не найдена", 404)
         person = await db.participants.find_one({"_id": oid(participant), "game_id": oid(game_id)})
-        await adjust_payment(db, row, not cancelled and reports.active(person or {}), ctx.uid, body)
+        query = {"game_id": oid(game_id), "participant_id": oid(participant)}
+        if body.action == "advance":
+            check(person and person["status"] == "confirmed", "Игрок не в основе", 409)
+            check(body.amount <= round(game["duration_minutes"] / 60 * game["hourly_rate"]) * 100,
+                  "Предоплата больше аренды", 422)
+            if body.version == 0:
+                await db.payments.update_one(query, {"$setOnInsert": {
+                    **query, "status": "pending", "advance": True, "amount": 0, "created_at": datetime.now(UTC),
+                }}, upsert=True)
+        row = await db.payments.find_one(query)
+        check(row, "Запись оплаты не найдена", 404)
+        if provisional and body.action == "advance":
+            check(row.get("advance") and row["status"] == "pending", "Проверьте итоговый расчёт", 409)
+        await adjust_payment(db, row, not cancelled and reports.active(person or {}), ctx.uid, body,
+                             provisional=provisional)
         if game["status"] == "payment_collection":
             if body.action != "receive":
                 await GameRepository(db).reset_all_paid_notified(game_id)

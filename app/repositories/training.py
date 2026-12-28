@@ -1,4 +1,4 @@
-"""One Footbolink calendar per provider. A version protects attendance, passes and orders together."""
+"""One Footbolink calendar per provider. A version protects attendance and orders together."""
 
 from fastapi import HTTPException
 from pymongo.errors import DuplicateKeyError
@@ -13,7 +13,7 @@ from app.shared.contracts import check, digest, oid
 def initial(owner):
     return {
         "_id": owner, "version": 0, "profile": None, "checks": {}, "offers": {},
-        "lessons": {}, "tickets": {}, "orders": {}, "outbox": {}, "receipts": {}, "rents": [],
+        "lessons": {}, "orders": {}, "outbox": {}, "receipts": {}, "rents": [],
     }
 
 
@@ -109,7 +109,7 @@ async def write(db, owner, actor, intent, body, change):
                 query["$expr"] = {"$lt": [{"$toLong": "$$NOW"}, min(deadlines)]}
             doc["version"] += 1
             check_capacity("football_training", doc, "Архив заполнен. Обратитесь к администратору.",
-                           update=intent not in ("new", "offer", "request", "ticket"))
+                           update=intent not in ("new", "offer", "request"))
             try:
                 if (await col.replace_one(query, doc)).matched_count:
                     return result

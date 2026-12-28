@@ -50,7 +50,8 @@ it("shows the full registration count and the next step for a three-team game", 
   assert.deepEqual(preview({ status: "registration_closed" }, "u").entry, {
     note: "Запись закрыта", action: "Открыть игру",
   });
-  assert.equal(preview({ status: "game_started" }, "u").entry.action, "Открыть матч");
+  assert.equal(preview({ status: "game_started" }, "u").entry.action, "Открыть игру");
+  assert.equal(preview({ status: "game_started", live_active: true }, "u").entry.action, "Открыть матч");
 });
 
 it("offers cancellation only for my active registration while the game accepts changes", () => {
@@ -149,7 +150,7 @@ it("ignores private, past, closed or out-of-city activities and prioritizes live
     [venue],
     [
       game,
-      { ...game, id: "live", status: "game_started", start_at: new Date(now - 1).toISOString() },
+      { ...game, id: "live", live_active: true, status: "game_started", start_at: new Date(now - 1).toISOString() },
       { ...game, id: "old", start_at: new Date(now - 1).toISOString() },
       { ...game, status: "finished" },
       { ...game, is_public: false },

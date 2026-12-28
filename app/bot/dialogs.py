@@ -13,6 +13,7 @@ from bson import ObjectId
 from app.bot import access
 from app.bot.keyboards import admin_game_keyboard, friends_payment_keyboard
 from app.config import settings as config
+from app.services.game_money import free_game
 from app.db import mongo
 from app.repositories import (
     games as game_store,
@@ -154,6 +155,8 @@ def admin_markup(game: dict, can_manage_orgs: bool) -> InlineKeyboardMarkup:
         status=game.get("status"),
         is_public=bool(game.get("is_public", False)),
         can_manage_orgs=can_manage_orgs,
+        free=free_game(game),
+        training=game.get("kind") in ("training", "practice"),
     )
 
 

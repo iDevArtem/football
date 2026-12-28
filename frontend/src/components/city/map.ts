@@ -1,8 +1,9 @@
 import type { Call } from "../../types/community";
 import type { GameSummary } from "../../types/domain";
 import type { Summary } from "../../types/venues";
+import { availability, callCost } from "../community/callLabel.ts";
 import { callTitle } from "../field/players.ts";
-import { gameTerms, registrationStatuses } from "../game/lobby.ts";
+import { turnout, isLive, gameTerms, registrationStatuses } from "../game/lobby.ts";
 import { getHomeMatchCta } from "../home/homeUtils.ts";
 
 export type Layer = "all" | "games" | "calls" | "fields";
@@ -63,16 +64,18 @@ export function callInfo(c: Call): EventInfo {
     kind: "call",
     title: callTitle(c) + " · " + c.area,
     start: c.start,
-    count: c.places - c.left + 1,
-    capacity: c.places + 1,
-    entry: { note: "Свободно " + c.left, action: "Открыть клич" },
+    count: c.searching ? c.places : c.places - c.left + Number(!c.direct),
+    capacity: c.places + Number(!c.direct && !c.searching),
+    entry: { note: c.searching || c.direct ? availability(c) : "Свободно " + c.left, action: "Открыть клич" },
     price: c.price,
     space: c.pitch?.space,
-    cost: c.price && c.payer === "organizer" ? c.price + " ₴ от организатора" : undefined,
+    cost: c.searching || c.direct ? callCost(c) : c.price && c.payer === "organizer" ? c.price + " ₴ от организатора" : undefined,
   };
 }
 
 function gameEntry(game: GameSummary, userId?: string): EventInfo["entry"] {
+  if (game.status === "game_started" && !isLive(game))
+    return { note: "Игра началась", action: userId ? "Открыть игру" : "Войти и открыть игру" };
   if (game.status === "game_started")
     return { note: "Идёт матч", action: userId ? "Открыть матч" : "Войти и открыть матч" };
   const player = getHomeMatchCta(game, userId);
@@ -84,7 +87,7 @@ function gameEntry(game: GameSummary, userId?: string): EventInfo["entry"] {
   }
   if (game.status === "registration_closed")
     return { note: "Запись закрыта", action: userId ? "Открыть игру" : "Войти и открыть игру" };
-  const note = player.isFull ? "Набор в резерв" : "Свободно " + (game.max_players - game.confirmed_count);
+  const note = player.isFull ? "Набор в резерв" : game.target_players ? turnout(game) : "Свободно " + (game.max_players - game.confirmed_count);
   if (game.can_manage) return { note, action: "Открыть игру" };
   if (!userId) return { note, action: "Войти для записи" };
   return { note, action: player.isFull ? "Встать в резерв" : "Записаться на игру", join: true };
@@ -139,7 +142,7 @@ export function cityData(
       game,
       title: game.title,
       start,
-      live,
+      live: isLive(game),
       count: game.confirmed_count,
       capacity: game.max_players,
       price: game.price,
@@ -186,6 +189,7 @@ export function cityData(
 
   for (const c of calls) {
     if (normalize(c.city) !== key || c.expires <= now || c.state !== "open") continue;
+    if (c.direct && games.some(g => g.id === c.game_id && g.is_public)) continue;
     const linked = c.public_game || c.game_id || c.offer?.id;
     const spot = c.pitch
       ? spots.find((s) => s.id === c.pitch.venue && s.venue?.spaces[c.pitch.space])

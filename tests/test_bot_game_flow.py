@@ -340,6 +340,27 @@ def test_admin_keyboard_does_not_offer_blocked_actions():
 
 
 @pytest.mark.asyncio
+async def test_free_game_without_teams_archives_without_collection(chat):
+    from app.services.render import format_game_roster
+
+    db, send = chat
+    await send("/new_game 2099-01-01 18:00")
+    game = db.games.docs[0]
+    assert not game["team_format"]
+    admin = f"admin:{game['_id']}:"
+    game.update(hourly_rate=0, kind="training")
+    kb = dialogs.admin_markup(game, True)
+    assert not any(b.callback_data == admin + "edit_teams" for row in kb.inline_keyboard for b in row)
+    await send(admin + "do_finish_nocomment", button=True)
+    kb = dialogs.admin_markup(game, True)
+    assert kb.inline_keyboard[0][0].callback_data == admin + "confirm_archive"
+    await send(admin + "do_archive", button=True)
+    assert game["status"] == "closed" and not db.payments.docs
+    assert "оплат" not in format_game_roster(game, [])
+
+
+
+@pytest.mark.asyncio
 async def test_old_payment_and_cancel_buttons_cannot_undo_collection(chat):
     db, send = chat
     await send("/new_game 2099-01-01 18:00")
@@ -510,3 +531,31 @@ async def test_old_finish_buttons_route_live_operator_to_review(chat):
     replies = await send("/finish_game")
     assert any("LIVE" in (getattr(m, "text", "") or "") for m in replies)
     assert game["status"] == "game_started" and not db.payments.docs
+
+
+@pytest.mark.asyncio
+async def test_new_card_requires_current_terms_and_explicit_reserve(chat):
+    db, send = chat
+    await send("/new_game 2099-01-01 18:00 2 2 100 90 6", group=True)
+    game = db.games.docs[0]
+    game.update(kind="practice", max_players=2)
+
+    def button():
+        kb = game_keyboard(str(game["_id"]), False, game=game, participants=db.participants.docs)
+        action = kb.inline_keyboard[0][0]
+        assert "оплатой" in action.text
+        assert len(action.callback_data.encode()) <= 64
+        return action.callback_data
+
+    old = button()
+    game["hourly_rate"] = 200
+    assert (await send(old, 201, group=True, button=True)).show_alert
+    assert not db.participants.docs
+    current = button()
+    for uid in (201, 202):
+        await send(current, uid, group=True, button=True)
+    assert (await send(current, 203, group=True, button=True)).show_alert
+    assert len(db.participants.docs) == 2
+    assert ":reserve:" in button()
+    await send(button(), 203, group=True, button=True)
+    assert db.participants.docs[-1]["status"] == "reserve"

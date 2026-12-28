@@ -58,6 +58,7 @@ def enabled(settings, game):
     return (
         getattr(settings, "live_enabled", False)
         and settings.live_writes_enabled
+        and game.get("kind", "match") in ("match", "pickup")
         and game.get("teams_count", 3) in (2, 3)
         and game["status"] in ELIGIBLE
         and ("*" in ids or str(game["_id"]) in ids)

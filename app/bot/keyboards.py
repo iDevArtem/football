@@ -5,6 +5,7 @@ from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup, SwitchInli
 
 from app.config.limits import limits
 from app.config.settings import get_settings
+from app.services.game_registration import join_version
 
 
 def _share_inline_button(game_id: str) -> InlineKeyboardButton:
@@ -52,6 +53,7 @@ def game_keyboard(
     location: dict | None = None,
     *,
     participants: list[dict] | None = None,
+    game: dict | None = None,
 ) -> InlineKeyboardMarkup | None:
     if status in {"cancelled", "closed"}:
         return None
@@ -67,10 +69,21 @@ def game_keyboard(
             InlineKeyboardButton(text="👥 Оплата друзей", callback_data=f"pay:{game_id}:friends"),
         ])
     elif status not in {"cancelled", "registration_closed", "closed", "game_started", "finished"}:
-        rows.append([
-            InlineKeyboardButton(text="✅ Буду", callback_data=f"game:{game_id}:join"),
-            InlineKeyboardButton(text="❌ Не буду", callback_data=f"game:{game_id}:decline"),
-        ])
+        label, action = "✅ Буду", "join"
+        paid = game and (game.get("hourly_rate") or game.get("price"))
+        if game:
+            count = sum(p.get("status") == "confirmed" for p in participants or [])
+            reserve = count >= game.get("max_players", 15)
+            label = "🟡 В резерв" if reserve else label
+            if paid:
+                label += " · согласен с оплатой"
+            action = ("reserve:" if reserve else "join:") + join_version(game)[:24]
+        join = InlineKeyboardButton(text=label, callback_data=f"game:{game_id}:{action}")
+        decline = InlineKeyboardButton(text="❌ Не буду", callback_data=f"game:{game_id}:decline")
+        if paid:
+            rows.extend([[join], [decline]])
+        else:
+            rows.append([join, decline])
         allow_add = friends_allowed and get_settings().max_friends_per_game > 0
         if allow_add or any(
             p.get("type") == "friend" and p.get("status") in {"confirmed", "reserve"}
@@ -93,6 +106,8 @@ def admin_game_keyboard(
     status: str,
     is_public: bool = False,
     can_manage_orgs: bool = False,
+    free: bool = False,
+    training: bool = False,
 ) -> InlineKeyboardMarkup | None:
     if status in {"cancelled", "closed"}:
         return None
@@ -104,7 +119,7 @@ def admin_game_keyboard(
 
     if status == "finished":
         rows = [
-            [InlineKeyboardButton(text="💳 Начать сбор оплат", callback_data=f"admin:{game_id}:confirm_payments")],
+            [_after_game_button(game_id, free)],
             [share_btn],
             [InlineKeyboardButton(text="📢 Публикация в группах", callback_data=f"admin:{game_id}:broadcast_menu")],
         ]
@@ -146,10 +161,11 @@ def admin_game_keyboard(
 
     if status != "game_started":
         rows[0].insert(0, InlineKeyboardButton(text="📅 Дата", callback_data=f"admin:{game_id}:edit_date"))
-        rows.insert(1, [
-            InlineKeyboardButton(text="👥 Команды", callback_data=f"admin:{game_id}:edit_teams"),
-            InlineKeyboardButton(text="🏃 Игроки", callback_data=f"admin:{game_id}:edit_players"),
-        ])
+        if not training:
+            rows.insert(1, [
+                InlineKeyboardButton(text="👥 Команды", callback_data=f"admin:{game_id}:edit_teams"),
+                InlineKeyboardButton(text="🏃 Игроки", callback_data=f"admin:{game_id}:edit_players"),
+            ])
         if status != "registration_closed" or friends_allowed:
             rows.append([InlineKeyboardButton(text=friends_text, callback_data=f"admin:{game_id}:{friends_action}")])
         rows.append([InlineKeyboardButton(text=close_text, callback_data=f"admin:{game_id}:{close_action}")])
@@ -161,9 +177,15 @@ def admin_game_keyboard(
     return InlineKeyboardMarkup(inline_keyboard=rows)
 
 
-def admin_post_finish_keyboard(game_id: str) -> InlineKeyboardMarkup:
+def _after_game_button(game_id: str, free: bool) -> InlineKeyboardButton:
+    if free:
+        return InlineKeyboardButton(text="В архив", callback_data=f"admin:{game_id}:confirm_archive")
+    return InlineKeyboardButton(text="💳 Начать сбор оплат", callback_data=f"admin:{game_id}:confirm_payments")
+
+
+def admin_post_finish_keyboard(game_id: str, *, free: bool = False) -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(inline_keyboard=[
-        [InlineKeyboardButton(text="💳 Начать сбор оплат", callback_data=f"admin:{game_id}:confirm_payments")],
+        [_after_game_button(game_id, free)],
         [InlineKeyboardButton(text="⚙️ Меню игры", callback_data=f"admin:{game_id}:settings")],
     ])
 

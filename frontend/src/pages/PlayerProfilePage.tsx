@@ -190,7 +190,7 @@ function Profile({ id, own }: { id: string; own: boolean }) {
                             <Link to="/cabinet/community?tab=contacts&view=friends"><Users />Друзья и подписки</Link>
                             <Link to="/cabinet/finance"><Wallet />Финансы</Link>
                             <Link to="/venues?list=mine&city="><MapPin />Площадки и брони</Link>
-                            <Link to="/training?tab=mine"><Dumbbell />Тренировки и услуги</Link>
+                            <Link to="/training?tab=mine"><Dumbbell />Записи и заказы</Link>
                             <Link to="/cabinet/community?tab=safety"><Shield />Блокировки и жалобы</Link>
                           </nav>
                         </>

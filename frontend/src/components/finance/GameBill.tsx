@@ -28,8 +28,9 @@ import { payable } from "./ledger";
 type GameItem = Extract<Activity, { type: "game" }>;
 
 function Adjustment({ game, row, run, done }: { game: Collection; row: Line; run: Run; done: () => void }) {
-  const [action, set] = useState(row.debt ? "receive" : "refund");
-  const max = action === "receive" ? row.debt : row.net;
+  const advance = game.provisional && row.included && !row.net;
+  const [action, set] = useState(advance ? "advance" : row.debt ? "receive" : "refund");
+  const max = advance ? undefined : action === "receive" ? row.debt : row.net;
   return (
     <form
       className="fb"
@@ -47,7 +48,7 @@ function Adjustment({ game, row, run, done }: { game: Collection; row: Line; run
           done();
       }}
     >
-      <label>
+      {!advance && <label>
         Действие
         <select value={action} onChange={(e) => set(e.target.value)}>
           {row.debt > 0 && <option value="receive">Получены деньги</option>}
@@ -58,8 +59,8 @@ function Adjustment({ game, row, run, done }: { game: Collection; row: Line; run
             </>
           )}
         </select>
-      </label>
-      <Amount key={action} max={max} value={action === "refund" && row.refund_due ? row.refund_due : max} />
+      </label>}
+      <Amount key={action} max={max} value={advance ? game.suggested : action === "refund" && row.refund_due ? row.refund_due : max} />
       <label>
         Способ
         <select name="method">
@@ -67,21 +68,22 @@ function Adjustment({ game, row, run, done }: { game: Collection; row: Line; run
           <option value="cash">Наличные</option>
         </select>
       </label>
-      <Note
+      {!advance && <Note
         label={action === "correct" ? "Причина исправления" : "Комментарий"}
         required={action === "correct"}
-      />
+      />}
       <small>
-        {action === "correct"
+        {advance ? "Введите фактически полученную сумму. После игры она зачтётся в расчёте."
+          : action === "correct"
           ? "Исправление меняет запись. Используйте его, если деньги не возвращали."
           : action === "refund"
-            ? row.included
+            ? row.included && !game.provisional
               ? "Сумма возврата снова станет долгом. Если игрок не участвовал, исключите его в составе игры."
               : "Отметьте сумму, которую уже вернули игроку."
             : "Можно отметить часть долга. Остаток сохранится."}
       </small>
       <button className="fb-action">
-        {action === "receive"
+        {advance ? "Записать предоплату" : action === "receive"
           ? "Подтвердить получение"
           : action === "correct"
             ? "Сохранить исправление"
@@ -165,18 +167,19 @@ function GameInfo({ item, club, personal }: { item: GameItem; club?: Club; perso
     <>
       <div className="fn-caption">
         <small>{date(g.at)}</small>
-        <span>{g.state === "cancelled" ? "Матч отменён" : g.state === "closed" ? "Сбор закрыт" : "Идёт сбор"}</span>
+        <span>{g.provisional ? "Предоплата" : g.state === "cancelled" ? "Матч отменён" : g.state === "closed" ? "Сбор закрыт" : "Идёт сбор"}</span>
       </div>
       <section className="fn-collection">
         <div className="fn-caption">
           <b>{personal ? "Внесено" : "Собрано"}</b>
           <strong>
-            {money(accounted)} из {money(bill.amount)}
+            {money(accounted)}{!g.provisional && " из " + money(bill.amount)}
           </strong>
         </div>
-        {bill.amount > 0 && <progress max={bill.amount} value={accounted} aria-label="Прогресс оплаты" />}
+        {!g.provisional && bill.amount > 0 && <progress max={bill.amount} value={accounted} aria-label="Прогресс оплаты" />}
         <small>
-          {g.state === "cancelled" ? "Проверьте возвраты по отменённому матчу" : personal
+          {g.provisional ? personal ? "Итоговая сумма зависит от числа участников." : "Выберите игрока и отметьте полученные деньги. Итоговый расчёт после игры."
+            : g.state === "cancelled" ? "Проверьте возвраты по отменённому матчу" : personal
             ? "Ваши записи и добавленные друзья"
             : `Оплатили ${count.filter((r) => !r.debt).length} из ${count.length} · Аренда ${money(g.total)} · Округление ${money(g.rounding)}`}
         </small>
@@ -254,7 +257,7 @@ export function GameBill({
   };
   const visible = rows.filter(
     (r) =>
-      (!onlyDue || r.debt > 0 || r.refund_due > 0) &&
+      (!onlyDue || r.debt > 0 || r.refund_due > 0 || (game.provisional && r.included && !r.net)) &&
       r.name.toLowerCase().includes(query.trim().toLowerCase()),
   );
   async function mark(method: "card" | "cash") {
@@ -305,11 +308,11 @@ export function GameBill({
               <>
                 <section className="fn-collection">
                   {!row.included && <small>Исключён из расчёта</small>}
-                  <Bill row={row} />
+                  {game.provisional && row.included ? <b>Внесено {money(row.net)}</b> : <Bill row={row} />}
                 </section>
                 {(error || failure) && <p role="alert">{error || failure}</p>}
                 {personal && payable(game, row) && <Mark game={game} row={row} submit={mark} />}
-                {!personal && game.manager && (row.debt > 0 || row.net > 0) && (
+                {!personal && game.manager && (row.debt > 0 || row.net > 0 || (game.provisional && row.included)) && (
                   <Adjustment row={row} game={game} run={run} done={back} />
                 )}
                 {personal && game.state === "closed" && row.debt > 0 && (
@@ -383,7 +386,7 @@ export function GameBill({
                     <small>
                       {!r.included
                         ? "Исключён из расчёта"
-                        : personal && payable(game, r)
+                        : game.provisional && !r.net ? "Отметить предоплату" : personal && payable(game, r)
                           ? "Отметить оплату"
                           : r.net > 0 && r.debt
                             ? "Внесено " + money(r.net)
@@ -407,7 +410,7 @@ export function GameBill({
                             ? "Внесено"
                             : r.returned
                               ? "Возвращено"
-                              : "Закрыто"}
+                              : game.provisional ? "Ожидается" : "Закрыто"}
                     </small>
                   </span>
                   <ChevronRight size={16} />

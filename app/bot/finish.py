@@ -12,6 +12,7 @@ from app.db import mongo
 from app.repositories import games as game_store
 from app.services import rich_message
 from app.services.live import LOCKED
+from app.services.game_money import free_game
 
 
 async def finish_game_cmd(message: Message, state: FSMContext) -> None:
@@ -155,9 +156,9 @@ async def admin_finish_game_content(message: Message, state: FSMContext) -> None
 
     post_finish_text = (
         "🏁 <b>Игра завершена! Отчёт опубликован в группах.</b>\n\n"
-        "Теперь можно перейти к расчёту аренды и сбору оплат."
+        + ("Можно убрать игру в архив." if free_game(game) else "Теперь можно перейти к расчёту аренды и сбору оплат.")
     )
-    await dialogs.update_prompt(message, admin_message_id, post_finish_text, admin_post_finish_keyboard(game_id))
+    await dialogs.update_prompt(message, admin_message_id, post_finish_text, admin_post_finish_keyboard(game_id, free=free_game(game)))
 
 
 async def finish_action(menu: AdminMenu, action: str, game: dict, state: FSMContext) -> None:
@@ -198,9 +199,9 @@ async def finish_action(menu: AdminMenu, action: str, game: dict, state: FSMCont
     await cards.update_game_message(callback.bot, game)
     post_finish_text = (
         "🏁 <b>Игра завершена!</b>\n\n"
-        "Теперь можно перейти к расчёту аренды и сбору оплат."
+        + ("Можно убрать игру в архив." if free_game(game) else "Теперь можно перейти к расчёту аренды и сбору оплат.")
     )
-    post_finish_kb = admin_post_finish_keyboard(game_id)
+    post_finish_kb = admin_post_finish_keyboard(game_id, free=free_game(game))
     if callback.message:
         try:
             await callback.message.edit_text(post_finish_text, reply_markup=post_finish_kb, parse_mode="HTML")

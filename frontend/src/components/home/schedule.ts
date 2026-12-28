@@ -1,14 +1,20 @@
 import type { ClubSummary, GameSummary } from "../../types/domain";
+import type { ScheduledLesson } from "../../types/training";
 import type { Live } from "../../types/live";
+import { gameKinds, isTraining } from "../../utils/createGame.ts";
 import { parseUtcDate } from "../../utils/dates.ts";
 import { getKyivDayDiff, isKyivWeekend, sortGamesByStartAt, type HomeDateFilter } from "./homeUtils.ts";
-import { canRegister, gameRoster, registrationStatuses } from "../game/lobby.ts";
+import { isLive, canRegister, gameRoster, registrationStatuses } from "../game/lobby.ts";
 
 export const scopes = { upcoming: "Ближайшие", my: "Мои", live: "LIVE", results: "История" };
 export type Scope = keyof typeof scopes;
-export type Filters = { scope: Scope; city: string; day: HomeDateFilter; free: boolean; search: string };
+export type Filters = { kind?: "match" | "training"; scope: Scope; city: string; day: HomeDateFilter; free: boolean; search: string };
 export const completed = (game: GameSummary) =>
   ["finished", "payment_collection", "closed"].includes(game.status);
+function matchesKind(game: GameSummary, kind: Filters["kind"]) {
+  return !kind || isTraining(game.kind) === (kind === "training");
+}
+
 const normalize = (value?: string | null) => value?.trim().toLowerCase() || "";
 
 export function freePlaces(game: GameSummary, now: number) {
@@ -41,6 +47,7 @@ export function personalList(games: GameSummary[], uid: string, tab: string, fil
     return games
       .filter(
         (g) =>
+          matchesKind(g, filters.kind) &&
           (!filters.city || normalize(g.city) === normalize(filters.city)) &&
           search.every((t) => searchable(g).includes(t)),
       )
@@ -55,7 +62,7 @@ export function personalList(games: GameSummary[], uid: string, tab: string, fil
 }
 function searchable(game: GameSummary) {
   return normalize(
-    [game.title, game.club_name, game.city, game.location?.title, game.location?.address].join(" "),
+    [game.title, gameKinds[game.kind ?? "match"], isTraining(game.kind) ? "практика" : "матч свободная игра", game.program, game.coach, game.club_name, game.city, game.location?.title, game.location?.address].join(" "),
   );
 }
 
@@ -73,9 +80,9 @@ export function schedule(
   if (scope === "results") for (const game of history) byId.set(game.id, game);
   const terms = normalize(search).split(/\s+/);
   const matches = Array.from(byId.values()).filter((game) => {
-    if (game.status === "cancelled") return false;
+    if (game.status === "cancelled" || !matchesKind(game, filters.kind)) return false;
     if (city && normalize(game.city) !== normalize(city)) return false;
-    if (scope === "live" && game.status !== "game_started") return false;
+    if (scope === "live" && !isLive(game)) return false;
     if (scope === "results" && !completed(game)) return false;
     const start = parseUtcDate(game.start_at);
     if (
@@ -85,20 +92,48 @@ export function schedule(
     )
       return false;
     if (free && !freePlaces(game, now)) return false;
-    if (day !== "all") {
-      if (!start) return false;
-      if (
-        day === "weekend"
-          ? !isKyivWeekend(start)
-          : getKyivDayDiff(start, new Date(now)) !== (day === "today" ? 0 : 1)
-      )
-        return false;
-    }
+    if (!matchesDay(start, day, now)) return false;
     if (!search) return true;
     const text = searchable(game);
     return terms.every((t) => text.includes(t));
   });
   return sortGamesByStartAt(matches, now);
+}
+
+// Prior scheduled sessions retain their own registration and payment records.
+export function scheduledLessons(rows: ScheduledLesson[], filters: Filters, now: number, role = "all") {
+  if (filters.kind === "match" || filters.scope === "live") return [];
+  return rows.filter(x => {
+    const joined = x.my && x.my.state !== "left";
+    if (filters.scope === "upcoming") {
+      if (x.state !== "open" || x.start <= now) return false;
+    } else {
+      if (!(x.mine || x.invited || joined)) return false;
+      if ((filters.scope === "results") !== ["finished", "cancelled"].includes(x.state)) return false;
+      if (role === "player" && !joined || role === "manager" && !x.mine || role === "clubs" && !x.club) return false;
+    }
+    if (filters.city && normalize(x.city) !== normalize(filters.city)) return false;
+    if (filters.free && (x.start <= now || x.count >= x.capacity || !x.can_join || joined)) return false;
+    if (!matchesDay(new Date(x.start), filters.day, now)) return false;
+    const text = normalize([x.title, x.city, x.place, x.host, "тренировка"].join(" "));
+    return normalize(filters.search).split(/\s+/).every(term => text.includes(term));
+  });
+}
+
+function matchesDay(start: Date | null, day: HomeDateFilter, now: number) {
+  if (day === "all") return true;
+  if (!start) return false;
+  return day === "weekend" ? isKyivWeekend(start)
+    : getKyivDayDiff(start, new Date(now)) === (day === "today" ? 0 : 1);
+}
+
+export function withLessons(games: GameSummary[], lessons: ScheduledLesson[], now: number) {
+  const rows = games.map(game => ({ id: game.id, start_at: game.start_at, status: game.status, game }));
+  if (!lessons.length) return rows;
+  return sortGamesByStartAt([...rows, ...lessons.map(lesson => ({
+    id: "lesson:" + lesson.id, start_at: new Date(lesson.start).toISOString(),
+    status: lesson.state === "running" ? "game_started" : lesson.state, lesson,
+  }))], now);
 }
 
 export function scoreLine(live: Live) {

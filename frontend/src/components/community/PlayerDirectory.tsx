@@ -206,7 +206,7 @@ export function PlayerDirectory({ me, tab }: { me: ReturnType<typeof useGameData
       <GameDock
         city={city}
         call={{
-          label: "Дать клич",
+          label: "Ищу игру",
           disabled: !enabled,
           onClick: () =>
             navigate(

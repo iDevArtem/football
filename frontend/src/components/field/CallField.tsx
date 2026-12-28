@@ -164,7 +164,7 @@ export function CallDock({
       </button>
       <div className="field-dock">
         <DockLinks city={demo ? undefined : city}
-          call={{ label: "Дать клич", disabled: busy || loading, onClick: () => open("new") }} />
+          call={{ label: demo ? "Дать клич" : "Ищу игру", disabled: busy || loading, onClick: () => open("new") }} />
         <button
           type="button"
           className="chat-toggle"
@@ -191,7 +191,7 @@ export function CallChoices({ rows, choose }: { rows: Call[]; choose: (id: strin
       <b>{c.description}</b>
       <small>
         <Users size={15} />
-        {c.places - c.left + 1} · {date(c.start)}
+        {c.searching ? c.places : c.places - c.left + Number(!c.direct)} · {date(c.start)}
       </small>
     </button>
   ));
@@ -206,7 +206,7 @@ function UpcomingGame({ game, uid }: { game: GameSummary; uid: string }) {
       <Link to={"/cabinet/games/" + game.id}>
         <CalendarDays size={21} />
         <span>
-          <strong>{game.status === "game_started" ? "Идёт матч" : dayLabel + ", " + time} · {place}</strong>
+          <strong>{game.status === "game_started" ? "Идёт игра" : dayLabel + ", " + time} · {place}</strong>
           <small>{game.title} · {getMatchVenue(game)}</small>
         </span>
         <ChevronRight size={19} />
@@ -333,10 +333,10 @@ export default function CallField() {
         <UpcomingGame game={next} uid={user.id} />
       ) : (
         <div className="field-guest">
-          <Link to={destinationPath("games", currentCity)}><Search size={18} />Найти игру</Link>
+          <Link to={destinationPath("games", currentCity)}><Search size={18} />Афиша игр</Link>
           {user && !account?.limited ? (
             <button type="button" onClick={() => open("new")} disabled={me.loading || !!me.error || busy}>
-              <Megaphone size={18} />Дать клич
+              <Megaphone size={18} />Ищу игру
             </button>
           ) : user ? (
             <Link to="/cabinet/games">Мои игры</Link>
@@ -461,7 +461,7 @@ export default function CallField() {
                 </form>
                 {pending && <p>Ищем кличи…</p>}
                 {error && <p role="alert">{error}</p>}
-                {!pending && !rows.length && !error && <p>Пока нет кличей. Можно дать первый.</p>}
+                {!pending && !rows.length && !error && <p>Пока нет кличей. Нажмите «+», чтобы создать игру или найти компанию.</p>}
                 <div className="cm-row">
                   {offset > 0 && (
                     <button className="btn secondary" onClick={() => setOffset(offset - pageSize)}>
@@ -490,7 +490,7 @@ export default function CallField() {
             )}
             {panel === "details" && row && account && (
               <>
-                {!account.card && (
+                {!row.direct && !account.card && (
                   <button
                     className="fb-action"
                     onClick={() => {

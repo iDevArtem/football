@@ -14,7 +14,7 @@ export function MatchFilters({
   archive,
 }: Props & { open: (panel: "dates" | "filters") => void; hasLive: boolean; archive?: boolean }) {
   const current = HOME_DATE_TABS.find((t) => t.key === value.day);
-  const active = value.free || !!value.search || value.day !== "all";
+  const active = !!value.kind || value.free || !!value.search || value.day !== "all";
   return (
     <>
       <header className="games-heading">
@@ -29,7 +29,7 @@ export function MatchFilters({
           data-active={active}
           onClick={() => open("filters")}
           aria-haspopup="dialog"
-          aria-label="Фильтры матчей"
+          aria-label="Фильтры игр"
         >
           <SlidersHorizontal size={19} />
         </button>
@@ -52,8 +52,11 @@ export function MatchFilters({
           </button>
         ))}
       </nav>
-      {(value.free || value.search) && (
+      {(value.kind || value.free || value.search) && (
         <div className="games-tags">
+          {value.kind && <button onClick={() => change({ kind: undefined })}>
+            {value.kind === "training" ? "Тренировки" : "Игры"} ×
+          </button>}
           {value.free && <button onClick={() => change({ free: false })}>Есть места ×</button>}
           {value.search && <button onClick={() => change({ search: "" })}>{value.search} ×</button>}
         </div>
@@ -100,7 +103,7 @@ export function GamesFilterSheet({
       open
       onClose={close}
       className="games-sheet"
-      title={cityOnly ? "Выберите город" : "Фильтры матчей"}
+      title={cityOnly ? "Выберите город" : "Фильтры игр"}
     >
       {cityOnly ? (
         <>
@@ -144,7 +147,7 @@ export function GamesFilterSheet({
               value={draft.search}
               onChange={(e) => setDraft({ ...draft, search: e.target.value })}
               maxLength={80}
-              placeholder="Название, клуб или поле"
+              placeholder="Поле, тренер, клуб"
               aria-label="Поиск игр"
             />
           </label>
@@ -163,6 +166,16 @@ export function GamesFilterSheet({
             </select>
             <ChevronDown size={18} />
           </label>
+          {value.scope !== "live" && (
+            <div className="games-days games-kinds" role="group" aria-label="Тип встречи">
+              {([undefined, "match", "training"] as const).map((kind, index) => (
+                <button key={index} type="button" aria-pressed={draft.kind === kind}
+                  onClick={() => setDraft({ ...draft, kind })}>
+                  {["Все", "Игры", "Тренировки"][index]}
+                </button>
+              ))}
+            </div>
+          )}
           {!archive && <DateOptions day={draft.day} choose={(day) => setDraft({ ...draft, day })} />}
           {["upcoming", "my"].includes(value.scope) && (
             <label className="games-switch">
@@ -174,11 +187,11 @@ export function GamesFilterSheet({
               />
             </label>
           )}
-          <button className="games-action">Показать игры</button>
+          <button className="games-action">Показать</button>
           <button
             type="button"
             className="games-text"
-            onClick={() => submit({ city: "", day: "all", free: false, search: "" })}
+            onClick={() => submit({ kind: undefined, city: "", day: "all", free: false, search: "" })}
           >
             Сбросить фильтры
           </button>

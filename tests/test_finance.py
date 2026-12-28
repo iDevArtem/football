@@ -449,7 +449,76 @@ async def test_training_snapshots_and_frozen_order(desk):
     lesson = await send("/lessons", title="Тренировка", city="Киев", place="Поле", start=start,
                         zone="Europe/Kyiv", duration=60, price=1000, format="group", capacity=5)
     await send(f"/{owner}/lessons/{lesson}", action="publish", revision=1)
-    ticket = await send("/tickets", player=str(d.ids[2]), price=3000, count=4, until=start+60000)
-    await send(f"/{owner}/lessons/{lesson}", 2, action="join", revision=2, ticket=ticket)
-    assert {r["kind"] for r in (await d.get(who=2))["operations"]} == {"ticket","order"}
+    await send(f"/{owner}/lessons/{lesson}", 2, action="join", revision=2)
+    operations = (await d.get(who=2))["operations"]
+    assert {r["kind"] for r in operations} == {"lesson", "order"}
+    assert next(r for r in operations if r["kind"] == "lesson")["debt"] == 1000
 
+    # A pre-existing payment stays private and historical, without charging the covered seat again.
+    player, old = str(d.ids[2]), str(ObjectId())
+    await d.db.football_training.update_one({"_id": owner}, {"$set": {
+        f"lessons.{lesson}.players.{player}.ticket": old,
+        f"lessons.{lesson}.players.{player}.bill.amount": 0,
+        f"tickets.{old}": {"id": old, "player": player, "created": stamp(),
+                           "bill": {"amount": 3000, "paid": 2500, "refunded": 500}},
+    }})
+    operations = (await d.get(who=2))["operations"]
+    assert {r["kind"] for r in operations} == {"archive", "order"}
+    receipt = next(r for r in operations if r["kind"] == "archive")
+    assert receipt["net"] == 2000 and receipt["returned"] == 500 and not receipt["debt"]
+    assert not (await d.get(who=3))["operations"]
+    view = (await d.p.c.get("/training", headers={"test": "2"})).json()
+    assert "tickets" not in view and "ticket" not in view["lessons"][0]["my"]
+
+
+async def test_advance_replay_permissions_and_final_split(desk):
+    d = desk
+    game = {"_id": d.game, "created_by": d.ids[1], "status": "registration_open", "title": "Игра",
+            "start_at": datetime.now(UTC), "payment_timing": "before", "max_players": 4,
+            "hourly_rate": 300, "duration_minutes": 60, "target_players": 3}
+    await d.db.games.insert_one(game)
+    people = [{"_id": ObjectId(), "game_id": d.game, "type": "player", "user_id": d.ids[i] if i < 4 else ObjectId(),
+               "position": i, "status": "confirmed" if i < 5 else "reserve"} for i in range(2, 6)]
+    await d.db.participants.insert_many(people)
+    summary = (await d.get("?summary=true"))["games"][0]
+    assert summary["suggested"] == 10000 and len(summary["lines"]) == 3 and summary["provisional"]
+    paths = [f"/games/{d.game}/{person['_id']}" for person in people]
+    cmd = dict(key=key(), action="advance", version=0, method="cash", amount=10000)
+    await d.send(paths[0], who=2, status=403, **cmd)
+    await d.send(paths[3], status=409, **cmd)
+    await d.send(paths[0], **cmd)
+    await d.send(paths[0], **cmd)
+    await d.send(paths[0], status=409, **{**cmd, "key": key()})
+    await d.send(paths[1], **{**cmd, "key": key(), "amount": 4000})
+    await d.send(paths[2], **{**cmd, "key": key(), "amount": 13000})
+    assert (await d.db.games.find_one({"_id": d.game}))["status"] == "registration_open"
+    own, = (await d.get(who=2))["games"][0]["lines"]
+    assert own["net"] == 10000 and not own["refund_due"] and not own["debt"]
+    await d.db.games.update_one({"_id": d.game}, {"$set": {"status": "finished"}})
+    roster = await payment_roster(d.db, str(d.game), people, None, None, None)
+    await start_collection(d.db, game, roster, PaymentRepository(d.db), minutes=60, hourly_rate=300,
+                           card_number="", recipient="", actor_id=d.ids[1])
+    result = (await d.get())["games"][0]
+    lines = {x["id"]: x for x in result["lines"]}
+    assert result["net"] == 27000 and result["charged"] == 30000
+    assert lines[str(people[0]["_id"])]["debt"] == 0
+    assert lines[str(people[1]["_id"])]["debt"] == 6000
+    assert lines[str(people[2]["_id"])]["refund_due"] == 3000
+    await d.send(paths[0], status=409, **cmd)
+
+
+async def test_advance_refund_after_leaving_and_cancellation(desk):
+    d = desk
+    await d.db.games.insert_one({"_id": d.game, "created_by": d.ids[1], "status": "registration_open",
+                                 "start_at": datetime.now(UTC), "payment_timing": "before", "max_players": 6,
+                                 "hourly_rate": 300, "duration_minutes": 60})
+    pid = ObjectId()
+    await d.db.participants.insert_one({"_id": pid, "game_id": d.game, "type": "player",
+                                        "user_id": d.ids[2], "status": "confirmed", "position": 1})
+    path = f"/games/{d.game}/{pid}"
+    await d.send(path, action="advance", version=0, method="card", amount=5000)
+    await d.db.participants.update_one({"_id": pid}, {"$set": {"status": "declined"}})
+    assert (await d.get(who=2))["games"][0]["lines"][0]["refund_due"] == 5000
+    await d.db.games.update_one({"_id": d.game}, {"$set": {"status": "cancelled"}})
+    await d.send(path, action="refund", version=1, method="card", amount=5000)
+    assert (await d.get(who=2))["games"][0]["lines"][0]["net"] == 0

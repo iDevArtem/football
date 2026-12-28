@@ -1,11 +1,22 @@
 from decimal import Decimal
 from html import escape
 
-from app.services.game_money import parts as payment_parts
+from app.services.game_money import estimated_share, free_game, parts as payment_parts
 
 from app.footbolink import SPORT
 from app.config.settings import get_settings
 from app.utils.dates import to_local
+
+GAME_KINDS = {"match": "Игра", "training": "Тренировка", "practice": "Тренировка", "pickup": "Игра"}
+
+
+def game_format(game, count, *, clean=False):
+    kind = game.get("kind", "match")
+    if not game.get("team_format", kind == "match") or kind in ("practice", "training"):
+        return GAME_KINDS.get(kind, "Игра")
+    return dynamic_format_text(count, game.get("max_players", 15), clean=clean,
+                               teams_count=game.get("teams_count"), players_per_team=game.get("players_per_team"))
+
 
 TELEGRAM_MAX_MESSAGE_LENGTH = 4096
 
@@ -146,13 +157,7 @@ def format_game_header(game: dict, confirmed_count: int) -> str:
     hourly_rate = game.get("hourly_rate", 600)
     duration_min = game.get("duration_minutes", 90)
 
-    clean_format = dynamic_format_text(
-        confirmed_count,
-        max_players,
-        clean=True,
-        teams_count=game.get("teams_count"),
-        players_per_team=game.get("players_per_team"),
-    )
+    clean_format = game_format(game, confirmed_count, clean=True)
 
     lines += [
         f"📅 Дата: <b>{date_text}</b>",
@@ -161,12 +166,33 @@ def format_game_header(game: dict, confirmed_count: int) -> str:
         f"🎮 Формат: <b>{clean_format}</b>",
     ]
 
+    if game.get("score") and status in ("finished", "payment_collection", "closed"):
+        lines.append(f"Счёт · <b>{game['score'][0]}:{game['score'][1]}</b>")
+    if game.get("coach"):
+        lines.append("Тренер · " + escape(game["coach"]))
+    target = game.get("target_players")
+    if target and status in ("registration_open", "friends_allowed", "full", "registration_closed"):
+        left = target - confirmed_count
+        ready = "Группа набрана" if game.get("kind") in ("training", "practice") else "Можно играть"
+        lines.append(f"Нужно ещё {left} · записались {confirmed_count}" if left > 0 else f"{ready} · собрались {confirmed_count}")
+    if game.get("program"):
+        lines.append("📋 " + escape(game["program"]))
+    if game.get("flexible_capacity"):
+        lines.append(f"Открытый набор до {max_players} человек")
+
     if status in ("payment_collection", "closed") and (game.get("price") or game.get("total_cost")):
         total_cost = game.get("total_cost") or round((duration_min / 60) * hourly_rate)
         price_per_player = game.get("price", 0)
         lines.append(f"💰 Аренда поля: <b>{total_cost} грн</b> — по <b>{price_per_player} грн</b> с игрока")
     else:
-        lines.append(f"💰 Аренда поля: <b>{hourly_rate} грн/час</b>")
+        if hourly_rate:
+            if target:
+                lines.append(f"≈ {estimated_share(game)} грн с игрока при составе {target}")
+            event = "тренировки" if game.get("kind") in ("training", "practice") else "игры"
+            timing = ("до " if game.get("payment_timing") == "before" else "после ") + event
+            lines.append(f"💰 Аренда поля: <b>{hourly_rate} грн/час</b> · оплата {timing}")
+        else:
+            lines.append("Бесплатно")
 
     return "\n".join(lines).strip()
 
@@ -316,7 +342,10 @@ def format_game_roster(game: dict, participants: list[dict], payments: list[dict
         lines.append(f"❌ Отказались: <b>{len(declined)}</b>")
     lines.append("")
 
-    if status in ("payment_collection", "closed"):
+    show_payments = status == "payment_collection" or (
+        status == "closed" and (payments or game.get("collection") or not free_game(game))
+    )
+    if show_payments:
         paid_count = 0
         not_played_count = 0
         pending_count = 0
@@ -382,7 +411,7 @@ def format_game_roster(game: dict, participants: list[dict], payments: list[dict
             lines.append(f"{index}. {mark} {_format_participant_name(p)}")
         lines.append("")
 
-    if status not in ("payment_collection", "closed") and reserve:
+    if not show_payments and reserve:
         lines.append("<b>Резерв:</b>")
         for index, p in enumerate(reserve, 1):
             mark = "👥" if p.get("type") in ("friend", "guest") else "•"
@@ -390,7 +419,7 @@ def format_game_roster(game: dict, participants: list[dict], payments: list[dict
         lines.append("")
 
     if status == "game_started":
-        lines.append("⚽ Матч начался! Запись и отмены заблокированы.")
+        lines.append("⚽ Игра началась! Запись и отмены заблокированы.")
     elif status == "finished":
         if game.get("finish_note"):
             lines.append(f"🏁 <b>Итоги матча:</b>\n{escape(str(game['finish_note']).strip())}")
@@ -403,7 +432,7 @@ def format_game_roster(game: dict, participants: list[dict], payments: list[dict
     elif status == "closed":
         if game.get("finish_note"):
             lines.append(f"🏁 <b>Итоги матча:</b>\n{escape(str(game['finish_note']).strip())}\n")
-        lines.append("✅ Сбор оплат завершён. Всем спасибо за игру!")
+        lines.append("✅ Сбор оплат завершён. Всем спасибо за игру!" if show_payments else "✅ Игра завершена.")
     elif status == "cancelled":
         lines.append("Игра отменена. Кнопки записи отключены.")
     elif status == "registration_closed":

@@ -106,11 +106,11 @@ export function LivePanel({ game, refresh, open, toggle, compact, startAtAttenda
       )}
     </>
   );
-  if (compact) {
+  if (compact || !summary.can_open) {
     return (
       <>
         <button
-          className="lobby-live"
+          className={compact ? "lobby-live" : "btn secondary"}
           disabled={!summary.can_open && (disabled || !!live)}
           onClick={async () => {
             if (summary.can_open || (await send("Create"))) toggle();
@@ -121,7 +121,7 @@ export function LivePanel({ game, refresh, open, toggle, compact, startAtAttenda
             ? "Команды LIVE"
             : summary.state === "ready"
               ? "К старту матча"
-              : "Явка и подготовка"}
+              : "Команды и табло"}
         </button>
         {notices}
       </>
@@ -154,7 +154,7 @@ export function LivePanel({ game, refresh, open, toggle, compact, startAtAttenda
         </details>
         {state === "final" && (
           <button className="lv-primary" onClick={toggle}>
-            {game.can_manage && game.status === "finished"
+            {game.can_manage && game.status === "finished" && !!game.hourly_rate
               ? "К проверке плательщиков"
               : "К деталям встречи"}
           </button>
@@ -171,19 +171,13 @@ export function LivePanel({ game, refresh, open, toggle, compact, startAtAttenda
             <h2>
               <Radio size={20} /> LIVE <span>{labels[state ?? summary.state]}</span>
             </h2>
-            {summary.can_open ? (
-              <button onClick={toggle}>
-                {open
-                  ? "Детали игры"
-                  : ["draft", "ready"].includes(summary.state)
-                    ? "К подготовке"
-                    : "К табло"}
-              </button>
-            ) : (
-              <button className="lv-primary" disabled={disabled || !!live} onClick={() => send("Create")}>
-                Открыть подготовку
-              </button>
-            )}
+            <button onClick={toggle}>
+              {open
+                ? "Детали игры"
+                : ["draft", "ready"].includes(summary.state)
+                  ? "К подготовке"
+                  : "К табло"}
+            </button>
           </header>
           {notices}
         </section>

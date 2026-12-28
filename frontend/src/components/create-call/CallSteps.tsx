@@ -6,7 +6,6 @@ import {
   Clock3,
   Goal,
   Hand,
-  Link2,
   MapPin,
   Shirt,
   Users,
@@ -19,7 +18,7 @@ import { positions, type Run } from "../community/shared";
 import { CallAccess } from "../community/CallAccess";
 import { NumberStepper } from "../create-game/NumberStepper";
 import { CreationArt } from "../create-game/CreationArt";
-import { privateClub, reschedule, type Step, type Audience, type Draft, type Patch } from "./draft";
+import { privateClub, reschedule, searchExamples, type Step, type Audience, type Draft, type Patch } from "./draft";
 import { goals, headline } from "../community/callLabel";
 
 export function dayLabel(day: string) {
@@ -58,15 +57,15 @@ export function CallArt({ d, step }: { d: Draft; step: Step }) {
   );
 }
 
-export type Panel = "game" | "filters" | "place" | "end" | "expires" | "review";
+export type Panel = "filters" | "place" | "end" | "expires" | "review";
 type Props = { d: Draft; update: Patch; open: (p: Panel) => void; demo: boolean };
 
-export function Target({ d, update, open, demo }: Props) {
+export function Target({ d, update, demo }: Props) {
   const Icon =
     d.intent === "keeper" ? Hand : d.intent === "players" || d.intent === "team" ? Users : Goal;
   return (
     <>
-      <div className="prep-row cg-switch" role="group" aria-label="Тип клича">
+      {demo && <div className="prep-row cg-switch" role="group" aria-label="Тип клича">
         {(["seek", "offer"] as const).map((direction) => (
           <button
             key={direction}
@@ -77,25 +76,28 @@ export function Target({ d, update, open, demo }: Props) {
             {direction === "seek" ? "Ищу" : "Предлагаю"}
           </button>
         ))}
-      </div>
+      </div>}
       <label className="cg-control cc-choice">
         <Icon />
         <select
           name="intent"
           aria-label="Цель клича"
           value={d.intent}
-          onChange={(e) => update({ intent: e.target.value })}
+          onChange={(e) => {
+            const intent = e.target.value;
+            update({ intent, ...(!demo && d.description === searchExamples[d.intent] && { description: searchExamples[intent] }) });
+          }}
         >
-          {Object.entries(goals).map(([key, labels]) => (
+          {Object.entries(goals).filter(([key]) => demo || key in searchExamples).map(([key, labels]) => (
             <option key={key} value={key}>
-              {labels[d.direction === "seek" ? 0 : 1]}
+              {!demo && key === "play" ? "Игру" : labels[d.direction === "seek" ? 0 : 1]}
             </option>
           ))}
         </select>
         <ChevronDown />
       </label>
       <div className="cg-step-row">
-        <span>Сколько мест</span>
+        <span>{demo ? "Сколько мест" : "Сколько нас"}</span>
         <NumberStepper
           label="Сколько мест"
           name="places"
@@ -114,7 +116,7 @@ export function Target({ d, update, open, demo }: Props) {
           required
           minLength={2}
           maxLength={280}
-          placeholder="Кого ищете? Например, нужен вратарь, перчатки дадим."
+          placeholder="Например, сыграю в воротах после работы"
           value={d.description}
           onChange={(e) => update({ description: e.target.value })}
         />
@@ -135,13 +137,7 @@ export function Target({ d, update, open, demo }: Props) {
           <span>{d.pitch.name}</span>
           <X />
         </button>
-      ) : (
-        <button type="button" className="cg-line cc-link" onClick={() => open("game")}>
-          <Link2 />
-          <span>{d.game ? d.game.title : "Связать с игрой"}</span>
-          <ChevronRight />
-        </button>
-      )}
+      ) : null}
     </>
   );
 }
@@ -287,7 +283,7 @@ export function Terms({
       </button>
       <div className="cg-pair">
         <label>
-          Взнос за игрока
+          {demo ? "Взнос за игрока" : "Бюджет на игрока"}
           <span className="cg-control">
             <input
               name="price"

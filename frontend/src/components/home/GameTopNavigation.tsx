@@ -1,7 +1,7 @@
 import { type ReactNode, type ComponentType, useState } from "react";
 import { createPortal } from "react-dom";
 import { useNavigate } from "react-router-dom";
-import { Bell, Dumbbell, LogIn, MapPin, LayoutGrid, Shield, UserPlus, Users, type LucideProps } from "lucide-react";
+import { Bell, BriefcaseBusiness, LogIn, MapPin, LayoutGrid, Shield, UserPlus, Users, type LucideProps } from "lucide-react";
 import type { User } from "../../types/domain";
 import { ModalSheet } from "../ui/ModalSheet";
 import { destinations, primary, type Destination } from "./navigation";
@@ -9,7 +9,7 @@ import { primaryIcons, SceneLink } from "./SceneLink";
 import "../../styles/navigation.css";
 
 const catalog: [Destination, ComponentType<LucideProps>][] = [
-  ["players", Users], ["clubs", Shield], ["venues", MapPin], ["lessons", Dumbbell],
+  ["players", Users], ["clubs", Shield], ["venues", MapPin], ["services", BriefcaseBusiness],
 ];
 
 interface MenuProps {

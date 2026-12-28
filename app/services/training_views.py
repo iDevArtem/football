@@ -53,7 +53,7 @@ async def rentals(ctx, now):
     return result
 
 
-async def lesson_view(ctx, doc, item, now, accepted):
+async def lesson_view(ctx, doc, item, now, accepted, *, summary=False):
     owner, viewer = doc["_id"], str(ctx.uid)
     mine = owner == viewer
     player = item["players"].get(viewer)
@@ -74,11 +74,18 @@ async def lesson_view(ctx, doc, item, now, accepted):
     data.update(owner=owner, mine=mine, valid=valid, invited=invited,
                 count=rules.main_count(item), reserve=len(item["queue"]) - rules.main_count(item),
                 can_join=can_join, place=item["place"], reviewed=viewer in item["reviews"],
-                host=(doc["profile"] or {}).get("name", "Организатор") if access or mine else "Организатор")
-    if access and (mine or can_join or invited or player and player["state"] != "left"):
-        data.update(rating([item]))
-    elif not mine:
+                host=(doc.get("profile") or {}).get("name", "Организатор") if access or mine else "Организатор")
+    visible = access and (mine or can_join or invited or player and player["state"] != "left")
+    if not visible and not mine:
         data.update(place="Место скрыто", exercises=[], count=0, reserve=0)
+    if summary:
+        result = select(data, "id", "title", "city", "place", "host", "club", "state", "start", "duration",
+                        "mine", "invited", "can_join", "count", "capacity")
+        if player:
+            result["my"] = select(player, "state")
+        return result
+    if visible:
+        data.update(rating([item]))
     if mine:
         data["rental"] = item.get("rental")
         data["invites"] = [{"id": key, "name": alias(ctx, key)} for key in item["invited"]]
@@ -87,11 +94,13 @@ async def lesson_view(ctx, doc, item, now, accepted):
         for index, key in enumerate(ordered, 1):
             member = item["players"][key]
             data["players"].append({
-                **member, "name": alias(ctx, key) + f" · №{index}", "ticket": bool(member["ticket"]),
+                **select(member, "entry", "state", "manual", "present", "bill"),
+                "name": alias(ctx, key) + f" · №{index}",
                 "advice": member["advice"] if rules.lesson_access(ctx, doc, item, key) else "",
             })
     elif player:
-        data["my"] = {**player, "advice": player["advice"] if access else ""}
+        data["my"] = {**select(player, "entry", "state", "manual", "present", "bill"),
+                      "advice": player["advice"] if access else ""}
         if viewer in item["queue"] and player["state"] == "reserve":
             data["position"] = [k for k in item["queue"] if item["players"][k]["state"] == "reserve"].index(viewer) + 1
     return data
@@ -122,10 +131,10 @@ async def workspace(ctx, now, accepted):
     me = await ctx.db.users.find_one({"_id": ctx.uid}, {"training_alerts": 1})
     result = {
         "id": actor, "admin": admin, "wide": adult(ctx.me), "alerts": bool(me.get("training_alerts")),
-        "clubs": clubs, "lessons": [], "orders": [], "offers": [], "tickets": [],
+        "clubs": clubs, "lessons": [], "orders": [], "offers": [],
         "checks": {}, "requests": [], "profile": None, "rentals": await rentals(ctx, now),
     }
-    docs = await ctx.db.football_training.find({}, {"receipts": 0, "outbox": 0}).to_list()
+    docs = await ctx.db.football_training.find({}, {"receipts": 0, "outbox": 0, "tickets": 0}).to_list()
     people = set()
     for doc in docs:
         people.add(oid(doc["_id"]))
@@ -134,7 +143,6 @@ async def workspace(ctx, now, accepted):
         if doc["_id"] == actor:
             for lesson in doc["lessons"].values():
                 people.update(oid(x) for x in [*lesson["players"], *lesson["invited"]])
-            people.update(oid(x["player"]) for x in doc["tickets"].values())
             people.update(oid(x["client"]) for x in doc["orders"].values())
     await ctx.load(people)
     for doc in docs:
@@ -157,15 +165,6 @@ async def workspace(ctx, now, accepted):
             if mine or (offer["active"] and rules.allowed(ctx, owner, actor, offer["club"])
                         and rules.approved(doc, offer["category"], now)):
                 result["offers"].append(offer_view(doc, offer, now, mine))
-        for ticket in doc["tickets"].values():
-            if mine or ticket["player"] == actor:
-                held, spent = rules.ticket_counts(doc, ticket["id"])
-                result["tickets"].append({
-                    **select(ticket, "id", "series", "until", "count", "bill", "revision"),
-                    "owner": owner, "mine": mine, "player": alias(ctx, ticket["player"]),
-                    "name": (doc["profile"] or {}).get("name", "Организатор"),
-                    "held": held, "spent": spent, "remaining": ticket["count"] - spent - held,
-                })
         for order in doc["orders"].values():
             outcome = order_view(ctx, doc, order, now)
             if outcome:

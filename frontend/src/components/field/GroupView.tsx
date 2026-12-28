@@ -12,6 +12,7 @@ import {
 import type { Call } from "../../types/community";
 import { levels } from "../../types/football";
 import { positions, states, type Run } from "../community/shared";
+import { availability, callCost } from "../community/callLabel";
 import { accessHelp, CallAccess } from "../community/CallAccess";
 import { ArenaDialog } from "../live/ArenaDialog";
 import { Portrait } from "./Footballer";
@@ -48,6 +49,9 @@ function Primary({ row, busy, create, preview, respond, details, needsCard, swit
   const game = row.game_id || row.public_game || (row.response === "joined" && row.offer?.id);
   if (game) return <Link to={"/cabinet/games/" + game}>Открыть игру</Link>;
   if (row.training) return <Link to={"/training?lesson=" + row.training}>Открыть тренировку</Link>;
+  if (row.searching && row.mine) return <button className="main-action" onClick={details}>Предложения · {row.replies?.length ?? 0}</button>;
+  if (row.searching && !needsCard && (!row.response || row.response === "withdrawn"))
+    return <button className="main-action" onClick={details}>Предложить игру</button>;
   if (create)
     return (
       <button className="main-action" onClick={create}>
@@ -111,7 +115,7 @@ export function GroupView(props: Props) {
           <div className="group-body">
             <header>
               <Megaphone />
-              {row.mine ? "Мой клич" : "Клич"}
+              {row.direct || row.searching ? callTitle(row) : row.mine ? "Мой клич" : "Клич"}
               {demo && <small>Демо</small>}
               <button onClick={details} aria-label="Подробности и действия" aria-haspopup="dialog">
                 <Ellipsis />
@@ -135,10 +139,7 @@ export function GroupView(props: Props) {
               </div>
               <div>
                 <Users />
-                {row.left ? "Свободно " + row.left + " из " + row.places : "Набор закрыт"} ·{" "}
-                {row.price
-                  ? row.price + " ₴ " + (row.payer === "organizer" ? "платит организатор" : "с игрока")
-                  : "Бесплатно"}
+                {availability(row)} · {callCost(row)}
               </div>
               {(row.position || row.level) && (
                 <div>
@@ -147,7 +148,7 @@ export function GroupView(props: Props) {
                 </div>
               )}
             </div>
-            {row.mine ? (
+            {row.mine && !row.direct ? (
               <>
                 <details className="group-members">
                   <summary>
@@ -171,13 +172,13 @@ export function GroupView(props: Props) {
                   <div className="group-request" key={key}>
                     <Portrait team={i % 2 ? 2 : 1} index={i} seated />
                     <b>{name}</b>
-                    <button
+                    {row.searching ? <button onClick={details}>Посмотреть</button> : <button
                       disabled={busy || !row.left}
                       onClick={() => respond("accept", key)}
                       aria-label={"Принять · " + name}
                     >
                       Принять
-                    </button>
+                    </button>}
                     <button
                       disabled={busy}
                       onClick={() => respond("reject", key)}
@@ -191,7 +192,7 @@ export function GroupView(props: Props) {
               </>
             ) : (
               <>
-                <h3>Участники · {members.length}</h3>
+                <h3>{row.direct ? "На поле" : "Участники"} · {members.length}</h3>
                 <div className="group-roster">
                   {members.map((p, i) => (
                     <div key={p.key}>

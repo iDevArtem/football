@@ -7,7 +7,6 @@ import { ModalSheet } from "../ui/ModalSheet";
 import { clock, dayLabel, type Panel } from "./CallSteps";
 import {
   areaError,
-  linkGame,
   momentError,
   startTime,
   type Audience,
@@ -157,7 +156,6 @@ function Filters({ d, save }: { d: Draft; save: Patch }) {
 
 const titles = {
   filters: "Уровень и позиция",
-  game: "Связать с игрой",
   place: "Город и район",
   end: "Окончание встречи",
   expires: "Отклики до",
@@ -184,26 +182,6 @@ export function CallSheet({
   }
   return (
     <ModalSheet open title={titles[panel]} onClose={close}>
-      {panel === "game" && (
-        <div className="lv cg-options cc-options">
-          <p>Время возьмём из матча. Игроки подтвердят запись отдельно.</p>
-          <button aria-pressed={!d.game} onClick={() => save(linkGame())}>
-            Без привязки к игре
-          </button>
-          {!me.games.length && <p>Пока нет игр, с которыми можно связать клич.</p>}
-          {me.games.map((g) => (
-            <button key={g.id} aria-pressed={d.game?.id === g.id} onClick={() => save(linkGame(g))}>
-              <Link2 />
-              <span>
-                {g.title}
-                <small>
-                  {date(g.start)} · {g.duration} мин{g.reserve ? " · Резерв" : ""}
-                </small>
-              </span>
-            </button>
-          ))}
-        </div>
-      )}
       {panel === "filters" && <Filters d={d} save={save} />}
       {panel === "place" && <Area d={d} save={save} demo={demo} />}
       {(panel === "end" || panel === "expires") && <Moment d={d} field={panel} save={save} />}
@@ -234,7 +212,7 @@ export function CallSheet({
           </div>
           <div>
             <Users />
-            Мест · {d.places} · {levels[d.level] || "Любой уровень"} ·{" "}
+            {demo ? "Мест" : "Игроков"} · {d.places} · {levels[d.level] || "Любой уровень"} ·{" "}
             {positions[d.position] || "Любая позиция"}
           </div>
           <p>

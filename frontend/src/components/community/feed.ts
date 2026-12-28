@@ -7,7 +7,7 @@ export const tabs = {
   contacts: "Друзья и подписки",
   settings: "Карточка",
   safety: "Блокировки и жалобы",
-  new: "Новый клич",
+  new: "Ищу игру",
 };
 export type Tab = keyof typeof tabs;
 export function communityTab(params: URLSearchParams): Tab {
@@ -85,7 +85,7 @@ export function callStatus(row: Call, now: number) {
     row.mine && active ? (row.replies?.filter((r) => r.state === "pending").length ?? 0) : 0;
   const response = !active && row.response === "pending" ? "unanswered" : row.response;
   const canReply =
-    !row.mine && state === "open" && row.left > 0 && (!row.response || row.response === "withdrawn");
+    !row.direct && !row.mine && state === "open" && row.left > 0 && (!row.response || row.response === "withdrawn");
   const withdraw = !row.mine && active && ["pending", "accepted"].includes(row.response);
   return { state, active, pending, canReply, withdraw, response };
 }

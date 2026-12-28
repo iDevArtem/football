@@ -43,6 +43,8 @@
   background: currentColor;
 }
 .lobby-info {
+  overflow-wrap:anywhere;
+  min-width:0;
   display: grid;
   gap: 0.47em;
   text-align: left;
@@ -194,6 +196,8 @@
     gap: 5px;
   }
   .lobby-card .lobby-info {
+  overflow-wrap:anywhere;
+  min-width:0;
     font-size: 1em;
     gap: 0.2em;
   }
@@ -284,4 +288,6 @@
 }
 
 .lobby-created { background:#e1f8d7; padding:10px 14px; border-radius:15px; font-weight:700; color:#13522c; }
+.lobby-info details p { max-height: 16dvh; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+.lobby-created span { display:block; color:#872809; }
 .lobby-created a { display:block; text-decoration:underline; }

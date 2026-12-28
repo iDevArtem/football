@@ -130,7 +130,7 @@ export function CallFeed({ me }: { me: ReturnType<typeof useGameData<Me>> }) {
         <span>{city || ALL_CITIES}</span>
         <ChevronDown size={16} />
       </button>
-      <GameDock city={city} call={{ label: "Дать клич", disabled: !enabled, onClick: create }} />
+      <GameDock city={city} call={{ label: "Ищу игру", disabled: !enabled, onClick: create }} />
       <section className="games-board" aria-label="Лента кличей">
         {enabled ? (
           <FeedFilters
@@ -223,7 +223,7 @@ export function CallFeed({ me }: { me: ReturnType<typeof useGameData<Me>> }) {
                     </button>
                   ) : (
                     <button className="games-action" onClick={create}>
-                      {profile.card ? "Дать клич" : "Заполнить карточку"}
+                      {profile.card ? "Ищу игру" : "Заполнить карточку"}
                     </button>
                   )}
                 </div>

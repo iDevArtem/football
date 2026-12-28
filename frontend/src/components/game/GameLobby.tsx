@@ -26,7 +26,7 @@ import { ArenaDialog } from "../live/ArenaDialog";
 import { Gathering } from "../live/Scenes";
 import { ModalSheet } from "../ui/ModalSheet";
 import { PlayerAvatar } from "../ui/PlayerAvatar";
-import { canRegister, directions, endTime, type gameRoster, placeLabel, terms } from "./lobby";
+import { countLabel, turnout, canRegister, directions, endTime, type gameRoster, placeLabel, gameTerms } from "./lobby";
 import { LobbyArt, type LobbyScene } from "./LobbyArt";
 import "../live/live.css";
 import "../live/arena.css";
@@ -64,7 +64,7 @@ function Avatar({ p, size = 44 }: { p: GameParticipant; size?: number }) {
 
 export function GameLobby(props: Props) {
   const { game, loading, close, share, join, leave, friends, refresh, guestLimit } = props;
-  const { base, reserve, mine, spare, next } = props.roster;
+  const { base, reserve, mine, next } = props.roster;
   const manager = game.can_manage;
   const full = game.status === "full" || game.confirmed_count >= game.max_players;
   const open = canRegister(game);
@@ -75,10 +75,9 @@ export function GameLobby(props: Props) {
   const [panel, setPanel] = useState<"menu" | "add" | RosterChange>();
   const { tg } = useTelegram();
   const showPersonal = !manager || personal;
-  const atCapacity = !showPersonal && full && !!reserve.length && !rosterOpen;
-  const list = rosterOpen || atCapacity;
+  const list = rosterOpen;
   const currentSide =
-    side ?? (atCapacity || (showPersonal && mine?.status === "reserve") ? "reserve" : "confirmed");
+    side ?? ((showPersonal && mine?.status === "reserve") ? "reserve" : "confirmed");
   const entries = currentSide === "reserve" ? reserve : base;
   const target = list && manager ? entries.find((p) => p.id === selected) : undefined;
   const venue =
@@ -97,7 +96,7 @@ export function GameLobby(props: Props) {
           ? "empty"
           : "warmup";
   const useField = scene === "warmup" && base.length < 6;
-  const title = atCapacity ? "Состав набран" : manager ? "Управление составом" : "Состав";
+  const title = manager ? "Управление составом" : "Состав";
   const hide = () => setPanel(undefined);
   function back() {
     if (panel) hide();
@@ -143,28 +142,32 @@ export function GameLobby(props: Props) {
       {open ? (full ? "Запись в резерв" : "Запись открыта") : "Запись закрыта"}
     </span>
   );
+  const { format, cost } = gameTerms(game);
   const info = (
     <div className="lobby-info">
       <div>
         <MapPin />
-        <span>{venue}</span>
+        <span>{venue}{!game.location && game.city && " · Поле уточняется"}</span>
       </div>
       <div>
         <Clock3 />
         {date}
       </div>
-      <div><Users />{terms(game)} · {game.hourly_rate} ₴/час</div>
+      <div><Users />{format && format !== game.title && format + " · "}{cost}</div>
+      {game.coach && <div>Тренер · {game.coach}</div>}
+      {game.can_collect_advance && <Link to={"/cabinet/finance?game=" + game.id}>Предоплаты игроков</Link>}
+      {!!game.advance_minor && <Link to={"/cabinet/finance?tab=personal&game=" + game.id}>Внесено по вашим записям · {game.advance_minor / 100} ₴</Link>}
+      {game.program && <details><summary>Программа</summary><p>{game.program}</p></details>}
     </div>
   );
   const progress = (
     <div className="lobby-progress">
       <div>
-        <span>Основа</span>
-        <b>
-          {base.length} из {game.max_players}
-        </b>
+        <span>{turnout(game)}</span>
+        <b>{countLabel(game)}</b>
       </div>
-      <progress aria-label="Заполнение основы" max={game.max_players} value={base.length} />
+      {(game.target_players || !game.flexible_capacity) && <progress aria-label="Сколько игроков собралось"
+        max={game.target_players || game.max_players} value={base.length} />}
     </div>
   );
   const tabs = (
@@ -289,11 +292,7 @@ export function GameLobby(props: Props) {
                   : "Свободное место займёт первый в очереди"}
             </p>
           )}
-          {atCapacity ? (
-            <button className="main-action" onClick={openList}>
-              Управлять составом
-            </button>
-          ) : manager ? (
+          {manager ? (
             <button className="main-action" onClick={() => setPanel("add")}>
               <Plus />
               Добавить участника
@@ -320,6 +319,7 @@ export function GameLobby(props: Props) {
             game.title,
           )}
           {info}
+          {progress}
           <button className="lobby-open" onClick={openList}>
             <Users />
             Состав · {base.length}
@@ -350,13 +350,7 @@ export function GameLobby(props: Props) {
             <ChevronRight />
           </button>
         )}
-        <p>
-          {!base.length
-            ? "Пока никто не в основе"
-            : !spare
-              ? "Состав набран"
-              : "Свободных мест · " + spare}
-        </p>
+        {!!reserve.length && <small>В резерве · {reserve.length}</small>}
         {base.length || reserve.length || !open ? (
           <button className="main-action" onClick={openList}>
             Управлять составом
@@ -403,7 +397,7 @@ export function GameLobby(props: Props) {
           {!target && !rosterOpen && props.arrange && (
             <button className="arena-quiet" onClick={props.arrange}>Расстановка</button>
           )}
-          {!target && !rosterOpen && props.live}
+          {!list && game.live_summary?.can_open && props.live}
           {props.error && <small role="alert">{props.error}</small>}
         </section>
       </div>
@@ -464,6 +458,7 @@ export function GameLobby(props: Props) {
                 {game.club_name || "Клуб"}
               </Link>
             )}
+            {game.live_summary?.can_create && props.live}
             {props.settings}
           </div>
         </ModalSheet>

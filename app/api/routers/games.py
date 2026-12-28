@@ -26,7 +26,7 @@ from app.repositories.clubs import ClubRepository
 from app.repositories.games import ACTIVE_STATUSES, GameRepository, active_game_slot
 from app.repositories.participants import ParticipantRepository
 from app.repositories.payments import PaymentRepository
-from app.services.game_money import belongs, has_collection, parts as payment_parts, payment_summary, personal_balance
+from app.services.game_money import balance, belongs, has_collection, parts as payment_parts, payment_summary, personal_balance
 from app.repositories.settings import SettingsRepository
 from app.repositories.users import UserRepository
 from app.services.activity_notifications import (
@@ -34,11 +34,12 @@ from app.services.activity_notifications import (
     get_group_card_entries,
 )
 from app.services.club_permissions import can_manage_club_games
+from app.services.game_registration import join_terms, join_version, minimum_players
 from app.services.game_access import can_access_game, ensure_invite_token
 from app.services.live import ACTIVE, TERMINAL
 from app.services.permissions import can_manage_game, can_manage_organizers, is_super_admin
 from app.services.privacy import get_visible_user_ids, serialize_roster_for_viewer
-from app.services.render import dynamic_format_text, status_text
+from app.services.render import game_format, status_text
 from app.shared.contracts import digest
 from app.utils.dates import format_iso_utc, to_utc
 
@@ -102,11 +103,22 @@ def infer_format_from_max_players(max_players: int) -> tuple[int, int]:
     return teams, max(limits.min_players_per_team, max_players // teams)
 
 
+GameKind = Literal["match", "training", "practice", "pickup"]
+
+
 class CreateGameRequest(BaseModel):
+    kind: GameKind = "match"
+    coach: str = Field(default="", max_length=80)
+    target_players: int | None = Field(default=None, ge=1, le=limits.max_players, strict=True)
+    team_format: bool | None = Field(default=None, strict=True)
+    payment_timing: Literal["before", "after"] = "after"
+    program: str = Field(default="", max_length=500)
+    flexible_capacity: bool = Field(default=False, strict=True)
+    location_pending: bool = Field(default=False, strict=True)
     creation_key: str | None = Field(default=None, pattern=r"^[a-zA-Z0-9_-]{12,80}$")
     title: str = Field(default="Футбол", min_length=1, max_length=limits.max_game_title_length)
     start_at: datetime
-    max_players: Optional[int] = Field(default=None, ge=limits.min_players, le=limits.max_players)
+    max_players: Optional[int] = Field(default=None, ge=1, le=limits.max_players)
     teams_count: Optional[int] = Field(default=None, ge=limits.min_teams, le=limits.max_teams)
     players_per_team: Optional[int] = Field(default=None, ge=limits.min_players_per_team, le=limits.max_players_per_team)
     hourly_rate: Optional[int] = Field(default=None, ge=limits.min_hourly_rate, le=limits.max_hourly_rate)
@@ -116,6 +128,13 @@ class CreateGameRequest(BaseModel):
     club_id: Optional[str] = None
     city: Optional[str] = Field(default=None, max_length=limits.max_city_length)
     location: Optional[dict] = None
+
+    @field_validator("max_players", "target_players")
+    @classmethod
+    def check_minimum(cls, value, info):
+        if value is not None and value < minimum_players(info.data.get("kind")):
+            raise ValueError("Для игры нужны хотя бы два игрока")
+        return value
 
     @field_validator("title")
     @classmethod
@@ -233,18 +252,6 @@ def _attach_payment_fields(
     return result
 
 
-def join_terms(game):
-    return {k: game.get(k) for k in (
-        "title", "city", "start_at", "duration_minutes", "location", "price", "hourly_rate",
-        "max_players", "teams_count", "players_per_team",
-    )}
-
-
-def join_version(game):
-    # A change in occupancy alone is handled by the separate reserve confirmation.
-    return digest({**join_terms(game), "start_at": format_iso_utc(game.get("start_at"))})
-
-
 def serialize_game(
     game: dict,
     confirmed_count: int,
@@ -288,6 +295,14 @@ def serialize_game(
     data = {
         "id": g_id,
         "join_version": join_version(game),
+        "kind": game.get("kind", "match"),
+        "program": game.get("program", ""),
+        "coach": game.get("coach", ""),
+        "team_format": bool(game.get("team_format", game.get("kind", "match") == "match")),
+        "target_players": game.get("target_players") or (None if game.get("flexible_capacity") else game.get("max_players")),
+        "live_active": (game.get("live") or {}).get("state") in ACTIVE,
+        "payment_timing": game.get("payment_timing", "after"),
+        "flexible_capacity": bool(game.get("flexible_capacity")),
         "club_id": str(club_oid) if club_oid is not None else None,
         "club_name": club_name,
         "city": club_city or game.get("city"),
@@ -300,18 +315,14 @@ def serialize_game(
         "players_per_team": game.get("players_per_team"),
         "confirmed_count": confirmed_count,
         "reserve_count": reserve_count,
-        "format_description": dynamic_format_text(
-            confirmed_count,
-            game.get("max_players", 15),
-            teams_count=game.get("teams_count"),
-            players_per_team=game.get("players_per_team"),
-        ),
+        "format_description": game_format(game, confirmed_count),
         "friends_allowed": bool(game.get("friends_allowed", False)),
         "friends_allowed_after": format_iso_utc(game.get("friends_allowed_after")),
         "duration_minutes": game.get("duration_minutes", 90),
         "hourly_rate": game.get("hourly_rate", 600),
         "price": game.get("price", 0),
         "total_cost": game.get("total_cost"),
+        **({"score": game["score"]} if game.get("score") else {}),
         "finish_note": game.get("finish_note"),
         "cancel_reason": game.get("cancel_reason"),
         "location": game.get("location"),
@@ -488,6 +499,13 @@ async def create_game_for_user(
     team_id: ObjectId | None = None,
 ) -> tuple[dict, dict | None, dict | None]:
     """Validate permissions & defaults and create a game. Returns ``(game, club, membership)``."""
+    training = req.kind in ("practice", "training")
+    if (req.program.strip() or req.coach.strip()) and not training:
+        raise HTTPException(422, "Программа и тренер доступны для тренировки")
+    if req.flexible_capacity and req.max_players not in (None, limits.max_players):
+        raise HTTPException(422, "Выберите открытый набор или конкретный лимит")
+    if req.location_pending and req.location is not None:
+        raise HTTPException(422, "Выберите площадку или укажите её позже")
     if req.is_public:
         await require_verified_user(user)
 
@@ -570,10 +588,21 @@ async def create_game_for_user(
         max_players = req.max_players if req.max_players is not None else default_max_players
         teams_count, players_per_team = infer_format_from_max_players(max_players)
 
-    if not limits.min_players <= max_players <= limits.max_players:
+    if req.flexible_capacity:
+        max_players = limits.max_players
+    if req.location_pending:
+        location = None
+    if req.target_players and req.target_players > max_players:
+        raise HTTPException(422, "Для игры нужно больше людей, чем мест в составе")
+    if req.payment_timing == "before" and not hourly_rate:
+        raise HTTPException(422, "Для предоплаты укажите стоимость")
+    if training and req.team_format:
+        raise HTTPException(422, "Формат команд доступен для игры")
+
+    if not minimum_players(req.kind) <= max_players <= limits.max_players:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"Лимит игроков должен быть от {limits.min_players} до {limits.max_players}",
+            detail=f"Лимит игроков должен быть от {minimum_players(req.kind)} до {limits.max_players}",
         )
 
     city = (
@@ -585,7 +614,13 @@ async def create_game_for_user(
     signature = None
     if req.creation_key and source_key is None:
         source_key = f"game:{uid}:{req.creation_key}"
-        signature = digest(req.model_dump(mode="json", exclude={"creation_key"}))
+        data = req.model_dump(mode="json", exclude={"creation_key"})
+        # Keep retry keys for older clients valid across the rollout.
+        for key in ("kind", "program", "flexible_capacity", "location_pending",
+                    "coach", "target_players", "team_format", "payment_timing"):
+            if data[key] == CreateGameRequest.model_fields[key].default:
+                del data[key]
+        signature = digest(data)
     try:
         limit = None if super_admin else settings.max_active_games_per_user
         async with active_game_slot(game_repo, uid, limit, source_key=source_key) as existing:
@@ -595,6 +630,14 @@ async def create_game_for_user(
                 return existing, club, membership
             game = await game_repo.create_game(
                 title=req.title,
+                **({"kind": req.kind} if req.kind != "match" else {}),
+                **({"coach": req.coach.strip()} if req.coach.strip() else {}),
+                **({"payment_timing": "before"} if req.payment_timing == "before" else {}),
+                **({"team_format": req.team_format} if req.team_format is not None else
+                   {"team_format": False} if req.teams_count is None and req.players_per_team is None else {}),
+                **({"target_players": req.target_players} if req.target_players is not None else {}),
+                **({"program": req.program.strip()} if req.program.strip() else {}),
+                **({"flexible_capacity": True} if req.flexible_capacity else {}),
                 start_at=req.start_at,
                 created_by=uid,
                 club_id=club_oid,
@@ -833,9 +876,10 @@ async def get_game_detail(
         else None
     )
 
+    advances = game.get("payment_timing") == "before" and game["status"] not in ("payment_collection", "closed")
     payments = (
         await pay_repo.list_by_game(game_id)
-        if game.get("status") in ("finished", "payment_collection", "closed")
+        if advances or game.get("status") in ("finished", "payment_collection", "closed")
         else []
     )
     pay_map = {str(p["participant_id"]): p for p in payments}
@@ -882,6 +926,14 @@ async def get_game_detail(
     if serialized["can_manage"] and not serialized.get("invite_token"):
         serialized["invite_token"] = await ensure_invite_token(game_repo, game)
 
+    if advances and user:
+        serialized["can_collect_advance"] = manager and (
+            user["_id"] == game.get("created_by") or user["_id"] in (game.get("co_organizers") or [])
+        )
+        serialized["advance_minor"] = sum(
+            balance(pay_map[str(person["_id"])])["net"] for person in active_parts
+            if belongs(user["_id"], person) and str(person["_id"]) in pay_map
+        )
     game_details = game.get("payment_details") or {}
     can_view_payment_details = user is not None and (serialized["can_manage"] or is_participant)
     if can_view_payment_details and has_collection(game, payments):

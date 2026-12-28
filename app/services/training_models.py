@@ -108,14 +108,6 @@ class RequestOrder(Command):
     start: At
 
 
-class Pass(Command):
-    player: Id
-    series: Id | None = None
-    count: int = Field(ge=1, le=200)
-    until: At
-    price: Money
-
-
 class LessonAction(Command):
     action: Literal["publish", "move", "program", "cancel", "invite", "withdraw_invite", "join",
                     "leave", "reserve", "promote", "start", "attendance", "finish", "recommend", "review"]
@@ -126,7 +118,6 @@ class LessonAction(Command):
     place: Title | None = None
     future: bool = False
     exercises: list[Exercise] = Field(default_factory=list, max_length=30)
-    ticket: Id | None = None
     present: bool | None = None
     stars: int = Field(default=0, ge=0, le=5)
     note: Text = ""
@@ -136,8 +127,6 @@ class LessonAction(Command):
         targeted = self.action in ("reserve", "promote", "attendance", "recommend", "invite", "withdraw_invite")
         if targeted != bool(self.player):
             raise ValueError("Проверьте участника операции")
-        if self.ticket and self.action != "join":
-            raise ValueError("Выберите абонемент при записи")
         return self
 
 
@@ -151,7 +140,7 @@ class OrderAction(Command):
 
 
 class Payment(Command):
-    kind: Literal["lesson", "ticket", "order"]
+    kind: Literal["lesson", "order"]
     id: Id
     player: Id | None = None
     revision: int

@@ -11,6 +11,7 @@ from app.db import mongo
 from app.repositories import games as game_store, participants as participant_store
 from app.repositories.participants import RegistrationClosed
 from app.services import activity_notifications
+from app.services.game_registration import join_terms, join_version
 from app.services.activity_notifications import find_promoted_participants
 
 
@@ -20,6 +21,10 @@ async def game_callback(callback: CallbackQuery, state: FSMContext) -> None:
         await callback.answer("Некорректные данные кнопки", show_alert=True)
         return
     _, game_id, action = parts
+    choice, version = action, None
+    if action.startswith(("join:", "reserve:")):
+        choice, version = action.split(":", 1)
+        action = "join"
     db = mongo.get_db()
     game_repo = game_store.GameRepository(db)
     participants_repo = participant_store.ParticipantRepository(db)
@@ -44,10 +49,18 @@ async def game_callback(callback: CallbackQuery, state: FSMContext) -> None:
         return
 
     if action == "join":
+        if version is not None and version != join_version(game)[:24]:
+            await callback.answer("Условия изменились. Проверьте обновлённую карточку.", show_alert=True)
+            await cards.update_game_message(callback.bot, game)
+            return
         existing = await participants_repo.get_player(game_id, user_oid)
         was_active = bool(existing and existing.get("status") in ("confirmed", "reserve"))
         try:
-            participant = await participants_repo.join_player(game, db_user, keep_active=True)
+            # Old cards have no version or explicit reserve option.
+            options = {} if version is None else {
+                "expected_terms": join_terms(game), "allow_reserve": choice == "reserve",
+            }
+            participant = await participants_repo.join_player(game, db_user, keep_active=True, **options)
         except RegistrationClosed as exc:
             await callback.answer(str(exc), show_alert=True)
             return

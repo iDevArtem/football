@@ -5,6 +5,7 @@ from app.bot import access, cards, collection, commands, dialogs, editing, finis
 from app.bot.dialogs import AdminMenu
 from app.bot.keyboards import admin_confirm_keyboard
 from app.db import mongo
+from app.services.game_money import free_game
 from app.repositories import games as game_store
 from app.repositories.games import EDITABLE_REGISTRATION_STATUSES, HISTORY_STATUSES
 
@@ -74,6 +75,12 @@ async def admin_callback(callback: CallbackQuery, state: FSMContext) -> None:
     if action in {"confirm_close_payments", "do_close_payments"} and status != "payment_collection":
         await callback.answer("Завершить сбор оплат можно только в статусе сбора оплат", show_alert=True)
         return
+    if action in {"confirm_archive", "do_archive"}:
+        if status != "finished" or not free_game(game):
+            await callback.answer("Условия игры изменились. Откройте меню заново.", show_alert=True)
+            return
+        if action == "confirm_archive":
+            return await menu.prompt("Перенести завершённую игру в архив?", admin_confirm_keyboard(game_id, "archive"))
     if action == "confirm_cancel":
         return await menu.prompt(commands.cancel_prompt(game), admin_confirm_keyboard(game_id, "cancel"))
     if action == "confirm_close_registration":
@@ -92,6 +99,9 @@ async def admin_callback(callback: CallbackQuery, state: FSMContext) -> None:
     if action == "do_cancel":
         changed = await game_repo.cancel_game(game_id, "отменено организатором")
         success, error = "Игра отменена", "Не удалось отменить игру"
+    elif action == "do_archive":
+        changed = await game_repo.close_game(game_id, free_only=True)
+        success, error = "Игра в архиве", "Условия игры изменились"
     elif action == "do_close_payments":
         changed = await game_repo.close_game(game_id)
         success, error = "Сбор оплат завершён ✅", "Не удалось завершить сбор оплат"

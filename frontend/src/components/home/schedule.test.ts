@@ -1,9 +1,10 @@
 import { it } from "node:test";
 import assert from "node:assert/strict";
 import type { ClubSummary, GameSummary, GameParticipant } from "../../types/domain";
+import type { Lesson } from "../../types/training";
 import type { Live } from "../../types/live";
 import {
-  personalList,
+  scheduledLessons, withLessons, personalList,
   matchBoard,
   schedule,
   acceptingReserves,
@@ -25,7 +26,7 @@ const base = {
   max_players: 10,
 } as GameSummary;
 const b = { ...base, id: "b", start_at: "2026-01-02T22:00:00Z" };
-const live = { ...base, id: "live", status: "game_started", start_at: "2026-01-02T21:00:00Z" };
+const live = { ...base, id: "live", live_active: true, status: "game_started", start_at: "2026-01-02T21:00:00Z" };
 const done = { ...base, id: "end", status: "payment_collection", start_at: "2026-01-01T12:00:00Z" };
 const closed = { ...done, id: "archive", status: "closed", start_at: "2025-12-31T12:00:00Z" };
 const filter: Filters = { scope: "upcoming", day: "all", free: false, city: "", search: "" };
@@ -189,4 +190,38 @@ it("only lists active club memberships under my clubs, even when invited to anot
   const clubs = [{ id: "one", my_status: "active" }, { id: "two", my_status: "pending" }] as ClubSummary[];
   const list = personalList([{ ...base, club_id: "one" }, { ...b, club_id: "two" }], "u", "clubs", filter, now, clubs);
   assert.deepEqual(list.map(game => game.id), ["a"]);
+});
+
+it("finds practice by program or kind, and keeps it off the LIVE tab", () => {
+  const practice: GameSummary = { ...base, kind: "practice", program: "Отработка ударов" };
+  assert.deepEqual(schedule([practice], [], [], { ...filter, search: "практика ударов" }, now), [practice]);
+  assert.deepEqual(schedule([{ ...live, live_active: false }], [], [], { ...filter, scope: "live" }, now), []);
+  assert.deepEqual(schedule([{ ...live, kind: "training" }], [], [], { ...filter, scope: "live" }, now), []);
+});
+
+it("groups coached and independent training in the same schedule without including regular games", () => {
+  const coached = { ...base, id: "coach", kind: "training", coach: "Олег" } as GameSummary;
+  const independent = { ...b, kind: "practice" } as GameSummary;
+  const all = [base, coached, independent];
+  const f = { ...filter, kind: "training" as const };
+  assert.deepEqual(schedule(all, [], [], f, now), [coached, independent]);
+  assert.deepEqual(schedule(all, [], [], { ...f, search: "олег" }, now), [coached]);
+  assert.deepEqual(personalList(all, "me", "history", f, now), [independent, coached]);
+  assert.deepEqual(schedule(all, [], [], { ...f, kind: "match" }, now), [base]);
+});
+
+it("keeps earlier signups in the same time order and applies date, search and seat filters", () => {
+  const row = { id: "old", state: "open", city: "Киев", place: "Парк", host: "Олег", count: 1,
+    capacity: 2, start: Date.parse("2026-01-02T22:05:00Z"), can_join: true } as Lesson;
+  const f: Filters = { ...filter, kind: "training", day: "tomorrow", city: "Киев", free: true, search: "парк олег" };
+  const list = scheduledLessons([row, { ...row, state: "draft" }, { ...row, start: now },
+    { ...row, city: "Львов" }, { ...row, count: 2 }, { ...row, can_join: false },
+    { ...row, my: { state: "main" } as Lesson["my"] }], f, now);
+  assert.deepEqual(list, [row]);
+  assert.deepEqual(scheduledLessons(list, filter, now), [row]);
+  assert.deepEqual(scheduledLessons(list, { ...filter, kind: "match" }, now), []);
+  assert.deepEqual(scheduledLessons(list, { ...f, day: "today" }, now), []);
+  assert.deepEqual(scheduledLessons(list, { ...f, scope: "my" }, now), []);
+  assert.deepEqual(withLessons([base, { ...b, start_at: "2026-01-02T23:00:00Z" }], list, now)
+    .map(x => x.id), ["a", "lesson:old", "b"]);
 });

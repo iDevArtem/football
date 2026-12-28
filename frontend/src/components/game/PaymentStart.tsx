@@ -78,6 +78,7 @@ export function PaymentStart({
   return (
     <form className="payment-start" onSubmit={submit}>
       {error && <ErrorState>{error}</ErrorState>}
+      {game.payment_timing === "before" && <small>Предоплаты зачтутся автоматически. Переплата и взносы не игравших появятся в возвратах.</small>}
       <div className="grid2">
         <label className="field">
           Длительность, мин

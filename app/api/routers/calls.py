@@ -4,7 +4,7 @@ from typing import Literal
 from uuid import uuid4
 
 from fastapi import APIRouter
-from pydantic import Field, field_validator
+from pydantic import Field, ValidationError, field_validator
 
 from app.api.dependencies import require_verified_user
 from app.api.routers.community import (
@@ -17,7 +17,10 @@ from app.api.routers.community import (
     millis,
     terms,
 )
-from app.api.routers.games import CreateGameRequest
+from app.api.routers.games import CreateGameRequest, GameKind
+from app.services.game_registration import minimum_players
+from app.services.game_calls import public_suggestions, refresh_recruitment, schedule
+from app.services.render import GAME_KINDS
 from app.footbolink import CALENDAR
 from app.repositories.venues import VenueRepository
 from app.services.booking import get_space
@@ -44,6 +47,7 @@ class Pitch(Input):
 
 
 class Call(Window):
+    searching: bool = False
     intent: Literal["players", "keeper", "play", "team", "organize", "practice", "help"]
     direction: Literal["seek", "offer"]
     city: Short
@@ -64,10 +68,12 @@ class Call(Window):
 def state(row):
     if row.get("hidden"):
         return "hidden"
-    if row.get("cancelled"):
+    if row.get("cancelled") or row.get("unavailable"):
         return "cancelled"
     if row["expires"] <= millis():
         return "expired"
+    if row.get("direct"):
+        return "filled" if row.get("confirmed", 0) >= row["places"] else "open"
     if (
         sum(r["state"] in ("accepted", "joined", "joining") for r in row["responses"].values())
         >= row["places"]
@@ -80,6 +86,7 @@ async def read_call(ctx, key):
     row = await ctx.db.calls.find_one({"_id": oid(key)})
     check(row, "Клич недоступен", 404)
     await ctx.load([row["owner"]])
+    await refresh_recruitment(ctx, [row], ctx.uid)
     check(ctx.visible(ctx.me, row), "Клич недоступен", 404)
     return row
 
@@ -96,6 +103,48 @@ async def commit(ctx, row, changes, *, timed=True):
 
 @router.post("")
 async def create(body: Call, ctx: Session):
+    if body.searching:
+        check(not body.game and body.direction == "seek" and body.intent in ("play", "team", "practice"),
+              "Выберите игру, команду или тренировку", 422)
+    return await publish(body, ctx)
+
+
+class Recruitment(Input):
+    area: str = Field(default="", max_length=64)
+    description: str = Field(default="", max_length=280)
+    position: Position | None = None
+    level: Level | None = None
+    _safe = field_validator("description", "area")(safe_text)
+
+
+@router.post("/recruit/{game_id}")
+async def recruit(game_id: str, body: Recruitment, ctx: Session):
+    active(ctx)
+    game = await game_for(ctx, ctx.me, oid(game_id))
+    check(game, "Игра недоступна для набора", 409)
+    club = None if game.get("is_public") else game.get("club_id")
+    check(club or game.get("is_public"), "Для городского клича откройте игру в афише", 409)
+    check(game.get("city"), "Укажите город игры", 422)
+    existing = await ctx.db.calls.find_one({
+        "game": game["_id"], "direct": True, "club": club, "owner": ctx.uid,
+        "cancelled": {"$ne": True}, "hidden": {"$ne": True}, "expires": {"$gt": millis()},
+        "city_key": game["city"].casefold(),
+    })
+    if existing:
+        return {"id": str(existing["_id"])}
+    values = schedule(game)
+    try:
+        call = Call(**values, expires=values["start"], direction="seek",
+                    intent="keeper" if body.position == "GK" else "players",
+                    description=body.description or GAME_KINDS[game.get("kind", "match")] + " · Нужны игроки",
+                    position=body.position, level=body.level, area=body.area or "Район уточняется",
+                    city=game["city"], club=str(club) if club else None, game=game_id)
+    except ValidationError as exc:
+        check(False, exc.errors()[0]["msg"], 422)
+    return await publish(call, ctx, direct=True)
+
+
+async def publish(body, ctx, *, direct=False):
     active(ctx)
     club = oid(body.club) if body.club else None
     if club:
@@ -111,6 +160,10 @@ async def create(body: Call, ctx: Session):
     game = None
     if body.game:
         game = await game_for(ctx, ctx.me, oid(body.game))
+        if direct:
+            check(game and (game.get("club_id") == club if club else game.get("is_public"))
+                  and game["city"] == body.city and schedule(game)["start"] == body.start,
+                  "Условия игры изменились", 409)
         check(game and (game.get("is_public") or game.get("club_id") == club or not game.get("club_id")))
         check(
             body.expires <= int(game["start_at"].timestamp() * 1000), "Закройте клич до начала встречи", 422
@@ -126,13 +179,15 @@ async def create(body: Call, ctx: Session):
     check(await db.calls.count_documents(busy) < 5, "У вас уже пять активных кличей", 429)
     check(
         not await db.calls.find_one(
-            {**busy, "description": body.description, "city": body.city, "start": body.start}
+            {**busy, "description": body.description, "city": body.city, "start": body.start,
+             **({"game": game["_id"], "club": club} if direct else {})}
         ),
         "Такой клич уже есть",
         409,
     )
     row = {
         **body.model_dump(),
+        "direct": direct,
         "city_key": body.city.casefold(),
         "owner": ctx.uid,
         "club": club,
@@ -174,7 +229,7 @@ async def render_call(ctx, row):
     mine = ctx.uid == row["owner"]
     status = state(row)
     response = row["responses"].get(str(ctx.uid))
-    data = {k: row[k] for k in Call.model_fields if k not in ("game", "club", "pitch")}
+    data = {k: row.get(k) for k in Call.model_fields if k not in ("game", "club", "pitch")}
     if row.get("pitch"):
         data["pitch"] = row["pitch"]
     data.update(
@@ -190,6 +245,16 @@ async def render_call(ctx, row):
         training=row.get("training") if mine or response and response["state"] == "accepted" else None,
         club_id=str(row["club"]) if mine and row["club"] else None,
     )
+    if row.get("direct"):
+        if field_keeper(ctx, owner):
+            data["keeper"] = True
+        if row.get("playing") and field_keeper(ctx, ctx.me):
+            data["my_keeper"] = True
+        data.update(direct=True, left=max(0, row["places"] - row.get("confirmed", 0)))
+        if status in ("open", "filled"):
+            data.update(game_id=str(row["game"]), **{k: row[k] for k in
+                        ("kind", "author_playing", "playing", "rate", "flexible_capacity", "target_players", "payment_timing")})
+        return data
     if field_keeper(ctx, owner):
         data["keeper"] = True
     if response and response["state"] in ("accepted", "joining", "joined") and field_keeper(ctx, ctx.me):
@@ -197,12 +262,15 @@ async def render_call(ctx, row):
     if mine:
         data["game_id"] = str(row["game"]) if row["game"] else None
         data["replies"] = []
+        suggestions = await public_suggestions(ctx, row) if row.get("searching") else {}
         for uid, item in row["responses"].items():
             other = ctx.users.get(oid(uid))
             if item["state"] != "withdrawn" and paired(owner, other) and ctx.visible(other, row):
                 reply = {"name": ctx.response_name(owner, other), "key": item["key"], "state": item["state"]}
                 if item["state"] in ("accepted", "joining", "joined") and field_keeper(ctx, other):
                     reply["keeper"] = True
+                if uid in suggestions:
+                    reply.update(suggestions[uid])
                 data["replies"].append(reply)
     elif response and response["state"] in ("accepted", "joined") and status in ("open", "filled"):
         if row.get("game"):
@@ -221,7 +289,7 @@ def on_field(ctx, row):
     # A full group stays accessible to the author and respondents, as in "My requests".
     status = state(row)
     return status == "open" or (
-        status == "filled" and (row["owner"] == ctx.uid or str(ctx.uid) in row["responses"])
+        status == "filled" and (row["owner"] == ctx.uid or row.get("playing") or str(ctx.uid) in row["responses"])
     )
 
 
@@ -263,8 +331,6 @@ async def search_calls(
         # apply the original Unicode comparison before loading their authors.
         query["city_key"] = {"$in": [city.strip().casefold(), None]}
     filters = {}
-    if budget is not None:
-        filters["price"] = {"$lte": budget}
     if club:
         filters["club"] = oid(club)
     if following:
@@ -273,15 +339,18 @@ async def search_calls(
                 "recipient", {"sender": ctx.uid, "kind": "follow", "state": "active"}
             )
         }
-    if start:
-        filters.update(start={"$lt": end}, end={"$gt": start})
     query.update(filters)
+
+    def matching(row):
+        return (matches(row, city, area, position, level)
+                and (budget is None or row["price"] <= budget)
+                and (not start or row["start"] < end and row["end"] > start))
 
     rows = []
     if target:
         # Count the pinned call once, before applying the visible offset.
         query["_id"] = {"$ne": target["_id"]}
-        if matches(target, city, area, position, level) and (
+        if matching(target) and (
             not filters or await ctx.db.calls.find_one({**filters, "_id": target["_id"]}, {"_id": 1})
         ):
             if offset > 0:
@@ -294,9 +363,10 @@ async def search_calls(
     cursor = ctx.db.calls.find(query).sort([("at", -1), ("_id", -1)]).batch_size(32)
     async with cursor:
         while len(rows) < limit and (batch := await cursor.to_list(limit)):
+            await refresh_recruitment(ctx, batch, ctx.uid)
             candidates = [
                 r for r in batch
-                if matches(r, city, area, position, level)
+                if matching(r)
                 and (on_field(ctx, r) if field else (mine or state(r) == "open"))
             ]
             await ctx.load([r["owner"] for r in candidates])
@@ -314,6 +384,7 @@ async def search_calls(
 
 
 class Decision(Confirm):
+    suggestion: Id | None = None
     key: str = ""
 
 
@@ -334,6 +405,8 @@ async def respond(
         check(mine)
         await commit(ctx, row, {"cancelled": True})
         return {"cancelled": True}
+    check(not row.get("direct"), "Откройте игру для записи", 409)
+    check(action != "accept" or not row.get("searching"), "Откройте предложенную игру для записи", 409)
     if action in ("accept", "reject"):
         check(mine)
         uid = next((u for u, item in responses.items() if item["key"] == body.key), None)
@@ -355,6 +428,10 @@ async def respond(
             409,
         )
         check(len(responses) < 240 or item, "Достигнут лимит откликов", 409)
+        if row.get("searching"):
+            check(body.suggestion, "Выберите игру", 422)
+            suggested = await game_for(ctx, ctx.me, oid(body.suggestion))
+            check(suggested and suggested.get("is_public"), "Выберите свою открытую игру", 409)
         await rate(ctx.db, ctx.uid, "reply", 5)
         count = await ctx.db.calls.count_documents(
             {
@@ -365,6 +442,8 @@ async def respond(
         )
         check(count < 20, "У вас уже 20 откликов без ответа", 429)
         item = {"key": uuid4().hex, "state": "pending", "at": now()}
+        if row.get("searching"):
+            item["suggestion"] = suggested["_id"]
     elif action == "join":
         check(item and item["state"] == "accepted" and row.get("game"))
         owner = ctx.users[row["owner"]]
@@ -395,8 +474,13 @@ async def respond(
 
 
 class Conversion(Input):
+    kind: GameKind = "match"
+    coach: str = Field(default="", max_length=80)
+    payment_timing: Literal["before", "after"] = "after"
+    target_players: int | None = Field(default=None, ge=1, le=60, strict=True)
+    program: str = Field(default="", max_length=500)
     title: Short
-    capacity: int = Field(ge=2, le=60)
+    capacity: int = Field(ge=1, le=60)
     hourly_rate: int = Field(ge=0, le=100000)
     field: Short
 
@@ -406,11 +490,14 @@ async def convert(key: str, body: Conversion, ctx: Session):
     active(ctx)
     row = await read_call(ctx, key)
     check(row["owner"] == ctx.uid)
+    check(not row.get("searching"), "Это поиск игры", 409)
     if row["game"]:
         return {"game": str(row["game"])}
     check(
         state(row) in ("open", "filled") and row["start"] > millis(), "Клич закрыт или начало уже прошло", 409
     )
+    check(minimum_players(body.kind) <= (body.target_players or body.capacity) <= body.capacity,
+          "Проверьте минимум игроков и число мест", 422)
     duration = (row["end"] - row["start"]) // 60000
     check(15 <= duration <= 480, "Для игры нужна длительность от 15 до 480 минут", 422)
     cid = row["club"]
@@ -425,7 +512,8 @@ async def convert(key: str, body: Conversion, ctx: Session):
     existing = await ctx.db.games.find_one({"source_key": source})
     if not existing:
         req = CreateGameRequest(
-            title=body.title,
+            title=body.title, kind=body.kind, program=body.program, coach=body.coach,
+            team_format=False, target_players=body.target_players, payment_timing=body.payment_timing,
             city=row["city"],
             club_id=str(cid) if cid else None,
             max_players=body.capacity,

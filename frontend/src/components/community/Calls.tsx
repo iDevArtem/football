@@ -2,6 +2,7 @@ import { Link } from "react-router-dom";
 import { Clock3, MapPin } from "lucide-react";
 import type { Me, Call } from "../../types/community";
 import { levels } from "../../types/football";
+import { availability, callCost } from "./callLabel";
 import { callStatus } from "./feed";
 import { accessHelp, CallAccess } from "./CallAccess";
 import { canCreateFromCall } from "../../utils/createGame";
@@ -10,6 +11,22 @@ import { GameLink, GameOffer, Safety, date, intents, positions, states, type Run
 interface Props {
   row: Call;
   run: Run;
+}
+
+export function SuggestGame({ row, me, run }: Props & { me: Me }) {
+  const games = me.games.filter(g => g.public);
+  if (!games.length) return <Link to="/games/new">Создать открытую игру</Link>;
+  return (
+    <details>
+      <summary>Предложить игру</summary>
+      {games.map(g => (
+        <button className="btn secondary" key={g.id}
+          onClick={() => void run("/calls/" + row.id + "/action/reply", { suggestion: g.id })}>
+          {g.title} · {date(g.start)}{g.reserve ? " · Резерв" : ""}
+        </button>
+      ))}
+    </details>
+  );
 }
 
 export function CallReplies({ row, run }: Props) {
@@ -23,17 +40,19 @@ export function CallReplies({ row, run }: Props) {
           <b>
             {r.name} · №{i + 2}
           </b>
+          {r.game && <Link className="btn primary" to={"/cabinet/games/" + r.game}>К игре · {r.title}</Link>}
+          {row.searching && !r.game && <small>Игра больше недоступна</small>}
           <small>{states[!active && r.state === "pending" ? "unanswered" : r.state]}</small>
           {active && r.state === "pending" && (
             <div className="cm-row">
-              <button
+              {!row.searching && <button
                 className="btn primary"
                 aria-label={"Принять · " + r.name}
                 disabled={!row.left || row.state !== "open"}
                 onClick={() => action("accept", r.key)}
               >
                 Принять
-              </button>
+              </button>}
               <button
                 className="btn secondary"
                 aria-label={"Отклонить · " + r.name}
@@ -55,11 +74,6 @@ export function CallOptions({ row, run }: Props) {
   if (!callStatus(row, Date.now()).active) return null;
   return (
     <>
-      {!row.linked && (
-        <Link to={"/training?tab=new&call=" + row.id} state={{ call: row }}>
-          Создать тренировку из клича
-        </Link>
-      )}
       <details>
         <summary>Снять клич</summary>
         <small>Связанная игра останется в расписании.</small>
@@ -83,7 +97,7 @@ export function CallItem({ row, run, me }: Props & { me: Me }) {
         <span className="cm-badge">
           {row.direction === "seek" ? "Ищу" : "Предлагаю"} · {intents[row.intent]}
         </span>
-        <small>{active ? "Мест · " + row.left + " из " + row.places : states[state]}</small>
+        <small>{active ? availability(row) : states[state]}</small>
       </div>
       <h2>{row.description}</h2>
       <small>
@@ -99,9 +113,7 @@ export function CallItem({ row, run, me }: Props & { me: Me }) {
         {[
           positions[row.position],
           levels[row.level],
-          row.price
-            ? row.price + " ₴ · платит " + (row.payer === "player" ? "игрок" : "организатор")
-            : "Бесплатно",
+          callCost(row),
         ]
           .filter(Boolean)
           .join(" · ")}
@@ -110,7 +122,8 @@ export function CallItem({ row, run, me }: Props & { me: Me }) {
         {row.mine ? "Ваш клич" : row.name} · до {date(row.expires)}
       </small>
       <b>
-        На поле · {1 + row.places - row.left} из {row.places + 1}
+        {row.direct ? "В основе · " + (row.places - row.left) + " из " + row.places
+          : row.searching ? "Ищут игру · " + row.places : "На поле · " + (1 + row.places - row.left) + " из " + (row.places + 1)}
       </b>
       <div className="cm-row">
         <b>{row.mine ? "Вы" : row.name}</b>
@@ -120,16 +133,17 @@ export function CallItem({ row, run, me }: Props & { me: Me }) {
       {row.mine ? (
         <>
           {row.game_id && <GameLink id={row.game_id} />}
-          <CallReplies row={row} run={run} />
+          {!row.direct && <CallReplies row={row} run={run} />}
           {active && canCreateFromCall(row, me) && (
-            <Link to={"/games/new?call=" + row.id}>Создать игру из клича</Link>
+            <Link to={"/games/new?call=" + row.id}>Создать игру или тренировку</Link>
           )}
           <CallOptions row={row} run={run} />
         </>
       ) : (
         <>
           {response && <b>{states[response]}</b>}
-          {me.card && canReply && (
+          {row.direct && row.game_id && <GameLink id={row.game_id} />}
+          {me.card && canReply && (row.searching ? <SuggestGame row={row} me={me} run={run} /> :
             <button className="fb-action" onClick={() => void run(path + "/action/reply")}>
               Откликнуться
             </button>

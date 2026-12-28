@@ -11,7 +11,6 @@ export const destinations = {
   players: ["/cabinet/community?tab=players", "Игроки"],
   clubs: ["/clubs", "Клубы"],
   venues: ["/venues", "Площадки"],
-  lessons: ["/training", "Тренировки"],
   coaches: ["/training?tab=services&category=coaches", "Тренеры"],
   services: ["/training?tab=services", "Специалисты"],
   profile: ["/cabinet/profile", "Профиль"],
@@ -33,7 +32,7 @@ export type Destination = keyof typeof destinations;
 
 export function personalGamesPath(params?: URLSearchParams) {
   const filters = new URLSearchParams();
-  for (const key of ["role", "match", "q", "city", "day", "free"]) {
+  for (const key of ["role", "match", "q", "city", "day", "free", "kind"]) {
     const value = params?.get(key);
     if (value) filters.set(key, value);
   }
@@ -41,7 +40,7 @@ export function personalGamesPath(params?: URLSearchParams) {
 }
 
 export const primary = ["field", "games", "map", "profile"] as const;
-const local: Destination[] = ["field", "games", "map", "calls", "players", "clubs", "venues", "coaches", "lessons", "services"];
+const local: Destination[] = ["field", "games", "map", "calls", "players", "clubs", "venues", "coaches", "services"];
 
 export function destinationPath(id: Destination, city?: string, demo = false) {
   const [path] = destinations[id];
@@ -103,9 +102,9 @@ export function transitionScene(scene: string) {
 export function sceneTitle(scene: string) {
   if (scene === "/?mode=demo") return "Поле · Демо";
   if (scene === "/?mode=demo&map=1") return "Карта · Демо";
-  if (scene === "/cabinet/community?tab=new") return "Новый клич";
+  if (scene === "/cabinet/community?tab=new") return "Ищу игру";
   if (scene === "/cabinet/community?tab=mine") return "Мои кличи и отклики";
   if (scene === "/cabinet/community?tab=settings") return "Карточка игрока";
-  if (scene === "/training?tab=mine") return "Мои тренировки";
+  if (scene === "/training?tab=mine") return "Мои записи и заказы";
   return Object.values(destinations).find(([path]) => path === scene)?.[1];
 }

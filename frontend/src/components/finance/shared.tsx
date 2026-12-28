@@ -75,6 +75,7 @@ export const ledgerKinds: Record<string, string> = {
   rounding: "Разница округления",
   refund: "Возврат",
   fee: "Начислен взнос",
+  advance: "Предоплата",
   receive: "Поступление",
   confirm: "Подтверждение",
   cancel: "Отмена",

@@ -76,7 +76,7 @@ function parseQueryDeepLink(search: string): {
 
 function resolvePageTitle(pathname: string): string {
   if (pathname.startsWith("/cabinet/live")) return "Live";
-  if (pathname.startsWith("/training")) return "Тренировки и услуги";
+  if (pathname.startsWith("/training")) return "Специалисты и записи";
   if (pathname.startsWith("/venues")) return "Площадки";
   if (pathname === "/games/new") return "Создать игру";
   if (pathname.startsWith("/clubs/")) return "Страница клуба";

@@ -11,21 +11,6 @@ export interface Rental {
   venue: string;
   booking: string;
 }
-export interface Ticket {
-  id: string;
-  owner: string;
-  mine: boolean;
-  revision: number;
-  player: string;
-  name: string;
-  series?: string;
-  count: number;
-  remaining: number;
-  held: number;
-  spent: number;
-  until: number;
-  bill: Bill;
-}
 export interface Bill {
   amount: number;
   paid: number;
@@ -80,10 +65,15 @@ export interface Lesson extends Reviews {
   exercises: Exercise[];
   reviewed: boolean;
   rental?: Rental;
-  players?: (Player & { ticket: boolean; name: string })[];
-  my?: Player & { ticket?: string };
+  players?: (Player & { name: string })[];
+  my?: Player;
   invites?: { id: string; name: string }[];
 }
+export type ScheduledLesson = Pick<Lesson,
+  "id" | "title" | "city" | "place" | "host" | "club" | "state" | "start" | "duration" |
+  "mine" | "invited" | "can_join" | "count" | "capacity"
+> & { my?: Pick<Player, "state"> };
+
 export interface Terms {
   id: string;
   title: string;
@@ -153,7 +143,6 @@ export interface Dashboard {
   requests: (Proof & { category: Category; owner: string; profile: Provider })[];
   rentals: (Rental & { name: string; start: number; end: number })[];
   lessons: Lesson[];
-  tickets: Ticket[];
   orders: Order[];
   offers: Offer[];
 }

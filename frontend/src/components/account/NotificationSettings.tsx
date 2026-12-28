@@ -132,10 +132,10 @@ export function NotificationSettings({
           </span>
           <ChevronRight size={18} />
         </Link>
-        <Link to="/training?tab=mine&tickets=1">
+        <Link to="/training?tab=mine&alerts=1">
           <Dumbbell size={21} />
           <span>
-            Тренировки<small>Изменения и напоминания о занятиях</small>
+            Услуги<small>Изменения заказов и напоминания о записях</small>
           </span>
           <ChevronRight size={18} />
         </Link>

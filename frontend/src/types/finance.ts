@@ -14,6 +14,8 @@ export interface Line extends Amounts {
   history?: { action: string; at: number; delta: number; method?: string; note?: string }[];
 }
 export interface Collection {
+  provisional?: boolean;
+  suggested?: number;
   id: string;
   title: string;
   at: number;
@@ -32,7 +34,7 @@ export interface Collection {
 }
 export interface Operation extends Amounts {
   id: string;
-  kind: "booking" | "order" | "ticket" | "lesson";
+  kind: "booking" | "order" | "archive" | "lesson";
   title: string;
   state: string;
   at: number;

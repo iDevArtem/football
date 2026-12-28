@@ -10,7 +10,7 @@ import {
 import type { GameSummary } from "../types/domain";
 import { isStandalonePwa, openMapsLocation } from "../utils/pwa";
 import { formatMatchWhen } from "../utils/dates";
-import { gameLabel } from "./game/lobby";
+import { gameLabel, gameTerms } from "./game/lobby";
 import { GameStateBadge } from "./ui/Badges";
 import { ClubCrest } from "./ui/ClubCrest";
 
@@ -87,6 +87,9 @@ export function GameHeroBanner({ game }: { game: GameSummary }) {
       </div>
 
       <h1>{game.title}</h1>
+      {game.score && <strong>Счёт · {game.score.join(":")}</strong>}
+      {game.coach && <p>Тренер · {game.coach}</p>}
+      {game.program && <p>{game.program}</p>}
 
       <div className="when">
         <strong>{time}</strong>
@@ -145,8 +148,7 @@ export function GameHeroBanner({ game }: { game: GameSummary }) {
             aria-hidden="true"
           />
           <span>
-            {game.price > 0 ? `${game.price} ₴ / чел. · ` : ""}
-            {game.hourly_rate} ₴ / час
+            {gameTerms(game).cost}
           </span>
         </b>
       </div>

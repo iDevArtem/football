@@ -21,6 +21,7 @@ it("keeps the selected game and filters when opening old personal schedule links
     match: "42", q: "park", city: "Town", day: "today", free: "1",
   });
   assert.equal(personalGamesPath(), "/cabinet/games");
+  assert.equal(personalGamesPath(new URLSearchParams("kind=training")), "/cabinet/games?kind=training");
 });
 const scene = (route: string) => {
   const url = new URL(route, "https://example.invalid");
