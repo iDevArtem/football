@@ -127,8 +127,28 @@ export function goalView(pitch: Pitch, ball: Point, boots: Point[], player: numb
   const blocked = boots.some((p, i) => i !== player &&
     gap(ball, dx, dy, dx * dx + dy * dy || 1, p) < clearance);
   const quality = 1 - range * 1.6 - angle * .55;
-  const open = !blocked && depth > clearance * .5 && range <= .37 && angle < Math.PI / 4 && quality >= .32;
-  return { open, blocked, quality, offset, target };
+  const inRange = depth > clearance * .5 && range <= .37 && angle < Math.PI / 4 && quality >= .32;
+  return { open: inRange && !blocked, inRange, blocked, quality, offset, target };
+}
+
+// One lateral touch must clear both the runner's path and the shot to
+// the intended corner. Leave extra room for a marker to move during it.
+export function shootingStep(pitch: Pitch, ball: Point, boots: Point[], player: number,
+  size: number, clearance: number, finish: Finish) {
+  let best: { end: Point; quality: number } | undefined;
+  for (const width of [.55, .8]) for (const side of [-1, 1]) {
+    const shift = side * width * size;
+    const dx = pitch.vertical ? shift : 0, dy = pitch.vertical ? 0 : shift;
+    const end = { x: ball.x + dx, y: ball.y + dy };
+    const across = pitch.vertical ? end.x : end.y;
+    if (across < pitch.sideLow + size * .5 || across > pitch.sideHigh - size * .5) continue;
+    if (boots.some((p, i) => i !== player && gap(ball, dx, dy, shift * shift, p) < size * .75)) continue;
+    const view = goalView(pitch, end, boots, player, Math.max(clearance, size * .5), finish);
+    // A marginal long shot isn't worth the extra touch.
+    if (!view.open || view.quality < .46 || (best && best.quality >= view.quality)) continue;
+    best = { end, quality: view.quality };
+  }
+  return best;
 }
 
 // Look beyond the next touch so the carrier can turn before reaching a

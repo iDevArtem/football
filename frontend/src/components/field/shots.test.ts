@@ -347,6 +347,67 @@ it("accounts for a different group in the shooting lane and skips busy finishers
   assert.equal(teams[0].to, 2);
 });
 
+it("takes a controlled touch to the free side of a block before shooting", () => {
+  for (const field of fields) for (const side of [-1, 1]) for (const hz of [30, 60]) {
+    const { pitch } = field;
+    const { layout, team } = shootingDrill(field, [[.24, 0], [.55, .2], [.165, 0], [.24, 0]]);
+    const size = layout[0].size;
+    placeAt(layout[3], .24, -side * size / (pitch.sideHigh - pitch.sideLow));
+    team.finish.placement = 0;
+    const busy = new Set([2, 3]);
+    let view = stepField(layout, [team], 0, busy, 4);
+    const across = () => pitch.vertical ? view.frames[0].x : view.frames[0].y;
+    const initial = across();
+    let dribbled = false;
+    for (let n = 0; n < 5 * hz && !team.retrieval; n++) {
+      const previous = across();
+      view = stepField(layout, [team], 1 / hz, busy, 4, view);
+      if (team.retrieval) break;
+      assert.equal(view.frames[0].kick, -1);
+      assert.ok(Math.abs(across() - previous) < size * 2.5 / hz);
+      if ((across() - initial) * side > size * .45) dribbled = true;
+    }
+    assert.ok(dribbled);
+    assert.equal(team.from, 0);
+    assert.equal(team.retrieval?.shot, "goal");
+    for (let n = 0; n < hz && !view.frames[0].inNet; n++) view = stepField(layout, [team], 1 / hz, busy, 4, view);
+    assert.ok(view.frames[0].inNet);
+  }
+});
+
+it("cancels the swing for a late block and passes after a second block instead of shuffling back", () => {
+  const field = fields[0], { pitch } = field;
+  for (const reblocked of [false, true]) {
+    const { layout, team } = shootingDrill(field, [[.24, 0], [.55, .2], [.165, .32]]);
+    team.finish.placement = 0;
+    const busy = new Set([2]);
+    let frame = stepTeam(layout, team, 0, busy, 4);
+    for (let n = 0; n < 65; n++) frame = stepTeam(layout, team, 1 / 60, busy, 4);
+    assert.ok(team.shooting && !team.carry);
+    const start = frame.x;
+    placeAt(layout[2], .165, 0);
+    for (let n = 0; n < 120; n++) {
+      frame = stepTeam(layout, team, 1 / 60, busy, 4);
+      assert.equal(frame.kick, -1);
+      if (!team.carry) break;
+    }
+    assert.ok(Math.abs(frame.x - start) > layout[0].size * .45);
+    const planted = frame.x;
+    if (reblocked) layout[2].x = pitch.goal + (planted - pitch.goal) * .165 / .24;
+    for (let n = 0; n < 180 && frame.kick < 0; n++) {
+      frame = stepTeam(layout, team, 1 / 60, busy, 4);
+      if (frame.kick < 0) assert.ok(Math.abs(frame.x - planted) < .01);
+    }
+    assert.equal(frame.kick, 0);
+    if (reblocked) {
+      assert.equal(team.retrieval, undefined);
+      assert.equal(team.to, 1);
+    } else {
+      assert.equal(team.retrieval?.shot, "goal");
+    }
+  }
+});
+
 it("switches a blocked shot to the teammate with a clear finish, even during the wind-up", () => {
   for (const field of fields) for (const late of [false, true]) {
     const { layout, team } = shootingDrill(field, [[.29, 0], [.48, -.28], [.16, .17], [.12, 0]]);

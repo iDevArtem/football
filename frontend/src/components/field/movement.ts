@@ -1,5 +1,5 @@
 import { aim, approachAngle, contactReach, finishFor, onScreen, relative, retrieve, stance, startRetrieval, turnBy, type Finish, type Pitch, type Shot, type Retrieval } from "./shots.ts";
-import { carryTarget, findRun, goalView, leadRun, passingLane, reboundRun, runStep, stopReboundRun, type Run } from "./support.ts";
+import { carryTarget, findRun, goalView, leadRun, passingLane, reboundRun, runStep, shootingStep, stopReboundRun, type Run } from "./support.ts";
 
 // Keep one cell per call, independent of the number of accepted replies.
 function cells(count: number, width: number, height: number, columns: number) {
@@ -337,6 +337,7 @@ export function ballGroups(sizes: number[]) {
       redirect: undefined as { to: number; angle: number } | undefined,
       quick: false, restarting: false, finish: finishFor(2 + team * 7),
       restartTouch: undefined as ReturnType<typeof relative> | undefined,
+      sidestep: undefined as "moving" | "tried" | undefined,
       lastStrike: undefined as ReturnType<typeof relative> | undefined,
       carry: undefined as { start: ReturnType<typeof relative>; end: ReturnType<typeof relative>; progress: number } | undefined,
       heading: undefined as number | undefined, incoming: undefined as number | undefined,
@@ -415,7 +416,8 @@ function bootsOnField(layout: Layout, team: Team, field?: Point[]) {
     ? routePoint(layout, team, i, team.clocks[i - team.first]) : { x: p.x, y: p.y + p.size * .39 });
 }
 
-function groupShot(layout: Layout, team: Team, radius: number, ball?: Point, field?: Point[]): Shot | undefined {
+function groupShot(layout: Layout, team: Team, busy: Set<number>, radius: number, ball?: Point,
+  field?: Point[]): Shot | { start: Point; end: Point } | undefined {
   const { from, first, lastStrike } = team;
   const { pitch, size } = layout[from];
   if (!pitch || team.carry) return;
@@ -429,16 +431,34 @@ function groupShot(layout: Layout, team: Team, radius: number, ball?: Point, fie
   const boots = bootsOnField(layout, team, field);
   const clearance = contactReach(size, radius) + size * .08;
   const view = goalView(pitch, point, boots, from, clearance, team.finish);
-  if (team.restarting) {
+  if (team.restarting && !team.sidestep) {
     // Walking out of the net isn't a chance to score straight back into it.
     // Judge the last controlled touch, not a pivot towards a possible pass.
-    if (!team.restartTouch || !view.open) return;
+    if (!team.restartTouch) return;
     const start = onScreen(pitch, team.restartTouch);
     const dx = point.x - start.x, dy = point.y - start.y;
     const forward = dx * (view.target.x - point.x) + dy * (view.target.y - point.y);
-    return forward >= 0 ? "goal" : undefined;
+    if (forward < 0) return;
   }
   if (view.open) return "goal";
+  if (view.blocked && view.inRange && !team.sidestep && (team.shooting || team.scanIn <= 0)) {
+    const step = shootingStep(pitch, point, boots, from, size, clearance, team.finish);
+    if (step) {
+      // Prefer an open partner if the extra touch gains little. Include
+      // time to plant again when the block arrives during the swing.
+      const delay = Math.max(.46, team.turn - flightTime - team.elapsed);
+      const lane = passingLane(boots, size, clearance, from, point);
+      for (let i = first; i < first + team.count; i++) {
+        if (i === from || busy.has(i)) continue;
+        const end = routePoint(layout, team, i, meetingTime(layout, team, i, delay));
+        if (!Number.isFinite(lane(i, end))) continue;
+        const alternative = goalView(pitch, end, boots, i, clearance, team.finish);
+        if (alternative.open && alternative.quality + .05 >= step.quality) return;
+      }
+      return { start: point, end: step.end };
+    }
+  }
+  if (team.restarting || team.sidestep) return;
   // A wide player can play off the board when the angle is poor. Never
   // use the board to force a shot through a crowded goal lane.
   if (!view.blocked && view.offset > (pitch.sideHigh - pitch.sideLow) * .26) {
@@ -646,6 +666,7 @@ function makeSpace(layout: Layout, team: Team, dt: number, field?: Point[]) {
   const touch = team.carry;
   const start = onScreen(ground, touch.start), end = onScreen(ground, touch.end);
   const angle = Math.atan2(end.y - start.y, end.x - start.x);
+  team.heading ??= angle;
   const arc = turnBy(team.heading, angle);
   team.heading += Math.sign(arc) * Math.min(Math.abs(arc), dt * 4.6);
   if (Math.abs(arc) > dt * 4.6) return;
@@ -656,6 +677,7 @@ function makeSpace(layout: Layout, team: Team, dt: number, field?: Point[]) {
     b: touch.start.b + (touch.end.b - touch.start.b) * roll,
   };
   if (touch.progress === 1) {
+    if (team.sidestep === "moving") team.sidestep = "tried";
     if (team.restarting) team.restartTouch = touch.start;
     team.carry = undefined;
     team.scanIn = 0;
@@ -668,6 +690,7 @@ export function receive(team: Team, player: number, ground: Pitch, feet: { x: nu
   ball: { x: number; y: number }) {
   team.reception = relative(ground, ball);
   team.restarting = !!team.retrieval?.restart;
+  team.sidestep = undefined;
   team.restartTouch = undefined;
   if (team.from !== player) team.lastStrike = undefined;
   team.carry = undefined;
@@ -731,7 +754,9 @@ function advance(layout: Layout, team: Team, dt: number, busy: Set<number>, shot
         team.clocks.some((_, j) => first + j !== from && !busy.has(first + j)));
       team.covered = blocked ? team.covered + dt : 0;
       const wait = team.passes ? .15 : .45;
-      if (team.covered > wait) {
+      if (team.sidestep === "moving") {
+        makeSpace(layout, team, dt, field);
+      } else if (team.covered > wait) {
         const scan = (team.covered - wait) % 1.2 < dt;
         if (!team.restarting && scan) {
           const start = team.reception ? onScreen(layout[from].ground, team.reception)
@@ -772,6 +797,7 @@ function advance(layout: Layout, team: Team, dt: number, busy: Set<number>, shot
       team.scanIn = 0;
       team.covered = 0;
       team.from = team.to;
+      team.sidestep = undefined;
       team.restarting = false;
       team.restartTouch = undefined;
       team.lastStrike = undefined;
@@ -799,6 +825,7 @@ function advance(layout: Layout, team: Team, dt: number, busy: Set<number>, shot
 }
 
 function launchShot(team: Team, pitch: Pitch, kind: Shot, feet: Point, ball: Point, nextLeg?: number) {
+  team.sidestep = undefined;
   team.restarting = false;
   team.restartTouch = undefined;
   team.supportingShot = false;
@@ -886,7 +913,16 @@ export function stepTeam(layout: Layout, team: Team, dt: number, busy: Set<numbe
   const untilKick = team.turn - flightTime - team.elapsed;
   const preparingShot = pitch && team.count > 1 && !team.retrieval && untilKick > 0 &&
     clear && !busy.has(team.from) && (untilKick > .45 || team.shooting);
-  const shot = preparingShot ? groupShot(layout, team, radius, last, field) : undefined;
+  const plan = preparingShot ? groupShot(layout, team, busy, radius, last, field) : undefined;
+  const shot = typeof plan === "string" ? plan : undefined;
+  if (typeof plan === "object") {
+    team.sidestep = "moving";
+    team.reception = relative(pitch, plan.start);
+    team.carry = { start: team.reception, end: relative(pitch, plan.end), progress: 0 };
+    team.elapsed = 0;
+    team.to = team.from;
+  }
+  const attacking = !!shot || (team.sidestep === "moving" && clear && !busy.has(team.from));
   if (shot === "goal" && untilKick <= .85 && !team.supportingShot) {
     team.supportingShot = true;
     const boots = bootsOnField(layout, team, field);
@@ -896,7 +932,7 @@ export function stepTeam(layout: Layout, team: Team, dt: number, busy: Set<numbe
     team.supportingShot = false;
     team.runs = team.runs.map((run, j) => stopReboundRun(run, team.clocks[j]));
   }
-  if (!team.retrieval && team.count > 1 && !!shot !== !!team.shooting) {
+  if (!team.retrieval && team.count > 1 && attacking !== !!team.shooting) {
     // A late blocker cancels the swing. Leave time to turn toward a teammate.
     team.elapsed = Math.min(team.elapsed, team.turn - flightTime - .46 - dt);
     team.scanIn = 0;
@@ -907,6 +943,7 @@ export function stepTeam(layout: Layout, team: Team, dt: number, busy: Set<numbe
   }
   if (team.retrieval) {
     team.redirect = undefined;
+    team.sidestep = undefined;
     team.quick = false;
     team.carry = undefined;
     team.clocks.forEach((time, j) => {
@@ -936,7 +973,7 @@ export function stepTeam(layout: Layout, team: Team, dt: number, busy: Set<numbe
   }
   const release = turn - flightTime;
   const sinceKick = elapsed - release;
-  team.shooting = count === 1 ? (a.shotWindow ? canShoot : undefined) : !!shot;
+  team.shooting = count === 1 ? (a.shotWindow ? canShoot : undefined) : attacking;
   if (count === 1) {
     if (a.contact) team.heading = undefined;
     const kick = a.contact && !busy.has(from) ? from : -1;
