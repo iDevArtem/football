@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { it } from "node:test";
+import { stepField } from "./contacts.ts";
 import { arrange, ballGroups, behindPlayer, stepTeam } from "./movement.ts";
 import { aim, moveBall, pitchBounds, releaseBall, retrieve, startRetrieval } from "./shots.ts";
 
@@ -9,6 +10,99 @@ const fields = [
   { w: 869, h: 382, pitch: pitchBounds(1060, 597, 95, 96) },
   { w: 390, h: 146, pitch: pitchBounds(476, 268, 43, 60) },
 ];
+
+function placeAt(home: ReturnType<typeof arrange>[number], depth: number, offset: number) {
+  const pitch = home.pitch!;
+  const along = pitch.low + depth * (pitch.high - pitch.low);
+  const across = pitch.goal + offset * (pitch.sideHigh - pitch.sideLow);
+  home.x = pitch.vertical ? across : along;
+  home.y = (pitch.vertical ? along : across) - home.size * .39;
+}
+
+function shootingDrill(field: typeof fields[number], positions: number[][]) {
+  const { w, h, pitch } = field;
+  const layout = arrange([positions.length], w, h, false, pitch);
+  layout.forEach((p, i) => {
+    placeAt(p, positions[i][0], positions[i][1]);
+    for (const leg of p.route.legs) leg.x = leg.y = leg.dx = leg.dy = 0;
+  });
+  const [team] = ballGroups([positions.length]);
+  return { layout, team };
+}
+
+it("shoots from a clear close position on either end regardless of the preceding passes", () => {
+  for (const field of fields) for (const depth of [.21, .79]) for (const passes of [0, 2, 7]) {
+    const { layout, team } = shootingDrill(field, [[depth, 0], [.5, .28]]);
+    team.passes = passes;
+    for (let i = 0; i < 100 && !team.retrieval; i++) stepTeam(layout, team, 1 / 60, free, 4);
+    assert.equal(team.retrieval?.shot, "goal");
+    assert.equal(team.retrieval.target.a, depth < .5 ? 0 : 1);
+  }
+});
+
+it("passes from halfway or a tight angle and lets the receiver finish instead of returning the ball", () => {
+  for (const field of fields) for (const passes of [3, 7]) for (const start of [[.49, 0], [.035, .22]]) {
+    const { layout, team } = shootingDrill(field, [start, [.23, .12]]);
+    team.passes = passes;
+    for (let i = 0; i < 100; i++) stepTeam(layout, team, 1 / 60, free, 4);
+    assert.equal(team.retrieval, undefined);
+    assert.equal(team.to, 1);
+    for (let i = 0; i < 180 && !team.retrieval; i++) stepTeam(layout, team, 1 / 60, free, 4);
+    assert.equal(team.from, 1);
+    assert.equal(team.retrieval?.shot, "goal");
+  }
+});
+
+it("accounts for a different group in the shooting lane and skips busy finishers", () => {
+  const { w, h, pitch } = fields[0];
+  const layout = arrange([4, 1], w, h, false, pitch);
+  const teams = ballGroups([4, 1]);
+  const positions = [[.30, 0], [.48, -.28], [.18, .16], [.12, -.12], [.12, 0]];
+  layout.forEach((p, i) => {
+    placeAt(p, positions[i][0], positions[i][1]);
+    for (const leg of p.route.legs) leg.x = leg.y = leg.dx = leg.dy = 0;
+  });
+  const busy = new Set([3, 4]);
+  let view = stepField(layout, teams, 0, busy, 4);
+  for (let i = 0; i < 60 && view.frames[0].kick < 0; i++) {
+    view = stepField(layout, teams, 1 / 30, busy, 4, view);
+  }
+  assert.equal(view.frames[0].kick, 0);
+  assert.equal(teams[0].retrieval, undefined);
+  assert.equal(teams[0].to, 2);
+});
+
+it("switches a blocked shot to the teammate with a clear finish, even during the wind-up", () => {
+  for (const field of fields) for (const late of [false, true]) {
+    const { layout, team } = shootingDrill(field, [[.29, 0], [.48, -.28], [.16, .17], [.12, 0]]);
+    const busy = new Set([3]);
+    const marker = layout[3];
+    const position = { x: marker.x, y: marker.y };
+    if (late) {
+      if (field.pitch.vertical) marker.x += 90;
+      else marker.y += 90;
+    }
+    // The last partner is a repeat option, but has the best shooting lane.
+    team.lastTarget[0] = 2;
+    for (let n = 0; n < 180; n++) {
+      if (late && n === 65) {
+        assert.ok(team.shooting);
+        Object.assign(marker, position);
+      }
+      const frame = stepTeam(layout, team, 1 / 60, busy, 4);
+      assert.equal(team.retrieval, undefined);
+      if (frame.kick === 0) {
+        assert.equal(team.to, 2);
+        const dx = layout[2].x - layout[0].x, dy = layout[2].y - layout[0].y;
+        assert.ok((dx * Math.cos(team.heading!) + dy * Math.sin(team.heading!)) / Math.hypot(dx, dy) > .999,
+          "finish turning to face the new receiver before kicking");
+        break;
+      }
+    }
+    assert.ok(team.elapsed > team.turn - 1.15);
+    assert.equal(team.to, 2);
+  }
+});
 
 it("draws the ball behind the legs when walking away and in front on the return", () => {
   const layout = arrange([1], 275, 534);
@@ -123,6 +217,8 @@ it("walks around a stationary ball before reversing up or down and respects inte
 it("launches passes and shots in front of the planted foot at both refresh rates", () => {
   for (const { pitch, w, h } of fields) for (const hz of [30, 60]) {
     const layout = arrange([3], w, h, false, pitch);
+    // Start out wide to exercise a bank, then play into scoring range.
+    placeAt(layout[0], .55, .36);
     const [team] = ballGroups([3]);
     const size = layout[0].size;
     let last = stepTeam(layout, team, 0, free);
@@ -211,6 +307,7 @@ it("runs after a loose ball, walks to the goal and retrieves it before resuming 
   for (const { pitch, w, h } of fields) {
     for (const count of [1, 3]) {
       const layout = arrange([count], w, h, false, pitch);
+      if (count > 1) placeAt(layout[0], .55, .36);
       const [team] = ballGroups([count]);
       const busy = new Set<number>();
       let last = stepTeam(layout, team, 0, busy, 6);

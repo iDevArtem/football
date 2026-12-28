@@ -1,3 +1,5 @@
+import { aim, type Pitch } from "./shots.ts";
+
 type Point = { x: number; y: number };
 type Zone = Point & { w: number; h: number };
 
@@ -45,6 +47,23 @@ function gap(start: Point, dx: number, dy: number, distance2: number, point: Poi
   const x = point.x - start.x, y = point.y - start.y;
   const t = Math.max(0, Math.min(1, (x * dx + y * dy) / distance2));
   return Math.hypot(x - t * dx, y - t * dy);
+}
+
+// Measure the actual line used by the shot physics. A short distance to
+// the goal line alone isn't enough when the shooter is out by the corner.
+export function goalView(pitch: Pitch, ball: Point, boots: Point[], player: number, clearance: number) {
+  const target = aim(pitch, "goal", ball);
+  const dx = target.x - ball.x, dy = target.y - ball.y;
+  const depth = Math.abs(pitch.vertical ? dy : dx);
+  const offset = Math.abs(pitch.vertical ? dx : dy);
+  const distance = Math.hypot(dx, dy);
+  const range = distance / (pitch.high - pitch.low);
+  const angle = Math.atan2(Math.max(0, offset - pitch.halfMouth * .6), depth);
+  const blocked = boots.some((p, i) => i !== player &&
+    gap(ball, dx, dy, distance * distance || 1, p) < clearance);
+  const quality = 1 - range * 1.6 - angle * .55;
+  const open = !blocked && depth > clearance * .5 && range <= .37 && angle < Math.PI / 4 && quality >= .32;
+  return { open, blocked, quality, offset };
 }
 
 // Look beyond the next touch so the carrier can turn before reaching a
@@ -100,9 +119,20 @@ export function passingLane(boots: Point[], size: number, clearance: number, fro
 }
 
 export function findRun(boots: Point[], size: number, zone: Zone, player: number, source: Point,
-  lane: ReturnType<typeof passingLane>, start: number, duration: number) {
+  lane: ReturnType<typeof passingLane>, start: number, duration: number, goal?: Point) {
   const origin = boots[player];
   const axis = Math.atan2(source.y - origin.y, source.x - origin.x);
+  // Keep a run in front of the receiver on its own side of an open
+  // shooting lane. Behind the ball a player can switch sides freely.
+  function cutsAcrossShot(x: number, y: number) {
+    if (!goal) return false;
+    const dx = goal.x - source.x, dy = goal.y - source.y;
+    const ox = origin.x - source.x, oy = origin.y - source.y;
+    const ex = x - source.x, ey = y - source.y;
+    if (Math.max(ox * dx + oy * dy, ex * dx + ey * dy) <= 0) return false;
+    const side = Math.sign(ox * dy - oy * dx);
+    return side * (ex * dy - ey * dx) < size * .4 * Math.hypot(dx, dy);
+  }
   let best = -Infinity;
   let destination: Point | undefined;
   // Prefer a new passing angle, with room for the first touch. A shorter
@@ -115,6 +145,7 @@ export function findRun(boots: Point[], size: number, zone: Zone, player: number
       const dx = x - origin.x, dy = y - origin.y;
       const distance = Math.hypot(dx, dy);
       if (distance < size * .5 || distance > size * 2.05 || Math.hypot(x - source.x, y - source.y) < size) continue;
+      if (cutsAcrossShot(x, y)) continue;
       const lateral = Math.abs(dx * Math.sin(axis) - dy * Math.cos(axis));
       const score = lane(player, { x, y }) + (.45 * lateral + .14 * distance) / size;
       if (score <= best) continue;
