@@ -870,3 +870,207 @@ it("keeps other groups passing while someone collects a shot on the shared pitch
   assert.ok(passes > 0);
   assert.ok(shooters.size >= 2);
 });
+
+// A cutback from near the goal line. Leave a third player out of the way
+// until the final few frames so a late block can be tested independently.
+function delivery(field: typeof fields[number], high: boolean, hz: number, behind = false) {
+  const { layout, team } = shootingDrill(field, [
+    behind ? [.48, 0] : [.035, .22], [.21, high ? -.12 : behind ? 0 : .10], [.38, -.39],
+  ]);
+  const busy = new Set([2]);
+  const size = layout[0].size;
+  const radius = size * .095;
+  let frame = stepField(layout, [team], 0, busy, radius);
+  const step = () => frame = stepField(layout, [team], 1 / hz, busy, radius, frame);
+  for (let t = 0; t < 4 * hz && team.elapsed < team.turn - .18; t++) step();
+  assert.ok(!team.retrieval && team.to === 1 && team.elapsed >= team.turn - .18);
+  return { team, busy, step, size, get frame() { return frame; } };
+}
+
+for (const field of fields.slice(0, 2)) for (const hz of [30, 60]) for (const high of [false, true]) {
+  it(`strikes a ${high ? "cross on the volley" : "rolling layoff"} without a control touch (${field.w}, ${hz})`, () => {
+    const s = delivery(field, high, hz);
+    const { team, size, step } = s;
+    const windup = s.frame.poses[1].frame;
+    assert.ok((windup >= 72 && windup < 81) || (windup >= 128 && windup < 137) || (windup >= 160 && windup < 169));
+    let last = s.frame.frames[0];
+    for (let t = 0; t < hz * .25 && team.from !== 1; t++) {
+      last = s.frame.frames[0];
+      step();
+    }
+    const shot = s.frame.frames[0];
+    assert.equal(shot.kick, 1);
+    assert.equal(team.retrieval?.shot, "goal");
+    assert.ok(team.retrieval.ball.va < 0);
+    assert.equal(team.passes, 1);
+    assert.ok(Math.hypot(shot.x - last.x, shot.y - last.y) < size * .45);
+    if (high) {
+      assert.ok(last.lift > size * .12 && shot.lift > size * .1);
+      assert.ok(Math.abs(last.lift - shot.lift) < size * .05);
+    } else assert.equal(last.lift, 0);
+    const next = step().frames[0];
+    assert.ok(field.pitch.vertical ? next.y < shot.y : next.x < shot.x);
+  });
+}
+
+it("cancels a first-time shot when the lane closes during the backswing", () => {
+  const s = delivery(fields[1], true, 60);
+  const { pitch } = fields[1];
+  const end = s.frame.poses[1];
+  s.frame.poses[2].x = (pitch.low + end.ballX) / 2;
+  s.frame.poses[2].y = (pitch.goal + end.ballY) / 2 - s.size * .39;
+  for (let i = 0; i < 15 && s.team.from !== 1; i++) s.step();
+  assert.equal(s.team.from, 1);
+  assert.ok(!s.team.retrieval && s.frame.frames[0].kick < 0);
+});
+
+it("controls a pass from directly behind instead of shooting through the planted leg", () => {
+  const s = delivery(fields[1], false, 60, true);
+  for (let i = 0; i < 15 && s.team.from !== 1; i++) s.step();
+  assert.equal(s.team.from, 1);
+  assert.ok(!s.team.retrieval && s.frame.frames[0].kick < 0);
+});
+
+it("lets a cross continue if the receiver stops to wave during the wind-up", () => {
+  const s = delivery(fields[0], true, 30);
+  s.busy.add(1);
+  const { x, y } = s.frame.poses[1];
+  for (let n = 0; n < 8 && !s.team.retrieval; n++) {
+    const frame = s.step();
+    assert.equal(frame.poses[1].x, x);
+    assert.equal(frame.poses[1].y, y);
+    assert.equal(frame.frames[0].kick, -1);
+  }
+  assert.equal(s.team.retrieval?.shot, "pass");
+  assert.ok(s.frame.frames[0].lift > 0);
+});
+
+for (const field of fields.slice(0, 2)) for (const hz of [30, 60]) {
+  it(`heads a high cross on goal at the top of the jump and lands (${field.w}, ${hz})`, () => {
+    const { layout, team } = shootingDrill(field, [[.035, .24], [.21, -.12]]);
+    const size = layout[0].size;
+    team.passes = 1;
+    let view = stepField(layout, [team], 0, free, size * .095);
+    let jumped = false, hit = false, landed = false;
+    for (let n = 0; n < hz * 5; n++) {
+      const last = view.frames[0];
+      view = stepField(layout, [team], 1 / hz, free, size * .095, view);
+      const ball = view.frames[0], player = view.poses[1];
+      if (!hit && player.frame >= 336 && player.frame < 360) jumped = true;
+      if (!hit && ball.kick === 1) {
+        assert.ok(jumped && last.lift > size && ball.lift > size * .9);
+        assert.equal(team.passes, 2);
+        assert.equal(team.retrieval?.shot, "goal");
+        assert.ok(team.retrieval.ball.va < 0 && team.retrieval.ball.vz < 0);
+        assert.equal(player.frame % 8, 4);
+        hit = true;
+      }
+      if (hit && player.frame < 336) {
+        assert.ok(player.frame < 72 || (player.frame >= 88 && player.frame < 120));
+        landed = true;
+        break;
+      }
+    }
+    assert.ok(jumped && hit && landed);
+  });
+}
+
+function fallingBall(height: number, across = 0) {
+  const { pitch } = fields[1];
+  const { layout, team } = shootingDrill(fields[1], [[.48, .37], [.23, 0], [.29, -.34], [.115, -.03]]);
+  const size = layout[0].size;
+  const feet = layout.map(p => ({ x: p.x, y: p.y + p.size * .39 }));
+  const pass = startRetrieval(pitch, "pass", feet[0], feet[1]);
+  const width = pitch.sideHigh - pitch.sideLow;
+  pass.ball.height = height * size / width;
+  pass.ball.b += (.84 + across) * size / width;
+  pass.ball.vb = -3 * size / width;
+  pass.ball.vz = -.04;
+  team.retrieval = pass;
+  const busy = new Set([0, 3]);
+  let field = stepField(layout, [team], 0, busy, size * .095);
+  const tick = () => field = stepField(layout, [team], 1 / 60, busy, size * .095, field);
+  return { size, pass, team, busy, tick, layout, get field() { return field; } };
+}
+
+it("directs a header to the open partner if the shot is blocked", () => {
+  const { size, pass, team, tick } = fallingBall(1.45);
+  let view = tick();
+  for (let n = 0; n < 30 && team.retrieval === pass; n++) view = tick();
+  assert.equal(view.frames[0].kick, 1);
+  assert.ok(view.frames[0].lift > size * .9);
+  assert.equal(team.retrieval?.shot, "pass");
+  assert.equal(team.to, 2);
+  for (let n = 0; n < 90 && team.retrieval; n++) tick();
+  assert.equal(team.from, 2);
+  assert.ok(team.reception);
+});
+
+it("switches a header back to goal if a defender leaves the lane during the jump", () => {
+  const s = fallingBall(1.45);
+  for (let n = 0; n < 9; n++) s.tick();
+  assert.ok(s.team.jump && !s.team.jump.touched);
+  // The marker has moved across to cover the outlet.
+  placeAt(s.layout[3], .26, -.18);
+  s.field.poses[3].x = s.layout[3].x;
+  s.field.poses[3].y = s.layout[3].y;
+  for (let n = 0; n < 18 && s.team.retrieval === s.pass; n++) s.tick();
+  assert.equal(s.field.frames[0].kick, 1);
+  assert.equal(s.team.retrieval?.shot, "goal");
+  assert.ok(s.team.retrieval.ball.va < 0);
+});
+
+it("does not play a header for someone who starts a gesture before contact", () => {
+  const s = fallingBall(1.45);
+  for (let n = 0; n < 9; n++) s.tick();
+  assert.ok(s.team.jump);
+  s.busy.add(1);
+  for (let n = 0; n < 15; n++) {
+    const frame = s.tick();
+    assert.equal(frame.frames[0].kick, -1);
+    assert.ok(frame.poses[1].frame < 336);
+  }
+  assert.equal(s.team.retrieval, s.pass);
+});
+
+it("does not force a header when a partner stops or the ball sails overhead", () => {
+  for (const [height, across] of [[1.45, 0], [2.3, 0], [1.45, 1.2]]) {
+    const { team, tick, busy, pass } = fallingBall(height, across);
+    for (let n = 0; n < 24; n++) {
+      if (n === 12 && height < 2 && !across) busy.add(2);
+      const view = tick();
+      assert.equal(view.frames[0].kick, -1);
+      if (height > 2 || across) assert.ok(view.poses[1].frame < 336);
+    }
+    assert.equal(team.retrieval, pass);
+  }
+});
+
+for (const height of [0, .2, .52]) it(`judges a loose ball at actual contact, up to knee-high (${height})`, () => {
+  for (const field of fields.slice(0, 2)) for (const hz of [30, 60]) {
+    const { pitch } = field;
+    const { layout, team } = shootingDrill(field, [[.48, -.3], [.21, 0]]);
+    const size = layout[1].size;
+    const feet = layout.map(p => ({ x: p.x, y: p.y + size * .39 }));
+    const pass = startRetrieval(pitch, "pass", feet[0], feet[1]);
+    const length = pitch.high - pitch.low;
+    pass.ball.a -= size * .65 / length;
+    pass.ball.va = size * 5 / length;
+    pass.ball.height = height * size / (pitch.sideHigh - pitch.sideLow);
+    pass.ball.vz = height ? -.02 : 0;
+    team.retrieval = pass;
+    let view = stepField(layout, [team], 0, free, size * .095);
+    for (let n = 0; n < hz * .14 && team.retrieval === pass; n++) {
+      view = stepField(layout, [team], 1 / hz, free, size * .095, view);
+    }
+    if (height > .3) {
+      assert.equal(view.frames[0].kick, -1);
+      assert.equal(team.retrieval, pass);
+    } else {
+      assert.equal(view.frames[0].kick, 1);
+      assert.equal(team.retrieval?.shot, "goal");
+      assert.ok(team.retrieval.ball.va < 0);
+      if (height) assert.ok(view.frames[0].lift > size * .1);
+    }
+  }
+});

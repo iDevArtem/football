@@ -83,7 +83,7 @@ type Ball = ReturnType<typeof releaseBall>;
 
 // Choose time of flight from the desired apex under the same gravity
 // used by moveBall. The descending ball reaches turf just inside the line.
-const gravity = 1.3;
+export const gravity = 1.3;
 export function chip(p: Pitch, state: Retrieval, size: number) {
   const { ball, target } = state;
   state.chipped = true;
@@ -232,10 +232,10 @@ export function turnBy(from: number, to: number) {
   return Math.atan2(Math.sin(to - from), Math.cos(to - from));
 }
 
-export function stance(actor: Point, size: number, heading: number, weight = 1) {
+export function stance(actor: Point, size: number, heading: number, weight = 1, side = 1) {
   const reach = size * bootReach * weight;
-  actor.x -= Math.cos(heading + bootAngle) * reach;
-  actor.y -= Math.sin(heading + bootAngle) * reach;
+  actor.x -= Math.cos(heading + side * bootAngle) * reach;
+  actor.y -= Math.sin(heading + side * bootAngle) * reach;
 }
 
 export function startRetrieval(p: Pitch, shot: Shot | "pass", feet: Point, start: Point, nextLeg?: number, finish?: Finish) {

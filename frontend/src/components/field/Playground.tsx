@@ -12,6 +12,7 @@ import { startFieldClock } from "./fieldClock";
 import { actionFrame, arrange, ballGroups, behindPlayer, occupied, placePreview, rollBall, type Box } from "./movement";
 import { pitchBounds } from "./shots";
 import { jumpLift } from "./breakaway";
+import { headerLift } from "./headers";
 import { fieldPage, group, keeperSlots, waiting } from "./players";
 
 interface Props {
@@ -169,8 +170,9 @@ export function Playground({ rows, paused, selected, select, closeTeam, speech =
         placed.push({ left: x - half, right: x + half, top: y - r, bottom: y + r * 1.2, keeper: !!layout[i].keeper });
       }
       function position({ label, i, w, h }: typeof previews[number]) {
-        const { x, y } = runners[i];
-        const box = placePreview(layout[i], x, y, w, h, width, height, placed);
+        const { x, y, pose } = runners[i];
+        const headroom = pose >= 336 ? headerLift(pose) * layout[i].size : 0;
+        const box = placePreview(layout[i], x, y - headroom, w, h, width, height, placed);
         placed.push(box);
         const side = box.side === "left" || box.side === "right";
         const arrow = side ? y - box.top : x - box.left;
@@ -256,14 +258,14 @@ export function Playground({ rows, paused, selected, select, closeTeam, speech =
           const pose = actionFrame(actor.dataset, time.current, frame);
           if (runner.pose !== pose) {
             if (pose >= 312 || runner.pose >= 312 || runner.pose < 0) {
-              const lift = jumpLift(pose);
+              const lift = pose >= 336 ? headerLift(pose) : jumpLift(pose);
               sprite.toggleAttribute("data-jump", lift > 0);
               if (lift) sprite.style.setProperty("--jump", lift * 100 + "%");
             }
             runner.pose = pose;
-            const column = pose % 8;
-            const row = Math.floor(pose / 8);
-            sprite.style.setProperty("--pose", `${column * 100 / 7}% calc(${row * 100}% / (var(--sheet-rows) - 1))`);
+            sprite.style.setProperty("--pose", `${pose % 9 * 100 / 8}% ${Math.floor(pose / 9) * 100 / 39}%`);
+            // The close-up can switch from the preview atlas mid-stride.
+            if (close) sprite.style.setProperty("--detail-pose", `${pose % 8 * 100 / 7}% ${Math.floor(pose / 8) * 100 / 21}%`);
           }
         });
       });

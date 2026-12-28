@@ -1,4 +1,5 @@
-import { type arrange, type ballGroups, followUp, guardedGoal, passProgress, prepareRestart, receive, stepTeam, strideFrame } from "./movement.ts";
+import { type arrange, type ballGroups, followUp, guardedGoal, headBall, passProgress, prepareRestart, receive, stepTeam, strideFrame } from "./movement.ts";
+import { headerContact, jumpingPose, trackHeader } from "./headers.ts";
 import { contactReach, moveBall, relative, startRetrieval, sweep } from "./shots.ts";
 import { distribute, gloveContact, guard, save } from "./keepers.ts";
 import { activity, assignDefender, changeEnds, defend, gesture, regroup } from "./practice.ts";
@@ -123,6 +124,7 @@ function release(layout: Layout, team: Team, frame: Frame, point: Position,
 function resolveContacts(layout: Layout, teams: Team[], frames: Frame[], poses: Pose[],
   previous: FieldFrame, busy: Set<number>, dt: number, radius: number, occupied: Set<number>) {
   const { size } = layout[0];
+  const kneeHeight = size * .26;
   const starts = previous.frames.map(({ x, y, lift }) => ({ x, y, lift }));
   const blockers: number[] = [];
   const holding = new Set(teams.flatMap(t => t.retrieval?.hands ? [t.retrieval.hands.keeper] : []));
@@ -130,11 +132,19 @@ function resolveContacts(layout: Layout, teams: Team[], frames: Frame[], poses: 
   // Resolve events in time order. A boot can block a ball before it reaches
   // another ball, and a rebound can reach a third ball in the same frame.
   for (let n = 0; n < teams.length * 4 && remaining > 1e-6; n++) {
-    let hit: { i: number; other: number; player: boolean; save?: boolean; t: number; nx: number; ny: number; nz: number } | undefined;
+    let hit: { i: number; other: number; player: boolean; save?: boolean; header?: boolean; t: number; nx: number; ny: number; nz: number } | undefined;
     for (let i = 0; i < frames.length; i++) {
       if (previous.frames[i].inNet || teams[i].retrieval?.hands) continue;
       const team = teams[i], state = team.retrieval;
       const a = starts[i], end = frames[i];
+      const jump = team.jump;
+      if (jump) {
+        const player = jump.player;
+        const t = headerContact(jump, previous.poses[player], poses[player], a, end, size, radius, remaining);
+        if (t !== undefined && (!hit || t < hit.t)) {
+          hit = { i, other: player, player: true, header: true, t, nx: 0, ny: 0, nz: 1 };
+        }
+      }
       // The goalkeeper's glove and outstretched boot have their own
       // height-aware sweep. Do not hit the same foot again on follow-through.
       const chasing = state?.chipped
@@ -149,7 +159,8 @@ function resolveContacts(layout: Layout, teams: Team[], frames: Frame[], poses: 
         // Once the ball changes direction it can roll back to the kicker
         // or straight into the path of the player chasing it.
         const owner = poses[team.from];
-        const incoming = (state?.ball.rebounds || state?.shot === "pass") && !busy.has(team.from) && a.lift <= radius * .1 &&
+        const incoming = (state?.ball.rebounds || state?.shot === "pass") && !busy.has(team.from) &&
+          (a.lift <= radius * .1 || (end.lift <= a.lift && end.lift <= kneeHeight)) &&
           (end.x - a.x) * (owner.x - a.x) + (end.y - a.y) * (owner.y + size * .39 - a.y) > 0;
         const skip = incoming ? -1 : team.from;
         const canSave = (k: number) => {
@@ -201,6 +212,15 @@ function resolveContacts(layout: Layout, teams: Team[], frames: Frame[], poses: 
       blockers[i] = other;
       const foot = poses[other];
       const team = teams[i];
+      if (hit.header) {
+        team.jump.touched = true;
+        if (headBall(layout, team, poses, starts[i], radius, busy, canShoot(teams, team))) {
+          const state = team.retrieval;
+          state.elapsed += dt * remaining;
+          Object.assign(frames[i], moveBall(layout[other].ground, state.ball, dt * remaining, radius), { kick: other });
+        }
+        continue;
+      }
       if (hit.save) {
         if (!team.retrieval || team.retrieval.collected) rebound(i, 0, 0, 0);
         const parry = save(layout, other, team, starts[i], a, { x: nx, y: ny });
@@ -219,15 +239,17 @@ function resolveContacts(layout: Layout, teams: Team[], frames: Frame[], poses: 
         Object.assign(frames[i], starts[i], { lift: 0, inNet: false, kick: -1 });
         continue;
       }
-      if (own && !busy.has(other) && starts[i].lift <= radius * .1 && a.x * nx + a.y * ny < 0) {
-        if (canShoot(teams, team) &&
-          followUp(layout, team, other, poses, starts[i], radius, busy)) {
-          // The outbound shot starts at contact, not at the end of the tick.
-          const shot = team.retrieval!;
-          shot.elapsed = dt * remaining;
-          Object.assign(frames[i], moveBall(layout[other].ground, shot.ball, shot.elapsed, radius), { kick: other });
-          continue;
-        }
+      const arriving = own && !busy.has(other) && a.x * nx + a.y * ny < 0;
+      const low = starts[i].lift <= radius * .1;
+      if (arriving && (low || (a.z < 0 && starts[i].lift <= kneeHeight)) &&
+        canShoot(teams, team) && followUp(layout, team, other, poses, starts[i], radius, busy)) {
+        // The outbound shot starts at contact, not at the end of the tick.
+        const shot = team.retrieval!;
+        shot.elapsed = dt * remaining;
+        Object.assign(frames[i], moveBall(layout[other].ground, shot.ball, shot.elapsed, radius), { kick: other });
+        continue;
+      }
+      if (arriving && low) {
         // Cushion a rolling ball at contact instead of waiting for friction
         // to stop it. Solo players keep their existing dribbling circuit.
         if (team.count === 1) rebound(i, 0, 0, 0);
@@ -342,6 +364,14 @@ export function stepField(layout: Layout, teams: Team[], dt: number, busy: Set<n
     activity(team, previous?.frames[i], reserved, size);
     regroup(layout, team, previous?.frames[i], reserved);
     const frame = stepTeam(layout, team, dt, reserved, radius, canShoot(teams, team), previous?.frames[i], previous?.poses);
+    // Keep the planted point through flight and landing, leaving separation
+    // free to resolve contact with another player.
+    const jump = team.jump;
+    if (previous && jump && jump.time > -.12 && jump.time < .24) {
+      const pose = frame.poses[jump.player - team.first];
+      pose.x = previous.poses[jump.player].x;
+      pose.y = previous.poses[jump.player].y;
+    }
     if (team.retrieval) team.retrieval.shooter ??= team.from;
     defend(layout, team, frame, previous, dt);
     if (previous && team.practice.action) gesture(team, frame, previous.frames[i]);
@@ -405,8 +435,14 @@ export function stepField(layout: Layout, teams: Team[], dt: number, busy: Set<n
     return origin;
   });
   if (dt && previous) {
+    for (const team of teams) {
+      if (team.jump || team.loft || team.retrieval?.ball.height) {
+        trackHeader(layout, team, poses, reserved, dt, radius, canShoot(teams, team));
+      }
+    }
     resolveContacts(layout, teams, frames, poses, previous, reserved, dt, radius, busy);
   }
+  for (const team of teams) if (team.jump) jumpingPose(team.jump, poses[team.jump.player]);
   teams.forEach((team, i) => {
     const hands = team.retrieval?.hands;
     if (hands) {

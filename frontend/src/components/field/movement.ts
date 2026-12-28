@@ -3,6 +3,7 @@ import { carryTarget, findRun, gain, goalView, leadRun, passingLane, reboundRun,
 import type { Keeper } from "./keepers.ts";
 import { practice } from "./practice.ts";
 import { counter, openFinish, squareTime, type Counter, type Outlet } from "./attack.ts";
+import { crossLift, crossSlope, headerTarget, type Jump } from "./headers.ts";
 
 // Keep one cell per call, independent of the number of accepted replies.
 function cells(count: number, width: number, height: number, columns: number) {
@@ -357,7 +358,9 @@ export function ballGroups(sizes: number[], roster?: { key: string }[]) {
       meetAt: 0, scanIn: 0, lastPasser: -1, covered: 0,
       lastTarget: Array<number>(count).fill(-1),
       runs: Array<Run | undefined>(count).fill(undefined),
-      redirect: undefined as { to: number; angle: number } | undefined,
+      loft: false, jump: undefined as Jump | undefined,
+      redirect: undefined as { kind: "pass"; to: number; angle: number } |
+        { kind: "shot"; angle: number; side: number; volley: boolean } | undefined,
       quick: false, restarting: false, finish: finishFor(2 + team * 7),
       counter: undefined as Counter | undefined,
       restartTouch: undefined as ReturnType<typeof relative> | undefined,
@@ -380,6 +383,8 @@ type Team = ReturnType<typeof ballGroups>[number];
 const flightTime = 1.15;
 const windup = .5;
 const settleTime = .26;
+const readTime = .4;
+const volleyHeight = .15;
 const touchTime = .64;
 
 // Keep the release point on the same clock for a quick square pass.
@@ -637,26 +642,41 @@ function chooseReceiver(layout: Layout, team: Team, busy: Set<number>, delay: nu
 
 // Look up before the ball arrives. Project a new possession without
 // changing the current flight, then recheck the same lane at contact.
-function firstTouch(layout: Layout, team: Team, busy: Set<number>, delay: number, radius: number, field?: Point[]) {
+function firstTouch(layout: Layout, team: Team, busy: Set<number>, delay: number, radius: number, field?: Point[], clear = false) {
   const { first, from, to, clocks } = team;
   if (busy.has(to)) return;
   const point = routePoint(layout, team, to, team.meetAt);
   const { pitch, size } = layout[to];
-  if (pitch) {
-    const boots = bootsOnField(layout, team, field);
-    if (goalView(pitch, point, boots, to, contactReach(size, radius) + size * .08, team.finish).open) return;
-  }
   const origin = team.reception ? onScreen(layout[from].ground, team.reception)
     : routePoint(layout, team, from, team.releasedAt);
   const incoming = Math.atan2(origin.y - point.y, origin.x - point.x);
+  if (pitch) {
+    const boots = bootsOnField(layout, team, field);
+    const view = goalView(pitch, point, boots, to, contactReach(size, radius) + size * .08, team.finish);
+    if (view.open) {
+      const angle = Math.atan2(view.target.y - point.y, view.target.x - point.x);
+      const arc = turnBy(angle, incoming);
+      // Open the hips towards a cutback. A pass from behind the standing
+      // leg needs a control touch before the player can turn and shoot.
+      if (clear && field && Math.cos(arc) > -.55) {
+        return { kind: "shot" as const, angle, side: Math.sign(arc) || 1,
+          volley: isCross(pitch, point.x - origin.x, point.y - origin.y, size) };
+      }
+      return;
+    }
+  }
   const runs = team.runs.map((run, j) => leadRun(run, clocks[j] + delay));
-  const next = { ...team, runs, from: to, to: team.redirect?.to ?? to, lastPasser: from };
+  const next = { ...team, runs, from: to, to: team.redirect?.kind === "pass" ? team.redirect.to : to, lastPasser: from };
   const player = chooseReceiver(layout, next, busy, delay, radius, point, field, incoming);
   if (player === to) return;
   const at = meetingTime(layout, next, player, delay);
   const end = routePoint(layout, next, player, at);
   const angle = Math.atan2(end.y - point.y, end.x - point.x);
-  return { to: player, angle, at, run: runs[player - first] };
+  return { kind: "pass" as const, to: player, angle, at, run: runs[player - first] };
+}
+
+function isCross(pitch: Pitch, dx: number, dy: number, size: number) {
+  return Math.abs(pitch.vertical ? dx : dy) > size * 2;
 }
 
 function routePoint(layout: Layout, team: Team, player: number, time: number) {
@@ -807,6 +827,7 @@ export function receive(team: Team, player: number, ground: Pitch, feet: { x: nu
   if (team.from !== player) team.lastStrike = undefined;
   team.carry = undefined;
   team.redirect = undefined;
+  team.loft = false;
   team.quick = false;
   if (!team.retrieval || team.retrieval.pursuedRebound < 0) team.lastPasser = team.from;
   team.scanIn = 0;
@@ -828,12 +849,12 @@ export function passProgress(team: Team) {
 // A pass can miss if the receiver stops to chat or has to dodge someone.
 // Continue rolling at the final speed of the pass instead of assigning the
 // ball to a distant player when the flight timer runs out.
-function checkArrival(layout: Layout, team: Team, busy: Set<number>, last: Point & { poses: Point[] }) {
+function checkArrival(layout: Layout, team: Team, busy: Set<number>, last: Point & { poses: Point[]; lift?: number }) {
   const { from, to, first } = team;
   const { ground, size } = layout[from];
   const receiver = last.poses[to - first];
   const end = routePoint(layout, team, to, team.meetAt);
-  if (!busy.has(to) && Math.hypot(end.x - receiver.x, end.y - receiver.y - size * .39) < size * .36) return;
+  if (!team.loft && !busy.has(to) && Math.hypot(end.x - receiver.x, end.y - receiver.y - size * .39) < size * .36) return;
   const owner = last.poses[from - first];
   const feet = { x: owner.x, y: owner.y + size * .39 };
   const state = startRetrieval(ground, "pass", feet, last);
@@ -841,6 +862,8 @@ function checkArrival(layout: Layout, team: Team, busy: Set<number>, last: Point
   const target = relative(ground, end);
   state.ball.va = (target.a - start.a) * .62 / flight(team);
   state.ball.vb = (target.b - start.b) * .62 / flight(team);
+  state.ball.height = (last.lift ?? 0) / (ground.sideHigh - ground.sideLow);
+  if (team.loft) state.ball.vz = crossSlope * size / flight(team) / (ground.sideHigh - ground.sideLow);
   team.retrieval = state;
   team.reception = undefined;
 }
@@ -848,7 +871,7 @@ function checkArrival(layout: Layout, team: Team, busy: Set<number>, last: Point
 // Freeze only the local clocks of occupied players. A pass already in flight
 // completes, but a new one waits for a free passer and receiver.
 function advance(layout: Layout, team: Team, dt: number, busy: Set<number>, shot: Shot | undefined,
-  radius: number, ball?: Point, field?: Point[]) {
+  radius: number, clear: boolean, ball?: Point, field?: Point[]) {
   const { first, count, from } = team;
   const release = team.turn - flightTime;
   const turn = release + flight(team);
@@ -896,14 +919,14 @@ function advance(layout: Layout, team: Team, dt: number, busy: Set<number>, shot
       if (!shot && team.to !== from && team.elapsed < release + .4 && team.elapsed + dt >= release + .4) {
         offerSupport(layout, team, busy, radius, routePoint(layout, team, team.to, team.meetAt), true, field);
       }
-      if (!shot && !square && team.elapsed < turn - .4 && team.elapsed + dt >= turn - .4) {
-        team.redirect = firstTouch(layout, team, busy, turn - team.elapsed, radius, field);
+      if (!shot && !square && !team.loft && team.elapsed < turn - readTime && team.elapsed + dt >= turn - readTime) {
+        team.redirect = firstTouch(layout, team, busy, turn - team.elapsed, radius, field, clear);
       }
       team.elapsed += dt;
     }
     if (team.elapsed >= turn) {
       const plan = team.redirect;
-      const pass = plan && firstTouch(layout, team, busy, 0, radius, field);
+      const pass = plan?.kind === "pass" ? firstTouch(layout, team, busy, 0, radius, field) : undefined;
       team.redirect = undefined;
       team.elapsed -= turn;
       team.counter = undefined;
@@ -918,8 +941,10 @@ function advance(layout: Layout, team: Team, dt: number, busy: Set<number>, shot
       team.lastStrike = undefined;
       team.passes++;
       team.heading = team.incoming;
-      team.quick = !!pass && pass.to === plan.to && Math.abs(turnBy(plan.angle, pass.angle)) < .2;
-      if (team.quick) {
+      team.quick = false;
+      if (plan?.kind === "pass" && pass?.kind === "pass" && pass.to === plan.to &&
+        Math.abs(turnBy(plan.angle, pass.angle)) < .2) {
+        team.quick = true;
         team.heading = pass.angle;
         team.releasedAt = team.clocks[team.from - first];
         team.to = team.lastTarget[team.from - first] = pass.to;
@@ -939,8 +964,8 @@ function advance(layout: Layout, team: Team, dt: number, busy: Set<number>, shot
   });
 }
 
-function shotPower(team: Team) {
-  return team.practice.styles[team.from - team.first] === "finisher"
+function shotPower(team: Team, player = team.from) {
+  return team.practice.styles[player - team.first] === "finisher"
     ? Math.min(1.22, team.finish.power * 1.09) : team.finish.power;
 }
 
@@ -964,26 +989,82 @@ function strikePose(actor: ReturnType<typeof walk>, feet: Point, target: Point, 
   actor.away = dy < -Math.abs(dx) * .9;
 }
 
-// Only the first touch of a live rebound can be a follow-up. The ball
-// must already be on the shooting side of the boot, with no pivot needed.
-export function followUp(layout: Layout, team: Team, player: number, poses: ReturnType<typeof walk>[],
-  point: Point, radius: number, busy: Set<number>) {
+export function headBall(layout: Layout, team: Team, poses: Point[], point: Point & { lift: number },
+  radius: number, busy: Set<number>, clear: boolean) {
+  const jump = team.jump;
+  const { player } = jump;
   const { pitch, size } = layout[player];
-  const state = team.retrieval;
-  if (!pitch || !state?.ball.offBoardOrPost || state.ball.inNet) return false;
+  const play = headerTarget(layout, team, player, poses, busy, point, radius, clear);
+  if (!play) return false;
+  const { target, to, boots } = play;
+  const shot = player === to;
+  if (jump.fromPass) team.passes++;
+  team.loft = false;
+  team.from = team.to = to;
+  team.quick = false;
+  team.redirect = team.reception = undefined;
+  jump.angle = Math.atan2(target.y - point.y, target.x - point.x);
+  jump.time = 0;
+  if (shot) {
+    attackRebound(layout, team, busy, radius, point, target, boots, 0);
+    launchShot(team, pitch, "goal", boots[player], point, team.retrieval?.nextLeg);
+    team.retrieval.shooter = player;
+  } else {
+    team.lastPasser = player;
+    team.shooting = false;
+    const pass = startRetrieval(pitch, "pass", boots[to], point);
+    const end = relative(pitch, target);
+    const distance = Math.hypot(target.x - point.x, target.y - point.y);
+    const duration = Math.min(.92, .46 + distance / (size * 13));
+    pass.ball.va = (end.a - pass.ball.a) / duration;
+    pass.ball.vb = (end.b - pass.ball.b) / duration;
+    pass.outletRebound = pass.ball.rebounds;
+    team.retrieval = pass;
+  }
+  const { ball } = team.retrieval;
+  ball.height = point.lift / (pitch.sideHigh - pitch.sideLow);
+  ball.vz = -ball.height * (shot ? 1.7 : .85);
+  return true;
+}
+
+// Check the actual planted foot and the shot lane again at contact. A
+// defender or a late change of stride can still force a control touch.
+function finishAtContact(layout: Layout, team: Team, player: number, poses: Point[],
+  point: Point, radius: number, busy: Set<number>, lift: number) {
+  const { pitch, size } = layout[player];
+  if (!pitch || busy.has(player)) return;
   const boots = bootsOnField(layout, team, poses);
   const feet = boots[player];
   const reach = contactReach(size, radius);
   const { open, target } = goalView(pitch, point, boots, player, reach + size * .08, team.finish);
-  if (!open) return false;
+  if (!open) return;
   const dx = point.x - feet.x, dy = point.y - feet.y;
   const length = Math.hypot(dx, dy);
   const sx = target.x - point.x, sy = target.y - point.y;
-  if (length > reach + size * .1 || dx * sx + dy * sy <= .4 * length * Math.hypot(sx, sy)) return false;
+  if (length < size * .06 || length > reach + size * .1 || dx * sx + dy * sy <= .4 * length * Math.hypot(sx, sy)) return;
   team.from = team.to = player;
   attackRebound(layout, team, busy, radius, point, target, boots, 0);
-  launchShot(team, pitch, "goal", feet, point, state.nextLeg);
-  strikePose(poses[player], feet, target, 0);
+  launchShot(team, pitch, "goal", feet, point, team.retrieval?.nextLeg);
+  if (lift > 0) {
+    const ball = team.retrieval.ball;
+    ball.height = lift / (pitch.sideHigh - pitch.sideLow);
+    ball.vz *= .5;
+  }
+  return { feet, target };
+}
+
+export function followUp(layout: Layout, team: Team, player: number, poses: ReturnType<typeof walk>[],
+  point: Point & { lift: number }, radius: number, busy: Set<number>) {
+  const state = team.retrieval;
+  if (!state || state.ball.inNet) return false;
+  const { ball } = state;
+  // A keeper's short restart is a deliberate pass to control. A later
+  // deflection puts it back in play for a first-time finish.
+  const loose = state.outletRebound !== ball.rebounds && (state.shot === "pass" || state.deflected) && (ball.va || ball.vb);
+  if (!ball.offBoardOrPost && !loose) return false;
+  const shot = finishAtContact(layout, team, player, poses, point, radius, busy, point.lift);
+  if (!shot) return false;
+  strikePose(poses[player], shot.feet, shot.target, 0);
   return true;
 }
 
@@ -1080,7 +1161,7 @@ function readKeeper(layout: Layout, team: Team, busy: Set<number>, radius: numbe
 }
 
 export function stepTeam(layout: Layout, team: Team, dt: number, busy: Set<number>, radius = 0, clear = true,
-  last?: { x: number; y: number; poses: Point[] }, field?: Point[]) {
+  last?: Point & { poses: Point[]; lift?: number }, field?: Point[]) {
   const { pitch } = layout[team.first];
   if (team.retrieval) team.counter = undefined;
   const delay = team.turn - flightTime - team.elapsed;
@@ -1134,6 +1215,7 @@ export function stepTeam(layout: Layout, team: Team, dt: number, busy: Set<numbe
     team.to = team.from;
   }
   const arrival = team.turn - flightTime + flight(team);
+  let afterContact: number | undefined;
   if (last && !team.retrieval && team.from !== team.to && team.elapsed + dt >= arrival) {
     checkArrival(layout, team, busy, last);
     if (square && !team.retrieval && clear && field) {
@@ -1148,9 +1230,17 @@ export function stepTeam(layout: Layout, team: Team, dt: number, busy: Set<numbe
         team.finish = { ...finish, placement: open.placement };
         launchShot(team, pitch, "goal", boots[to], last);
       }
+    } else if (team.redirect?.kind === "shot" && !team.retrieval && clear && field) {
+      const point = routePoint(layout, team, team.to, team.meetAt);
+      const lift = team.redirect.volley ? layout[team.to].size * volleyHeight : 0;
+      if (finishAtContact(layout, team, team.to, field, point, radius, busy, lift)) {
+        team.passes++;
+        afterContact = team.elapsed + dt - arrival;
+      }
     }
   }
   if (team.retrieval) {
+    team.loft = false;
     team.redirect = undefined;
     team.sidestep = undefined;
     team.quick = false;
@@ -1164,7 +1254,7 @@ export function stepTeam(layout: Layout, team: Team, dt: number, busy: Set<numbe
       const end = run && run.start + run.duration;
       team.clocks[j] = (opening || team.retrieval.restart) && run?.hold && time <= end ? Math.min(time + dt, end) : time + dt;
     });
-  } else advance(layout, team, dt, busy, shot, radius, last, field);
+  } else advance(layout, team, dt, busy, shot, radius, clear, last, field);
   const poses = team.clocks.map((time, j) => {
     const i = team.first + j;
     const pose = team.count === 1 && !team.retrieval?.hands ? walk(layout, i, time, canShoot, team.heading, team.finish) : teamPose(layout, team, i, time);
@@ -1172,7 +1262,11 @@ export function stepTeam(layout: Layout, team: Team, dt: number, busy: Set<numbe
     return pose;
   });
   const { from, to, count, turn, elapsed } = team;
-  if (team.retrieval) return chase(layout, team, layout[team.first].ground, poses, dt, busy, radius);
+  if (team.retrieval) {
+    const frame = chase(layout, team, layout[team.first].ground, poses, afterContact ?? dt, busy, radius);
+    if (afterContact !== undefined) frame.kick = from;
+    return frame;
+  }
   const a = poses[from - team.first];
   // A sidestep can shift the release point. Start at the actual ball and
   // boots from the last planted frame, including when aiming across halfway.
@@ -1221,6 +1315,10 @@ export function stepTeam(layout: Layout, team: Team, dt: number, busy: Set<numbe
   const dy = target.y - start.y;
   const heading = Math.atan2(dy, dx);
   const size = layout[from].size;
+  if (pitch && !square && !team.quick && !team.restarting && !shot && sinceKick >= 0 && sinceKick < dt) {
+    const width = Math.abs(pitch.vertical ? dx : dy);
+    team.loft = isCross(pitch, dx, dy, size) && (width > size * 3.6 || (team.passes + from) % 3 === 1);
+  }
   team.heading ??= a.direction;
   if ((shot || from !== to) && !busy.has(from) && sinceKick < -.45 && (!team.reception || elapsed > .15)) {
     const arc = turnBy(team.heading, heading);
@@ -1233,10 +1331,11 @@ export function stepTeam(layout: Layout, team: Team, dt: number, busy: Set<numbe
   }
   const angle = team.heading;
   const receiving = !shot && from !== to && elapsed > arrival - .45;
+  const strike = team.redirect?.kind === "shot" ? team.redirect : undefined;
   if (receiving && team.counter?.kind === "square") {
     const goal = aim(pitch, "goal", target, { ...team.finish, placement: team.counter.placement });
     team.incoming = Math.atan2(goal.y - target.y, goal.x - target.x);
-  } else if (receiving) team.incoming = team.redirect?.angle ?? Math.atan2(-dy, -dx);
+  } else if (receiving) team.incoming = team.jump?.angle ?? team.redirect?.angle ?? Math.atan2(-dy, -dx);
   // The pass clock keeps running through a gesture. Freeze each player's
   // support step independently and let it finish when they are free again.
   team.footing.forEach((foot, j) => {
@@ -1248,7 +1347,10 @@ export function stepTeam(layout: Layout, team: Team, dt: number, busy: Set<numbe
         foot.weight = Math.min(1, foot.weight + dt / .3);
       } else foot.weight = Math.max(0, foot.weight - dt / .4);
     } else if (foot.weight && foot.angle === undefined) foot.angle = angle;
-    if (foot.weight && foot.angle !== undefined) stance(poses[j], layout[i].size, foot.angle, foot.weight);
+    if (foot.weight && foot.angle !== undefined) {
+      const weight = i === to && team.loft ? foot.weight * .6 : foot.weight;
+      stance(poses[j], layout[i].size, foot.angle, weight, i === to ? strike?.side : undefined);
+    }
   });
   if (!busy.has(from) && sinceKick < .35) {
     a.facing = Math.sign(Math.cos(angle)) || layout[from].inward;
@@ -1267,21 +1369,34 @@ export function stepTeam(layout: Layout, team: Team, dt: number, busy: Set<numbe
     strikeBall(shot, start.x, start.y);
     return chase(layout, team, pitch, poses, sinceKick, busy, radius);
   }
-  if (receiving && !busy.has(to) && elapsed > arrival - settleTime) {
+  if (receiving && !busy.has(to) && elapsed > arrival - (strike ? readTime : settleTime)) {
     const x = Math.cos(team.incoming), y = Math.sin(team.incoming);
-    b.frame = team.redirect || square ? swing(elapsed - arrival, false, x, y) : ready(elapsed, x, y);
+    const phase = (elapsed - arrival) * (strike ? shotPower(team, to) : 1);
+    b.frame = team.redirect || square ? swing(phase, !!strike, x, y) : ready(elapsed, x, y);
     b.facing = team.redirect ? kickFacing(x, y) : Math.sign(x) || b.facing;
     b.away = y < -.66;
   }
   const t = Math.max(0, sinceKick / flight(team));
   const travel = passProgress(team);
+  let lift = 4 * t * (1 - t) * size * (from % 2 ? .23 : .08);
+  if (team.loft) {
+    // Cross head height just before the meeting point. If nobody reaches
+    // it, checkArrival continues the descent with the same velocity.
+    lift = size * crossLift(t);
+  } else if (pitch && !square && t > 0) {
+    // A low layoff rolls along the turf. Meet a falling cross at shin
+    // height, blending into the strike without snapping down to the turf.
+    const cross = strike?.volley ?? isCross(pitch, dx, dy, size);
+    const lead = strike ? 1 - (arrival - elapsed) / readTime : 0;
+    lift = cross ? size * (4 * t * (1 - t) * .28 + volleyHeight * lead * lead) : 0;
+  }
   return {
     poses,
     inNet: false,
     x: start.x + dx * travel,
     y: start.y + dy * travel,
     kick: sinceKick > 1e-8 && t < .19 && !busy.has(from) ? from : -1,
-    lift: 4 * t * (1 - t) * layout[from].size * (from % 2 ? .23 : .08),
+    lift,
   };
 }
 
