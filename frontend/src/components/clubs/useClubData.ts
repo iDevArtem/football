@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { apiRequest } from "../../api/client";
+import { ApiError, apiRequest } from "../../api/client";
 
 // The workspace is keyed by account and club. Ignore superseded badge and tab requests.
 export function useClubData<T>(path: string | null, refreshKey = false) {
@@ -7,8 +7,10 @@ export function useClubData<T>(path: string | null, refreshKey = false) {
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(Boolean(path));
   const current = useRef<AbortController>();
+  const mounted = useRef(false);
 
   const refresh = useCallback(async () => {
+    if (!mounted.current) return;
     current.current?.abort();
     if (!path) {
       setData(undefined);
@@ -26,7 +28,8 @@ export function useClubData<T>(path: string | null, refreshKey = false) {
       if (!signal.aborted) setData(value);
     } catch (err) {
       if (!signal.aborted) {
-        setError(err instanceof Error && err.message || "Не удалось загрузить данные клуба");
+        if (err instanceof ApiError && [401, 403, 404].includes(err.status)) setData(undefined);
+        setError(err instanceof Error && err.message ? err.message : "Не удалось загрузить данные клуба");
       }
     } finally {
       if (!signal.aborted) setLoading(false);
@@ -34,8 +37,12 @@ export function useClubData<T>(path: string | null, refreshKey = false) {
   }, [path]);
 
   useEffect(() => {
+    mounted.current = true;
     void refresh();
-    return () => current.current?.abort();
+    return () => {
+      mounted.current = false;
+      current.current?.abort();
+    };
   }, [refresh, refreshKey]);
 
   function replace(value: T) {

@@ -84,12 +84,12 @@ async def sync_game_message(game_id: str, *, bot=None, db=None, retry=True) -> N
             revision = state.revision
             delay = None
             try:
-                from app.bot.handlers import _deliver_game_message
+                from app.bot.cards import deliver_game_message
                 if db is None:
                     db = get_db()
                 game = await GameRepository(db).get(game_id)
                 if game:
-                    delay = await _deliver_game_message(bot, db, game)
+                    delay = await deliver_game_message(bot, db, game)
             except Exception as e:
                 logger.exception("Failed to sync game message for %s: %s", game_id, e)
             if revision == state.revision:
@@ -129,7 +129,7 @@ async def _run_all_paid_check(game_id: str) -> None:
     if not bot:
         return
     try:
-        from app.bot.handlers import check_and_notify_all_paid
+        from app.bot.payments import check_and_notify_all_paid
         await check_and_notify_all_paid(bot, game_id)
     except Exception as e:
         logger.exception("Failed to check all-paid notification for %s: %s", game_id, e)

@@ -4,7 +4,9 @@ from bson import ObjectId
 
 from app.bot.keyboards import verify_roster_keyboard
 from app.repositories.payments import PaymentRepository
-from app.bot.handlers import execute_start_payments, toggle_roster_verification, PENDING_ROSTER_VERIFICATIONS
+from app.bot.collection import execute_start_payments
+from app.bot.dialogs import PENDING_ROSTER_VERIFICATIONS
+from app.bot.handlers import toggle_roster_verification
 
 
 def test_verify_roster_keyboard():
@@ -101,12 +103,12 @@ async def test_execute_start_payments_with_excluded():
         {"_id": p2_id, "status": "confirmed"},
     ]
 
-    with patch("app.bot.handlers.get_db", return_value=db), \
-         patch("app.bot.handlers.GameRepository") as mock_game_repo_cls, \
-         patch("app.bot.handlers.ParticipantRepository") as mock_part_repo_cls, \
-         patch("app.bot.handlers.PaymentRepository") as mock_pay_repo_cls, \
-         patch("app.bot.handlers.SettingsRepository") as mock_settings_repo_cls, \
-         patch("app.bot.handlers.update_game_message", new_callable=AsyncMock):
+    with patch("app.db.mongo.get_db", return_value=db), \
+         patch("app.repositories.games.GameRepository") as mock_game_repo_cls, \
+         patch("app.repositories.participants.ParticipantRepository") as mock_part_repo_cls, \
+         patch("app.repositories.payments.PaymentRepository") as mock_pay_repo_cls, \
+         patch("app.repositories.settings.SettingsRepository") as mock_settings_repo_cls, \
+         patch("app.bot.cards.update_game_message", new_callable=AsyncMock):
 
         game_repo = MagicMock()
         game_repo.get = AsyncMock(return_value=mock_game)
@@ -170,8 +172,8 @@ async def test_toggle_roster_verification_callback():
 
     PENDING_ROSTER_VERIFICATIONS.clear()
 
-    with patch("app.bot.handlers.get_db", return_value=db), \
-         patch("app.bot.handlers.is_admin", return_value=True):
+    with patch("app.db.mongo.get_db", return_value=db), \
+         patch("app.bot.access.is_admin", return_value=True):
         # 1st toggle: excludes p1
         await toggle_roster_verification(callback)
         assert p1_id in PENDING_ROSTER_VERIFICATIONS[admin_id]["excluded_ids"]

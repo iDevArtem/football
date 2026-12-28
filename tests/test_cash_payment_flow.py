@@ -2,13 +2,9 @@ import pytest
 from unittest.mock import AsyncMock, MagicMock, patch
 from bson import ObjectId
 
-from app.bot.handlers import (
-    admin_callback,
-    admin_payment_duration_input,
-    check_and_notify_all_paid,
-    PENDING_DURATION_INPUTS,
-    PENDING_ROSTER_VERIFICATIONS,
-)
+from app.bot.dialogs import PENDING_DURATION_INPUTS, PENDING_ROSTER_VERIFICATIONS
+from app.bot.handlers import admin_callback, admin_payment_duration_input
+from app.bot.payments import check_and_notify_all_paid
 
 
 def _async_cursor(items):
@@ -65,10 +61,10 @@ async def test_custom_duration_input_flow_validation_and_back_clears_state():
     callback.message.edit_text = AsyncMock()
     callback.answer = AsyncMock()
 
-    with patch("app.bot.handlers.is_admin", return_value=True), \
-         patch("app.bot.handlers.get_db", return_value=db), \
-         patch("app.bot.handlers.GameRepository") as game_cls, \
-         patch("app.bot.handlers.SettingsRepository") as settings_cls:
+    with patch("app.bot.access.is_admin", return_value=True), \
+         patch("app.db.mongo.get_db", return_value=db), \
+         patch("app.repositories.games.GameRepository") as game_cls, \
+         patch("app.repositories.settings.SettingsRepository") as settings_cls:
         game_repo = MagicMock()
         game_repo.get = AsyncMock(return_value=game_doc)
         game_cls.return_value = game_repo
@@ -146,12 +142,12 @@ async def test_check_and_notify_all_paid_shows_card_cash_breakdown():
         {"participant_id": p2_id, "status": "paid", "payment_method": "cash", "amount": 60},
     ]
 
-    with patch("app.bot.handlers.get_db", return_value=MagicMock()), \
-         patch("app.bot.handlers.GameRepository") as game_cls, \
-         patch("app.bot.handlers.ParticipantRepository") as part_cls, \
-         patch("app.bot.handlers.PaymentRepository") as pay_cls, \
-         patch("app.bot.handlers.UserRepository") as user_cls, \
-         patch("app.bot.handlers.send_private_message", new_callable=AsyncMock) as mock_send:
+    with patch("app.db.mongo.get_db", return_value=MagicMock()), \
+         patch("app.repositories.games.GameRepository") as game_cls, \
+         patch("app.repositories.participants.ParticipantRepository") as part_cls, \
+         patch("app.repositories.payments.PaymentRepository") as pay_cls, \
+         patch("app.repositories.users.UserRepository") as user_cls, \
+         patch("app.bot.dialogs.send_private_message", new_callable=AsyncMock) as mock_send:
         game_repo = MagicMock()
         game_repo.get = AsyncMock(return_value=game)
         game_repo.try_mark_all_paid_notified = AsyncMock(return_value=True)
@@ -197,10 +193,10 @@ async def test_payments_command_clears_stale_duration_fsm_state():
     state = MagicMock()
     state.clear = AsyncMock()
 
-    with patch("app.bot.handlers.is_admin", return_value=True), \
-         patch("app.bot.handlers.get_active_game_or_reply", new_callable=AsyncMock, return_value=game_doc), \
-         patch("app.bot.handlers.get_db", return_value=db), \
-         patch("app.bot.handlers.send_private_message", new_callable=AsyncMock, return_value=MagicMock()):
+    with patch("app.bot.access.is_admin", return_value=True), \
+         patch("app.bot.access.get_active_game_or_reply", new_callable=AsyncMock, return_value=game_doc), \
+         patch("app.db.mongo.get_db", return_value=db), \
+         patch("app.bot.dialogs.send_private_message", new_callable=AsyncMock, return_value=MagicMock()):
         await payments_cmd(msg, state)
 
     assert admin_id not in PENDING_DURATION_INPUTS

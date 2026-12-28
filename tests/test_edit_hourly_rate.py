@@ -81,9 +81,9 @@ async def test_admin_edit_price_updates_hourly_rate_card_and_payment_options():
     })
     state.clear = AsyncMock()
 
-    with patch("app.bot.handlers.is_admin", return_value=True), \
-         patch("app.bot.handlers.get_db", return_value=db), \
-         patch("app.bot.handlers.update_game_message", new_callable=AsyncMock) as mock_update:
+    with patch("app.bot.access.is_admin", return_value=True), \
+         patch("app.db.mongo.get_db", return_value=db), \
+         patch("app.bot.cards.update_game_message", new_callable=AsyncMock) as mock_update:
         await admin_edit_value(message, state)
 
     updated_game = store[game_id]
@@ -122,11 +122,11 @@ async def test_edit_price_command_updates_hourly_rate():
     message.reply = AsyncMock()
     message.bot = MagicMock()
 
-    with patch("app.bot.handlers.is_admin", return_value=True), \
-         patch("app.bot.handlers.get_db", return_value=db), \
-         patch("app.bot.handlers.update_game_message", new_callable=AsyncMock), \
-         patch("app.bot.handlers.delete_message_safely", new_callable=AsyncMock), \
-         patch("app.bot.handlers.temporary_reply", new_callable=AsyncMock) as mock_tmp_reply:
+    with patch("app.bot.access.is_admin", return_value=True), \
+         patch("app.db.mongo.get_db", return_value=db), \
+         patch("app.bot.cards.update_game_message", new_callable=AsyncMock), \
+         patch("app.bot.dialogs.delete_message_safely", new_callable=AsyncMock), \
+         patch("app.bot.dialogs.temporary_reply", new_callable=AsyncMock) as mock_tmp_reply:
         await edit_price(message)
 
     assert store[game_id]["hourly_rate"] == 750
@@ -158,9 +158,9 @@ async def test_edit_price_callback_prompt_explains_hourly_rate():
         "hourly_rate": 600,
     })
 
-    with patch("app.bot.handlers.is_admin", return_value=True), \
-         patch("app.bot.handlers.get_db"), \
-         patch("app.bot.handlers.GameRepository", return_value=game_repo):
+    with patch("app.bot.access.is_admin", return_value=True), \
+         patch("app.db.mongo.get_db"), \
+         patch("app.repositories.games.GameRepository", return_value=game_repo):
         await admin_callback(callback, state)
 
     callback.message.edit_text.assert_awaited_once()
@@ -171,7 +171,7 @@ async def test_edit_price_callback_prompt_explains_hourly_rate():
 
 @pytest.mark.asyncio
 async def test_execute_start_payments_uses_updated_hourly_rate():
-    from app.bot.handlers import execute_start_payments
+    from app.bot.collection import execute_start_payments
 
     game_id = ObjectId("6724123456789abcdef01234")
     db, store = _make_in_memory_db({
@@ -195,11 +195,11 @@ async def test_execute_start_payments_uses_updated_hourly_rate():
     settings_repo.set_default_payment_details = AsyncMock()
 
     bot = MagicMock()
-    with patch("app.bot.handlers.get_db", return_value=db), \
-         patch("app.bot.handlers.ParticipantRepository", return_value=part_repo), \
-         patch("app.bot.handlers.PaymentRepository", return_value=pay_repo), \
-         patch("app.bot.handlers.SettingsRepository", return_value=settings_repo), \
-         patch("app.bot.handlers.update_game_message", new_callable=AsyncMock):
+    with patch("app.db.mongo.get_db", return_value=db), \
+         patch("app.repositories.participants.ParticipantRepository", return_value=part_repo), \
+         patch("app.repositories.payments.PaymentRepository", return_value=pay_repo), \
+         patch("app.repositories.settings.SettingsRepository", return_value=settings_repo), \
+         patch("app.bot.cards.update_game_message", new_callable=AsyncMock):
         await execute_start_payments(bot, str(game_id), 90, "4441 1111", "Иван")
 
     # 1.5h * 750 = 1125 total; ceil(1125 / 10) = 113 per player

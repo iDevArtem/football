@@ -18,6 +18,7 @@ from app.bot.bot_instance import set_bot
 from app.api.sync import drain_background_tasks
 from app.services.scheduler import setup_scheduler
 from app.ops.monitor import Traffic, status
+from app.ops.pilot import pilot
 from app.repositories.participants import RegistrationClosed, ReserveRequired
 from app.repositories.payments import OrganizerPayment
 
@@ -137,6 +138,7 @@ async def game_conflict(request, exc):
 
 app.add_middleware(Traffic)
 app.add_api_route("/ops/status", status, methods=["GET"])
+app.add_api_route("/ops/pilot", pilot, methods=["GET"])
 
 
 # CORS middleware for WebApp (and optional local frontend dev)

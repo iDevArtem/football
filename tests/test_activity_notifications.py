@@ -10,13 +10,9 @@ from httpx import ASGITransport, AsyncClient
 
 from app.api.auth import create_access_token
 from app.api.sync import sync_activity_notification
-from app.bot.handlers import (
-    admin_callback,
-    friend_callback,
-    game_callback,
-    process_friend_name,
-    update_game_message,
-)
+from app.bot.cards import update_game_message
+from app.bot.handlers import admin_callback, friend_callback, game_callback
+from app.bot.roster import process_friend_name
 from app.config.settings import get_settings
 from app.repositories.games import GameRepository
 from app.repositories.participants import ParticipantRepository
@@ -539,9 +535,9 @@ async def test_update_game_message_clears_only_on_terminal_status():
     bot = MagicMock()
     bot.edit_message_text = AsyncMock()
 
-    with patch("app.bot.handlers.get_db", return_value=db), \
-         patch("app.bot.handlers.ParticipantRepository") as mock_part_cls, \
-         patch("app.bot.handlers.clear_activity_notifications", new_callable=AsyncMock) as mock_clear:
+    with patch("app.db.mongo.get_db", return_value=db), \
+         patch("app.repositories.participants.ParticipantRepository") as mock_part_cls, \
+         patch("app.services.activity_notifications.clear_activity_notifications", new_callable=AsyncMock) as mock_clear:
         mock_part_cls.return_value.list_by_game = AsyncMock(return_value=[])
 
         db.games.find_one = AsyncMock(side_effect=[open_game, started_game])
@@ -565,14 +561,14 @@ async def test_admin_repub_and_unpub_clear_activity_notifications():
         return_value={"chat_id": -1001, "title": "Чат 1", "is_active": True}
     )
 
-    with patch("app.bot.handlers.get_db", return_value=db), \
-         patch("app.bot.handlers.is_admin", return_value=True), \
-         patch("app.bot.handlers.GameRepository") as mock_game_cls, \
-         patch("app.bot.handlers.ParticipantRepository") as mock_part_cls, \
-         patch("app.bot.handlers.ChatRepository") as mock_chat_cls, \
-         patch("app.bot.handlers.send_game_message", new_callable=AsyncMock, return_value=MagicMock(message_id=505)), \
-         patch("app.bot.handlers.render_broadcast_menu", new_callable=AsyncMock), \
-         patch("app.bot.handlers.clear_activity_notifications", new_callable=AsyncMock) as mock_clear:
+    with patch("app.db.mongo.get_db", return_value=db), \
+         patch("app.bot.access.is_admin", return_value=True), \
+         patch("app.repositories.games.GameRepository") as mock_game_cls, \
+         patch("app.repositories.participants.ParticipantRepository") as mock_part_cls, \
+         patch("app.repositories.chats.ChatRepository") as mock_chat_cls, \
+         patch("app.services.rich_message.send_game_message", new_callable=AsyncMock, return_value=MagicMock(message_id=505)), \
+         patch("app.bot.publication.render_broadcast_menu", new_callable=AsyncMock), \
+         patch("app.services.activity_notifications.clear_activity_notifications", new_callable=AsyncMock) as mock_clear:
         game_repo = MagicMock()
         game_repo.get = AsyncMock(return_value=game)
         game_repo.remove_linked_message = AsyncMock()
@@ -621,13 +617,13 @@ async def test_game_callback_join_notifies_only_when_not_previously_active():
     cb.answer = AsyncMock()
     state = AsyncMock()
 
-    with patch("app.bot.handlers.get_db", return_value=db), \
-         patch("app.bot.handlers.is_admin", return_value=False), \
-         patch("app.bot.handlers.GameRepository") as mock_game_cls, \
-         patch("app.bot.handlers.ParticipantRepository") as mock_part_cls, \
-         patch("app.bot.handlers.UserRepository") as mock_user_cls, \
-         patch("app.bot.handlers.update_game_message", new_callable=AsyncMock), \
-         patch("app.bot.handlers.notify_roster_activity", new_callable=AsyncMock) as mock_notify:
+    with patch("app.db.mongo.get_db", return_value=db), \
+         patch("app.bot.access.is_admin", return_value=False), \
+         patch("app.repositories.games.GameRepository") as mock_game_cls, \
+         patch("app.repositories.participants.ParticipantRepository") as mock_part_cls, \
+         patch("app.repositories.users.UserRepository") as mock_user_cls, \
+         patch("app.bot.cards.update_game_message", new_callable=AsyncMock), \
+         patch("app.services.activity_notifications.notify_roster_activity", new_callable=AsyncMock) as mock_notify:
         mock_game_cls.return_value.get = AsyncMock(return_value=game)
         mock_user_cls.return_value.upsert_from_telegram = AsyncMock()
 
@@ -690,13 +686,13 @@ async def test_game_callback_decline_notifies_with_promotion_and_skips_inactive(
     cb.answer = AsyncMock()
     state = AsyncMock()
 
-    with patch("app.bot.handlers.get_db", return_value=db), \
-         patch("app.bot.handlers.is_admin", return_value=False), \
-         patch("app.bot.handlers.GameRepository") as mock_game_cls, \
-         patch("app.bot.handlers.ParticipantRepository") as mock_part_cls, \
-         patch("app.bot.handlers.UserRepository") as mock_user_cls, \
-         patch("app.bot.handlers.update_game_message", new_callable=AsyncMock), \
-         patch("app.bot.handlers.notify_roster_activity", new_callable=AsyncMock) as mock_notify:
+    with patch("app.db.mongo.get_db", return_value=db), \
+         patch("app.bot.access.is_admin", return_value=False), \
+         patch("app.repositories.games.GameRepository") as mock_game_cls, \
+         patch("app.repositories.participants.ParticipantRepository") as mock_part_cls, \
+         patch("app.repositories.users.UserRepository") as mock_user_cls, \
+         patch("app.bot.cards.update_game_message", new_callable=AsyncMock), \
+         patch("app.services.activity_notifications.notify_roster_activity", new_callable=AsyncMock) as mock_notify:
         mock_game_cls.return_value.get = AsyncMock(return_value=game)
         mock_user_cls.return_value.upsert_from_telegram = AsyncMock(
             return_value={"_id": u_ivan_id, "telegram_id": 111, "display_name": "Иван", "is_active": True}
@@ -739,13 +735,13 @@ async def test_friend_add_and_cancel_handlers_notify():
     msg.bot = MagicMock()
     state = AsyncMock()
 
-    with patch("app.bot.handlers.get_db", return_value=db), \
-         patch("app.bot.handlers.GameRepository") as mock_game_cls, \
-         patch("app.bot.handlers.ParticipantRepository") as mock_part_cls, \
-         patch("app.bot.handlers.cleanup_friend_input", new_callable=AsyncMock), \
-         patch("app.bot.handlers.temporary_reply", new_callable=AsyncMock), \
-         patch("app.bot.handlers.update_game_message", new_callable=AsyncMock), \
-         patch("app.bot.handlers.notify_roster_activity", new_callable=AsyncMock) as mock_notify:
+    with patch("app.db.mongo.get_db", return_value=db), \
+         patch("app.repositories.games.GameRepository") as mock_game_cls, \
+         patch("app.repositories.participants.ParticipantRepository") as mock_part_cls, \
+         patch("app.bot.dialogs.cleanup_friend_input", new_callable=AsyncMock), \
+         patch("app.bot.dialogs.temporary_reply", new_callable=AsyncMock), \
+         patch("app.bot.cards.update_game_message", new_callable=AsyncMock), \
+         patch("app.services.activity_notifications.notify_roster_activity", new_callable=AsyncMock) as mock_notify:
         mock_game_cls.return_value.get = AsyncMock(return_value=game)
         part_repo = MagicMock()
         part_repo.count_friends_by_user = AsyncMock(return_value=0)
@@ -779,11 +775,11 @@ async def test_friend_add_and_cancel_handlers_notify():
     cb.bot = MagicMock()
     cb.answer = AsyncMock()
 
-    with patch("app.bot.handlers.get_db", return_value=db), \
-         patch("app.bot.handlers.GameRepository") as mock_game_cls, \
-         patch("app.bot.handlers.ParticipantRepository") as mock_part_cls, \
-         patch("app.bot.handlers.update_game_message", new_callable=AsyncMock), \
-         patch("app.bot.handlers.notify_roster_activity", new_callable=AsyncMock) as mock_notify:
+    with patch("app.db.mongo.get_db", return_value=db), \
+         patch("app.repositories.games.GameRepository") as mock_game_cls, \
+         patch("app.repositories.participants.ParticipantRepository") as mock_part_cls, \
+         patch("app.bot.cards.update_game_message", new_callable=AsyncMock), \
+         patch("app.services.activity_notifications.notify_roster_activity", new_callable=AsyncMock) as mock_notify:
         mock_game_cls.return_value.get = AsyncMock(return_value=game)
         part_repo = MagicMock()
         part_repo.get = AsyncMock(return_value={"_id": friend_id, "game_id": ObjectId(game_id)})

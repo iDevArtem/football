@@ -59,81 +59,81 @@ export function ClubRequests({ clubId, requests, remove, showInvites }: {
     <>
       {manageError && <ErrorState>{manageError}</ErrorState>}
       {requests.length > 0 ? (
-          <div className="panel cl-stack">
-            <h2>Заявки на вступление</h2>
-            {requests.map((req) => {
-              const busy = busyRequestId === req.id;
-              return (
-                <article
-                  key={req.id}
-                  className="cl-line cl-wrap cl-belt cl-user-mini"
-                >
-                  <PlayerAvatar
-                    name={req.display_name}
-                    avatarUrl={req.avatar_url}
-                    size={40}
-                  />
-                  <div className="cl-fill cl-stack-sm">
-                    <strong>{req.display_name || "Игрок"}</strong>
-                    <div className="cl-meta cl-minor muted">
-                      {POSITION_LABELS[req.player_profile?.primary_position] || "Без амплуа"}
-                      {req.created_at ? (
-                        <span>{formatDateTime(req.created_at)}</span>
-                      ) : null}
-                    </div>
+        <div className="panel cl-stack">
+          <h2>Заявки на вступление</h2>
+          {requests.map((req) => {
+            const busy = busyRequestId === req.id;
+            return (
+              <article
+                key={req.id}
+                className="cl-line cl-wrap cl-belt cl-user-mini"
+              >
+                <PlayerAvatar
+                  name={req.display_name}
+                  avatarUrl={req.avatar_url}
+                  size={40}
+                />
+                <div className="cl-fill cl-stack-sm">
+                  <strong>{req.display_name || "Игрок"}</strong>
+                  <div className="cl-meta cl-minor muted">
+                    {POSITION_LABELS[req.player_profile?.primary_position] || "Без амплуа"}
+                    {req.created_at ? (
+                      <span>{formatDateTime(req.created_at)}</span>
+                    ) : null}
                   </div>
-                  <div className="cl-actions">
-                    <button
-                      type="button"
-                      className="btn primary"
-                      disabled={busy}
-                      onClick={() =>
-                        void handleRequestAction(req.id, "approve")
-                      }
-                    >
-                      <Check
-                        size={18}
-                        strokeWidth={1.85}
-                        className="i"
-                        aria-hidden="true"
-                      />
-                      <span>Одобрить</span>
-                    </button>
-                    <button
-                      type="button"
-                      className="btn secondary"
-                      disabled={busy}
-                      onClick={() => setConfirmRejectRequest(req)}
-                    >
-                      <X
-                        size={18}
-                        strokeWidth={1.85}
-                        className="i"
-                        aria-hidden="true"
-                      />
-                      <span>Отклонить</span>
-                    </button>
-                  </div>
-                </article>
-              );
-            })}
-          </div>
-        ) : (
-          <section className="panel cl-blocked">
-            <Check size={46} strokeWidth={1.85} className="i" aria-hidden="true" />
-            <h2>Все заявки рассмотрены</h2>
-            <p className="muted">
-              Новые запросы на вступление появятся здесь.
-            </p>
-            <button
-              type="button"
-              className="btn secondary"
-              onClick={showInvites}
-            >
-              <Link2 size={18} strokeWidth={1.85} className="i" aria-hidden="true" />
-              <span>Приглашения</span>
-            </button>
-          </section>
+                </div>
+                <div className="cl-actions">
+                  <button
+                    type="button"
+                    className="btn primary"
+                    disabled={busy}
+                    onClick={() =>
+                      void handleRequestAction(req.id, "approve")
+                    }
+                  >
+                    <Check
+                      size={18}
+                      strokeWidth={1.85}
+                      className="i"
+                      aria-hidden="true"
+                    />
+                    <span>Одобрить</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="btn secondary"
+                    disabled={busy}
+                    onClick={() => setConfirmRejectRequest(req)}
+                  >
+                    <X
+                      size={18}
+                      strokeWidth={1.85}
+                      className="i"
+                      aria-hidden="true"
+                    />
+                    <span>Отклонить</span>
+                  </button>
+                </div>
+              </article>
+            );
+          })}
+        </div>
+      ) : (
+        <section className="panel cl-blocked">
+          <Check size={46} strokeWidth={1.85} className="i" aria-hidden="true" />
+          <h2>Все заявки рассмотрены</h2>
+          <p className="muted">
+            Новые запросы на вступление появятся здесь.
+          </p>
+          <button
+            type="button"
+            className="btn secondary"
+            onClick={showInvites}
+          >
+            <Link2 size={18} strokeWidth={1.85} className="i" aria-hidden="true" />
+            <span>Приглашения</span>
+          </button>
+        </section>
       )}
       <ModalSheet
         className="games-sheet club-sheet"

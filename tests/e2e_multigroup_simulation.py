@@ -7,7 +7,7 @@ from bson import ObjectId
 from app.repositories.chats import ChatRepository
 from app.repositories.games import GameRepository
 from app.repositories.participants import ParticipantRepository
-from app.bot.handlers import update_game_message
+from app.bot.cards import update_game_message
 
 
 class MockUser:
@@ -31,7 +31,7 @@ class AsyncCursorMock:
 
 
 class TestE2EMultiGroupSimulation(unittest.IsolatedAsyncioTestCase):
-    @patch("app.bot.handlers.get_db")
+    @patch("app.db.mongo.get_db")
     async def test_full_multigroup_lifecycle(self, mock_get_db):
         # In-memory collections state
         db_chats = {}

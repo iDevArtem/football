@@ -50,13 +50,13 @@ class TestNewGameShort(unittest.IsolatedAsyncioTestCase):
 
         sent_msg = MagicMock(message_id=999)
 
-        with patch("app.bot.handlers.is_admin", return_value=True), \
-             patch("app.bot.handlers.get_db") as mock_get_db, \
-             patch("app.bot.handlers.UserRepository") as mock_user_cls, \
-             patch("app.bot.handlers.GameRepository") as mock_game_cls, \
-             patch("app.bot.handlers.SettingsRepository") as mock_settings_cls, \
-             patch("app.bot.handlers.send_game_message", new_callable=AsyncMock) as mock_send_game_msg, \
-             patch("app.bot.handlers.render_broadcast_menu", new_callable=AsyncMock) as mock_render_broadcast:
+        with patch("app.bot.access.is_admin", return_value=True), \
+             patch("app.db.mongo.get_db") as mock_get_db, \
+             patch("app.repositories.users.UserRepository") as mock_user_cls, \
+             patch("app.repositories.games.GameRepository") as mock_game_cls, \
+             patch("app.repositories.settings.SettingsRepository") as mock_settings_cls, \
+             patch("app.services.rich_message.send_game_message", new_callable=AsyncMock) as mock_send_game_msg, \
+             patch("app.bot.publication.render_broadcast_menu", new_callable=AsyncMock) as mock_render_broadcast:
 
             user_repo = MagicMock()
             user_repo.upsert_from_telegram = AsyncMock()

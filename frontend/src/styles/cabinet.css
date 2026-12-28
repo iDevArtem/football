@@ -58,6 +58,9 @@
 .cab .member .num { font-family: var(--gm-body); }
 .cab .phase span { border: 0; border-radius: 16px; padding: 6px; }
 .cab .phase span:not(.gray) { background: var(--ui-mist); }
+.cab .payment-start .grid2 { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: end; gap: 10px; }
+.cab .payment-start .field, .cab .payment-start input[type=number] { min-width: 0; }
+.cab .payment-start .brief { max-height: clamp(100px, 100dvh - 600px, 260px); }
 .cab:has(.tactics)::before, .cab:has(.gameCols)::before {
   background: linear-gradient(#102d2063, #102d2063), url(/assets/grass.webp) center / 560px;
 }

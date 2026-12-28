@@ -161,7 +161,7 @@ async def test_my_live_games(env, monkeypatch):
 
 @pytest.mark.asyncio
 async def test_series_payment_and_safe_card(env):
-    from app.bot.handlers import _payment_roster
+    from app.bot.collection import _payment_roster
     from app.bot.keyboards import verify_roster_keyboard
     from app.services.render import format_game_caption, format_game_message
 

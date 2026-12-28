@@ -1,6 +1,7 @@
 // frontend/src/components/SocialAuthButtons.tsx
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Check, Copy, ExternalLink, Loader2, Send, X } from "lucide-react";
+import { GoogleButton } from "./GoogleButton";
 import { apiRequest } from "../api/client";
 import { useAppConfig } from "../hooks/useAppConfig";
 import { useAuth } from "../hooks/useAuth";
@@ -35,7 +36,6 @@ export function SocialAuthButtons({ onError }: SocialAuthButtonsProps) {
   const { loginWithGoogle, completeAuthSession } = useAuth();
   const { isTma, hapticNotification } = useTelegram();
 
-  const googleBtnRef = useRef<HTMLDivElement>(null);
   const onErrorRef = useRef(onError);
   const [googleBusy, setGoogleBusy] = useState(false);
 
@@ -73,77 +73,16 @@ export function SocialAuthButtons({ onError }: SocialAuthButtonsProps) {
   const showTelegram =
     loaded && providers.telegram && Boolean(cleanBotUsername) && !isTma;
 
-  // Google Identity Services setup
-  useEffect(() => {
-    if (!showGoogle || !googleBtnRef.current) return;
-    let cancelled = false;
-
-    const renderGoogleButton = () => {
-      const gsi = (window as any).google?.accounts?.id;
-      if (!gsi || !googleBtnRef.current || cancelled) return;
-
-      googleBtnRef.current.innerHTML = "";
-      gsi.initialize({
-        client_id: google_client_id,
-        callback: async (response: { credential?: string }) => {
-          if (!response?.credential) {
-            onErrorRef.current("Google не вернул токен авторизации");
-            return;
-          }
-          setGoogleBusy(true);
-          try {
-            await loginWithGoogle(response.credential);
-          } catch (err: any) {
-            onErrorRef.current(
-              err?.message || "Не удалось войти через Google"
-            );
-          } finally {
-            setGoogleBusy(false);
-          }
-        },
-      });
-
-      gsi.renderButton(googleBtnRef.current, {
-        theme: "filled_black",
-        size: "large",
-        shape: "pill",
-        text: "continue_with",
-        locale: "ru",
-        width: Math.min(300, googleBtnRef.current.clientWidth || 300),
-      });
-    };
-
-    if ((window as any).google?.accounts?.id) {
-      renderGoogleButton();
-      return () => {
-        cancelled = true;
-      };
+  async function signInWithGoogle(credential: string) {
+    setGoogleBusy(true);
+    try {
+      await loginWithGoogle(credential);
+    } catch (err: unknown) {
+      onErrorRef.current(err instanceof Error ? err.message : "Не удалось войти через Google");
+    } finally {
+      setGoogleBusy(false);
     }
-
-    const existingScript = document.getElementById(
-      "google-gsi-script"
-    ) as HTMLScriptElement | null;
-    if (existingScript) {
-      existingScript.addEventListener("load", renderGoogleButton);
-      return () => {
-        cancelled = true;
-        existingScript.removeEventListener("load", renderGoogleButton);
-      };
-    }
-
-    const script = document.createElement("script");
-    script.id = "google-gsi-script";
-    script.src = "https://accounts.google.com/gsi/client";
-    script.async = true;
-    script.defer = true;
-    script.addEventListener("load", renderGoogleButton);
-    document.head.appendChild(script);
-
-    return () => {
-      cancelled = true;
-      script.removeEventListener("load", renderGoogleButton);
-    };
-  }, [showGoogle, google_client_id, loginWithGoogle]);
+  }
 
   const resetTelegramFlow = useCallback(() => {
     sessionIdRef.current += 1;
@@ -444,7 +383,6 @@ export function SocialAuthButtons({ onError }: SocialAuthButtonsProps) {
         {showGoogle ? (
           <div className="entry-google">
             <div
-              ref={googleBtnRef}
               style={{
                 minHeight: 44,
                 display: "flex",
@@ -453,7 +391,14 @@ export function SocialAuthButtons({ onError }: SocialAuthButtonsProps) {
                 opacity: googleBusy ? 0.6 : 1,
                 pointerEvents: googleBusy ? "none" : "auto",
               }}
-            />
+            >
+              <GoogleButton
+                clientId={google_client_id}
+                width={300}
+                onCredential={signInWithGoogle}
+                onError={onError}
+              />
+            </div>
             {googleBusy ? (
               <small>Выполняем вход через Google...</small>
             ) : null}

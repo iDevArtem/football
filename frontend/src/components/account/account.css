@@ -3,6 +3,8 @@
 .ac-layout .games-tabs button i { flex:none; width:7px; height:7px; }
 .ac-layout .games-tabs button[aria-pressed=true] i { background:#ffcb46; }
 .ac-layout .pf-scroll > h3 { font-size:19px; }
+.ac-layout .pf-heading { flex-wrap:wrap; row-gap:4px; }
+.ac-layout .pf-heading span { white-space:nowrap; }
 .ac-layout .ac-id { color:var(--pine); font-size:16px; }
 .ac-layout .ac-quick,.ac-quick > *, .ac-method,.ac-label,.ac-tools,.ac-tools button,
 .ac-verify,.ac-exit,.ac-actions,.ac-delete,.ac-switch,.ac-card div,.ac-info {
@@ -32,6 +34,17 @@
 .ac-verify span { flex:1 1 112px; }
 .ac-verify button { background:#fffaf0; color:inherit; }
 .ac-layout [role="alert"] { color:#a02e16; }
+.ac-pilot .sheetBody { gap:14px; font-variant-numeric:tabular-nums; }
+.ac-pilot-totals { display:grid; grid-template-columns:repeat(3,1fr); padding:14px 4px; border-radius:20px; background:#e4f5e1; text-align:center; color:var(--pine); }
+.ac-pilot-totals dt { font-size:13px; }
+.ac-pilot-totals dd { font-size:26px; }
+.ac-pilot-group,.ac-pilot-group dl { display:grid; gap:9px; }
+.ac-pilot-group h3 { font-size:19px; }
+.ac-pilot-group dl > div,.ac-pilot-group dd { display:grid; grid-template-columns:minmax(0,1fr) max-content; align-items:baseline; gap:9px; }
+.ac-pilot-group dt { font-size:15px; }
+.ac-pilot-group dd { grid-template-columns:max-content minmax(60px,max-content); white-space:nowrap; }
+.ac-pilot-group dd span { color:var(--muted); font-size:13px; font-weight:550; }
+.ac-pilot-group strong { text-align:right; }
 .ac-telegram { background:#e2f3df; padding:16px; border-radius:22px; }
 .ac-telegram .ac-label .pf-icon { background:var(--pine); color:white; }
 .ac-telegram .games-secondary { background:var(--paper); }

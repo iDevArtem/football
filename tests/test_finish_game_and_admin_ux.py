@@ -132,15 +132,15 @@ async def test_admin_edit_value_in_place_deletes_msg_and_edits_admin_msg():
         "friends_allowed": False,
     }
 
-    with patch("app.bot.handlers.is_admin", return_value=True), \
-         patch("app.bot.handlers.get_db") as mock_db, \
-         patch("app.bot.handlers.update_game_message", new_callable=AsyncMock) as mock_update:
+    with patch("app.bot.access.is_admin", return_value=True), \
+         patch("app.db.mongo.get_db") as mock_db, \
+         patch("app.bot.cards.update_game_message", new_callable=AsyncMock) as mock_update:
 
         game_repo = MagicMock()
         game_repo.get = AsyncMock(return_value=mock_game)
         game_repo.update_hourly_rate = AsyncMock()
 
-        with patch("app.bot.handlers.GameRepository", return_value=game_repo):
+        with patch("app.repositories.games.GameRepository", return_value=game_repo):
             await admin_edit_value(message, state)
 
         # Must delete user's input message
@@ -186,16 +186,16 @@ async def test_admin_finish_game_with_photo():
         "messages": [{"chat_id": -100111, "message_id": 1}],
     }
 
-    with patch("app.bot.handlers.is_admin", return_value=True), \
-         patch("app.bot.handlers.get_db") as mock_db, \
-         patch("app.bot.handlers.update_game_message", new_callable=AsyncMock) as mock_update, \
-         patch("app.bot.handlers.broadcast_media_report", new_callable=AsyncMock) as mock_broadcast:
+    with patch("app.bot.access.is_admin", return_value=True), \
+         patch("app.db.mongo.get_db") as mock_db, \
+         patch("app.bot.cards.update_game_message", new_callable=AsyncMock) as mock_update, \
+         patch("app.services.rich_message.broadcast_media_report", new_callable=AsyncMock) as mock_broadcast:
 
         game_repo = MagicMock()
         game_repo.get = AsyncMock(return_value=mock_game)
         game_repo.finish_game = AsyncMock()
 
-        with patch("app.bot.handlers.GameRepository", return_value=game_repo):
+        with patch("app.repositories.games.GameRepository", return_value=game_repo):
             await admin_finish_game_content(message, state)
 
         message.delete.assert_called_once()
@@ -248,16 +248,16 @@ async def test_admin_finish_game_with_album_deduplication():
         "messages": [{"chat_id": -100111, "message_id": 1}],
     }
 
-    with patch("app.bot.handlers.is_admin", return_value=True), \
-         patch("app.bot.handlers.get_db") as mock_db, \
-         patch("app.bot.handlers.update_game_message", new_callable=AsyncMock) as mock_update, \
-         patch("app.bot.handlers.broadcast_media_report", new_callable=AsyncMock) as mock_broadcast:
+    with patch("app.bot.access.is_admin", return_value=True), \
+         patch("app.db.mongo.get_db") as mock_db, \
+         patch("app.bot.cards.update_game_message", new_callable=AsyncMock) as mock_update, \
+         patch("app.services.rich_message.broadcast_media_report", new_callable=AsyncMock) as mock_broadcast:
 
         game_repo = MagicMock()
         game_repo.get = AsyncMock(return_value=mock_game)
         game_repo.finish_game = AsyncMock()
 
-        with patch("app.bot.handlers.GameRepository", return_value=game_repo):
+        with patch("app.repositories.games.GameRepository", return_value=game_repo):
             # Dispatch 3 concurrent messages of the same media group
             await asyncio.gather(
                 admin_finish_game_content(messages[0], state),
@@ -350,15 +350,15 @@ async def test_admin_do_cancel_deletes_management_menu():
         "status": "registration_open",
     }
 
-    with patch("app.bot.handlers.is_admin", return_value=True), \
-         patch("app.bot.handlers.get_db") as mock_db, \
-         patch("app.bot.handlers.update_game_message", new_callable=AsyncMock) as mock_update:
+    with patch("app.bot.access.is_admin", return_value=True), \
+         patch("app.db.mongo.get_db") as mock_db, \
+         patch("app.bot.cards.update_game_message", new_callable=AsyncMock) as mock_update:
 
         game_repo = MagicMock()
         game_repo.get = AsyncMock(return_value=mock_game)
         game_repo.cancel_game = AsyncMock()
 
-        with patch("app.bot.handlers.GameRepository", return_value=game_repo):
+        with patch("app.repositories.games.GameRepository", return_value=game_repo):
             await admin_callback(callback, state)
 
         game_repo.cancel_game.assert_called_once()
@@ -383,15 +383,15 @@ async def test_admin_do_finish_nocomment_shows_post_finish_menu():
         "status": "game_started",
     }
 
-    with patch("app.bot.handlers.is_admin", return_value=True), \
-         patch("app.bot.handlers.get_db") as mock_db, \
-         patch("app.bot.handlers.update_game_message", new_callable=AsyncMock) as mock_update:
+    with patch("app.bot.access.is_admin", return_value=True), \
+         patch("app.db.mongo.get_db") as mock_db, \
+         patch("app.bot.cards.update_game_message", new_callable=AsyncMock) as mock_update:
 
         game_repo = MagicMock()
         game_repo.get = AsyncMock(return_value=mock_game)
         game_repo.finish_game = AsyncMock()
 
-        with patch("app.bot.handlers.GameRepository", return_value=game_repo):
+        with patch("app.repositories.games.GameRepository", return_value=game_repo):
             await admin_callback(callback, state)
 
         game_repo.finish_game.assert_called_once_with("6724123456789abcdef01234")

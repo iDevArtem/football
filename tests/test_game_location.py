@@ -199,7 +199,7 @@ class TestGameLocation(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(parse_location_input("not, a, number, here"))
 
     async def test_apply_location_update(self):
-        from app.bot.handlers import _apply_location_update
+        from app.bot.editing import _apply_location_update
         db = MagicMock()
         db.games = MagicMock()
         db.games.update_one = AsyncMock()
@@ -230,9 +230,9 @@ class TestGameLocation(unittest.IsolatedAsyncioTestCase):
         state.clear = AsyncMock()
 
         from unittest.mock import patch
-        with patch("app.bot.handlers.is_admin", return_value=True), \
-             patch("app.bot.handlers.get_db", return_value=db), \
-             patch("app.bot.handlers.update_game_message", new_callable=AsyncMock) as mock_update:
+        with patch("app.bot.access.is_admin", return_value=True), \
+             patch("app.db.mongo.get_db", return_value=db), \
+             patch("app.bot.cards.update_game_message", new_callable=AsyncMock) as mock_update:
             await _apply_location_update(message, state, {
                 "title": "Арена",
                 "address": "ул. Полевая, 1",
@@ -294,8 +294,8 @@ class TestGameLocation(unittest.IsolatedAsyncioTestCase):
             "longitude": 30.52,
         })
 
-        with patch("app.bot.handlers.is_admin", return_value=True), \
-             patch("app.bot.handlers.get_db", return_value=db):
+        with patch("app.bot.access.is_admin", return_value=True), \
+             patch("app.db.mongo.get_db", return_value=db):
             await new_game(message)
             # Only single message sent, send_venue is NOT called
             message.bot.send_venue.assert_not_called()

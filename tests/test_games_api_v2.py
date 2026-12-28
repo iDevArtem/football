@@ -1390,7 +1390,7 @@ def test_create_and_edit_game_with_custom_format(api_env):
 async def test_web_and_telegram_share_roster_and_payments(api_env, monkeypatch):
     from httpx import ASGITransport, AsyncClient
     from app.api import sync
-    from app.bot import handlers
+    from app.bot import dialogs
     from app.repositories.games import GameRepository
     from tests.test_bot_game_flow import make_chat
 
@@ -1457,7 +1457,7 @@ async def test_web_and_telegram_share_roster_and_payments(api_env, monkeypatch):
         assert (await client.patch(mark_path, json={"payment_status": "not_played"})).is_success
         await sync.drain_background_tasks()
         await send(f"admin:{gid}:confirm_payments", button=True)
-        assert handlers.PENDING_ROSTER_VERIFICATIONS[101]["excluded_ids"] == {pid, web_pid}
+        assert dialogs.PENDING_ROSTER_VERIFICATIONS[101]["excluded_ids"] == {pid, web_pid}
         assert (await client.post(start, json=payload)).status_code == 409
         assert (await client.post(start, json={})).status_code == 400
         assert (await client.get(path)).json()["hourly_rate"] != 601

@@ -21,7 +21,12 @@ export function settingsDraft(club: ClubDetail) {
 
 export type SettingsDraft = ReturnType<typeof settingsDraft>;
 
-export function settingsPayload(draft: SettingsDraft, limits?: FieldLimits) {
+type MatchLimits = Pick<FieldLimits,
+  "min_players" | "max_players" | "min_duration_minutes" | "max_duration_minutes" |
+  "min_hourly_rate" | "max_hourly_rate"
+>;
+
+export function settingsPayload(draft: SettingsDraft, limits?: MatchLimits) {
   const name = draft.name.trim();
   const slug = draft.slug.trim();
   if (!name) return "Название клуба не может быть пустым";

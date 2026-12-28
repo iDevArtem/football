@@ -54,7 +54,7 @@ function Workspace({ clubId }: { clubId: string }) {
     }
   }, [section, access?.owner]);
 
-  if (!club || !access.available || detail.error) {
+  if (!club || !access.available) {
     return (
       <ClubFrame>
         <section className="club-ticket">
@@ -134,7 +134,7 @@ function Workspace({ clubId }: { clubId: string }) {
         </Suspense>
       )}
 
-      {activeTab === "economy" && club && (
+      {activeTab === "economy" && (
         <Suspense fallback={<LoadingState>Загружаем кассу…</LoadingState>}>
           <ClubCash key={club.id} club={club.id} />
         </Suspense>

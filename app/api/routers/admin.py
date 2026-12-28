@@ -43,7 +43,7 @@ from app.services.permissions import is_super_admin
 from app.services.privacy import serialize_roster_for_viewer
 
 # For patching in tests
-from app.bot.handlers import update_game_message  # noqa: F401
+from app.bot.cards import update_game_message  # noqa: F401
 
 logger = logging.getLogger(__name__)
 router = APIRouter(tags=["admin"])
@@ -760,7 +760,7 @@ async def publish_game(
 
     game_repo = GameRepository(db)
 
-    from app.bot.handlers import get_game_link_preview_options
+    from app.bot.cards import get_game_link_preview_options
     from app.bot.keyboards import game_keyboard
     from app.services.rich_message import send_game_message
 

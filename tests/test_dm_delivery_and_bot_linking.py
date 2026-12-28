@@ -13,7 +13,7 @@ from httpx import ASGITransport, AsyncClient
 from app.api.auth import create_access_token
 from app.api.routers.clubs import router as clubs_router
 from app.api.sync import drain_background_tasks
-from app.bot import handlers
+from app.bot import cards, handlers, roster
 from app.bot.bot_instance import set_bot
 from app.config.settings import get_settings
 from app.repositories.auth_tokens import AuthTokenRepository
@@ -348,7 +348,7 @@ async def test_bot_start_link_token_binds_telegram_and_sets_bot_started():
     tg_user = _make_tg_user(4001, "Web", username="web_tg")
     msg1 = _make_message(text=f"/start link_{raw_token}", tg_user=tg_user, chat_id=4001)
 
-    with patch("app.bot.handlers.get_db", return_value=db):
+    with patch("app.db.mongo.get_db", return_value=db):
         await handlers.start(msg1, state=None)
 
     linked = await user_repo.get_by_id(web_user["_id"])
@@ -359,7 +359,7 @@ async def test_bot_start_link_token_binds_telegram_and_sets_bot_started():
 
     # Token is consumed: reusing same token fails gracefully
     msg_reuse = _make_message(text=f"/start link_{raw_token}", tg_user=tg_user, chat_id=4001)
-    with patch("app.bot.handlers.get_db", return_value=db):
+    with patch("app.db.mongo.get_db", return_value=db):
         await handlers.start(msg_reuse, state=None)
     assert "❌" in msg_reuse.answer.await_args.args[0]
 
@@ -367,7 +367,7 @@ async def test_bot_start_link_token_binds_telegram_and_sets_bot_started():
     other_web_user = await user_repo.create_email_user("other@web.dev", "hashed_pw", "Other Web")
     token2 = await token_repo.create_token(other_web_user["_id"], "telegram_link", ttl_seconds=600)
     msg_conflict = _make_message(text=f"/start link_{token2}", tg_user=tg_user, chat_id=4001)
-    with patch("app.bot.handlers.get_db", return_value=db):
+    with patch("app.db.mongo.get_db", return_value=db):
         await handlers.start(msg_conflict, state=None)
 
     conflict_reply = msg_conflict.answer.await_args.args[0]
@@ -420,7 +420,7 @@ async def test_bot_new_game_in_linked_chat_inherits_club_id_and_uses_user_id():
 
     set_bot(bot)
     try:
-        with patch("app.bot.handlers.get_db", return_value=db), patch("app.api.sync.get_db", return_value=db):
+        with patch("app.db.mongo.get_db", return_value=db), patch("app.api.sync.get_db", return_value=db):
             await handlers.new_game(msg)
             await drain_background_tasks(timeout=5.0)
     finally:
@@ -469,9 +469,9 @@ async def test_bot_join_decline_friend_payment_uses_canonical_user_id():
     state.update_data = AsyncMock()
     state.clear = AsyncMock()
 
-    with patch("app.bot.handlers.get_db", return_value=db), \
+    with patch("app.db.mongo.get_db", return_value=db), \
          patch("app.services.activity_notifications.get_db", return_value=db), \
-         patch("app.bot.handlers.temporary_reply", new_callable=AsyncMock):
+         patch("app.bot.dialogs.temporary_reply", new_callable=AsyncMock):
         # 1. Join via callback
         cb_join = _make_callback(data=f"game:{game_id}:join", tg_user=player_tg, bot=bot)
         await handlers.game_callback(cb_join, state)
@@ -485,7 +485,7 @@ async def test_bot_join_decline_friend_payment_uses_canonical_user_id():
 
         # 2. Add friend via private text flow
         msg_friend = _make_message(text="Friend Oleg", tg_user=player_tg, chat_id=6002, bot=bot)
-        await handlers.process_friend_name(msg_friend, state, {"game_id": game_id})
+        await roster.process_friend_name(msg_friend, state, {"game_id": game_id})
 
         friends = await part_repo.list_friends_by_user(game_id, player_db["_id"])
         assert len(friends) == 1
@@ -640,8 +640,8 @@ async def test_update_game_message_updates_dm_cards_and_prunes_missing_messages(
 
     bot.edit_message_text = AsyncMock(side_effect=_edit)
 
-    with patch("app.bot.handlers.get_db", return_value=db):
-        await handlers.update_game_message(bot, fresh)
+    with patch("app.db.mongo.get_db", return_value=db):
+        await cards.update_game_message(bot, fresh)
 
     assert edited == [(8003, 103)]
     after = await game_repo.get(gid)
@@ -682,7 +682,7 @@ async def test_bot_new_game_in_linked_chat_rejects_unauthorized_member_and_outsi
 
     set_bot(bot)
     try:
-        with patch("app.bot.handlers.get_db", return_value=db), patch("app.api.sync.get_db", return_value=db):
+        with patch("app.db.mongo.get_db", return_value=db), patch("app.api.sync.get_db", return_value=db):
             # Regular player (non-manager) is rejected
             msg_player = _make_message(
                 text=f"/new_game {future_dt}",
@@ -785,7 +785,7 @@ async def test_bot_start_and_link_token_in_group_chat_do_not_set_bot_started_or_
         chat_type="supergroup",
         chat_title="Group Chat",
     )
-    with patch("app.bot.handlers.get_db", return_value=db):
+    with patch("app.db.mongo.get_db", return_value=db):
         await handlers.start(msg_group_start, state=None)
 
     group_user_doc = await user_repo.get_by_telegram_id(9301)
@@ -804,7 +804,7 @@ async def test_bot_start_and_link_token_in_group_chat_do_not_set_bot_started_or_
         chat_type="supergroup",
         chat_title="Group Chat",
     )
-    with patch("app.bot.handlers.get_db", return_value=db):
+    with patch("app.db.mongo.get_db", return_value=db):
         await handlers.start(msg_group_link, state=None)
 
     assert msg_group_link.reply.await_count == 1
@@ -819,7 +819,7 @@ async def test_bot_start_and_link_token_in_group_chat_do_not_set_bot_started_or_
         chat_id=9302,
         chat_type="private",
     )
-    with patch("app.bot.handlers.get_db", return_value=db):
+    with patch("app.db.mongo.get_db", return_value=db):
         await handlers.start(msg_private_link, state=None)
 
     linked = await user_repo.get_by_id(web_user["_id"])

@@ -42,14 +42,14 @@ async def test_pub_and_repub_sends_actual_payments():
         return None
 
     db.chats.find_one = AsyncMock(side_effect=_find_chat)
-    with patch("app.bot.handlers.get_db", return_value=db), \
-         patch("app.bot.handlers.is_admin", return_value=True), \
-         patch("app.bot.handlers.GameRepository") as mock_game_cls, \
-         patch("app.bot.handlers.ParticipantRepository") as mock_part_cls, \
-         patch("app.bot.handlers.PaymentRepository") as mock_pay_cls, \
-         patch("app.bot.handlers.ChatRepository") as mock_chat_cls, \
-         patch("app.bot.handlers.send_game_message", new_callable=AsyncMock) as mock_send_msg, \
-         patch("app.bot.handlers.render_broadcast_menu", new_callable=AsyncMock) as mock_render_menu:
+    with patch("app.db.mongo.get_db", return_value=db), \
+         patch("app.bot.access.is_admin", return_value=True), \
+         patch("app.repositories.games.GameRepository") as mock_game_cls, \
+         patch("app.repositories.participants.ParticipantRepository") as mock_part_cls, \
+         patch("app.repositories.payments.PaymentRepository") as mock_pay_cls, \
+         patch("app.repositories.chats.ChatRepository") as mock_chat_cls, \
+         patch("app.services.rich_message.send_game_message", new_callable=AsyncMock) as mock_send_msg, \
+         patch("app.bot.publication.render_broadcast_menu", new_callable=AsyncMock) as mock_render_menu:
 
         game_repo = MagicMock()
         game_repo.get = AsyncMock(return_value=mock_game)

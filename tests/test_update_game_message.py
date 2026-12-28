@@ -1,7 +1,7 @@
 import unittest
 from unittest.mock import AsyncMock, MagicMock, patch
 from bson import ObjectId
-from app.bot.handlers import update_game_message
+from app.bot.cards import update_game_message
 
 
 class AsyncIterator:
@@ -18,7 +18,7 @@ class AsyncIterator:
 
 
 class TestUpdateGameMessage(unittest.IsolatedAsyncioTestCase):
-    @patch("app.bot.handlers.get_db")
+    @patch("app.db.mongo.get_db")
     async def test_update_game_message_broadcasts_to_all_messages(self, mock_get_db):
         db = MagicMock()
         db.participants.find = MagicMock(return_value=MagicMock(sort=MagicMock(return_value=AsyncIterator([]))))
@@ -52,7 +52,7 @@ class TestUpdateGameMessage(unittest.IsolatedAsyncioTestCase):
         called_chat_ids = {call.kwargs["chat_id"] for call in bot.edit_message_text.call_args_list}
         self.assertEqual(called_chat_ids, {-1001, -1002, -1003})
 
-    @patch("app.bot.handlers.get_db")
+    @patch("app.db.mongo.get_db")
     async def test_update_game_message_updates_private_chat_and_group(self, mock_get_db):
         db = MagicMock()
         db.participants.find = MagicMock(return_value=MagicMock(sort=MagicMock(return_value=AsyncIterator([]))))

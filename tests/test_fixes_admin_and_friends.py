@@ -97,8 +97,8 @@ async def test_admin_callback_edit_duration_and_friends_hours():
         "friends_allowed": False,
     })
 
-    with patch("app.bot.handlers.is_admin", return_value=True), \
-         patch("app.bot.handlers.get_db", return_value=mock_db):
+    with patch("app.bot.access.is_admin", return_value=True), \
+         patch("app.db.mongo.get_db", return_value=mock_db):
         await admin_callback(callback, state)
 
         callback.answer.assert_called_once()

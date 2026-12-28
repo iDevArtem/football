@@ -7,13 +7,21 @@ from unittest.mock import AsyncMock, Mock
 import pytest
 from aiogram import Bot
 from aiogram.dispatcher.event.bases import UNHANDLED
+from aiogram.exceptions import TelegramBadRequest
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.storage.base import StorageKey
 from aiogram.fsm.storage.memory import MemoryStorage
 from aiogram.types import CallbackQuery, Message
 
-from app.bot import handlers as bot
-from app.bot.keyboards import admin_game_keyboard
+from app.bot import dialogs
+from app.bot.collection import execute_start_payments
+from app.bot.handlers import router
+from app.bot.keyboards import admin_game_keyboard, game_keyboard
+from app.bot.organizers import _organizers_menu
+from app.config.settings import get_settings
+from app.repositories.participants import ParticipantRepository
+from app.repositories.payments import PaymentRepository
+from app.repositories.users import UserRepository
 from tests.test_canonical_games_and_access import FakeDB, InMemoryCollection
 
 
@@ -27,13 +35,13 @@ def chat(monkeypatch):
 
 
 def make_chat(monkeypatch, db):
-    monkeypatch.setattr(bot, "get_db", lambda: db)
-    monkeypatch.setattr(bot, "list_accessible_chats", AsyncMock(return_value=[]))
-    monkeypatch.setattr(bot, "notify_roster_activity", AsyncMock())
-    monkeypatch.setattr(bot, "_safe_trigger_sync", Mock())
-    monkeypatch.setattr(bot, "temporary_reply", AsyncMock())
+    monkeypatch.setattr("app.db.mongo.get_db", lambda: db)
+    monkeypatch.setattr("app.services.chat_access.list_accessible_chats", AsyncMock(return_value=[]))
+    monkeypatch.setattr("app.services.activity_notifications.notify_roster_activity", AsyncMock())
+    monkeypatch.setattr("app.bot.cards.safe_trigger_sync", Mock())
+    monkeypatch.setattr("app.bot.dialogs.temporary_reply", AsyncMock())
     for name in ("FRIEND_INPUTS", "FINISH_INPUTS", "DURATION_INPUTS", "CARD_INPUTS", "ROSTER_VERIFICATIONS"):
-        monkeypatch.setattr(bot, f"PENDING_{name}", {})
+        monkeypatch.setattr(dialogs, f"PENDING_{name}", {})
 
     storage = MemoryStorage()
     client = Bot("12345:offline")
@@ -54,7 +62,7 @@ def make_chat(monkeypatch, db):
             event = Message.model_validate(message, context={"bot": client})
         state = FSMContext(storage, StorageKey(bot_id=client.id, chat_id=cid, user_id=uid))
         client.session.reset_mock()
-        result = await bot.router.propagate_event(
+        result = await router.propagate_event(
             "callback_query" if button else "message", event, bot=client, state=state,
             raw_state=await state.get_state(),
         )
@@ -86,10 +94,10 @@ async def test_disabling_friends_hides_only_add_and_blocks_stale_prompt(chat, mo
     await send(f"game:{gid}:add_friend", 201, button=True)
     await send("Первый", 201)
     await send(f"game:{gid}:add_friend", 201, button=True)
-    monkeypatch.setattr(bot.get_settings(), "max_friends_per_game", 0)
+    monkeypatch.setattr(get_settings(), "max_friends_per_game", 0)
     await send("Второй", 201)
     assert len(db.participants.docs) == 1
-    kb = bot.game_keyboard(gid, True, "registration_open", participants=db.participants.docs)
+    kb = game_keyboard(gid, True, "registration_open", participants=db.participants.docs)
     actions = {b.callback_data for row in kb.inline_keyboard for b in row}
     assert f"game:{gid}:add_friend" not in actions
     assert f"game:{gid}:cancel_friend" in actions
@@ -146,13 +154,61 @@ async def test_no_publication_if_game_cancelled_during_chat_lookup(chat, monkeyp
         game["status"] = "cancelled"
         return True
 
-    monkeypatch.setattr(bot, "list_accessible_chats", list_chats)
-    monkeypatch.setattr(bot, "verify_user_can_publish_to_chat", check_chat)
+    monkeypatch.setattr("app.services.chat_access.list_accessible_chats", list_chats)
+    monkeypatch.setattr("app.services.chat_access.verify_user_can_publish_to_chat", check_chat)
     publish = AsyncMock()
-    monkeypatch.setattr(bot, "send_game_message", publish)
+    monkeypatch.setattr("app.services.rich_message.send_game_message", publish)
     reply = await send(f"admin:{game['_id']}:{action}", button=True)
     publish.assert_not_awaited()
     assert reply.show_alert
+
+
+@pytest.mark.asyncio
+async def test_republish_keeps_failed_card_and_skips_unlinked_groups(chat, monkeypatch):
+    db, send = chat
+    await send("/new_game 2099-01-01 18:00")
+    game = db.games.docs[0]
+    game["messages"] = [
+        {"chat_id": -1001, "message_id": 11},
+        {"chat_id": -1002, "message_id": 22},
+    ]
+    chats = [{"chat_id": cid, "title": str(cid)} for cid in (-1001, -1002, -1003)]
+    monkeypatch.setattr("app.services.chat_access.list_accessible_chats", AsyncMock(return_value=chats))
+    publish = AsyncMock(side_effect=[
+        TelegramBadRequest(method=Mock(), message="temporary failure"),
+        SimpleNamespace(message_id=33),
+    ])
+    monkeypatch.setattr("app.services.rich_message.send_game_message", publish)
+    reply = await send(f"admin:{game['_id']}:repub_all", button=True)
+    assert reply.show_alert and "1 из 2" in reply.text
+    assert [call.args[1] for call in publish.await_args_list] == [-1001, -1002]
+    assert {(m["chat_id"], m["message_id"]) for m in game["messages"]} == {(-1001, 11), (-1002, 33)}
+
+
+@pytest.mark.asyncio
+async def test_unpublish_rechecks_organizer_after_chat_lookup(chat, monkeypatch):
+    db, send = chat
+    await send("/new_game 2099-01-01 18:00")
+    game = db.games.docs[0]
+    game["messages"] = [{"chat_id": -1001, "message_id": 88}]
+
+    async def transfer_during_lookup(*args):
+        game["created_by"] = "a" * 24
+        return True
+
+    monkeypatch.setattr("app.services.chat_access.verify_user_can_publish_to_chat", transfer_during_lookup)
+    reply = await send(f"admin:{game['_id']}:unpub:-1001", button=True)
+    assert reply.show_alert
+    assert game["messages"] == [{"chat_id": -1001, "message_id": 88}]
+
+
+@pytest.mark.asyncio
+async def test_admin_confirmation_answers_once_if_private_delivery_fails(chat, monkeypatch):
+    db, send = chat
+    await send("/new_game 2099-01-01 18:00")
+    monkeypatch.setattr("app.bot.dialogs.send_private_message", AsyncMock(return_value=None))
+    reply = await send(f"admin:{db.games.docs[0]['_id']}:confirm_cancel", button=True, group=True)
+    assert reply.show_alert and "/start" in reply.text
 
 
 @pytest.mark.asyncio
@@ -164,7 +220,7 @@ async def test_broadcast_limit_applies_to_buttons_and_stale_callbacks(chat, monk
     await send("/new_game 2099-01-01 18:00")
     gid = str(db.games.docs[0]["_id"])
     chats = [{"chat_id": -i, "title": str(i)} for i in range(1, limits.max_publish_chats + 2)]
-    monkeypatch.setattr(bot, "list_accessible_chats", AsyncMock(return_value=chats))
+    monkeypatch.setattr("app.services.chat_access.list_accessible_chats", AsyncMock(return_value=chats))
     keyboard = broadcast_groups_keyboard(gid, chats, set())
     assert not any(b.callback_data == f"admin:{gid}:pub_all" for row in keyboard.inline_keyboard for b in row)
     reply = await send(f"admin:{gid}:pub_all", button=True)
@@ -184,7 +240,7 @@ async def test_full_co_organizer_menu_and_transfer(chat, monkeypatch, limit):
     first, second = (p["user_id"] for p in db.participants.docs)
     if limit:
         await send(f"oa:{gid}:{first}", button=True)
-    text, keyboard = await bot._organizers_menu(db, game)
+    text, keyboard = await _organizers_menu(db, game)
     callbacks = [b.callback_data for row in keyboard.inline_keyboard for b in row]
     assert f"({limit}/{limit})" in text
     assert not any(data.startswith("oa:") for data in callbacks)
@@ -207,7 +263,7 @@ async def test_registration_reopens_full_and_keeps_queue(chat):
     for uid in range(201, 207):
         await send(f"game:{gid}:join", uid, group=True, button=True)
     players = db.participants.docs
-    await bot.ParticipantRepository(db).move_to_reserve(gid, players[0]["_id"])
+    await ParticipantRepository(db).move_to_reserve(gid, players[0]["_id"])
     await send(f"game:{gid}:join", 201, group=True, button=True)
     assert players[0]["manual_reserve"] and players[0]["status"] == "reserve"
     await send("/close_registration", group=True)
@@ -322,7 +378,7 @@ async def test_payment_selection_friend_toggles_and_close(chat):
     await send(f"game:{gid}:add_friend", 201, button=True)
     await send("Друг", 201)
     player, friend = db.participants.docs
-    await bot.ParticipantRepository(db).move_to_reserve(gid, friend["_id"])
+    await ParticipantRepository(db).move_to_reserve(gid, friend["_id"])
     await send(f"admin:{gid}:do_finish_nocomment", button=True)
     await send("/payments")
     await send(f"vr:{gid}:{player['_id']}", button=True)
@@ -359,7 +415,7 @@ async def test_card_confirmation_requires_current_roster_and_duration(chat, choi
     await send("/new_game 2099-01-01 18:00")
     game = db.games.docs[0]
     gid = str(game["_id"])
-    await bot.UserRepository(db).set_default_payment_details(game["created_by"], "0000 0000 0000 0000", "Первый")
+    await UserRepository(db).set_default_payment_details(game["created_by"], "0000 0000 0000 0000", "Первый")
     await send(f"game:{gid}:join", 201, button=True)
     await send("/finish_game")
     await send("Счёт 3:2")
@@ -367,7 +423,7 @@ async def test_card_confirmation_requires_current_roster_and_duration(chat, choi
     await send(f"admin:{gid}:pay_dur_menu", button=True)
     await send("90")
     assert (await send(f"admin:{gid}:card_keep:120", button=True)).show_alert
-    await bot.ParticipantRepository(db).move_to_reserve(gid, db.participants.docs[0]["_id"])
+    await ParticipantRepository(db).move_to_reserve(gid, db.participants.docs[0]["_id"])
     assert (await send(f"admin:{gid}:card_keep:90", button=True)).show_alert
     assert not db.payments.docs and game["status"] == "finished"
     await send("/payments")
@@ -393,7 +449,7 @@ async def test_start_payments_rejects_empty_or_fully_excluded_roster(chat):
     player = db.participants.docs[0]
     for status, excluded in [("confirmed", {str(player["_id"])}), ("reserve", None), ("removed", None)]:
         player["status"] = status
-        await bot.execute_start_payments(None, gid, 90, "", "", excluded_participant_ids=excluded)
+        await execute_start_payments(None, gid, 90, "", "", excluded_participant_ids=excluded)
         assert db.games.docs[0]["status"] == "finished" and not db.payments.docs
 
 
@@ -427,16 +483,16 @@ async def test_simultaneous_confirmations_cannot_overwrite_first_payment_amount(
     gid = str(game["_id"])
     await send(f"game:{gid}:join", 201, button=True)
     await send(f"admin:{gid}:do_finish_nocomment", button=True)
-    ensure = bot.PaymentRepository.ensure_for_game
+    ensure = PaymentRepository.ensure_for_game
 
     async def delayed_write(*args, **kwargs):
         await asyncio.sleep(0)
         await ensure(*args, **kwargs)
 
-    monkeypatch.setattr(bot.PaymentRepository, "ensure_for_game", delayed_write)
+    monkeypatch.setattr(PaymentRepository, "ensure_for_game", delayed_write)
     await asyncio.gather(
-        bot.execute_start_payments(AsyncMock(), gid, 60, "", ""),
-        bot.execute_start_payments(AsyncMock(), gid, 90, "", ""),
+        execute_start_payments(AsyncMock(), gid, 60, "", ""),
+        execute_start_payments(AsyncMock(), gid, 90, "", ""),
     )
     assert game["status"] == "payment_collection"
     assert game["price"] == db.payments.docs[0]["amount"] == 600

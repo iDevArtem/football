@@ -36,16 +36,16 @@ async def test_finish_game_transitions_to_post_finish_prompt_without_deleting_me
         "messages": [{"chat_id": -100111, "message_id": 1}],
     }
 
-    with patch("app.bot.handlers.is_admin", return_value=True), \
-         patch("app.bot.handlers.get_db"), \
-         patch("app.bot.handlers.update_game_message", new_callable=AsyncMock) as mock_update, \
-         patch("app.bot.handlers.broadcast_media_report", new_callable=AsyncMock) as mock_broadcast:
+    with patch("app.bot.access.is_admin", return_value=True), \
+         patch("app.db.mongo.get_db"), \
+         patch("app.bot.cards.update_game_message", new_callable=AsyncMock) as mock_update, \
+         patch("app.services.rich_message.broadcast_media_report", new_callable=AsyncMock) as mock_broadcast:
 
         game_repo = MagicMock()
         game_repo.get = AsyncMock(return_value=mock_game)
         game_repo.finish_game = AsyncMock()
 
-        with patch("app.bot.handlers.GameRepository", return_value=game_repo):
+        with patch("app.repositories.games.GameRepository", return_value=game_repo):
             await admin_finish_game_content(message, state)
 
         # Message with photo in PM should be deleted
@@ -67,7 +67,7 @@ async def test_finish_game_transitions_to_post_finish_prompt_without_deleting_me
 
 @pytest.mark.asyncio
 async def test_check_and_notify_all_paid_sends_pm_with_close_button():
-    from app.bot.handlers import check_and_notify_all_paid
+    from app.bot.payments import check_and_notify_all_paid
 
     bot = MagicMock()
     bot.send_message = AsyncMock()
@@ -89,7 +89,7 @@ async def test_check_and_notify_all_paid_sends_pm_with_close_button():
         {"participant_id": ObjectId("6724123456789abcdef02222"), "status": "paid"},
     ]
 
-    with patch("app.bot.handlers.get_db") as mock_db:
+    with patch("app.db.mongo.get_db") as mock_db:
         game_repo = MagicMock()
         game_repo.get = AsyncMock(return_value=mock_game)
         game_repo.try_mark_all_paid_notified = AsyncMock(return_value=True)
@@ -103,10 +103,10 @@ async def test_check_and_notify_all_paid_sends_pm_with_close_button():
         user_repo = MagicMock()
         user_repo.list_by_ids = AsyncMock(return_value=[{"_id": owner_oid, "telegram_id": 999}])
 
-        with patch("app.bot.handlers.GameRepository", return_value=game_repo), \
-             patch("app.bot.handlers.ParticipantRepository", return_value=part_repo), \
-             patch("app.bot.handlers.PaymentRepository", return_value=pay_repo), \
-             patch("app.bot.handlers.UserRepository", return_value=user_repo):
+        with patch("app.repositories.games.GameRepository", return_value=game_repo), \
+             patch("app.repositories.participants.ParticipantRepository", return_value=part_repo), \
+             patch("app.repositories.payments.PaymentRepository", return_value=pay_repo), \
+             patch("app.repositories.users.UserRepository", return_value=user_repo):
 
             await check_and_notify_all_paid(bot, game_id)
 
@@ -137,15 +137,15 @@ async def test_close_payments_sets_closed_status_and_deletes_admin_menu():
         "messages": [],
     }
 
-    with patch("app.bot.handlers.is_admin", return_value=True), \
-         patch("app.bot.handlers.get_db"), \
-         patch("app.bot.handlers.update_game_message", new_callable=AsyncMock) as mock_update:
+    with patch("app.bot.access.is_admin", return_value=True), \
+         patch("app.db.mongo.get_db"), \
+         patch("app.bot.cards.update_game_message", new_callable=AsyncMock) as mock_update:
 
         game_repo = MagicMock()
         game_repo.get = AsyncMock(return_value=mock_game)
         game_repo.close_game = AsyncMock()
 
-        with patch("app.bot.handlers.GameRepository", return_value=game_repo):
+        with patch("app.repositories.games.GameRepository", return_value=game_repo):
             await admin_callback(callback, state)
 
         game_repo.close_game.assert_called_once_with("6724123456789abcdef01234")
@@ -170,8 +170,8 @@ async def test_payments_command_requires_finished_status():
         "hourly_rate": 600,
     }
 
-    with patch("app.bot.handlers.is_admin", return_value=True), \
-         patch("app.bot.handlers.get_active_game_or_reply", return_value=mock_game):
+    with patch("app.bot.access.is_admin", return_value=True), \
+         patch("app.bot.access.get_active_game_or_reply", return_value=mock_game):
 
         await payments(message)
         message.reply.assert_called_once()

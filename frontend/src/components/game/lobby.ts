@@ -11,6 +11,26 @@ export function gameLabel(game: Pick<GameSummary, "club_name" | "is_public">) {
   return game.club_name?.trim() || (game.is_public ? "Открытый сбор" : "Игра по приглашению");
 }
 
+export function invitationPath(game: Pick<GameSummary, "id" | "is_public" | "invite_token">) {
+  const invite = !game.is_public && game.invite_token
+    ? "&invite=" + encodeURIComponent(game.invite_token)
+    : "";
+  return "/app?game_id=" + encodeURIComponent(game.id) + invite;
+}
+
+export function canManageActiveGame(game: Pick<GameSummary, "can_manage" | "status">) {
+  return game.can_manage && game.status !== "cancelled" && game.status !== "closed";
+}
+
+export function publicationTargets(ids: number[], limit: number, failedIds?: number[]) {
+  const targets = failedIds ? ids.filter(id => failedIds.includes(id)) : ids;
+  return targets.length <= limit ? targets : [];
+}
+
+export function liveInProgress(game: Pick<GameSummary, "live_summary">) {
+  return ["running", "paused", "break_time", "review"].includes(game.live_summary?.state);
+}
+
 export function beforeKickoff(game?: GameSummary) {
   return (
     !!game &&
@@ -32,9 +52,13 @@ export function gameRoster(game?: GameSummary, userId?: string) {
       p.type === "player" &&
       (p.status === "confirmed" || p.status === "reserve"),
   );
+  const friends = participants.filter(
+    (p) => userId && !p.is_masked && p.type === "friend" && p.added_by_user_id === userId &&
+      (p.status === "confirmed" || p.status === "reserve"),
+  );
   const spare = Math.max(0, (game?.max_players ?? 0) - base.length);
   const next = reserve.find((p) => p.queue_number === 1);
-  return { base, reserve, mine, spare, next };
+  return { base, reserve, mine, spare, next, friends };
 }
 
 export function placeLabel(p: GameParticipant, base: GameParticipant[], reserve: GameParticipant[]) {

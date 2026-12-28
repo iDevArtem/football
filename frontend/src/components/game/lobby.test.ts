@@ -1,7 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { GameParticipant, GameSummary } from "../../types/domain";
-import { beforeKickoff, canRegister, directions, endTime, gameLabel, gameRoster, placeLabel, terms } from "./lobby.ts";
+import {
+  beforeKickoff, canManageActiveGame, canRegister, directions, endTime, gameLabel,
+  gameRoster, invitationPath, liveInProgress, placeLabel, publicationTargets, terms,
+} from "./lobby.ts";
 
 function game(fields: Partial<GameSummary> = {}) {
   return {
@@ -16,6 +19,52 @@ function game(fields: Partial<GameSummary> = {}) {
     ...fields,
   } as GameSummary;
 }
+
+test("Ссылка содержит токен только для приватной игры с выданным приглашением", () => {
+  const details = { id: "game", invite_token: "a&b?=#", is_public: false };
+  assert.equal(invitationPath(details), "/app?game_id=game&invite=a%26b%3F%3D%23");
+  assert.equal(invitationPath({ ...details, is_public: true }), "/app?game_id=game");
+  assert.equal(invitationPath({ id: "game", is_public: false }), "/app?game_id=game");
+});
+
+test("Управление и публикация доступны только организатору до отмены или архива", () => {
+  for (const status of ["registration_open", "registration_closed", "game_started", "finished", "payment_collection"]) {
+    assert.equal(canManageActiveGame({ status, can_manage: false }), false);
+    assert.equal(canManageActiveGame({ status, can_manage: true }), true);
+  }
+  for (const status of ["closed", "cancelled"]) {
+    assert.equal(canManageActiveGame({ status, can_manage: true }), false);
+  }
+});
+
+test("Группы сверх лимита выбирают вручную, для повтора остаются только неудачные адресаты", () => {
+  const groups = [-1, -2, -3];
+  assert.deepEqual(publicationTargets(groups, 3), groups);
+  assert.deepEqual(publicationTargets(groups, 2), []);
+  assert.deepEqual(publicationTargets([-1, -3], 2, [-2, -3]), [-3]);
+  assert.deepEqual(publicationTargets(groups, 3, []), []);
+});
+
+test("Пока идёт LIVE или проверка результата, завершение матча остаётся на табло", () => {
+  assert.equal(liveInProgress(game()), false);
+  for (const state of ["running", "paused", "break_time", "review", "draft", "ready", "final", "aborted"] as const) {
+    const live_summary = { state } as GameSummary["live_summary"];
+    assert.equal(liveInProgress({ live_summary }), ["running", "paused", "break_time", "review"].includes(state));
+  }
+});
+
+test("В мои приглашения попадают только активные друзья без маскировки в порядке списка", () => {
+  const friend = { type: "friend", added_by_user_id: "me", status: "confirmed" };
+  const participants = [
+    { ...friend, id: "a" },
+    { ...friend, id: "b", is_masked: true },
+    { ...friend, id: "c", status: "reserve", queue_number: null },
+    { ...friend, id: "d", status: "cancelled" },
+    { ...friend, id: "e", added_by_user_id: "other" },
+  ] as GameParticipant[];
+  assert.deepEqual(gameRoster(game({ participants }), "me").friends.map(p => p.id), ["a", "c"]);
+  assert.deepEqual(gameRoster(game({ participants })).friends, []);
+});
 
 test("Подпись игры различает клуб, афишу и приватное приглашение независимо от стадии", () => {
   for (const status of ["registration_open", "payment_collection", "closed"]) {

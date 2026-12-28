@@ -3,11 +3,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 from bson import ObjectId
 from datetime import datetime, timezone, timedelta
 
-from app.bot.handlers import (
-    process_pending_private_action,
-    PENDING_PRIVATE_ACTIONS,
-    PENDING_FRIEND_INPUTS,
-)
+from app.bot.dialogs import PENDING_FRIEND_INPUTS, PENDING_PRIVATE_ACTIONS, process_pending_private_action
 
 
 class TestPendingPrivateAction(unittest.IsolatedAsyncioTestCase):
@@ -15,7 +11,7 @@ class TestPendingPrivateAction(unittest.IsolatedAsyncioTestCase):
         PENDING_PRIVATE_ACTIONS.clear()
         PENDING_FRIEND_INPUTS.clear()
 
-    @patch("app.bot.handlers.get_db")
+    @patch("app.db.mongo.get_db")
     async def test_add_friend_auto_prompt_on_start(self, mock_get_db):
         user_id = 777
         game_id = "64a8b79f2e3d4c5b6a7b8c9d"

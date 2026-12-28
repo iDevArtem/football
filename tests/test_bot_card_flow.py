@@ -54,7 +54,7 @@ def test_card_confirmation_keyboard():
 
 from unittest.mock import AsyncMock, MagicMock, patch
 from bson import ObjectId
-from app.bot.handlers import execute_start_payments
+from app.bot.collection import execute_start_payments
 
 @pytest.mark.asyncio
 async def test_execute_start_payments():
@@ -67,12 +67,12 @@ async def test_execute_start_payments():
         "friends_allowed": False,
         "status": "finished",
     }
-    with patch("app.bot.handlers.get_db", return_value=db), \
-         patch("app.bot.handlers.GameRepository") as mock_game_repo_cls, \
-         patch("app.bot.handlers.ParticipantRepository") as mock_part_repo_cls, \
-         patch("app.bot.handlers.PaymentRepository") as mock_pay_repo_cls, \
-         patch("app.bot.handlers.SettingsRepository") as mock_settings_repo_cls, \
-         patch("app.bot.handlers.update_game_message", new_callable=AsyncMock) as mock_update:
+    with patch("app.db.mongo.get_db", return_value=db), \
+         patch("app.repositories.games.GameRepository") as mock_game_repo_cls, \
+         patch("app.repositories.participants.ParticipantRepository") as mock_part_repo_cls, \
+         patch("app.repositories.payments.PaymentRepository") as mock_pay_repo_cls, \
+         patch("app.repositories.settings.SettingsRepository") as mock_settings_repo_cls, \
+         patch("app.bot.cards.update_game_message", new_callable=AsyncMock) as mock_update:
         
         game_repo = MagicMock()
         game_repo.get = AsyncMock(return_value=mock_game)
@@ -148,13 +148,13 @@ async def test_admin_callback_does_not_edit_game_card():
 
     state = AsyncMock()
 
-    with patch("app.bot.handlers.is_admin", return_value=True), \
-         patch("app.bot.handlers.get_db") as mock_get_db, \
-         patch("app.bot.handlers.send_private_message", new_callable=AsyncMock) as mock_send_private:
+    with patch("app.bot.access.is_admin", return_value=True), \
+         patch("app.db.mongo.get_db") as mock_get_db, \
+         patch("app.bot.dialogs.send_private_message", new_callable=AsyncMock) as mock_send_private:
         
         mock_repo = MagicMock()
         mock_repo.get = AsyncMock(return_value=mock_game)
-        with patch("app.bot.handlers.GameRepository", return_value=mock_repo):
+        with patch("app.repositories.games.GameRepository", return_value=mock_repo):
             await admin_callback(callback, state)
 
         # Must NOT edit the card message in place
@@ -174,15 +174,15 @@ async def test_admin_card_input_summary_parse_mode_html(monkeypatch):
     message.bot = MagicMock()
     state = AsyncMock()
     state.get_data = AsyncMock(return_value={"game_id": "6724123456789abcdef01234", "duration": 90})
-    monkeypatch.setattr("app.bot.handlers.PENDING_ROSTER_VERIFICATIONS", {
+    monkeypatch.setattr("app.bot.dialogs.PENDING_ROSTER_VERIFICATIONS", {
         12345: {
             "game_id": "6724123456789abcdef01234", "duration": 90,
             "roster": {str(ObjectId()): "confirmed"}, "excluded_ids": set(),
         },
     })
 
-    with patch("app.bot.handlers.is_admin", return_value=True), \
-         patch("app.bot.handlers.execute_start_payments", new_callable=AsyncMock) as mock_exec:
+    with patch("app.bot.access.is_admin", return_value=True), \
+         patch("app.bot.collection.execute_start_payments", new_callable=AsyncMock) as mock_exec:
         await admin_card_input(message, state)
         mock_exec.assert_awaited_once()
         edit_fn = mock_exec.call_args.kwargs.get("edit_message_fn")
@@ -206,12 +206,12 @@ async def test_execute_start_payments_html_escapes():
         "friends_allowed": False,
         "status": "finished",
     }
-    with patch("app.bot.handlers.get_db", return_value=db), \
-         patch("app.bot.handlers.GameRepository") as mock_game_repo_cls, \
-         patch("app.bot.handlers.ParticipantRepository") as mock_part_repo_cls, \
-         patch("app.bot.handlers.PaymentRepository") as mock_pay_repo_cls, \
-         patch("app.bot.handlers.SettingsRepository") as mock_settings_repo_cls, \
-         patch("app.bot.handlers.update_game_message", new_callable=AsyncMock):
+    with patch("app.db.mongo.get_db", return_value=db), \
+         patch("app.repositories.games.GameRepository") as mock_game_repo_cls, \
+         patch("app.repositories.participants.ParticipantRepository") as mock_part_repo_cls, \
+         patch("app.repositories.payments.PaymentRepository") as mock_pay_repo_cls, \
+         patch("app.repositories.settings.SettingsRepository") as mock_settings_repo_cls, \
+         patch("app.bot.cards.update_game_message", new_callable=AsyncMock):
 
         game_repo = MagicMock()
         game_repo.get = AsyncMock(return_value=mock_game)

@@ -18,12 +18,12 @@ async def test_payment_callback_toggle_card_cancel_switch_and_legacy():
         "price": 60,
     }
 
-    with patch("app.bot.handlers.get_db", return_value=MagicMock()), \
-         patch("app.bot.handlers.GameRepository") as mock_game_repo_cls, \
-         patch("app.bot.handlers.PaymentRepository") as mock_pay_repo_cls, \
-         patch("app.bot.handlers.UserRepository") as mock_user_repo_cls, \
-         patch("app.bot.handlers.update_game_message", new_callable=AsyncMock) as mock_update, \
-         patch("app.bot.handlers.check_and_notify_all_paid", new_callable=AsyncMock) as mock_notify, \
+    with patch("app.db.mongo.get_db", return_value=MagicMock()), \
+         patch("app.repositories.games.GameRepository") as mock_game_repo_cls, \
+         patch("app.repositories.payments.PaymentRepository") as mock_pay_repo_cls, \
+         patch("app.repositories.users.UserRepository") as mock_user_repo_cls, \
+         patch("app.bot.cards.update_game_message", new_callable=AsyncMock) as mock_update, \
+         patch("app.bot.payments.check_and_notify_all_paid", new_callable=AsyncMock) as mock_notify, \
          patch("app.api.sync.trigger_sync") as mock_sync:
 
         user_repo = MagicMock()
@@ -111,14 +111,14 @@ async def test_friend_payment_callback_toggle_card_cash_cancel_and_legacy():
         "display_name": "Друг 1",
     }
 
-    with patch("app.bot.handlers.get_db", return_value=MagicMock()), \
-         patch("app.bot.handlers.GameRepository") as mock_game_repo_cls, \
-         patch("app.bot.handlers.ParticipantRepository") as mock_part_repo_cls, \
-         patch("app.bot.handlers.PaymentRepository") as mock_pay_repo_cls, \
-         patch("app.bot.handlers.UserRepository") as mock_user_repo_cls, \
-         patch("app.bot.handlers.update_game_message", new_callable=AsyncMock), \
-         patch("app.bot.handlers.check_and_notify_all_paid", new_callable=AsyncMock) as mock_notify, \
-         patch("app.bot.handlers.is_admin", return_value=False), \
+    with patch("app.db.mongo.get_db", return_value=MagicMock()), \
+         patch("app.repositories.games.GameRepository") as mock_game_repo_cls, \
+         patch("app.repositories.participants.ParticipantRepository") as mock_part_repo_cls, \
+         patch("app.repositories.payments.PaymentRepository") as mock_pay_repo_cls, \
+         patch("app.repositories.users.UserRepository") as mock_user_repo_cls, \
+         patch("app.bot.cards.update_game_message", new_callable=AsyncMock), \
+         patch("app.bot.payments.check_and_notify_all_paid", new_callable=AsyncMock) as mock_notify, \
+         patch("app.bot.access.is_admin", return_value=False), \
          patch("app.api.sync.trigger_sync"):
 
         user_repo = MagicMock()

@@ -33,7 +33,7 @@ export function ClubChats({ clubId }: { clubId: string }) {
   const handleLinkChat = async (e: FormEvent) => {
     e.preventDefault();
     const chatId = Number(selectedAvailableChatId);
-    if (!Number.isInteger(chatId)) {
+    if (!selectedAvailableChatId || !chats.available_chats.some(chat => chat.chat_id === chatId)) {
       setChatModalError("Выберите чат из списка");
       return;
     }

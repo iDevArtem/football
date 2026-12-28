@@ -27,7 +27,7 @@ async def open_friends_job(bot) -> None:
                 continue
             fresh_game = await game_repo.get(g_id)
             if fresh_game:
-                from app.bot.handlers import update_game_message
+                from app.bot.cards import update_game_message
                 await update_game_message(bot, fresh_game)
         except Exception as exc:
             logger.exception("open_friends_job failed for game %s: %s", g_id, exc)
@@ -50,7 +50,7 @@ async def check_and_start_due_games_job(bot) -> None:
                 continue
             updated_game = await game_repo.get(g_id)
             if updated_game:
-                from app.bot.handlers import update_game_message
+                from app.bot.cards import update_game_message
                 await update_game_message(bot, updated_game)
         except Exception as exc:
             logger.exception("check_and_start_due_games_job failed for game %s: %s", g_id, exc)

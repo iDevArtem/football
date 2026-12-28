@@ -6,7 +6,7 @@ from aiogram.exceptions import TelegramRetryAfter
 
 from app.main import app
 from app.api.sync import drain_background_tasks, sync_game_message, watch_publication
-from app.bot.handlers import _update_single_message, update_game_message
+from app.bot.cards import _update_single_message, update_game_message
 
 
 @pytest.mark.asyncio
@@ -36,7 +36,7 @@ async def test_sync_game_message_logs_exception():
     with patch("app.api.sync.get_bot") as mock_get_bot, \
          patch("app.api.sync.get_db") as mock_get_db, \
          patch("app.api.sync.GameRepository") as mock_game_cls, \
-         patch("app.bot.handlers._deliver_game_message", side_effect=Exception("Telegram connection lost")), \
+         patch("app.bot.cards.deliver_game_message", side_effect=Exception("Telegram connection lost")), \
          patch("app.api.sync.logger") as mock_logger:
         bot = MagicMock()
         mock_get_bot.return_value = bot
@@ -56,7 +56,7 @@ async def test_update_single_message_handles_retry_after():
     game_repo = MagicMock()
     chat_repo = MagicMock()
 
-    with patch("app.bot.handlers.logger") as mock_logger:
+    with patch("app.bot.cards.logger") as mock_logger:
         # Should not raise exception
         await _update_single_message(
             bot=bot,
@@ -89,9 +89,9 @@ async def test_http_and_bot_sync_never_deliver_older_card_last():
     with (
         patch("app.api.sync.get_bot", return_value=bot),
         patch("app.api.sync.get_db", return_value=db),
-        patch("app.bot.handlers.get_db", return_value=db),
+        patch("app.db.mongo.get_db", return_value=db),
         patch("app.api.sync.GameRepository.get", side_effect=lambda gid: current.copy()),
-        patch("app.bot.handlers._deliver_game_message", side_effect=deliver),
+        patch("app.bot.cards.deliver_game_message", side_effect=deliver),
     ):
         task = asyncio.create_task(sync_game_message("shared"))
         await asyncio.wait_for(first_started.wait(), timeout=1)
@@ -117,7 +117,7 @@ async def test_publication_repairs_only_cards_that_missed_a_change():
 
     with (
         patch("app.api.sync.GameRepository.get", return_value=game),
-        patch("app.bot.handlers._deliver_game_message", side_effect=deliver),
+        patch("app.bot.cards.deliver_game_message", side_effect=deliver),
     ):
         unchanged = watch_publication("publishing", bot, db)
         unchanged()
@@ -140,7 +140,7 @@ async def test_flood_retry_reads_fresh_card_and_stops_after_second_limit():
     ))
     with (
         patch("app.api.sync.GameRepository.get", return_value=game) as get,
-        patch("app.bot.handlers._render_game_card_payload", return_value=([], [], "", None, None)),
+        patch("app.bot.cards.render_game_card_payload", return_value=([], [], "", None, None)),
         patch("app.services.rich_message.format_game_message", return_value="Матч"),
     ):
         await sync_game_message("limited", bot=bot, db=db)

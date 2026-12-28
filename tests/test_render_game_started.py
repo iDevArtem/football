@@ -55,7 +55,7 @@ async def test_scheduler_auto_starts_due_games():
     }
     with patch("app.services.scheduler.get_db", return_value=db), \
          patch("app.services.scheduler.GameRepository") as mock_game_repo_cls, \
-         patch("app.bot.handlers.update_game_message", new_callable=AsyncMock) as mock_update_msg:
+         patch("app.bot.cards.update_game_message", new_callable=AsyncMock) as mock_update_msg:
         repo_instance = MagicMock()
         repo_instance.games_to_auto_start = AsyncMock(return_value=[mock_game])
         repo_instance.set_status = AsyncMock(return_value=True)

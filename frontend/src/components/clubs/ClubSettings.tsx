@@ -45,7 +45,7 @@ export function ClubSettings({ club, changes, setChanges, saved }: {
         body: JSON.stringify(payload),
       });
       saved(updated);
-      setChanges(null);
+      setChanges(current => current === changes ? null : current);
       hapticNotification("success");
       toast("Настройки сохранены");
     } catch (err: unknown) {
@@ -58,7 +58,7 @@ export function ClubSettings({ club, changes, setChanges, saved }: {
     } finally {
       setSavingSettings(false);
     }
-  };
+  }
 
   const handleArchiveClub = async () => {
     setArchiving(true);

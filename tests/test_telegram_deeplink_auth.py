@@ -382,8 +382,8 @@ async def test_bot_start_auth_private_sends_confirm_buttons():
     settings = make_test_settings(webapp_url="https://football.idev.wtf")
 
     with (
-        patch("app.bot.handlers.get_db", return_value=db),
-        patch("app.bot.handlers.get_settings", return_value=settings),
+        patch("app.db.mongo.get_db", return_value=db),
+        patch("app.config.settings.get_settings", return_value=settings),
     ):
         await handlers.start(msg, state=None)
 
@@ -416,7 +416,7 @@ async def test_bot_start_auth_group_rejected():
     tg_user = _make_tg_user(777002)
     msg = _make_bot_message(f"/start auth_{raw_token}", tg_user, chat_id=-10012345, chat_type="supergroup")
 
-    with patch("app.bot.handlers.get_db", return_value=db):
+    with patch("app.db.mongo.get_db", return_value=db):
         await handlers.start(msg, state=None)
 
     assert db.auth_tokens.docs[0]["status"] == "pending"
@@ -438,7 +438,7 @@ async def test_bot_start_auth_blank_or_expired_rejected():
 
     for payload in ("/start auth_   ", f"/start auth_{expired_token}"):
         msg = _make_bot_message(payload, tg_user, chat_id=777003, chat_type="private")
-        with patch("app.bot.handlers.get_db", return_value=db):
+        with patch("app.db.mongo.get_db", return_value=db):
             await handlers.start(msg, state=None)
         msg.answer.assert_awaited_once()
         assert "недействительна" in msg.answer.await_args.args[0]
@@ -460,8 +460,8 @@ async def test_bot_tgauth_ok_confirms_and_marks_bot_started():
     settings = make_test_settings()
 
     with (
-        patch("app.bot.handlers.get_db", return_value=db),
-        patch("app.bot.handlers.get_settings", return_value=settings),
+        patch("app.db.mongo.get_db", return_value=db),
+        patch("app.config.settings.get_settings", return_value=settings),
     ):
         await handlers.handle_telegram_login_callback(cb)
 
@@ -504,8 +504,8 @@ async def test_bot_tgauth_ok_inactive_user_cancels():
     cb = _make_callback(f"tgauth:ok:{token_doc['_id']}", tg_user)
 
     with (
-        patch("app.bot.handlers.get_db", return_value=db),
-        patch("app.bot.handlers.get_settings", return_value=make_test_settings()),
+        patch("app.db.mongo.get_db", return_value=db),
+        patch("app.config.settings.get_settings", return_value=make_test_settings()),
     ):
         await handlers.handle_telegram_login_callback(cb)
 
@@ -533,8 +533,8 @@ async def test_bot_tgauth_no_cancels_and_wrong_user_rejected():
     cb_wrong_ok = _make_callback(f"tgauth:ok:{token_doc['_id']}", other_user)
     cb_wrong_no = _make_callback(f"tgauth:no:{token_doc['_id']}", other_user)
     with (
-        patch("app.bot.handlers.get_db", return_value=db),
-        patch("app.bot.handlers.get_settings", return_value=make_test_settings()),
+        patch("app.db.mongo.get_db", return_value=db),
+        patch("app.config.settings.get_settings", return_value=make_test_settings()),
     ):
         await handlers.handle_telegram_login_callback(cb_wrong_ok)
         await handlers.handle_telegram_login_callback(cb_wrong_no)
@@ -545,7 +545,7 @@ async def test_bot_tgauth_no_cancels_and_wrong_user_rejected():
 
     # Owner cancels cleanly
     cb_cancel = _make_callback(f"tgauth:no:{token_doc['_id']}", owner_user)
-    with patch("app.bot.handlers.get_db", return_value=db):
+    with patch("app.db.mongo.get_db", return_value=db):
         await handlers.handle_telegram_login_callback(cb_cancel)
 
     assert db.auth_tokens.docs[0]["status"] == "cancelled"
@@ -581,8 +581,8 @@ async def test_bot_tgauth_malformed_and_double_tap_bad_request():
     )
     cb_double = _make_callback(f"tgauth:no:{token_doc['_id']}", tg_user, edit_side_effect=bad_req)
     with (
-        patch("app.bot.handlers.get_db", return_value=db),
-        patch("app.bot.handlers.get_settings", return_value=make_test_settings()),
+        patch("app.db.mongo.get_db", return_value=db),
+        patch("app.config.settings.get_settings", return_value=make_test_settings()),
     ):
         await handlers.handle_telegram_login_callback(cb_double)
 
@@ -611,8 +611,8 @@ async def test_bot_tgauth_inaccessible_message_does_not_crash():
     )
 
     with (
-        patch("app.bot.handlers.get_db", return_value=db),
-        patch("app.bot.handlers.get_settings", return_value=make_test_settings()),
+        patch("app.db.mongo.get_db", return_value=db),
+        patch("app.config.settings.get_settings", return_value=make_test_settings()),
     ):
         await handlers.handle_telegram_login_callback(cb)
 

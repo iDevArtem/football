@@ -43,7 +43,7 @@ from app.shared.contracts import digest
 from app.utils.dates import format_iso_utc, to_utc
 
 # For patching in tests
-from app.bot.handlers import update_game_message  # noqa: F401
+from app.bot.cards import update_game_message  # noqa: F401
 
 router = APIRouter(tags=["games"])
 

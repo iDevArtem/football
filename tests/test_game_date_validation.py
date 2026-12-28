@@ -41,8 +41,8 @@ async def test_new_game_rejects_past_date_short_format():
     message.text = "/new_game 2020-01-01 19:00"
     message.reply = AsyncMock()
 
-    with patch("app.bot.handlers.is_admin", return_value=True), \
-         patch("app.bot.handlers.get_db") as mock_get_db:
+    with patch("app.bot.access.is_admin", return_value=True), \
+         patch("app.db.mongo.get_db") as mock_get_db:
         await new_game(message)
 
         message.reply.assert_called_once_with("❌ Нельзя создать игру в прошлом.")
@@ -56,8 +56,8 @@ async def test_new_game_rejects_past_date_long_format():
     message.text = "/new_game 2020-01-01 19:00 3 5 200 90 6"
     message.reply = AsyncMock()
 
-    with patch("app.bot.handlers.is_admin", return_value=True), \
-         patch("app.bot.handlers.get_db") as mock_get_db:
+    with patch("app.bot.access.is_admin", return_value=True), \
+         patch("app.db.mongo.get_db") as mock_get_db:
         await new_game(message)
 
         message.reply.assert_called_once_with("❌ Нельзя создать игру в прошлом.")
@@ -74,11 +74,11 @@ async def test_new_game_accepts_future_date():
 
     mock_game = {"_id": ObjectId("64a8b79f2e3d4c5b6a7b8c9d"), "title": "Футбол", "start_at": datetime(2099, 1, 1, 19, 0)}
 
-    with patch("app.bot.handlers.is_admin", return_value=True), \
-         patch("app.bot.handlers.get_db") as mock_get_db, \
-         patch("app.bot.handlers.UserRepository") as mock_user_cls, \
-         patch("app.bot.handlers.GameRepository") as mock_game_cls, \
-         patch("app.bot.handlers.render_broadcast_menu", new_callable=AsyncMock):
+    with patch("app.bot.access.is_admin", return_value=True), \
+         patch("app.db.mongo.get_db") as mock_get_db, \
+         patch("app.repositories.users.UserRepository") as mock_user_cls, \
+         patch("app.repositories.games.GameRepository") as mock_game_cls, \
+         patch("app.bot.publication.render_broadcast_menu", new_callable=AsyncMock):
         user_repo = MagicMock()
         user_repo.upsert_from_telegram = AsyncMock()
         mock_user_cls.return_value = user_repo
@@ -102,8 +102,8 @@ async def test_edit_date_rejects_past_date():
     message.text = "/edit_date 2020-01-01 19:00"
     message.reply = AsyncMock()
 
-    with patch("app.bot.handlers.is_admin", return_value=True), \
-         patch("app.bot.handlers.get_db") as mock_get_db:
+    with patch("app.bot.access.is_admin", return_value=True), \
+         patch("app.db.mongo.get_db") as mock_get_db:
         await edit_date(message)
 
         message.reply.assert_called_once()
@@ -124,11 +124,11 @@ async def test_edit_date_accepts_future_date():
 
     mock_game = {"_id": ObjectId("64a8b79f2e3d4c5b6a7b8c9d"), "title": "Футбол"}
 
-    with patch("app.bot.handlers.is_admin", return_value=True), \
-         patch("app.bot.handlers.get_db") as mock_get_db, \
-         patch("app.bot.handlers.GameRepository") as mock_game_cls, \
-         patch("app.bot.handlers.update_game_message", new_callable=AsyncMock), \
-         patch("app.bot.handlers.delete_message_safely", new_callable=AsyncMock):
+    with patch("app.bot.access.is_admin", return_value=True), \
+         patch("app.db.mongo.get_db") as mock_get_db, \
+         patch("app.repositories.games.GameRepository") as mock_game_cls, \
+         patch("app.bot.cards.update_game_message", new_callable=AsyncMock), \
+         patch("app.bot.dialogs.delete_message_safely", new_callable=AsyncMock):
         game_repo = MagicMock()
         game_repo.get_manageable_for_chat_by_user = AsyncMock(return_value=mock_game)
         game_repo.get = AsyncMock(return_value=mock_game)
@@ -155,9 +155,9 @@ async def test_admin_edit_value_rejects_past_date():
 
     mock_game = {"_id": ObjectId("64a8b79f2e3d4c5b6a7b8c9d"), "status": "registration_open"}
 
-    with patch("app.bot.handlers.is_admin", return_value=True), \
-         patch("app.bot.handlers.get_db") as mock_get_db, \
-         patch("app.bot.handlers.GameRepository") as mock_repo_cls:
+    with patch("app.bot.access.is_admin", return_value=True), \
+         patch("app.db.mongo.get_db") as mock_get_db, \
+         patch("app.repositories.games.GameRepository") as mock_repo_cls:
         mock_repo = MagicMock()
         mock_repo.get = AsyncMock(return_value=mock_game)
         mock_repo.update_start_at = AsyncMock()

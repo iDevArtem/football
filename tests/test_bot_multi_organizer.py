@@ -7,13 +7,10 @@ from aiogram.methods import DeleteMessage, EditMessageText
 from aiogram.types import InlineKeyboardMarkup, InlineQueryResultArticle, InputTextMessageContent
 from bson import ObjectId
 
-from app.bot.handlers import (
-    _capture_inline_message_if_present,
-    _update_single_inline_message,
-    handle_chosen_inline_result,
-    handle_inline_query,
-    update_game_message,
+from app.bot.cards import (
+    capture_inline_message_if_present, _update_single_inline_message, update_game_message,
 )
+from app.bot.handlers import handle_chosen_inline_result, handle_inline_query
 
 
 def _make_user_doc(tg_id: int, oid: ObjectId | None = None, *, first_name: str | None = None, is_super_admin: bool = False) -> dict:
@@ -126,10 +123,10 @@ async def test_update_game_message_updates_group_and_inline_and_prunes_dead_inli
     chat_repo = MagicMock()
 
     with (
-        patch("app.bot.handlers.get_db", return_value=MagicMock()),
-        patch("app.bot.handlers.GameRepository", return_value=game_repo),
-        patch("app.bot.handlers.ParticipantRepository", return_value=part_repo),
-        patch("app.bot.handlers.ChatRepository", return_value=chat_repo),
+        patch("app.db.mongo.get_db", return_value=MagicMock()),
+        patch("app.repositories.games.GameRepository", return_value=game_repo),
+        patch("app.repositories.participants.ParticipantRepository", return_value=part_repo),
+        patch("app.repositories.chats.ChatRepository", return_value=chat_repo),
     ):
         with patch("app.api.sync.GameRepository.get", new=AsyncMock(return_value=game)):
             await update_game_message(bot, game)
@@ -166,10 +163,10 @@ async def test_update_game_message_with_only_inline_messages_does_not_return_ear
     part_repo.list_by_game = AsyncMock(return_value=[])
 
     with (
-        patch("app.bot.handlers.get_db", return_value=MagicMock()),
-        patch("app.bot.handlers.GameRepository", return_value=game_repo),
-        patch("app.bot.handlers.ParticipantRepository", return_value=part_repo),
-        patch("app.bot.handlers.ChatRepository", return_value=MagicMock()),
+        patch("app.db.mongo.get_db", return_value=MagicMock()),
+        patch("app.repositories.games.GameRepository", return_value=game_repo),
+        patch("app.repositories.participants.ParticipantRepository", return_value=part_repo),
+        patch("app.repositories.chats.ChatRepository", return_value=MagicMock()),
     ):
         with patch("app.api.sync.GameRepository.get", new=AsyncMock(return_value=game)):
             await update_game_message(bot, game)
@@ -270,10 +267,10 @@ async def test_inline_query_by_game_id_authorizes_and_returns_article():
     user_repo = _make_user_repo_for_docs(owner_u, co_u, part_u, out_u)
 
     with (
-        patch("app.bot.handlers.get_db", return_value=MagicMock()),
-        patch("app.bot.handlers.UserRepository", return_value=user_repo),
-        patch("app.bot.handlers.GameRepository", return_value=game_repo),
-        patch("app.bot.handlers.ParticipantRepository", return_value=part_repo),
+        patch("app.db.mongo.get_db", return_value=MagicMock()),
+        patch("app.repositories.users.UserRepository", return_value=user_repo),
+        patch("app.repositories.games.GameRepository", return_value=game_repo),
+        patch("app.repositories.participants.ParticipantRepository", return_value=part_repo),
     ):
         iq_owner = make_iq(1001, f"game_{game_id}")
         await handle_inline_query(iq_owner)
@@ -343,10 +340,10 @@ async def test_inline_query_empty_returns_managers_active_games():
     iq.answer = AsyncMock()
 
     with (
-        patch("app.bot.handlers.get_db", return_value=MagicMock()),
-        patch("app.bot.handlers.UserRepository", return_value=user_repo),
-        patch("app.bot.handlers.GameRepository", return_value=game_repo),
-        patch("app.bot.handlers.ParticipantRepository", return_value=part_repo),
+        patch("app.db.mongo.get_db", return_value=MagicMock()),
+        patch("app.repositories.users.UserRepository", return_value=user_repo),
+        patch("app.repositories.games.GameRepository", return_value=game_repo),
+        patch("app.repositories.participants.ParticipantRepository", return_value=part_repo),
     ):
         await handle_inline_query(iq)
 
@@ -384,9 +381,9 @@ async def test_chosen_inline_result_records_inline_message_id():
     chosen.from_user = MagicMock(id=555)
 
     with (
-        patch("app.bot.handlers.get_db", return_value=MagicMock()),
-        patch("app.bot.handlers.UserRepository", return_value=user_repo),
-        patch("app.bot.handlers.GameRepository", return_value=game_repo),
+        patch("app.db.mongo.get_db", return_value=MagicMock()),
+        patch("app.repositories.users.UserRepository", return_value=user_repo),
+        patch("app.repositories.games.GameRepository", return_value=game_repo),
     ):
         await handle_chosen_inline_result(chosen)
 
@@ -417,22 +414,22 @@ async def test_capture_inline_message_if_present():
     user_repo = _make_user_repo_for_docs(u)
 
     with (
-        patch("app.bot.handlers.get_db", return_value=MagicMock()),
-        patch("app.bot.handlers.UserRepository", return_value=user_repo),
-        patch("app.bot.handlers.GameRepository", return_value=game_repo),
+        patch("app.db.mongo.get_db", return_value=MagicMock()),
+        patch("app.repositories.users.UserRepository", return_value=user_repo),
+        patch("app.repositories.games.GameRepository", return_value=game_repo),
     ):
         cb_inline = MagicMock(inline_message_id="inl_999", from_user=MagicMock(id=777))
-        await _capture_inline_message_if_present(game_id, cb_inline)
+        await capture_inline_message_if_present(game_id, cb_inline)
         game_repo.add_inline_message.assert_awaited_once_with(game_id, "inl_999", shared_by=u["_id"])
 
         game_repo.add_inline_message.reset_mock()
         cb_group = MagicMock(inline_message_id=None, from_user=MagicMock(id=777))
-        await _capture_inline_message_if_present(game_id, cb_group)
+        await capture_inline_message_if_present(game_id, cb_group)
         game_repo.add_inline_message.assert_not_awaited()
 
         # Unconfigured MagicMock where inline_message_id is a MagicMock rather than str
         cb_mock = MagicMock(from_user=MagicMock(id=777))
-        await _capture_inline_message_if_present(game_id, cb_mock)
+        await capture_inline_message_if_present(game_id, cb_mock)
         game_repo.add_inline_message.assert_not_awaited()
 
 
@@ -460,10 +457,10 @@ async def test_inline_query_by_game_id_excludes_cancelled_and_closed(status: str
     iq.answer = AsyncMock()
 
     with (
-        patch("app.bot.handlers.get_db", return_value=MagicMock()),
-        patch("app.bot.handlers.UserRepository", return_value=user_repo),
-        patch("app.bot.handlers.GameRepository", return_value=game_repo),
-        patch("app.bot.handlers.ParticipantRepository", return_value=part_repo),
+        patch("app.db.mongo.get_db", return_value=MagicMock()),
+        patch("app.repositories.users.UserRepository", return_value=user_repo),
+        patch("app.repositories.games.GameRepository", return_value=game_repo),
+        patch("app.repositories.participants.ParticipantRepository", return_value=part_repo),
     ):
         await handle_inline_query(iq)
 
@@ -511,13 +508,13 @@ async def test_new_game_allowed_for_regular_user_and_enforces_limit():
     settings_repo.get_default_location = AsyncMock(return_value=None)
 
     with (
-        patch("app.bot.handlers.is_admin", return_value=False),
-        patch("app.bot.handlers.get_db", return_value=MagicMock()),
-        patch("app.bot.handlers.UserRepository", return_value=user_repo),
-        patch("app.bot.handlers.GameRepository", return_value=game_repo),
-        patch("app.bot.handlers.ChatRepository", return_value=chat_repo),
-        patch("app.bot.handlers.SettingsRepository", return_value=settings_repo),
-        patch("app.bot.handlers.send_game_message", new_callable=AsyncMock, return_value=MagicMock(message_id=222)),
+        patch("app.bot.access.is_admin", return_value=False),
+        patch("app.db.mongo.get_db", return_value=MagicMock()),
+        patch("app.repositories.users.UserRepository", return_value=user_repo),
+        patch("app.repositories.games.GameRepository", return_value=game_repo),
+        patch("app.repositories.chats.ChatRepository", return_value=chat_repo),
+        patch("app.repositories.settings.SettingsRepository", return_value=settings_repo),
+        patch("app.services.rich_message.send_game_message", new_callable=AsyncMock, return_value=MagicMock(message_id=222)),
     ):
         msg = make_msg()
         await new_game(msg)
@@ -572,11 +569,11 @@ async def test_game_settings_in_group_opens_callers_own_game():
         return m
 
     with (
-        patch("app.bot.handlers.is_admin", return_value=False),
-        patch("app.bot.handlers.get_db", return_value=MagicMock()),
-        patch("app.bot.handlers.UserRepository", return_value=user_repo),
-        patch("app.bot.handlers.GameRepository", return_value=game_repo),
-        patch("app.bot.handlers.send_private_admin_menu", new_callable=AsyncMock, return_value=MagicMock()) as mock_menu,
+        patch("app.bot.access.is_admin", return_value=False),
+        patch("app.db.mongo.get_db", return_value=MagicMock()),
+        patch("app.repositories.users.UserRepository", return_value=user_repo),
+        patch("app.repositories.games.GameRepository", return_value=game_repo),
+        patch("app.bot.dialogs.send_private_admin_menu", new_callable=AsyncMock, return_value=MagicMock()) as mock_menu,
     ):
         msg_a = make_msg(1101)
         msg_b = make_msg(1102)
@@ -591,7 +588,8 @@ async def test_game_settings_in_group_opens_callers_own_game():
 
 @pytest.mark.asyncio
 async def test_inline_card_manage_button_with_no_message_and_no_dm_queues_pending():
-    from app.bot.handlers import PENDING_PRIVATE_ACTIONS, admin_callback, process_pending_private_action
+    from app.bot.dialogs import PENDING_PRIVATE_ACTIONS, process_pending_private_action
+    from app.bot.handlers import admin_callback
 
     u = _make_user_doc(2001)
     game_id = str(ObjectId())
@@ -613,11 +611,11 @@ async def test_inline_card_manage_button_with_no_message_and_no_dm_queues_pendin
     state = AsyncMock()
 
     with (
-        patch("app.bot.handlers.is_admin", return_value=False),
-        patch("app.bot.handlers.get_db", return_value=MagicMock()),
-        patch("app.bot.handlers.UserRepository", return_value=user_repo),
-        patch("app.bot.handlers.GameRepository", return_value=game_repo),
-        patch("app.bot.handlers.send_private_message", new_callable=AsyncMock, return_value=None),
+        patch("app.bot.access.is_admin", return_value=False),
+        patch("app.db.mongo.get_db", return_value=MagicMock()),
+        patch("app.repositories.users.UserRepository", return_value=user_repo),
+        patch("app.repositories.games.GameRepository", return_value=game_repo),
+        patch("app.bot.dialogs.send_private_message", new_callable=AsyncMock, return_value=None),
     ):
         await admin_callback(cb, state)
 
@@ -634,11 +632,11 @@ async def test_inline_card_manage_button_with_no_message_and_no_dm_queues_pendin
     start_msg.answer = AsyncMock()
 
     with (
-        patch("app.bot.handlers.is_admin", return_value=False),
-        patch("app.bot.handlers.get_db", return_value=MagicMock()),
-        patch("app.bot.handlers.UserRepository", return_value=user_repo),
-        patch("app.bot.handlers.GameRepository", return_value=game_repo),
-        patch("app.bot.handlers.send_private_admin_menu", new_callable=AsyncMock, return_value=MagicMock()) as mock_menu,
+        patch("app.bot.access.is_admin", return_value=False),
+        patch("app.db.mongo.get_db", return_value=MagicMock()),
+        patch("app.repositories.users.UserRepository", return_value=user_repo),
+        patch("app.repositories.games.GameRepository", return_value=game_repo),
+        patch("app.bot.dialogs.send_private_admin_menu", new_callable=AsyncMock, return_value=MagicMock()) as mock_menu,
     ):
         handled = await process_pending_private_action(start_msg)
 
@@ -672,11 +670,11 @@ async def test_non_organizer_clicking_manage_gets_alert():
     state = AsyncMock()
 
     with (
-        patch("app.bot.handlers.is_admin", return_value=False),
-        patch("app.bot.handlers.get_db", return_value=MagicMock()),
-        patch("app.bot.handlers.UserRepository", return_value=user_repo),
-        patch("app.bot.handlers.GameRepository", return_value=game_repo),
-        patch("app.bot.handlers.send_private_admin_menu", new_callable=AsyncMock) as mock_menu,
+        patch("app.bot.access.is_admin", return_value=False),
+        patch("app.db.mongo.get_db", return_value=MagicMock()),
+        patch("app.repositories.users.UserRepository", return_value=user_repo),
+        patch("app.repositories.games.GameRepository", return_value=game_repo),
+        patch("app.bot.dialogs.send_private_admin_menu", new_callable=AsyncMock) as mock_menu,
     ):
         await admin_callback(cb, state)
 
@@ -724,12 +722,12 @@ async def test_co_organizer_add_remove_and_transfer_ownership_callbacks(monkeypa
         return cb
 
     with (
-        patch("app.bot.handlers.is_admin", return_value=False),
-        patch("app.bot.handlers.get_db", return_value=MagicMock()),
-        patch("app.bot.handlers.GameRepository", return_value=game_repo),
-        patch("app.bot.handlers.ParticipantRepository", return_value=part_repo),
-        patch("app.bot.handlers.UserRepository", return_value=user_repo),
-        patch("app.bot.handlers.send_private_message", new_callable=AsyncMock) as mock_send_pm,
+        patch("app.bot.access.is_admin", return_value=False),
+        patch("app.db.mongo.get_db", return_value=MagicMock()),
+        patch("app.repositories.games.GameRepository", return_value=game_repo),
+        patch("app.repositories.participants.ParticipantRepository", return_value=part_repo),
+        patch("app.repositories.users.UserRepository", return_value=user_repo),
+        patch("app.bot.dialogs.send_private_message", new_callable=AsyncMock) as mock_send_pm,
     ):
         # 1. Owner adds co-organizer via oa:
         cb_add = make_cb(f"oa:{game_id}:{target_u['_id']}", 1001)
@@ -761,11 +759,9 @@ async def test_co_organizer_add_remove_and_transfer_ownership_callbacks(monkeypa
 
 @pytest.mark.asyncio
 async def test_personal_card_used_on_payment_start_without_overwriting_global():
-    from app.bot.handlers import (
-        PENDING_DURATION_INPUTS,
-        admin_payment_duration_input,
-        execute_start_payments,
-    )
+    from app.bot.collection import execute_start_payments
+    from app.bot.dialogs import PENDING_DURATION_INPUTS
+    from app.bot.handlers import admin_payment_duration_input
 
     owner_u = _make_user_doc(3001)
     game_id = str(ObjectId())
@@ -802,14 +798,14 @@ async def test_personal_card_used_on_payment_start_without_overwriting_global():
     state = AsyncMock()
 
     with (
-        patch("app.bot.handlers.is_admin", return_value=False),
-        patch("app.bot.handlers.get_db", return_value=db),
-        patch("app.bot.handlers.GameRepository", return_value=game_repo),
-        patch("app.bot.handlers.UserRepository", return_value=user_repo),
-        patch("app.bot.handlers.SettingsRepository", return_value=settings_repo),
-        patch("app.bot.handlers.ParticipantRepository", return_value=part_repo),
-        patch("app.bot.handlers.PaymentRepository", return_value=pay_repo),
-        patch("app.bot.handlers.update_game_message", new_callable=AsyncMock),
+        patch("app.bot.access.is_admin", return_value=False),
+        patch("app.db.mongo.get_db", return_value=db),
+        patch("app.repositories.games.GameRepository", return_value=game_repo),
+        patch("app.repositories.users.UserRepository", return_value=user_repo),
+        patch("app.repositories.settings.SettingsRepository", return_value=settings_repo),
+        patch("app.repositories.participants.ParticipantRepository", return_value=part_repo),
+        patch("app.repositories.payments.PaymentRepository", return_value=pay_repo),
+        patch("app.bot.cards.update_game_message", new_callable=AsyncMock),
     ):
         await admin_payment_duration_input(msg, state)
 
@@ -835,7 +831,7 @@ async def test_personal_card_used_on_payment_start_without_overwriting_global():
 
 @pytest.mark.asyncio
 async def test_check_and_notify_all_paid_notifies_owner_and_co_organizers():
-    from app.bot.handlers import check_and_notify_all_paid
+    from app.bot.payments import check_and_notify_all_paid
 
     game_id = str(ObjectId())
     p1_id = ObjectId()
@@ -865,12 +861,12 @@ async def test_check_and_notify_all_paid_notifies_owner_and_co_organizers():
 
     bot = MagicMock()
     with (
-        patch("app.bot.handlers.get_db", return_value=MagicMock()),
-        patch("app.bot.handlers.UserRepository", return_value=user_repo),
-        patch("app.bot.handlers.GameRepository", return_value=game_repo),
-        patch("app.bot.handlers.ParticipantRepository", return_value=part_repo),
-        patch("app.bot.handlers.PaymentRepository", return_value=pay_repo),
-        patch("app.bot.handlers.send_private_message", new_callable=AsyncMock) as mock_send_pm,
+        patch("app.db.mongo.get_db", return_value=MagicMock()),
+        patch("app.repositories.users.UserRepository", return_value=user_repo),
+        patch("app.repositories.games.GameRepository", return_value=game_repo),
+        patch("app.repositories.participants.ParticipantRepository", return_value=part_repo),
+        patch("app.repositories.payments.PaymentRepository", return_value=pay_repo),
+        patch("app.bot.dialogs.send_private_message", new_callable=AsyncMock) as mock_send_pm,
     ):
         await check_and_notify_all_paid(bot, game_id)
 
@@ -898,9 +894,9 @@ async def test_my_games_command_lists_managed_games():
     msg.answer = AsyncMock()
 
     with (
-        patch("app.bot.handlers.get_db", return_value=MagicMock()),
-        patch("app.bot.handlers.UserRepository", return_value=user_repo),
-        patch("app.bot.handlers.GameRepository", return_value=game_repo),
+        patch("app.db.mongo.get_db", return_value=MagicMock()),
+        patch("app.repositories.users.UserRepository", return_value=user_repo),
+        patch("app.repositories.games.GameRepository", return_value=game_repo),
     ):
         await my_games_cmd(msg)
 
@@ -949,11 +945,11 @@ async def test_admin_toggle_public_and_orgs_and_transfer_menu(monkeypatch):
         return cb
 
     with (
-        patch("app.bot.handlers.is_admin", return_value=False),
-        patch("app.bot.handlers.get_db", return_value=MagicMock()),
-        patch("app.bot.handlers.GameRepository", return_value=game_repo),
-        patch("app.bot.handlers.ParticipantRepository", return_value=part_repo),
-        patch("app.bot.handlers.UserRepository", return_value=user_repo),
+        patch("app.bot.access.is_admin", return_value=False),
+        patch("app.db.mongo.get_db", return_value=MagicMock()),
+        patch("app.repositories.games.GameRepository", return_value=game_repo),
+        patch("app.repositories.participants.ParticipantRepository", return_value=part_repo),
+        patch("app.repositories.users.UserRepository", return_value=user_repo),
     ):
         # 1. Co-organizer toggles public
         cb_pub = make_cb(f"admin:{game_id}:toggle_public", 1002)
@@ -1017,10 +1013,10 @@ async def test_organizer_callback_enforces_limit_and_owner_self_add(monkeypatch)
         return cb
 
     with (
-        patch("app.bot.handlers.is_admin", return_value=False),
-        patch("app.bot.handlers.get_db", return_value=MagicMock()),
-        patch("app.bot.handlers.UserRepository", return_value=user_repo),
-        patch("app.bot.handlers.GameRepository", return_value=game_repo),
+        patch("app.bot.access.is_admin", return_value=False),
+        patch("app.db.mongo.get_db", return_value=MagicMock()),
+        patch("app.repositories.users.UserRepository", return_value=user_repo),
+        patch("app.repositories.games.GameRepository", return_value=game_repo),
     ):
         cb_self = make_cb(f"oa:{game_id}:{owner_u['_id']}")
         await organizer_callback(cb_self)
@@ -1065,14 +1061,14 @@ async def test_broadcast_menu_and_publish_isolation():
         return cb
 
     with (
-        patch("app.bot.handlers.is_admin", return_value=False),
-        patch("app.bot.handlers.get_db", return_value=db),
-        patch("app.bot.handlers.UserRepository", return_value=user_repo),
-        patch("app.bot.handlers.GameRepository", return_value=game_repo),
-        patch("app.bot.handlers.ParticipantRepository", return_value=part_repo),
-        patch("app.bot.handlers.list_accessible_chats", new_callable=AsyncMock, return_value=accessible_chats) as mock_list_chats,
-        patch("app.bot.handlers.verify_user_can_publish_to_chat", new_callable=AsyncMock, side_effect=[False, True]) as mock_verify,
-        patch("app.bot.handlers.send_game_message", new_callable=AsyncMock, return_value=MagicMock(message_id=555)) as mock_send_game,
+        patch("app.bot.access.is_admin", return_value=False),
+        patch("app.db.mongo.get_db", return_value=db),
+        patch("app.repositories.users.UserRepository", return_value=user_repo),
+        patch("app.repositories.games.GameRepository", return_value=game_repo),
+        patch("app.repositories.participants.ParticipantRepository", return_value=part_repo),
+        patch("app.services.chat_access.list_accessible_chats", new_callable=AsyncMock, return_value=accessible_chats) as mock_list_chats,
+        patch("app.services.chat_access.verify_user_can_publish_to_chat", new_callable=AsyncMock, side_effect=[False, True]) as mock_verify,
+        patch("app.services.rich_message.send_game_message", new_callable=AsyncMock, return_value=MagicMock(message_id=555)) as mock_send_game,
     ):
         # 1. broadcast_menu lists only accessible chats
         cb_menu = make_cb(f"admin:{game_id}:broadcast_menu")
@@ -1142,15 +1138,15 @@ async def test_group_member_tracking_and_inline_capture_on_player_and_payment_ca
     cb_inline_pay.answer = AsyncMock()
 
     with (
-        patch("app.bot.handlers.is_admin", return_value=False),
-        patch("app.bot.handlers.get_db", return_value=MagicMock()),
-        patch("app.bot.handlers.GameRepository", return_value=game_repo),
-        patch("app.bot.handlers.ParticipantRepository", return_value=part_repo),
-        patch("app.bot.handlers.PaymentRepository", return_value=pay_repo),
-        patch("app.bot.handlers.ChatRepository", return_value=chat_repo),
-        patch("app.bot.handlers.UserRepository", return_value=user_repo),
-        patch("app.bot.handlers.update_game_message", new_callable=AsyncMock),
-        patch("app.bot.handlers.check_and_notify_all_paid", new_callable=AsyncMock),
+        patch("app.bot.access.is_admin", return_value=False),
+        patch("app.db.mongo.get_db", return_value=MagicMock()),
+        patch("app.repositories.games.GameRepository", return_value=game_repo),
+        patch("app.repositories.participants.ParticipantRepository", return_value=part_repo),
+        patch("app.repositories.payments.PaymentRepository", return_value=pay_repo),
+        patch("app.repositories.chats.ChatRepository", return_value=chat_repo),
+        patch("app.repositories.users.UserRepository", return_value=user_repo),
+        patch("app.bot.cards.update_game_message", new_callable=AsyncMock),
+        patch("app.bot.payments.check_and_notify_all_paid", new_callable=AsyncMock),
     ):
         await game_callback(cb_group, AsyncMock())
         chat_repo.add_member.assert_awaited_once_with(chat_id, u["_id"])
@@ -1161,7 +1157,8 @@ async def test_group_member_tracking_and_inline_capture_on_player_and_payment_ca
 
 @pytest.mark.asyncio
 async def test_personal_location_and_fsm_per_game_authorization():
-    from app.bot.handlers import _apply_location_update, admin_edit_value
+    from app.bot.editing import _apply_location_update
+    from app.bot.handlers import admin_edit_value
 
     owner_u = _make_user_doc(1001)
     out_u = _make_user_doc(9999)
@@ -1185,12 +1182,12 @@ async def test_personal_location_and_fsm_per_game_authorization():
     loc = {"title": "Поле А", "address": "ул. 1", "latitude": 50.45, "longitude": 30.52}
 
     with (
-        patch("app.bot.handlers.is_admin", return_value=False),
-        patch("app.bot.handlers.get_db", return_value=MagicMock()),
-        patch("app.bot.handlers.GameRepository", return_value=game_repo),
-        patch("app.bot.handlers.UserRepository", return_value=user_repo),
-        patch("app.bot.handlers.SettingsRepository", return_value=settings_repo),
-        patch("app.bot.handlers.update_game_message", new_callable=AsyncMock),
+        patch("app.bot.access.is_admin", return_value=False),
+        patch("app.db.mongo.get_db", return_value=MagicMock()),
+        patch("app.repositories.games.GameRepository", return_value=game_repo),
+        patch("app.repositories.users.UserRepository", return_value=user_repo),
+        patch("app.repositories.settings.SettingsRepository", return_value=settings_repo),
+        patch("app.bot.cards.update_game_message", new_callable=AsyncMock),
     ):
         # Owner saves personal location without overwriting global
         msg_owner = MagicMock()
@@ -1271,14 +1268,14 @@ async def test_vr_and_pf_per_game_authorization():
     )
 
     with (
-        patch("app.bot.handlers.is_admin", return_value=False),
-        patch("app.bot.handlers.get_db", return_value=MagicMock()),
-        patch("app.bot.handlers.UserRepository", return_value=user_repo),
-        patch("app.bot.handlers.GameRepository", return_value=game_repo),
-        patch("app.bot.handlers.ParticipantRepository", return_value=part_repo),
-        patch("app.bot.handlers.PaymentRepository", return_value=pay_repo),
-        patch("app.bot.handlers.update_game_message", new_callable=AsyncMock),
-        patch("app.bot.handlers.check_and_notify_all_paid", new_callable=AsyncMock),
+        patch("app.bot.access.is_admin", return_value=False),
+        patch("app.db.mongo.get_db", return_value=MagicMock()),
+        patch("app.repositories.users.UserRepository", return_value=user_repo),
+        patch("app.repositories.games.GameRepository", return_value=game_repo),
+        patch("app.repositories.participants.ParticipantRepository", return_value=part_repo),
+        patch("app.repositories.payments.PaymentRepository", return_value=pay_repo),
+        patch("app.bot.cards.update_game_message", new_callable=AsyncMock),
+        patch("app.bot.payments.check_and_notify_all_paid", new_callable=AsyncMock),
     ):
         await toggle_roster_verification(cb_vr_out)
         cb_vr_out.answer.assert_awaited_once_with("Управление доступно только организатору", show_alert=True)
