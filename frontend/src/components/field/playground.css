@@ -162,6 +162,21 @@ body.pwa-standalone .call-field {
   transform: skewX(48deg) scale(var(--turn, 1), -.58) translateY(calc(-1 * var(--jump)));
 }
 .pitch-person .field-actor[data-detailed] { --sheet-rows: 22; }
+@media (prefers-reduced-motion: no-preference) {
+  .pitch-person .field-actor[data-activity="goal"]::after { animation: pitch-cheer .6s ease-out; }
+  .pitch-person .field-actor[data-activity="goal"]::before { animation: pitch-cheer-shadow .6s ease-out; }
+  .pitch-person .field-actor[data-activity="miss"]::after { animation: pitch-sigh .45s ease-in-out; }
+  .pitch-person .field-actor[data-activity="rest"]::after { animation: pitch-breathe .84s ease-in-out; }
+  .playground[data-paused=true] .pitch-person .field-actor[data-activity]::before,
+  .playground[data-paused=true] .pitch-person .field-actor[data-activity]::after { animation-play-state: paused; }
+}
+@keyframes pitch-cheer {
+  15%, 85% { scale: 1 .96; }
+  48% { translate: 0 -13%; scale: 1 1; }
+}
+@keyframes pitch-cheer-shadow { 48% { translate: 7% 6%; opacity: .28; } }
+@keyframes pitch-sigh { 45% { rotate: calc(var(--turn, 1) * 7deg); scale: 1 .96; } }
+@keyframes pitch-breathe { 35% { scale: 1 1.022; } 78% { scale: 1 .98; } }
 .pitch-person .field-actor[data-playing]:not([data-gesture])::before,
 .pitch-person .field-actor[data-playing]:not([data-gesture])::after {
   background-size: 800% calc(100% * var(--sheet-rows));

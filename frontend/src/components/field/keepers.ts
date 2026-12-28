@@ -300,7 +300,8 @@ export function distribute(layout: Layout, team: Team, frame: Frame, poses: Pose
   const { size, ground: p, keeper } = layout[i];
   const actor = poses[i], view = axes(p, keeper.sign, 0);
   const boots = () => poses.map(actor => ({ x: actor.x, y: actor.y + size * .39 }));
-  if (!hands.opened) {
+  const celebrating = team.practice.action?.kind === "goal";
+  if (!hands.opened && !celebrating) {
     openForKeeper(p, boots(), size, contactReach(size, radius) + size * .08, i, keeper.sign, busy, team);
     hands.opened = true;
   }
@@ -316,6 +317,7 @@ export function distribute(layout: Layout, team: Team, frame: Frame, poses: Pose
   }
   const before = hands.elapsed;
   if (!unavailable) hands.elapsed += dt;
+  if (celebrating) hands.elapsed = Math.min(hands.elapsed, .22);
   const t = hands.elapsed;
   const gather = Math.min(1, t / (hands.fromNet ? .4 : .2));
   const drop = Math.max(0, Math.min(1, (t - .72) / .4));

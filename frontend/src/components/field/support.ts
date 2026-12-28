@@ -4,6 +4,7 @@ type Point = { x: number; y: number; keeper?: boolean };
 type Zone = Point & { w: number; h: number };
 
 export interface Run {
+  regroup?: boolean;
   rebound?: boolean;
   outlet?: boolean;
   hold?: number;
@@ -95,7 +96,7 @@ export function runStep({ zone, ground }: { zone: Zone; ground: Pitch }, run: Ru
   const first = run.travel * .46;
   const paused = elapsed >= first && elapsed < first + wait;
   const t = Math.min(1, (paused ? first : elapsed < first ? elapsed : elapsed - wait) / run.travel);
-  if (run.rebound || run.outlet) {
+  if (run.rebound || run.outlet || run.regroup) {
     const from = onScreen(ground, { a: run.origin.x, b: run.origin.y });
     const to = onScreen(ground, { a: run.destination.x, b: run.destination.y });
     const dx = to.x - from.x, dy = to.y - from.y;

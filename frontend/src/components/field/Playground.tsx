@@ -122,7 +122,7 @@ export function Playground({ rows, paused, selected, select, closeTeam, speech =
   useLayoutEffect(() => {
     const root = pitch.current!;
     const actors = root.querySelectorAll<HTMLElement>(".pitch-person");
-    const teams = ballGroups(groups.map((g) => g.length));
+    const teams = ballGroups(groups.map((g) => g.length), players);
     const nodes = root.querySelectorAll<HTMLElement>(".pitch-pass");
     const balls = teams.map((fresh, i) => {
       const id = groups[i].map(p => p.key).join(",") + "/" + roles;
@@ -152,7 +152,7 @@ export function Playground({ rows, paused, selected, select, closeTeam, speech =
       const point = { x: 0, y: 0 };
       points.set(players[i].key, point);
       const sprite = actor.querySelector<HTMLElement>(".field-actor")!;
-      return { actor, sprite, point, facing: 0, pose: -1, x: 0, y: 0 };
+      return { actor, sprite, point, facing: 0, pose: -1, x: NaN, y: NaN, activity: sprite.dataset.activity };
     });
     const previews = runners.flatMap(({ actor }, i) => {
       const label = actor.querySelector<HTMLElement>(".call-preview");
@@ -201,7 +201,13 @@ export function Playground({ rows, paused, selected, select, closeTeam, speech =
         const offset = view.field.offsets[i];
         if (Math.hypot(offset.x, offset.y) < 2) {
           view.arriving.delete(i);
-          finishRun(actors[i], view.newcomers.delete(i));
+          const newcomer = view.newcomers.delete(i);
+          finishRun(actors[i], newcomer);
+          if (newcomer && actors[i].dataset.greeting) {
+            const team = teamsInPlay.find(t => i >= t.first && i < t.first + t.count);
+            team.practice.welcome = i;
+            team.practice.greetUntil = team.practice.time + 1.5;
+          }
         }
       });
       balls.forEach((item, index) => {
@@ -229,11 +235,20 @@ export function Playground({ rows, paused, selected, select, closeTeam, speech =
           const index = team.first + j;
           const runner = runners[index];
           const { actor, sprite, point } = runner;
-          runner.x = x;
-          runner.y = y;
+          if (x !== runner.x || y !== runner.y) {
+            runner.x = x;
+            runner.y = y;
+            actor.style.transform = `translate3d(${x}px, ${y}px, 0) translate(-50%, -50%)`;
+          }
           point.x = origin.left + x;
           point.y = origin.top + y;
-          actor.style.transform = `translate3d(${x}px, ${y}px, 0) translate(-50%, -50%)`;
+          const action = team.practice.action;
+          const activity = action?.player === index ? action.kind : undefined;
+          if (activity !== runner.activity) {
+            if (activity) sprite.dataset.activity = activity;
+            else delete sprite.dataset.activity;
+            runner.activity = activity;
+          }
           if (runner.facing !== facing) {
             runner.facing = facing;
             actor.style.setProperty("--turn", String(facing));

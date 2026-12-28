@@ -1,6 +1,7 @@
 import { aim, approachAngle, chip, contactReach, finishFor, onScreen, relative, retrieve, stance, startRetrieval, turnBy, type Finish, type Pitch, type Shot, type Retrieval } from "./shots.ts";
 import { carryTarget, findRun, gain, goalView, leadRun, passingLane, reboundRun, runStep, shootingStep, stopReboundRun, type Run } from "./support.ts";
 import type { Keeper } from "./keepers.ts";
+import { practice } from "./practice.ts";
 import { counter, openFinish, squareTime, type Counter, type Outlet } from "./attack.ts";
 
 // Keep one cell per call, independent of the number of accepted replies.
@@ -347,10 +348,11 @@ export function walk(layout: Layout, i: number, time: number, canShoot = true, a
     direction: Math.atan2(dy, dx) };
 }
 
-export function ballGroups(sizes: number[]) {
+export function ballGroups(sizes: number[], roster?: { key: string }[]) {
   let first = 0;
   return sizes.map((count, team) => {
     const group = {
+      practice: practice(first, count, roster),
       first, count, turn: 2.4 + team * .19, from: first, to: first, elapsed: 0, releasedAt: 0,
       meetAt: 0, scanIn: 0, lastPasser: -1, covered: 0,
       lastTarget: Array<number>(count).fill(-1),
@@ -470,7 +472,16 @@ function groupShot(layout: Layout, team: Team, busy: Set<number>, radius: number
     const forward = dx * (view.target.x - point.x) + dy * (view.target.y - point.y);
     if (forward < 0) return;
   }
-  if (view.open) return "goal";
+  if (view.open) {
+    if (team.practice.styles[from - first] === "playmaker" && view.quality < .6 &&
+        !team.shooting && !team.sidestep && !team.restarting) {
+      // Look for a clearly better finish on the existing pass scan clock.
+      if (team.to !== from && team.scanIn > 0) return;
+      const delay = team.turn - flightTime - team.elapsed;
+      if (chooseReceiver(layout, team, busy, delay, radius, point, field) !== from) return;
+    }
+    return "goal";
+  }
   if (view.blocked && view.inRange && !team.sidestep && (team.shooting || team.scanIn <= 0)) {
     const step = shootingStep(pitch, point, boots, from, size, clearance, team.finish);
     if (step) {
@@ -574,6 +585,9 @@ function chooseReceiver(layout: Layout, team: Team, busy: Set<number>, delay: nu
   const lane = passingLane(boots, size, clearance, from, start);
   const current = pitch && goalView(pitch, start, boots, from, clearance, team.finish);
   const blocked = current?.blocked;
+  const style = team.practice.styles[from - first];
+  const dribble = style === "dribbler" && team.practice.dribbled !== team.passes && !team.restarting &&
+    !team.sidestep && !current?.inRange && team.covered < 1.15;
   let best = -Infinity;
   let chosen = from;
   for (let j = 0; j < count; j++) {
@@ -594,6 +608,8 @@ function chooseReceiver(layout: Layout, team: Team, busy: Set<number>, delay: nu
       if (!canRedirect && !blocked) continue;
     }
     const view = pitch && goalView(pitch, end, boots, i, clearance, team.finish);
+    if (style === "playmaker" && current?.open && (!view.open || view.quality < current.quality + .12)) continue;
+    if (dribble && !view?.open) continue;
     const progress = current?.approach ? gain(start, end, current.approach) / size : 0;
     // A sideways return pass that gains no angle just repeats the same
     // combination. Take a touch infield while the partner moves forward.
@@ -602,7 +618,8 @@ function chooseReceiver(layout: Layout, team: Team, busy: Set<number>, delay: nu
     // Among similarly open options favour a run or a new combination.
     const run = team.runs[j];
     const offering = run && team.clocks[j] + delay < run.start + run.duration;
-    const combination = space + progress * .3 + (running ? .32 : 0) - (i === team.lastPasser && !offering ? .16 : 0)
+    const lead = style === "playmaker" ? .65 : .32;
+    const combination = space + progress * .3 + (running ? lead : 0) - (i === team.lastPasser && !offering ? .16 : 0)
       - (i === team.lastTarget[from - first] ? .48 : 0) + (i === team.to ? .08 : 0);
     // Compare the view from the receiving point, not from the start of
     // the run. An open finish takes priority over rotating the passer.
@@ -763,6 +780,7 @@ function makeSpace(layout: Layout, team: Team, dt: number, field?: Point[]) {
     b: touch.start.b + (touch.end.b - touch.start.b) * roll,
   };
   if (touch.progress === 1) {
+    team.practice.dribbled = team.passes;
     if (team.counter?.kind === "round") {
       if (touch.end === team.counter.via) {
         team.carry = { start: touch.end, end: team.counter.end, progress: 0 };
@@ -921,12 +939,18 @@ function advance(layout: Layout, team: Team, dt: number, busy: Set<number>, shot
   });
 }
 
+function shotPower(team: Team) {
+  return team.practice.styles[team.from - team.first] === "finisher"
+    ? Math.min(1.22, team.finish.power * 1.09) : team.finish.power;
+}
+
 function launchShot(team: Team, pitch: Pitch, kind: Shot, feet: Point, ball: Point, nextLeg?: number) {
   team.sidestep = undefined;
   team.restarting = false;
   team.restartTouch = undefined;
   team.supportingShot = false;
-  team.retrieval = startRetrieval(pitch, kind, feet, ball, nextLeg, team.finish);
+  const finish = kind === "goal" ? { ...team.finish, power: shotPower(team) } : team.finish;
+  team.retrieval = startRetrieval(pitch, kind, feet, ball, nextLeg, finish);
   if (kind === "goal") team.finish = finishFor(team.finish.attempt + 1);
   team.lastStrike = relative(pitch, ball);
   team.reception = undefined;
@@ -1232,7 +1256,7 @@ export function stepTeam(layout: Layout, team: Team, dt: number, busy: Set<numbe
     if (a.pivot) a.frame = strideFrame(elapsed * 1.9, Math.cos(angle), Math.sin(angle), false);
     else if ((shot || from !== to) && sinceKick >= -.45) {
       a.facing = kickFacing(Math.cos(angle), Math.sin(angle));
-      const power = shot === "goal" ? team.finish.power : 1;
+      const power = shot === "goal" ? shotPower(team) : 1;
       a.frame = swing(sinceKick * power, !!shot || (!team.quick && Math.hypot(dx, dy) > size * 2), Math.cos(angle), Math.sin(angle));
     } else if (team.carry) {
       const sprint = team.counter?.kind === "round";

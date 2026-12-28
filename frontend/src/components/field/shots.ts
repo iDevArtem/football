@@ -249,7 +249,7 @@ export function startRetrieval(p: Pitch, shot: Shot | "pass", feet: Point, start
     target: relative(p, target),
     // A blocked pass has already left the boot. Skip the shot follow-through.
     elapsed: shot === "pass" ? .35 : 0, strides: 0, collected: false, pause: 0, returnAngle: 0, arc: 0,
-    deflected: false, pursuedRebound: -1,
+    deflected: false, pursuedRebound: -1, reacted: false, parried: false, shooter: undefined as number | undefined,
     outletRebound: undefined as number | undefined,
     hands: undefined as { keeper: number; elapsed: number; fromNet?: boolean; opened?: boolean;
       target?: { a: number; b: number; receiver?: number } },
