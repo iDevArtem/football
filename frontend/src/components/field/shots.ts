@@ -80,6 +80,18 @@ export function releaseBall(p: Pitch, shot: Shot, start: Point, target: Point, p
 
 type Ball = ReturnType<typeof releaseBall>;
 
+// Choose time of flight from the desired apex under the same gravity
+// used by moveBall. The descending ball reaches turf just inside the line.
+const gravity = 1.3;
+export function chip(p: Pitch, state: Retrieval, size: number) {
+  const { ball, target } = state;
+  const apex = size * 1.26 / (p.sideHigh - p.sideLow);
+  ball.vz = Math.sqrt(2 * gravity * apex);
+  const flight = 2 * ball.vz / gravity;
+  ball.va = (target.a - ball.a) * 1.04 / flight;
+  ball.vb = (target.b - ball.b) * 1.04 / flight;
+}
+
 export function rollingDeceleration(p: Pitch) {
   return (p.sideHigh - p.sideLow) * 1.05;
 }
@@ -164,7 +176,7 @@ export function moveBall(p: Pitch, ball: Ball, dt: number, radius: number) {
       ball.a += ball.va * h;
       ball.b += ball.vb * h;
     }
-    ball.vz -= 1.3 * h;
+    ball.vz -= gravity * h;
     ball.height += ball.vz * h;
     if (ball.height <= 0) {
       ball.height = 0;

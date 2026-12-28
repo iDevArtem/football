@@ -2,9 +2,98 @@ import assert from "node:assert/strict";
 import { it } from "node:test";
 import { stepField } from "./contacts.ts";
 import { demoCalls } from "./demo.ts";
-import { arrange, ballGroups } from "./movement.ts";
+import { arrange, ballGroups, receive } from "./movement.ts";
 import { group, keeperSlots } from "./players.ts";
 import { pitchBounds, startRetrieval } from "./shots.ts";
+
+function duel(wide: boolean, depth = 1.95, lateral = .32) {
+  const p = wide ? pitchBounds(1060, 597, 95, 96) : pitchBounds(393, 786, 59, 118);
+  const layout = arrange([2], wide ? 869 : 275, wide ? 382 : 534, false, p, [1]);
+  const { keeper, size } = layout[1];
+  const sign = keeper!.sign;
+  const line = sign > 0 ? p.frontLow : p.frontHigh;
+  const [team] = ballGroups([2]);
+  const busy = new Set<number>();
+  function control(d: number, offset: number) {
+    const point = (distance: number) => {
+      const along = line + sign * size * distance, across = p.goal + size * offset;
+      return p.vertical ? { x: across, y: along } : { x: along, y: across };
+    };
+    receive(team, 0, p, point(d + .21), point(d));
+  }
+  control(depth, lateral);
+  let field = stepField(layout, [team], 0, busy, 4);
+  function tick(count = 1) {
+    for (let k = 0; k < count; k++) field = stepField(layout, [team], 1 / 60, busy, 4, field);
+    const pose = field.poses[1];
+    const y = pose.y + size * .39;
+    return { frame: pose.frame, depth: ((p.vertical ? y : pose.x) - line) * sign / size,
+      offset: ((p.vertical ? pose.x : y) - p.goal) / size };
+  }
+  function shield() {
+    const ball = field.frames[0];
+    field.poses[0].x = ball.x - (p.vertical ? 0 : sign * size * .21);
+    field.poses[0].y = ball.y - size * .39 - (p.vertical ? sign * size * .21 : 0);
+  }
+  return { team, tick, control, busy, shield };
+}
+
+for (const wide of [false, true]) {
+  it("narrows the angle, smothers a ball at the striker's feet and serves it " + wide, () => {
+    const { team, tick, busy } = duel(wide);
+    const out = tick(17);
+    assert.ok(out.depth > .55 && out.offset > .04 && out.frame < 36);
+    busy.add(1);
+    assert.equal(tick(6).depth, out.depth);
+    busy.clear();
+    let smothered = false;
+    for (let t = 0; t < 70; t++) {
+      const pose = tick();
+      if (team.retrieval?.hands) {
+        assert.equal(team.retrieval.hands.keeper, 1);
+        assert.ok(pose.frame >= 264 && pose.frame < 312);
+        smothered = true;
+        break;
+      }
+    }
+    assert.ok(smothered);
+    tick(150);
+    assert.ok(!team.retrieval?.hands);
+  });
+
+  it("turns and sprints home when the attacker gets behind, without taking the ball " + wide, () => {
+    const { team, tick, control } = duel(wide, 2.65);
+    const advanced = tick(32);
+    assert.ok(advanced.depth > .9);
+    control(.62, 1.15);
+    const running = tick(9);
+    assert.ok(running.frame < 36 && running.depth < advanced.depth - .22);
+    assert.ok(tick(30).depth < .3 && !team.retrieval?.hands);
+  });
+
+  it("finishes a missed lunge before running back when the striker sidesteps " + wide, () => {
+    const { team, tick, control } = duel(wide);
+    assert.ok(tick(28).frame >= 264);
+    control(1.24, 1.28);
+    const fall = tick(21);
+    assert.ok(fall.frame >= 264 && !team.retrieval?.hands);
+    const running = tick(28);
+    assert.ok(running.frame < 36 && running.depth < fall.depth);
+    assert.ok(tick(22).depth < .3 && !team.retrieval?.hands);
+  });
+
+  it("breaks off the run if the carrier shields the ball " + wide, () => {
+    const { tick, shield } = duel(wide);
+    const out = tick(19);
+    shield();
+    assert.ok(tick().depth < out.depth);
+  });
+
+  it("does not rush a distant carrier or a player at the corner flag " + wide, () => {
+    assert.ok(duel(wide, 5).tick(25).depth < .3);
+    assert.ok(duel(wide, 1.8, 2.8).tick(25).depth < .3);
+  });
+}
 
 it("prefers listed keepers over substitutes, preserves solo play and gives the ball to an outfielder", () => {
   const groups = demoCalls().map(group);

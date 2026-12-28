@@ -1,6 +1,8 @@
 import { kickFacing, strideFrame, swing, type arrange, type ballGroups, type stepTeam } from "./movement.ts";
 import { contactReach, onScreen, relative, rollingDeceleration, sweep, type Pitch, type Retrieval } from "./shots.ts";
 import { passingLane } from "./support.ts";
+import { closeDown, lowGloves, type Rush } from "./breakaway.ts";
+import type { FieldFrame } from "./contacts.ts";
 
 type Layout = ReturnType<typeof arrange>;
 type Team = ReturnType<typeof ballGroups>[number];
@@ -16,6 +18,7 @@ export interface Keeper {
   facing?: number;
   dive?: { elapsed: number; side: number; origin: number; travel: number; parried: boolean };
   returning?: boolean;
+  rush?: Rush;
 }
 
 function axes(p: Pitch, along: number, across: number) {
@@ -47,12 +50,19 @@ function divePose(keeper: Keeper, p: Pitch, pose: Pose) {
 export function gloveContact(home: Layout[number], before: Point, after: Point,
   start: Point & { lift: number }, end: Point & { lift: number }, dt: number, remaining: number, radius: number) {
   const { keeper, size, ground: p } = home;
-  const { elapsed, side, parried } = keeper.dive!;
-  if (parried || elapsed < .1 || elapsed > landingTime ||
+  const tackle = keeper.rush?.tackle;
+  const { elapsed } = tackle ?? keeper.dive!;
+  if (tackle) {
+    if (tackle.contact || elapsed > .4) return;
+  } else if (keeper.dive!.parried || elapsed < .1 || elapsed > landingTime ||
     keeper.sign * (p.vertical ? end.y - start.y : end.x - start.x) >= 0) return;
   function glove(pose: Point, t: number) {
+    if (tackle) {
+      const reach = lowGloves(tackle, t, size);
+      return { x: pose.x + reach.x, y: pose.y + size * .39 + reach.y, z: reach.z };
+    }
     const extension = Math.max(0, Math.min(1, (t - .06) / .21));
-    const offset = axes(p, keeper.sign * .17, side * (.16 + extension * .23));
+    const offset = axes(p, keeper.sign * .17, keeper.dive!.side * (.16 + extension * .23));
     return { x: pose.x + size * offset.x, y: pose.y + size * (.39 + offset.y),
       z: size * Math.max(.04, .34 - t * .83) };
   }
@@ -78,7 +88,8 @@ function attemptDive(home: Layout[number], ball: Retrieval["ball"], distance: nu
 }
 
 export function guard(layout: Layout, i: number, teams: Team[], frames: Frame[], pose: Pose,
-  last: Pose | undefined, dt: number, busy: boolean) {
+  field: FieldFrame | undefined, dt: number, occupied: Set<number>) {
+  const last = field?.poses[i], busy = occupied.has(i);
   const { keeper, size, ground: p } = layout[i];
   const { sign } = keeper;
   const line = sign > 0 ? p.frontLow : p.frontHigh;
@@ -92,6 +103,9 @@ export function guard(layout: Layout, i: number, teams: Team[], frames: Frame[],
     return ball?.inNet && (ball.a < .5 ? 1 : -1) === sign;
   })?.retrieval;
   const fetching = goal && !holding && !keeper.dive && !keeper.recovery;
+  if (field && !keeper.dive && !keeper.recovery && (!holding || keeper.rush?.tackle) &&
+    closeDown(layout, i, teams, frames, field, pose, occupied, axes(p, along, p.goal), dt, !!goal)) return;
+  if (keeper.rush && last) along = p.vertical ? last.y + size * .39 : last.x;
   if (holding) target = old;
   if (fetching) {
     target = across(onScreen(p, goal.ball));
@@ -176,20 +190,26 @@ export function save(layout: Layout, i: number, team: Team, point: Point & { lif
   const speed = Math.hypot(velocity.x, velocity.y);
   const impact = -(normal.x * velocity.x + normal.y * velocity.y);
   const state = team.retrieval!;
+  if (keeper.rush) {
+    keeper.rush.retreat = true;
+    if (keeper.rush.tackle) keeper.rush.tackle.contact = true;
+  }
   if (keeper.dive) {
     keeper.dive.parried = true;
     return axes(p, speed * .46 * keeper.sign, speed * .44 * keeper.dive.side);
   }
-  if (speed < (p.high - p.low) * .62 && impact > speed * .75) {
+  if (speed < (p.high - p.low) * .62 && (keeper.rush?.tackle || impact > speed * .75)) {
     state.hands = { keeper: i, elapsed: 0 };
     Object.assign(state.ball, relative(p, point), { va: 0, vb: 0, vz: 0, height: 0, inNet: false });
     return;
   }
   // Direct a hard or stretching save out into play, away from the centre.
-  keeper.recovery = .3;
-  keeper.action = "parry";
   const side = Math.sign((p.vertical ? normal.x : normal.y) || (p.vertical ? velocity.x : velocity.y) || 1);
-  keeper.facing = p.vertical ? side * keeper.sign : keeper.sign;
+  if (!keeper.rush?.tackle) {
+    keeper.recovery = .3;
+    keeper.action = "parry";
+    keeper.facing = p.vertical ? side * keeper.sign : keeper.sign;
+  }
   return axes(p, speed * .48 * keeper.sign, speed * .3 * side);
 }
 
@@ -225,6 +245,16 @@ export function distribute(layout: Layout, team: Team, frame: Frame, poses: Pose
   const i = hands.keeper;
   const { size, ground: p, keeper } = layout[i];
   const actor = poses[i], view = axes(p, keeper.sign, 0);
+  const tackle = keeper.rush?.tackle;
+  if (tackle) {
+    const reach = lowGloves(tackle, tackle.elapsed, size);
+    frame.x = actor.x + reach.x;
+    frame.y = actor.y + size * .39 + reach.y;
+    frame.lift = reach.z;
+    frame.inNet = false;
+    hands.elapsed = .15;
+    return;
+  }
   const before = hands.elapsed;
   if (!unavailable) hands.elapsed += dt;
   const t = hands.elapsed;

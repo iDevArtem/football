@@ -154,7 +154,7 @@ body.pwa-standalone .call-field {
   background: url(/assets/field-ready.webp) var(--ready) / 400% 600% no-repeat;
 }
 .pitch-person .field-actor[data-playing]:not([data-gesture]) { --flip: 1; }
-.pitch-person .field-actor { --sheet-rows: 33; }
+.pitch-person .field-actor { --sheet-rows: 39; }
 .pitch-person .field-actor[data-detailed] { --sheet-rows: 22; }
 .pitch-person .field-actor[data-playing]:not([data-gesture])::before,
 .pitch-person .field-actor[data-playing]:not([data-gesture])::after {

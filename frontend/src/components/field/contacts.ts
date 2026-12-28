@@ -65,7 +65,7 @@ export function separate(poses: Point[], previous: Point[] | undefined, size: nu
   }
 }
 
-export function firstContact(start: Point, end: Point, before: Point[], after: Point[], size: number,
+export function firstContact(start: Point & { lift?: number }, end: Point & { lift?: number }, before: Point[], after: Point[], size: number,
   radius: number, owner: number, receiver: number, remaining = 1, canSave?: (i: number) => boolean) {
   let hit: { index: number; t: number; nx: number; ny: number; save: boolean } | undefined;
   for (let i = 0; i < after.length; i++) {
@@ -75,6 +75,7 @@ export function firstContact(start: Point, end: Point, before: Point[], after: P
     const save = !!canSave?.(i);
     const contact = sweep(end.x - after[i].x - dx, end.y - after[i].y - size * .39 - dy,
       0, dx, dy, 0, contactReach(size, radius) + (save ? size * .1 : 0));
+    if (contact && (start.lift ?? 0) * (1 - contact.t) + (end.lift ?? 0) * contact.t > size * .94) continue;
     if (contact && (!hit || contact.t < hit.t)) hit = { index: i, save, ...contact };
   }
   return hit;
@@ -140,17 +141,20 @@ function resolveContacts(layout: Layout, teams: Team[], frames: Frame[], poses: 
         const skip = incoming ? -1 : team.from;
         const canSave = (k: number) => {
           const { keeper, ground } = layout[k];
-          return !!keeper && !keeper.recovery && !keeper.dive && !occupied.has(k) && !holding.has(k) &&
+          return !!keeper && !keeper.recovery && !keeper.dive && !keeper.rush?.tackle && !occupied.has(k) && !holding.has(k) &&
             keeper.sign * (ground.vertical ? end.y - a.y : end.x - a.x) < 0 &&
             a.lift < size * .75;
         };
         const foot = firstContact(a, end, previous.poses, poses, size, radius, skip, receiver, remaining, canSave);
         if (foot && (!hit || foot.t < hit.t)) hit = { i, other: foot.index, player: true, nz: 0, ...foot };
-        for (let k = 0; k < layout.length; k++) {
-          if (!layout[k].keeper?.dive || occupied.has(k) || blockers[i] === k) continue;
-          const glove = gloveContact(layout[k], previous.poses[k], poses[k], a, end, dt, remaining, radius);
-          if (glove && (!hit || glove.t < hit.t)) hit = { i, other: k, player: true, save: true, ...glove };
-        }
+      }
+      // A keeper can also reach a controlled ball during the wind-up,
+      // when the ball itself may not be moving at all.
+      for (let k = 0; k < layout.length; k++) {
+        const keeper = layout[k].keeper;
+        if ((!keeper?.dive && !keeper?.rush?.tackle) || occupied.has(k) || holding.has(k) || blockers[i] === k) continue;
+        const glove = gloveContact(layout[k], previous.poses[k], poses[k], a, end, dt, remaining, radius);
+        if (glove && (!hit || glove.t < hit.t)) hit = { i, other: k, player: true, save: true, ...glove };
       }
       for (let j = i + 1; j < frames.length; j++) {
         if (previous.frames[j].inNet || teams[j].retrieval?.hands) continue;
@@ -182,7 +186,7 @@ function resolveContacts(layout: Layout, teams: Team[], frames: Frame[], poses: 
       const foot = poses[other];
       const team = teams[i];
       if (hit.save) {
-        if (!team.retrieval) rebound(i, 0, 0, 0);
+        if (!team.retrieval || team.retrieval.collected) rebound(i, 0, 0, 0);
         const parry = save(layout, other, team, starts[i], a, { x: nx, y: ny });
         if (parry) rebound(i, parry.x, parry.y, 0);
         else holding.add(other);
@@ -310,7 +314,7 @@ export function stepField(layout: Layout, teams: Team[], dt: number, busy: Set<n
   });
   const poses = frames.flatMap(frame => frame.poses);
   layout.forEach((home, i) => {
-    if (home.keeper) guard(layout, i, teams, frames, poses[i], arriving.has(i) ? undefined : previous?.poses[i], dt, busy.has(i));
+    if (home.keeper) guard(layout, i, teams, frames, poses[i], arriving.has(i) ? undefined : previous, dt, busy);
   });
   const offsets = poses.map(({ x, y }) => ({ x, y }));
   const collecting = new Set<number>();

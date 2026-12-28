@@ -163,7 +163,8 @@ export function Playground({ rows, paused, selected, select, closeTeam, speech =
       for (const i of roaming) {
         const { x, y } = runners[i];
         const r = layout[i].size / 2;
-        const half = layout[i].keeper?.dive ? r : r * .45;
+        const { keeper } = layout[i];
+        const half = keeper?.dive || keeper?.rush?.tackle ? r : r * .45;
         placed.push({ left: x - half, right: x + half, top: y - r, bottom: y + r * 1.2, keeper: !!layout[i].keeper });
       }
       function position({ label, i, w, h }: typeof previews[number]) {
