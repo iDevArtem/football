@@ -77,7 +77,7 @@ export function contactReach(size: number, radius: number) {
 // Wait only if the ball will actually reach the boots within half a second.
 // A short or off-axis roll still needs a player to step out to meet it.
 function arrivingAtFeet(p: Pitch, ball: Ball, dx: number, dy: number, reach: number) {
-  if (!ball.rebounds || ball.height || ball.vz || ball.inNet) return false;
+  if (ball.height || ball.vz || ball.inNet) return false;
   const along = ball.va * (p.high - p.low), across = ball.vb * (p.sideHigh - p.sideLow);
   const vx = p.vertical ? across : along, vy = p.vertical ? along : across;
   const speed = Math.hypot(vx, vy);
@@ -173,7 +173,7 @@ export function startRetrieval(p: Pitch, shot: Shot | "pass", feet: Point, start
     target: relative(p, target),
     // A blocked pass has already left the boot. Skip the shot follow-through.
     elapsed: shot === "pass" ? .35 : 0, strides: 0, collected: false, pause: 0, returnAngle: 0, arc: 0,
-    deflected: false, pursuedRebound: 0,
+    deflected: false, pursuedRebound: -1,
   };
 }
 

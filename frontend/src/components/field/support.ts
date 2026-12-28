@@ -1,0 +1,93 @@
+type Point = { x: number; y: number };
+type Zone = Point & { w: number; h: number };
+
+export interface Run {
+  start: number;
+  duration: number;
+  travel: number;
+  origin: Point;
+  destination: Point;
+  facing: number;
+}
+
+// Store both ends relative to the group's playable area. A resize changes
+// the route and the predicted meeting point together.
+function local(zone: Zone, point: Point) {
+  return { x: (point.x - zone.x) / zone.w, y: (point.y - zone.y) / zone.h };
+}
+
+export function runStep(zone: Zone, run: Run, time: number) {
+  // Break away immediately, check for the ball, then accelerate into the
+  // pass. A short route needs a longer wait, not a slow-motion stride.
+  const elapsed = Math.max(0, time - run.start);
+  const wait = run.duration - run.travel;
+  const first = run.travel * .46;
+  const paused = elapsed >= first && elapsed < first + wait;
+  const t = Math.min(1, (paused ? first : elapsed < first ? elapsed : elapsed - wait) / run.travel);
+  const dx = (run.destination.x - run.origin.x) * zone.w;
+  const dy = (run.destination.y - run.origin.y) * zone.h;
+  return {
+    x: zone.x + run.origin.x * zone.w + dx * t,
+    y: zone.y + run.origin.y * zone.h + dy * t,
+    dx, dy, t, moving: !paused && t < 1,
+  };
+}
+
+function gap(start: Point, dx: number, dy: number, distance2: number, point: Point) {
+  const x = point.x - start.x, y = point.y - start.y;
+  const t = Math.max(0, Math.min(1, (x * dx + y * dy) / distance2));
+  return Math.hypot(x - t * dx, y - t * dy);
+}
+
+// Evaluate a proposed opening and an actual pass with the same clearance.
+// All coordinates here refer to the ground at the players' feet.
+export function passingLane(boots: Point[], size: number, clearance: number, from: number, start: Point) {
+  return (to: number, end: Point) => {
+    const dx = end.x - start.x, dy = end.y - start.y;
+    const distance2 = dx * dx + dy * dy;
+    if (distance2 < (size * .45) ** 2) return -Infinity;
+    let lane = size, room = size * 1.55;
+    for (let k = 0; k < boots.length; k++) {
+      if (k === from || k === to) continue;
+      lane = Math.min(lane, gap(start, dx, dy, distance2, boots[k]));
+      room = Math.min(room, Math.hypot(boots[k].x - end.x, boots[k].y - end.y));
+      if (lane < clearance || room < size * .5) return -Infinity;
+    }
+    return (lane + room * .55 - Math.sqrt(distance2) * .055) / size;
+  };
+}
+
+export function findRun(boots: Point[], size: number, zone: Zone, player: number, source: Point,
+  lane: ReturnType<typeof passingLane>, start: number, duration: number) {
+  const origin = boots[player];
+  const axis = Math.atan2(source.y - origin.y, source.x - origin.x);
+  let best = -Infinity;
+  let destination: Point | undefined;
+  // Prefer a new passing angle, with room for the first touch. A shorter
+  // diagonal is useful near a board or in a crowded formation.
+  for (let i = 0; i < 12; i++) {
+    const angle = i * Math.PI / 6;
+    for (const length of [1.95, 1.05]) {
+      const x = Math.min(zone.x + zone.w, Math.max(zone.x, origin.x + size * length * Math.cos(angle)));
+      const y = Math.min(zone.y + zone.h, Math.max(zone.y, origin.y + size * length * Math.sin(angle)));
+      const dx = x - origin.x, dy = y - origin.y;
+      const distance = Math.hypot(dx, dy);
+      if (distance < size * .5 || distance > size * 2.05 || Math.hypot(x - source.x, y - source.y) < size) continue;
+      const lateral = Math.abs(dx * Math.sin(axis) - dy * Math.cos(axis));
+      const score = lane(player, { x, y }) + (.45 * lateral + .14 * distance) / size;
+      if (score <= best) continue;
+      // Two players may already be shoulder to shoulder. Allow a step
+      // away, but reject a route that takes them any closer together.
+      if (boots.some((p, k) => k !== player && gap(origin, dx, dy, distance * distance, p) <
+        Math.min(size * .62, Math.hypot(p.x - origin.x, p.y - origin.y)))) continue;
+      destination = { x, y };
+      best = score;
+    }
+  }
+  if (!destination) return;
+  return {
+    start, duration, travel: Math.min(duration, Math.hypot(destination.x - origin.x, destination.y - origin.y) / size),
+    origin: local(zone, origin), destination: local(zone, destination),
+    facing: Math.atan2(source.y - destination.y, source.x - destination.x),
+  };
+}

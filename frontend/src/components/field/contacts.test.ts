@@ -42,7 +42,13 @@ it("stops a pass at a third player, recovers it, and still completes an unobstru
     const layout = arrange(sizes, 480, 280, true);
     const teams = ballGroups(sizes);
     const busy = new Set([2]);
-    // Straight passing lane on the close-up, where there are no goals.
+    // Begin at release to isolate collisions. Before wind-up a visible
+    // blocker would cause the passer to choose another line.
+    const [team] = teams;
+    team.to = 1;
+    team.elapsed = team.turn - 1.15;
+    team.meetAt = team.clocks[1];
+    team.heading = 0;
     layout.forEach((p, i) => {
       p.x = [80, 400, 240][i];
       p.y = i === 2 && !block ? 210 : 90;
