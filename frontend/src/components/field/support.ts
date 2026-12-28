@@ -1,15 +1,72 @@
-import { aim, type Finish, type Pitch } from "./shots.ts";
+import { aim, onScreen, relative, type Finish, type Pitch } from "./shots.ts";
 
 type Point = { x: number; y: number };
 type Zone = Point & { w: number; h: number };
 
 export interface Run {
+  rebound?: boolean;
   start: number;
   duration: number;
   travel: number;
   origin: Point;
   destination: Point;
   facing: number;
+}
+
+// Approach from the runner's side of the shot. Leave space for the ball
+// to come back off the frame, even when the aim is outside the post.
+export function reboundRun(pitch: Pitch, boots: Point[], player: number, size: number,
+  source: Point, target: Point, clearance: number, start: number, seconds: number) {
+  const origin = boots[player];
+  const { vertical, frontLow, frontHigh, goal, halfMouth } = pitch;
+  const along = (p: Point) => vertical ? p.y : p.x;
+  const across = (p: Point) => vertical ? p.x : p.y;
+  const sign = Math.sign(along(target) - along(source));
+  const depth = (sign > 0 ? frontHigh : frontLow) - sign * size * 1.15;
+  const forward = (depth - along(origin)) * sign;
+  // A partner already inside the finishing area can hold for the rebound.
+  if (forward < size * 1.2) return;
+  const slope = (across(target) - across(source)) / (along(target) - along(source));
+  const line = (at: number) => across(source) + slope * (at - along(source));
+  const side = Math.sign(across(origin) - line(along(origin))) || 1;
+  const margin = (clearance + size * .12) * Math.hypot(1, slope);
+  const post = Math.max(halfMouth + clearance, (line(depth) - goal) * side + margin);
+  const speed = size * 2;
+  for (const offset of [post, post + size * .75, post + size * 1.5]) {
+    const lateral = goal + side * offset;
+    const distance = Math.hypot(forward, lateral - across(origin));
+    const travel = Math.min(seconds, distance / speed);
+    const fraction = travel * speed / distance;
+    const dx = ((vertical ? lateral : depth) - origin.x) * fraction;
+    const dy = ((vertical ? depth : lateral) - origin.y) * fraction;
+    const end = { x: origin.x + dx, y: origin.y + dy };
+    if (across(end) < pitch.sideLow + size * .35 || across(end) > pitch.sideHigh - size * .35 ||
+      side * (across(end) - line(along(end))) < margin) continue;
+    if (boots.some((p, i) => i !== player && gap(origin, dx, dy, dx * dx + dy * dy, p) <
+      Math.min(size * .68, Math.hypot(p.x - origin.x, p.y - origin.y)))) continue;
+    // These runs can leave the group cell. Keep them aligned with the
+    // same goal when the pitch rotates mid-shot.
+    const from = relative(pitch, origin), to = relative(pitch, end);
+    const run: Run = {
+      rebound: true, start, travel, duration: travel,
+      origin: { x: from.a, y: from.b }, destination: { x: to.a, y: to.b },
+      facing: Math.atan2(target.y - end.y, target.x - end.x),
+    };
+    return { side, run, distance };
+  }
+}
+
+// Stop in place when the shooter switches to a pass. The usual return
+// to formation will start from the last completed stride.
+export function stopReboundRun(run: Run | undefined, time: number) {
+  if (!run?.rebound || time >= run.start + run.travel) return run;
+  const duration = Math.max(.001, time - run.start);
+  const { origin, destination } = run;
+  const t = duration / run.travel;
+  return { ...run, duration, travel: duration, destination: {
+    x: origin.x + (destination.x - origin.x) * t,
+    y: origin.y + (destination.y - origin.y) * t,
+  } };
 }
 
 // An immediate pass lets the runner skip the wait between the two strides.
@@ -26,7 +83,7 @@ function local(zone: Zone, point: Point) {
   return { x: (point.x - zone.x) / zone.w, y: (point.y - zone.y) / zone.h };
 }
 
-export function runStep(zone: Zone, run: Run, time: number) {
+export function runStep({ zone, ground }: { zone: Zone; ground: Pitch }, run: Run, time: number) {
   // Break away immediately, check for the ball, then accelerate into the
   // pass. A short route needs a longer wait, not a slow-motion stride.
   const elapsed = Math.max(0, time - run.start);
@@ -34,6 +91,12 @@ export function runStep(zone: Zone, run: Run, time: number) {
   const first = run.travel * .46;
   const paused = elapsed >= first && elapsed < first + wait;
   const t = Math.min(1, (paused ? first : elapsed < first ? elapsed : elapsed - wait) / run.travel);
+  if (run.rebound) {
+    const from = onScreen(ground, { a: run.origin.x, b: run.origin.y });
+    const to = onScreen(ground, { a: run.destination.x, b: run.destination.y });
+    const dx = to.x - from.x, dy = to.y - from.y;
+    return { x: from.x + dx * t, y: from.y + dy * t, dx, dy, t, moving: t < 1 };
+  }
   const dx = (run.destination.x - run.origin.x) * zone.w;
   const dy = (run.destination.y - run.origin.y) * zone.h;
   return {

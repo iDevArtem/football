@@ -74,7 +74,7 @@ export function releaseBall(p: Pitch, shot: Shot, start: Point, target: Point, p
     ...position,
     va: (direction.a - position.a) * scale,
     vb: (direction.b - position.b) * scale,
-    height: 0, vz: .15, inNet: false, rebounds: 0,
+    height: 0, vz: .15, inNet: false, rebounds: 0, offBoardOrPost: false,
   };
 }
 
@@ -140,6 +140,7 @@ function hitPost(p: Pitch, ball: Ball, radius: number, dt: number, length: numbe
   ball.a = line + nx * reach / length + ball.va * dt * (1 - t);
   ball.b = (post - p.sideLow + ny * reach) / width + ball.vb * dt * (1 - t);
   ball.rebounds++;
+  ball.offBoardOrPost = true;
   return true;
 }
 
@@ -171,6 +172,7 @@ export function moveBall(p: Pitch, ball: Ball, dt: number, radius: number) {
     }
     if (ball.b < edge || ball.b > 1 - edge) {
       ball.rebounds++;
+      ball.offBoardOrPost = true;
       ball.b = ball.b < edge ? edge : 1 - edge;
       ball.vb *= -.56;
       ball.va *= .87;
@@ -180,6 +182,7 @@ export function moveBall(p: Pitch, ball: Ball, dt: number, radius: number) {
     const mouth = Math.abs(p.sideLow + ball.b * width - p.goal) < p.halfMouth;
     if (!mouth && !ball.inNet && ((ball.a < line && ball.va < 0) || (ball.a > 1 - line && ball.va > 0))) {
       ball.rebounds++;
+      ball.offBoardOrPost = true;
       ball.a = ball.a < line ? line : 1 - line;
       ball.va *= -.56;
       ball.vb *= .87;
@@ -225,7 +228,7 @@ export function startRetrieval(p: Pitch, shot: Shot | "pass", feet: Point, start
   const target = shot === "pass" ? start : aim(p, shot, start, finish);
   const power = shot === "goal" ? finish?.power ?? 1 : 1;
   return {
-    ball: shot === "pass" ? { ...relative(p, start), va: 0, vb: 0, height: 0, vz: 0, inNet: false, rebounds: 0 }
+    ball: shot === "pass" ? { ...relative(p, start), va: 0, vb: 0, height: 0, vz: 0, inNet: false, rebounds: 0, offBoardOrPost: false }
       : releaseBall(p, shot, start, target, power),
     feet: relative(p, feet), nextLeg, shot, power,
     target: relative(p, target),

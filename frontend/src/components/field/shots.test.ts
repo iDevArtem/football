@@ -40,6 +40,55 @@ it("shoots from a clear close position on either end regardless of the preceding
   }
 });
 
+it("sends two free partners towards opposite posts before the strike without cutting across the shot", () => {
+  for (const field of fields) for (const hz of [30, 60]) for (const far of [false, true]) {
+    const { pitch } = field;
+    const depth = (a: number) => far ? 1 - a : a;
+    const { layout, team } = shootingDrill(field, [
+      [depth(.28), 0], [depth(.32), -.24], [depth(.32), .24], [depth(.17), .35],
+    ]);
+    const busy = new Set([3]);
+    let view = stepField(layout, [team], 0, busy, 4);
+    const start = view.poses;
+    const size = layout[0].size;
+    const along = (i: number) => pitch.vertical ? view.poses[i].y : view.poses[i].x;
+    const initial = start.map((_, i) => along(i));
+    const gain = (i: number) => (along(i) - initial[i]) * (far ? 1 : -1);
+    for (let n = 0; n < hz && !team.retrieval; n++) view = stepField(layout, [team], 1 / hz, busy, 4, view);
+    assert.ok(team.shooting && !team.retrieval);
+    for (const i of [1, 2]) {
+      assert.ok(gain(i) > size * .45, "begin running during the wind-up");
+      assert.ok(view.poses[i].frame < 36);
+    }
+    const before = [0, gain(1), gain(2)];
+    for (let n = 0; n < hz && !view.frames[0].inNet; n++) {
+      view = stepField(layout, [team], 1 / hz, busy, 4, view);
+      assert.equal(view.poses[3].x, start[3].x);
+      assert.equal(view.poses[3].y, start[3].y);
+      for (const i of [1, 2]) {
+        const across = pitch.vertical ? view.poses[i].x : view.poses[i].y + size * .39;
+        assert.ok((across - pitch.goal) * (i === 1 ? -1 : 1) > size * .3);
+      }
+    }
+    assert.ok(view.frames[0].inNet);
+    for (const i of [1, 2]) assert.ok(gain(i) > before[i] + size * .4);
+  }
+});
+
+it("hands the live rebound to the partner who beat the shooter to that side", () => {
+  for (const field of fields) for (const placement of [-1, 1, -1.4, 1.4]) {
+    const { layout, team } = shootingDrill(field, [[.28, 0], [.32, -.24], [.32, .24]]);
+    team.finish.placement = placement;
+    let view = stepField(layout, [team], 0, free, 4);
+    for (let n = 0; n < 180 && !team.retrieval?.ball.rebounds; n++) {
+      assert.equal(team.from, 0);
+      view = stepField(layout, [team], 1 / 60, free, 4, view);
+    }
+    assert.ok(team.retrieval?.ball.offBoardOrPost);
+    assert.equal(team.from, placement < 0 ? 1 : 2);
+  }
+});
+
 it("varies placement and pace from the same spot, with occasional misses and post rebounds", () => {
   for (const field of fields) for (const hz of [30, 60]) {
     const { pitch } = field;
@@ -272,6 +321,89 @@ it("launches passes and shots in front of the planted foot at both refresh rates
       last = ball;
     }
     assert.deepEqual(kinds, new Set(["pass", "bank", "goal"]));
+  }
+});
+
+it("finishes a post or board rebound at first contact and traps it if the lane closes", () => {
+  for (const field of fields) for (const hz of [30, 60]) for (const post of [true, false]) {
+    const { pitch } = field;
+    const length = pitch.high - pitch.low, width = pitch.sideHigh - pitch.sideLow;
+    const offset = post ? pitch.halfMouth / width : .18;
+    for (const blocked of [false, true]) {
+      const { layout, team } = shootingDrill(field, [[.56, -.2], [.21, offset], [.09, blocked ? .03 : -.3]]);
+      const busy = new Set([2]);
+      const feet = layout.map(p => ({ x: p.x, y: p.y + p.size * .39 }));
+      const start = pitch.vertical ? { x: feet[1].x, y: pitch.low + 12 } : { x: pitch.low + 12, y: feet[1].y };
+      const shot = startRetrieval(pitch, "goal", feet[0], start);
+      Object.assign(shot.ball, { va: -680 / length, vb: 0, vz: 0 });
+      shot.elapsed = .5;
+      team.retrieval = shot;
+      team.shooting = true;
+      let view = stepField(layout, [team], 0, busy, 4);
+      for (let n = 0; n < hz && team.retrieval === shot; n++) {
+        view = stepField(layout, [team], 1 / hz, busy, 4, view);
+      }
+      assert.equal(shot.ball.rebounds, 1);
+      assert.equal(team.from, 1);
+      if (blocked) {
+        assert.equal(view.frames[0].kick, -1);
+        assert.ok(team.reception && !team.retrieval);
+        for (let n = 0; n < 4 * hz && team.from === 1; n++) view = stepField(layout, [team], 1 / hz, busy, 4, view);
+        assert.equal(team.from, 0);
+      } else {
+        assert.equal(view.frames[0].kick, 1);
+        assert.equal(team.reception, undefined);
+        assert.equal(team.retrieval?.shot, "goal");
+        assert.equal(team.retrieval.target.a, 0);
+        assert.ok(team.retrieval.ball.va < 0);
+        assert.equal(team.retrieval.ball.rebounds, 0);
+        const foot = view.poses[1], ball = view.frames[0];
+        assert.ok(Math.hypot(foot.x - ball.x, foot.y + layout[1].size * .39 - ball.y) < layout[1].size * .55);
+        for (let n = 0; n < hz && !view.frames[0].inNet; n++) view = stepField(layout, [team], 1 / hz, busy, 4, view);
+        assert.ok(view.frames[0].inNet);
+      }
+    }
+  }
+});
+
+it("controls a side board rebound that would require shooting through the planted foot", () => {
+  const field = fields[0], { pitch } = field;
+  const { layout, team } = shootingDrill(field, [[.55, -.25], [.2, .2]]);
+  const feet = layout.map(p => ({ x: p.x, y: p.y + p.size * .39 }));
+  const start = { x: pitch.sideHigh - 10, y: feet[1].y };
+  const shot = startRetrieval(pitch, "bank", feet[0], start);
+  Object.assign(shot.ball, { va: 0, vb: 680 / (pitch.sideHigh - pitch.sideLow), vz: 0 });
+  shot.elapsed = .6;
+  team.retrieval = shot;
+  team.shooting = true;
+  let view = stepField(layout, [team], 0, free, 4);
+  for (let n = 0; n < 60 && team.retrieval === shot; n++) view = stepField(layout, [team], 1 / 60, free, 4, view);
+  assert.equal(shot.ball.rebounds, 1);
+  assert.equal(team.from, 1);
+  assert.ok(view.frames[0].x > view.poses[1].x);
+  assert.equal(view.frames[0].kick, -1);
+  assert.ok(team.reception && !team.retrieval);
+});
+
+it("lets the arriving player finish a rebound that loses speed before the boot reaches it", () => {
+  const field = fields[0], { pitch } = field;
+  for (const solo of [false, true]) {
+    const positions = solo ? [[.26, .18]] : [[.55, -.3], [.26, .18]];
+    const { layout, team } = shootingDrill(field, positions);
+    const feet = { x: layout[0].x, y: layout[0].y + layout[0].size * .39 };
+    const start = { x: layout.at(-1)!.x, y: pitch.low + 10 };
+    const state = startRetrieval(pitch, "bank", feet, start, solo ? 1 : undefined);
+    Object.assign(state.ball, { va: -370 / (pitch.high - pitch.low), vb: 0, vz: 0 });
+    state.elapsed = .6;
+    team.retrieval = state;
+    team.shooting = true;
+    let view = stepField(layout, [team], 0, free, 4);
+    for (let n = 0; n < 180 && !state.collected; n++) view = stepField(layout, [team], 1 / 60, free, 4, view);
+    assert.ok(state.collected);
+    assert.equal(view.frames[0].kick, solo ? 0 : 1);
+    assert.equal(team.retrieval?.shot, "goal");
+    assert.equal(team.retrieval.nextLeg, state.nextLeg);
+    assert.equal(team.reception, undefined);
   }
 });
 

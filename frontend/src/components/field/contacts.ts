@@ -1,4 +1,4 @@
-import { type arrange, type ballGroups, passProgress, receive, stepTeam, strideFrame } from "./movement.ts";
+import { type arrange, type ballGroups, followUp, passProgress, receive, stepTeam, strideFrame } from "./movement.ts";
 import { contactReach, moveBall, relative, startRetrieval, sweep } from "./shots.ts";
 
 type Layout = ReturnType<typeof arrange>;
@@ -6,6 +6,10 @@ type Team = ReturnType<typeof ballGroups>[number];
 type Frame = ReturnType<typeof stepTeam>;
 type Pose = Frame["poses"][number];
 interface Point { x: number; y: number }
+
+function canShoot(teams: Team[], team: Team) {
+  return !teams.some(other => other !== team && other.shooting);
+}
 
 // The footprint is longer in screen Y to leave room for the upper body.
 // Approach the route continuously, even when it leads straight through a
@@ -96,6 +100,7 @@ function release(layout: Layout, team: Team, frame: Frame, point: Position,
   const state = team.retrieval;
   state.deflected = true;
   state.ball.rebounds++;
+  state.ball.offBoardOrPost = false;
   const width = ground.sideHigh - ground.sideLow;
   const length = ground.high - ground.low;
   Object.assign(state.ball, relative(ground, point), {
@@ -164,6 +169,14 @@ function resolveContacts(layout: Layout, teams: Team[], frames: Frame[], poses: 
       const team = teams[i];
       const own = other >= team.first && other < team.first + team.count;
       if (own && !busy.has(other) && starts[i].lift <= radius * .1 && a.x * nx + a.y * ny < 0) {
+        if (canShoot(teams, team) &&
+          followUp(layout, team, other, poses, starts[i], radius, busy)) {
+          // The outbound shot starts at contact, not at the end of the tick.
+          const shot = team.retrieval!;
+          shot.elapsed = dt * remaining;
+          Object.assign(frames[i], moveBall(layout[other].ground, shot.ball, shot.elapsed, radius), { kick: other });
+          continue;
+        }
         // Cushion a rolling ball at contact instead of waiting for friction
         // to stop it. Solo players keep their existing dribbling circuit.
         if (team.count === 1) rebound(i, 0, 0, 0);
@@ -259,8 +272,7 @@ export function stepField(layout: Layout, teams: Team[], dt: number, busy: Set<n
     return stepField(layout, teams, dt / 2, busy, radius, mid, arriving);
   }
   const frames = teams.map((team, i) => {
-    const clear = !teams.some(other => other !== team && other.shooting);
-    return stepTeam(layout, team, dt, busy, radius, clear, previous?.frames[i], previous?.poses);
+    return stepTeam(layout, team, dt, busy, radius, canShoot(teams, team), previous?.frames[i], previous?.poses);
   });
   const poses = frames.flatMap(frame => frame.poses);
   const offsets = poses.map(({ x, y }) => ({ x, y }));
@@ -311,7 +323,20 @@ export function stepField(layout: Layout, teams: Team[], dt: number, busy: Set<n
   });
   if (dt && previous) {
     resolveContacts(layout, teams, frames, poses, previous, busy, dt, radius);
-    teams.forEach((team, i) => assignPursuit(layout, team, frames[i], busy));
+    teams.forEach((team, i) => {
+      // If the rebound stopped first, retrieve() reports the arriving
+      // boot instead of a moving-ball contact. Decide once, before control.
+      const state = team.retrieval;
+      if (state?.collected && state.ball.offBoardOrPost && !state.ball.inNet) {
+        if (!busy.has(team.from) && canShoot(teams, team) &&
+          followUp(layout, team, team.from, poses, frames[i], radius, busy)) {
+          frames[i].kick = team.from;
+          return;
+        }
+        state.ball.offBoardOrPost = false;
+      }
+      assignPursuit(layout, team, frames[i], busy);
+    });
   }
   return { frames, poses, offsets, origins };
 }
