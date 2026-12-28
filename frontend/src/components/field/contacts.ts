@@ -1,5 +1,6 @@
 import { type arrange, type ballGroups, followUp, passProgress, prepareRestart, receive, stepTeam, strideFrame } from "./movement.ts";
 import { contactReach, moveBall, relative, startRetrieval, sweep } from "./shots.ts";
+import { distribute, guard, save } from "./keepers.ts";
 
 type Layout = ReturnType<typeof arrange>;
 type Team = ReturnType<typeof ballGroups>[number];
@@ -15,13 +16,13 @@ function canShoot(teams: Team[], team: Team) {
 // Approach the route continuously, even when it leads straight through a
 // stationary player. Slide along the tangent until the route is clear.
 export function separate(poses: Point[], previous: Point[] | undefined, size: number, dt: number,
-  busy: Set<number>, arriving: Map<number, number>, collecting = new Set<number>()) {
+  busy: Set<number>, arriving: Map<number, number>, collecting = new Set<number>(), anchored = busy) {
   const width = size * .5, height = size * .78;
-  const fixed = (i: number) => busy.has(i) && !arriving.has(i);
+  const fixed = (i: number) => anchored.has(i) && !arriving.has(i);
   if (previous) poses.forEach((p, i) => {
     const last = previous[i];
     const dx = p.x - last.x, dy = p.y - last.y;
-    const limit = fixed(i) ? 0 : dt * Math.min(size * 6, arriving.get(i) ?? size * 2.55);
+    const limit = busy.has(i) && !arriving.has(i) ? 0 : dt * Math.min(size * 6, arriving.get(i) ?? size * 2.55);
     const distance = Math.hypot(dx, dy);
     if (distance > limit) {
       p.x = last.x + dx * limit / distance;
@@ -65,15 +66,16 @@ export function separate(poses: Point[], previous: Point[] | undefined, size: nu
 }
 
 export function firstContact(start: Point, end: Point, before: Point[], after: Point[], size: number,
-  radius: number, owner: number, receiver: number, remaining = 1) {
-  let hit: { index: number; t: number; nx: number; ny: number } | undefined;
+  radius: number, owner: number, receiver: number, remaining = 1, canSave?: (i: number) => boolean) {
+  let hit: { index: number; t: number; nx: number; ny: number; save: boolean } | undefined;
   for (let i = 0; i < after.length; i++) {
     if (i === owner || i === receiver) continue;
     const dx = end.x - start.x - (after[i].x - before[i].x) * remaining;
     const dy = end.y - start.y - (after[i].y - before[i].y) * remaining;
+    const save = !!canSave?.(i);
     const contact = sweep(end.x - after[i].x - dx, end.y - after[i].y - size * .39 - dy,
-      0, dx, dy, 0, contactReach(size, radius));
-    if (contact && (!hit || contact.t < hit.t)) hit = { index: i, ...contact };
+      0, dx, dy, 0, contactReach(size, radius) + (save ? size * .1 : 0));
+    if (contact && (!hit || contact.t < hit.t)) hit = { index: i, save, ...contact };
   }
   return hit;
 }
@@ -111,17 +113,18 @@ function release(layout: Layout, team: Team, frame: Frame, point: Position,
 }
 
 function resolveContacts(layout: Layout, teams: Team[], frames: Frame[], poses: Pose[],
-  previous: FieldFrame, busy: Set<number>, dt: number, radius: number) {
+  previous: FieldFrame, busy: Set<number>, dt: number, radius: number, occupied: Set<number>) {
   const { size } = layout[0];
   const starts = previous.frames.map(({ x, y, lift }) => ({ x, y, lift }));
   const blockers: number[] = [];
+  const holding = new Set(teams.flatMap(t => t.retrieval?.hands ? [t.retrieval.hands.keeper] : []));
   let remaining = 1;
   // Resolve events in time order. A boot can block a ball before it reaches
   // another ball, and a rebound can reach a third ball in the same frame.
   for (let n = 0; n < teams.length * 4 && remaining > 1e-6; n++) {
-    let hit: { i: number; other: number; player: boolean; t: number; nx: number; ny: number; nz: number } | undefined;
+    let hit: { i: number; other: number; player: boolean; save?: boolean; t: number; nx: number; ny: number; nz: number } | undefined;
     for (let i = 0; i < frames.length; i++) {
-      if (previous.frames[i].inNet) continue;
+      if (previous.frames[i].inNet || teams[i].retrieval?.hands) continue;
       const team = teams[i], state = team.retrieval;
       const a = starts[i], end = frames[i];
       const dribbling = team.covered > 0 && team.reception && (end.x !== a.x || end.y !== a.y);
@@ -135,11 +138,17 @@ function resolveContacts(layout: Layout, teams: Team[], frames: Frame[], poses: 
         const incoming = (state?.ball.rebounds || state?.shot === "pass") && !busy.has(team.from) && a.lift <= radius * .1 &&
           (end.x - a.x) * (owner.x - a.x) + (end.y - a.y) * (owner.y + size * .39 - a.y) > 0;
         const skip = incoming ? -1 : team.from;
-        const foot = firstContact(a, end, previous.poses, poses, size, radius, skip, receiver, remaining);
+        const canSave = (k: number) => {
+          const { keeper, ground } = layout[k];
+          return !!keeper && !keeper.recovery && !occupied.has(k) && !holding.has(k) &&
+            keeper.sign * (ground.vertical ? end.y - a.y : end.x - a.x) < 0 &&
+            a.lift < size * .75;
+        };
+        const foot = firstContact(a, end, previous.poses, poses, size, radius, skip, receiver, remaining, canSave);
         if (foot && (!hit || foot.t < hit.t)) hit = { i, other: foot.index, player: true, nz: 0, ...foot };
       }
       for (let j = i + 1; j < frames.length; j++) {
-        if (previous.frames[j].inNet) continue;
+        if (previous.frames[j].inNet || teams[j].retrieval?.hands) continue;
         const b = starts[j], x = a.x - b.x, y = a.y - b.y, z = a.lift - b.lift;
         const contact = sweep(x, y, z, end.x - frames[j].x - x, end.y - frames[j].y - y,
           end.lift - frames[j].lift - z, 2 * radius);
@@ -167,6 +176,13 @@ function resolveContacts(layout: Layout, teams: Team[], frames: Frame[], poses: 
       blockers[i] = other;
       const foot = poses[other];
       const team = teams[i];
+      if (hit.save) {
+        if (!team.retrieval) rebound(i, 0, 0, 0);
+        const parry = save(layout, other, team, starts[i], a, { x: nx, y: ny });
+        if (parry) rebound(i, parry.x, parry.y, 0);
+        else holding.add(other);
+        continue;
+      }
       const own = other >= team.first && other < team.first + team.count;
       if (own && !busy.has(other) && starts[i].lift <= radius * .1 && a.x * nx + a.y * ny < 0) {
         if (canShoot(teams, team) &&
@@ -278,10 +294,19 @@ export function stepField(layout: Layout, teams: Team[], dt: number, busy: Set<n
     const mid = stepField(layout, teams, dt / 2, busy, radius, previous, arriving);
     return stepField(layout, teams, dt / 2, busy, radius, mid, arriving);
   }
+  const reserved = new Set(busy);
+  layout.forEach((home, i) => { if (home.keeper) reserved.add(i); });
   const frames = teams.map((team, i) => {
-    return stepTeam(layout, team, dt, busy, radius, canShoot(teams, team), previous?.frames[i], previous?.poses);
+    if (layout[team.from].keeper) {
+      team.from = team.to = team.first + Number(!!layout[team.first].keeper);
+      team.footing.forEach((foot, j) => { foot.weight = Number(j + team.first === team.from); });
+    }
+    return stepTeam(layout, team, dt, reserved, radius, canShoot(teams, team), previous?.frames[i], previous?.poses);
   });
   const poses = frames.flatMap(frame => frame.poses);
+  layout.forEach((home, i) => {
+    if (home.keeper) guard(layout, i, teams, frames, poses[i], arriving.has(i) ? undefined : previous?.poses[i], dt, busy.has(i));
+  });
   const offsets = poses.map(({ x, y }) => ({ x, y }));
   const collecting = new Set<number>();
   teams.forEach((team, i) => {
@@ -292,7 +317,7 @@ export function stepField(layout: Layout, teams: Team[], dt: number, busy: Set<n
     if (team.retrieval && !team.retrieval.collected &&
       Math.hypot(actor.x - ball.x, actor.y + size * .39 - ball.y) < size * reach) collecting.add(team.from);
   });
-  separate(poses, previous?.poses, size, dt, busy, arriving, collecting);
+  separate(poses, previous?.poses, size, dt, busy, arriving, collecting, reserved);
   offsets.forEach((p, i) => {
     p.x = poses[i].x - p.x;
     p.y = poses[i].y - p.y;
@@ -308,7 +333,7 @@ export function stepField(layout: Layout, teams: Team[], dt: number, busy: Set<n
     // Animate the actual return run while separation steers them back.
     if (previous && dt) frame.poses.forEach((pose, j) => {
       const k = team.first + j;
-      if (busy.has(k) || (k === team.from && (!team.reception || progress < .45))) return;
+      if (reserved.has(k) || (k === team.from && (!team.reception || progress < .45))) return;
       if (Math.hypot(offsets[k].x, offsets[k].y) < size * .05) return;
       const dx = pose.x - previous.poses[k].x, dy = pose.y - previous.poses[k].y;
       if (Math.hypot(dx, dy) < size * dt * 1.5) return;
@@ -332,20 +357,30 @@ export function stepField(layout: Layout, teams: Team[], dt: number, busy: Set<n
     return origin;
   });
   if (dt && previous) {
-    resolveContacts(layout, teams, frames, poses, previous, busy, dt, radius);
+    resolveContacts(layout, teams, frames, poses, previous, reserved, dt, radius, busy);
+  }
+  teams.forEach((team, i) => {
+    const hands = team.retrieval?.hands;
+    if (hands) {
+      const kick = distribute(layout, team, frames[i], poses, reserved, busy.has(hands.keeper), radius, dt);
+      if (kick) release(layout, team, frames[i], frames[i], kick.x, kick.y, kick.z, 0, radius);
+    }
+  });
+  if (dt && previous) {
     teams.forEach((team, i) => {
       // If the rebound stopped first, retrieve() reports the arriving
       // boot instead of a moving-ball contact. Decide once, before control.
       const state = team.retrieval;
+      if (state?.hands) return;
       if (state?.collected && state.ball.offBoardOrPost && !state.ball.inNet) {
-        if (!busy.has(team.from) && canShoot(teams, team) &&
-          followUp(layout, team, team.from, poses, frames[i], radius, busy)) {
+        if (!reserved.has(team.from) && canShoot(teams, team) &&
+          followUp(layout, team, team.from, poses, frames[i], radius, reserved)) {
           frames[i].kick = team.from;
           return;
         }
         state.ball.offBoardOrPost = false;
       }
-      assignPursuit(layout, team, frames[i], poses, busy, radius);
+      assignPursuit(layout, team, frames[i], poses, reserved, radius);
     });
   }
   return { frames, poses, offsets, origins };

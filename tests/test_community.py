@@ -293,6 +293,29 @@ async def test_call_settings_and_joined_alias_stay_private(group):
 
 
 @pytest.mark.asyncio
+async def test_field_keeper_uses_visible_players_not_the_vacancy(group):
+    db, client, _, users, login, club = group
+    users[0]["player_profile"] = {"primary_position": "GK"}
+    await db.users.update_one({"_id": users[0]["_id"]}, {"$set": {"community.position": "DEF"}})
+    call = (await client.post(BASE + "/calls", json=example(club=club, position="GK"))).json()
+    field = BASE + "/calls?field=true&focus=" + call["id"]
+    path = BASE + "/calls/" + call["id"] + "/action/"
+    assert (await client.get(field)).json()[0]["keeper"]
+    login(1)
+    assert not (await client.get(field)).json()[0].get("keeper")
+    assert (await client.post(path + "reply", json={})).is_success
+    login(0)
+    reply = (await client.get(field)).json()[0]["replies"][0]
+    assert (await client.post(path + "accept", json={"key": reply["key"]})).is_success
+    assert (await client.get(field)).json()[0]["replies"][0]["keeper"]
+    await db.users.update_one({"_id": users[1]["_id"]}, {"$set": {"community.scope": "hidden"}})
+    assert not (await client.get(field)).json()[0]["replies"][0].get("keeper")
+    login(1)
+    member = (await client.get(field)).json()[0]
+    assert member["my_keeper"] and "replies" not in member
+
+
+@pytest.mark.asyncio
 async def test_field_call_uses_current_audience_and_only_author_sees_replies(group):
     db, client, _, users, login, club = group
     call = (await client.post(BASE + "/calls", json=example(club=club))).json()

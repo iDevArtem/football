@@ -75,7 +75,9 @@ export interface Call extends Slot {
   offer?: Offer;
   join_blocker?: "age" | "club" | "invites" | "unavailable";
   public_game?: string;
-  replies?: { key: string; name: string; state: string }[];
+  keeper?: boolean;
+  my_keeper?: boolean;
+  replies?: { key: string; name: string; state: string; keeper?: boolean }[];
 }
 export interface Contact {
   id: string;

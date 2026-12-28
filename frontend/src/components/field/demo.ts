@@ -19,6 +19,7 @@ export function demoCall(id: string, name: string, area: string, description: st
     state: "open", linked: false,
     replies: [...members, ...waiting].map((name, i) => ({
       name, key: String(i), state: i < members.length ? "accepted" : "pending",
+      keeper: (id === "blue" && name === "Коля") || (id === "white" && name === "Илья"),
     })),
   };
 }

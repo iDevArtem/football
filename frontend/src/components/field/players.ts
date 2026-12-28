@@ -9,6 +9,7 @@ export interface Runner {
   call: string;
   name: string;
   self: boolean;
+  keeper?: boolean;
   description?: string;
   pending?: number;
   title?: string;
@@ -37,6 +38,7 @@ export function group(row?: Call): Runner[] {
       call: row.id,
       name: row.mine ? "Вы" : row.name,
       self: row.mine,
+      keeper: row.keeper,
       description: row.description,
       title: row.description?.trim() || headline(row),
       time: row.start ? callTime(row.start) : "",
@@ -52,10 +54,25 @@ export function group(row?: Call): Runner[] {
       key: row.id + "-" + slot,
       call: row.id,
       name: self ? "Вы" : visible[i]?.name || "Игрок " + (i + 2),
+      keeper: self ? row.my_keeper : visible[i]?.keeper,
       self,
     });
   }
   return players;
+}
+
+// One ball per group needs at least one outfielder. Keep pairs passing
+// unless one of them is a keeper, and fill spare goals from larger groups.
+export function keeperSlots(groups: Runner[][]) {
+  const preferred: number[] = [], substitutes: number[] = [];
+  let first = 0;
+  for (const group of groups) {
+    const index = group.findIndex(p => p.keeper);
+    if (group.length > 1 && index >= 0) preferred.push(first + index);
+    else if (group.length >= 3) substitutes.push(first + group.length - 1);
+    first += group.length;
+  }
+  return [...preferred, ...substitutes].slice(0, 2);
 }
 
 // Only the author sees incoming replies. Other viewers can see their own seat.

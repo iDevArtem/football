@@ -159,6 +159,16 @@ def invitation_blocker(ctx, owner, game):
     return None
 
 
+def field_keeper(ctx, player):
+    # The vacancy belongs to the call. Only use positions visible to this viewer.
+    if player["_id"] == ctx.uid:
+        if (ctx.account.get("player_profile") or {}).get("primary_position") == "GK":
+            return True
+    elif not ctx.listed(ctx.me, player):
+        return False
+    return (player.get("community") or {}).get("position") == "GK"
+
+
 async def render_call(ctx, row):
     owner = ctx.users[row["owner"]]
     mine = ctx.uid == row["owner"]
@@ -180,15 +190,20 @@ async def render_call(ctx, row):
         training=row.get("training") if mine or response and response["state"] == "accepted" else None,
         club_id=str(row["club"]) if mine and row["club"] else None,
     )
+    if field_keeper(ctx, owner):
+        data["keeper"] = True
+    if response and response["state"] in ("accepted", "joining", "joined") and field_keeper(ctx, ctx.me):
+        data["my_keeper"] = True
     if mine:
         data["game_id"] = str(row["game"]) if row["game"] else None
         data["replies"] = []
         for uid, item in row["responses"].items():
             other = ctx.users.get(oid(uid))
             if item["state"] != "withdrawn" and paired(owner, other) and ctx.visible(other, row):
-                data["replies"].append(
-                    {"name": ctx.response_name(owner, other), "key": item["key"], "state": item["state"]}
-                )
+                reply = {"name": ctx.response_name(owner, other), "key": item["key"], "state": item["state"]}
+                if item["state"] in ("accepted", "joining", "joined") and field_keeper(ctx, other):
+                    reply["keeper"] = True
+                data["replies"].append(reply)
     elif response and response["state"] in ("accepted", "joined") and status in ("open", "filled"):
         if row.get("game"):
             game = await game_for(ctx, owner, row["game"])

@@ -375,6 +375,57 @@ it("takes a controlled touch to the free side of a block before shooting", () =>
   }
 });
 
+it("opens a pass and starts a separate rebound run during the shooting sidestep", () => {
+  for (const field of fields) for (const hz of [30, 60]) {
+    const { pitch } = field;
+    const { layout, team } = shootingDrill(field, [[.24, 0], [.32, .25], [.51, -.16], [.165, 0]]);
+    const size = layout[0].size;
+    const busy = new Set([3]);
+    team.finish.placement = 0;
+    let view = stepField(layout, [team], 0, busy, 4);
+    const start = view.poses;
+    for (let n = 0; n < hz * .4; n++) view = stepField(layout, [team], 1 / hz, busy, 4, view);
+    assert.ok(team.carry && team.sidestep === "moving");
+    const along = (p: { x: number; y: number }) => pitch.vertical ? p.y : p.x;
+    assert.ok(along(start[1]) - along(view.poses[1]) > size * .4, "run towards the goal before the plant");
+    assert.ok(Math.hypot(view.poses[2].x - start[2].x, view.poses[2].y - start[2].y) > size * .2);
+    assert.equal(view.poses[3].x, start[3].x);
+    assert.equal(view.poses[3].y, start[3].y);
+    const outlet = team.runs[2];
+    assert.ok(outlet && !outlet.rebound);
+    assert.ok(team.runs[1]?.rebound);
+    for (let n = 0; n < 4 * hz && !team.retrieval; n++) {
+      view = stepField(layout, [team], 1 / hz, busy, 4, view);
+      assert.equal(team.runs[2], outlet, "keep the passing option through the swing");
+    }
+    assert.equal(team.retrieval?.shot, "goal");
+    for (let n = 0; n < hz && !view.frames[0].inNet; n++) view = stepField(layout, [team], 1 / hz, busy, 4, view);
+    assert.ok(view.frames[0].inNet);
+  }
+});
+
+it("uses the open outlet if the new shot is blocked and the rebound runner stops to chat", () => {
+  const field = fields[0];
+  const { layout, team } = shootingDrill(field, [[.24, 0], [.32, .25], [.51, -.16], [.165, 0]]);
+  const busy = new Set([3]);
+  team.finish.placement = 0;
+  let frame = stepTeam(layout, team, 0, busy, 4);
+  assert.ok(team.carry && team.runs[1]?.rebound);
+  for (let n = 0; n < 120 && team.carry; n++) frame = stepTeam(layout, team, 1 / 60, busy, 4);
+  const stopped = frame.poses[1];
+  busy.add(1);
+  layout[3].x = field.pitch.goal + (frame.x - field.pitch.goal) * .165 / .24;
+  for (let n = 0; n < 180 && frame.kick < 0; n++) {
+    frame = stepTeam(layout, team, 1 / 60, busy, 4);
+    assert.ok(Math.hypot(frame.poses[1].x - stopped.x, frame.poses[1].y - stopped.y) < .01);
+  }
+  assert.equal(frame.kick, 0);
+  assert.equal(team.to, 2);
+  assert.equal(team.retrieval, undefined);
+  for (let n = 0; n < 120 && team.from === 0; n++) frame = stepTeam(layout, team, 1 / 60, busy, 4);
+  assert.equal(team.from, 2);
+});
+
 it("cancels the swing for a late block and passes after a second block instead of shuffling back", () => {
   const field = fields[0], { pitch } = field;
   for (const reblocked of [false, true]) {

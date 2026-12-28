@@ -11,7 +11,7 @@ import { Footballer, warmField } from "./Footballer";
 import { startFieldClock } from "./fieldClock";
 import { actionFrame, arrange, ballGroups, behindPlayer, occupied, placePreview, rollBall, type Box } from "./movement";
 import { pitchBounds } from "./shots";
-import { fieldPage, group, waiting } from "./players";
+import { fieldPage, group, keeperSlots, waiting } from "./players";
 
 interface Props {
   rows: Call[];
@@ -96,7 +96,9 @@ export function Playground({ rows, paused, selected, select, closeTeam, speech =
     const timer = window.setInterval(() => setTurn((n) => n + 1), 1800);
     return () => window.clearInterval(timer);
   }, [queue]);
-  const keys = players.map((p) => p.key).join(",");
+  const keepers = close ? [] : keeperSlots(groups);
+  const roles = keepers.map(i => i + "-" + players[i].key).join(",");
+  const keys = players.map((p) => p.key).join(",") + "/" + roles;
   const sizes = groups.map((g) => g.length).join(",");
   const hasCalls = visible.length > 0;
   useEffect(() => {
@@ -122,7 +124,7 @@ export function Playground({ rows, paused, selected, select, closeTeam, speech =
     const teams = ballGroups(groups.map((g) => g.length));
     const nodes = root.querySelectorAll<HTMLElement>(".pitch-pass");
     const balls = teams.map((fresh, i) => {
-      const id = groups[i].map(p => p.key).join(",");
+      const id = groups[i].map(p => p.key).join(",") + "/" + roles;
       const previous = game.current.get(id);
       const team = previous?.first === fresh.first ? previous : fresh;
       const ball = nodes[i];
@@ -190,6 +192,7 @@ export function Playground({ rows, paused, selected, select, closeTeam, speech =
         if (!sprite.dataset.playing || occupied(actor.dataset)) busy.add(i);
       });
       const roaming = new Set<number>();
+      for (const i of keepers) roaming.add(i);
       view.field = stepField(layout, teamsInPlay, dt, busy, balls[0].diameter / 2, view.field, view.arriving);
       view.arriving.forEach((_, i) => {
         const offset = view.field.offsets[i];
@@ -237,7 +240,7 @@ export function Playground({ rows, paused, selected, select, closeTeam, speech =
             runner.pose = pose;
             const column = pose % 8;
             const row = Math.floor(pose / 8);
-            sprite.style.setProperty("--pose", `${column * 100 / 7}% ${row * 100 / 21}%`);
+            sprite.style.setProperty("--pose", `${column * 100 / 7}% calc(${row * 100}% / (var(--sheet-rows, 25) - 1))`);
           }
         });
       });
@@ -258,7 +261,7 @@ export function Playground({ rows, paused, selected, select, closeTeam, speech =
       const ground = root.parentElement;
       const bounds = close ? undefined
         : pitchBounds(ground.clientWidth, ground.clientHeight, root.offsetLeft, root.offsetTop);
-      layout = arrange(sizes.split(",").map(Number), w, h, close, bounds);
+      layout = arrange(sizes.split(",").map(Number), w, h, close, bounds, keepers);
       actors.forEach((actor, i) => {
         const { size, preview } = layout[i];
         actor.style.setProperty("--runner", size + "px");

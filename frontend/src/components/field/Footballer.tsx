@@ -46,7 +46,7 @@ const playing = new Map<string, { url: Promise<string>; users: number; model: nu
 function loadMotion(team: number, model: number, close: boolean) {
   const key = [team, model, close].join("-");
   if (!playing.has(key)) {
-    // Both sheets have 8×22 frames. The close-up uses 168px instead of 96px.
+    // The overview adds three goalkeeper rows after the common 8×22 frames.
     const src = close
       ? closeUps[model]
       : new URL(`../../../assets/field-small-${model}.webp`, import.meta.url).href;
@@ -128,9 +128,10 @@ export function Footballer({
     let active = true;
     const small = motion && loadMotion(team, model, false);
     const large = motion === "close" ? loadMotion(team, model, true) : null;
-    function show(url: string) {
+    function show(url: string, detailed = false) {
       if (active) {
         delete el.dataset.fallback;
+        el.toggleAttribute("data-detailed", detailed);
         if (motion) el.dataset.playing = "true";
         el.style.setProperty("--sprite", "url(" + url + ")");
       }
@@ -138,7 +139,7 @@ export function Footballer({
     if (small) {
       let detailed = false;
       small.url.then(url => { if (!detailed) show(url); }, () => {});
-      if (large) large.url.then(url => { detailed = true; show(url); }, () => {});
+      if (large) large.url.then(url => { detailed = true; show(url, true); }, () => {});
     } else {
       cutout(team, frame, sheet).then(show, () => {
         if (active) el.dataset.fallback = "true";

@@ -1,6 +1,6 @@
 import { aim, onScreen, relative, type Finish, type Pitch } from "./shots.ts";
 
-type Point = { x: number; y: number };
+type Point = { x: number; y: number; keeper?: boolean };
 type Zone = Point & { w: number; h: number };
 
 export interface Run {
@@ -17,7 +17,7 @@ export interface Run {
 // Approach from the runner's side of the shot. Leave space for the ball
 // to come back off the frame, even when the aim is outside the post.
 export function reboundRun(pitch: Pitch, boots: Point[], player: number, size: number,
-  source: Point, target: Point, clearance: number, start: number, seconds: number) {
+  source: Point, target: Point, clearance: number, start: number, seconds: number, allowLateral = false) {
   const origin = boots[player];
   const { vertical, frontLow, frontHigh, goal, halfMouth } = pitch;
   const along = (p: Point) => vertical ? p.y : p.x;
@@ -25,8 +25,9 @@ export function reboundRun(pitch: Pitch, boots: Point[], player: number, size: n
   const sign = Math.sign(along(target) - along(source));
   const depth = (sign > 0 ? frontHigh : frontLow) - sign * size * 1.15;
   const forward = (depth - along(origin)) * sign;
-  // A partner already inside the finishing area can hold for the rebound.
-  if (forward < size * 1.2) return;
+  // When the shooter changes angle, a partner already near the line can
+  // still cut across towards the post without running beyond it.
+  if (forward <= 0 || (!allowLateral && forward < size * 1.2)) return;
   const slope = (across(target) - across(source)) / (along(target) - along(source));
   const line = (at: number) => across(source) + slope * (at - along(source));
   const side = Math.sign(across(origin) - line(along(origin))) || 1;
@@ -36,6 +37,7 @@ export function reboundRun(pitch: Pitch, boots: Point[], player: number, size: n
   for (const offset of [post, post + size * .75, post + size * 1.5]) {
     const lateral = goal + side * offset;
     const distance = Math.hypot(forward, lateral - across(origin));
+    if (distance < size * .45) return;
     const travel = Math.min(seconds, distance / speed);
     const fraction = travel * speed / distance;
     const dx = ((vertical ? lateral : depth) - origin.x) * fraction;
@@ -124,7 +126,7 @@ export function goalView(pitch: Pitch, ball: Point, boots: Point[], player: numb
   const offset = Math.abs((pitch.vertical ? ball.x : ball.y) - pitch.goal);
   const range = Math.hypot(depth, offset) / (pitch.high - pitch.low);
   const angle = Math.atan2(Math.max(0, offset - pitch.halfMouth * .6), depth);
-  const blocked = boots.some((p, i) => i !== player &&
+  const blocked = boots.some((p, i) => i !== player && !p.keeper &&
     gap(ball, dx, dy, dx * dx + dy * dy || 1, p) < clearance);
   const quality = 1 - range * 1.6 - angle * .55;
   const inRange = depth > clearance * .5 && range <= .37 && angle < Math.PI / 4 && quality >= .32;
