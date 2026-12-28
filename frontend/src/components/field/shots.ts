@@ -231,6 +231,7 @@ export function startRetrieval(p: Pitch, shot: Shot | "pass", feet: Point, start
     ball: shot === "pass" ? { ...relative(p, start), va: 0, vb: 0, height: 0, vz: 0, inNet: false, rebounds: 0, offBoardOrPost: false }
       : releaseBall(p, shot, start, target, power),
     feet: relative(p, feet), nextLeg, shot, power,
+    restart: undefined as ReturnType<typeof relative> | undefined,
     target: relative(p, target),
     // A blocked pass has already left the boot. Skip the shot follow-through.
     elapsed: shot === "pass" ? .35 : 0, strides: 0, collected: false, pause: 0, returnAngle: 0, arc: 0,

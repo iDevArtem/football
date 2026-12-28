@@ -335,7 +335,8 @@ export function ballGroups(sizes: number[]) {
       lastTarget: Array<number>(count).fill(-1),
       runs: Array<Run | undefined>(count).fill(undefined),
       redirect: undefined as { to: number; angle: number } | undefined,
-      quick: false, finish: finishFor(2 + team * 7),
+      quick: false, restarting: false, finish: finishFor(2 + team * 7),
+      restartTouch: undefined as ReturnType<typeof relative> | undefined,
       lastStrike: undefined as ReturnType<typeof relative> | undefined,
       carry: undefined as { start: ReturnType<typeof relative>; end: ReturnType<typeof relative>; progress: number } | undefined,
       heading: undefined as number | undefined, incoming: undefined as number | undefined,
@@ -358,7 +359,7 @@ type Point = { x: number; y: number };
 // If the pass went elsewhere, rejoin the formation after a short wait.
 // Aim at a fixed point on the normal route so the player never snaps back.
 function rejoin(home: Layout[number], run: Run) {
-  const start = run.start + run.duration + 1;
+  const start = run.start + run.duration + (run.hold ?? 1);
   const end = runStep(home, run, start);
   const distance = Math.hypot(end.x - home.x, end.y - home.y - home.size * .39);
   return { start, end, resume: start + .65 + distance / (home.size * 1.25) };
@@ -428,6 +429,15 @@ function groupShot(layout: Layout, team: Team, radius: number, ball?: Point, fie
   const boots = bootsOnField(layout, team, field);
   const clearance = contactReach(size, radius) + size * .08;
   const view = goalView(pitch, point, boots, from, clearance, team.finish);
+  if (team.restarting) {
+    // Walking out of the net isn't a chance to score straight back into it.
+    // Judge the last controlled touch, not a pivot towards a possible pass.
+    if (!team.restartTouch || !view.open) return;
+    const start = onScreen(pitch, team.restartTouch);
+    const dx = point.x - start.x, dy = point.y - start.y;
+    const forward = dx * (view.target.x - point.x) + dy * (view.target.y - point.y);
+    return forward >= 0 ? "goal" : undefined;
+  }
   if (view.open) return "goal";
   // A wide player can play off the board when the angle is poor. Never
   // use the board to force a shot through a crowded goal lane.
@@ -578,6 +588,46 @@ function offerSupport(layout: Layout, team: Team, busy: Set<number>, radius: num
   }
 }
 
+// Walk the ball just clear of the goal. Plan all outlets from that spot,
+// reserving each destination before looking for the next one.
+export function prepareRestart(layout: Layout, team: Team, ball: Point, poses: Point[], busy: Set<number>, radius: number) {
+  const { ground, size } = layout[team.from];
+  const { vertical, low, high, frontLow, frontHigh } = ground;
+  const near = (vertical ? ball.y : ball.x) < (low + high) / 2;
+  const depth = near ? frontLow + size * 1.15 : frontHigh - size * 1.15;
+  const source = vertical ? { x: ball.x, y: depth } : { x: depth, y: ball.y };
+  team.retrieval!.restart = relative(ground, source);
+  team.runs = team.runs.map((run, j) => stopReboundRun(run, team.clocks[j]));
+  openForRestart(layout, team, source, busy, radius, poses);
+}
+
+function openForRestart(layout: Layout, team: Team, source: Point, busy: Set<number>, radius: number, field?: Point[]) {
+  const { from, first, clocks, runs } = team;
+  const { zone, size } = layout[from];
+  const boots = bootsOnField(layout, team, field);
+  const lane = passingLane(boots, size, contactReach(size, radius) + size * .08, from, source);
+  clocks.forEach((time, j) => {
+    const player = first + j;
+    if (player === from || busy.has(player)) return;
+    // Keep a useful run in progress, but leave a marked position as
+    // soon as the next touch offers a different passing angle.
+    const current = runs[j];
+    if (team.restarting && current && time < current.start + current.duration) {
+      const end = runStep(layout[player], current, current.start + current.duration);
+      if (Number.isFinite(lane(player, end))) {
+        boots.push(end);
+        return;
+      }
+    }
+    const run = findRun(boots, size, zone, player, source, lane, time, 2);
+    if (!run) return;
+    run.duration = run.travel;
+    run.hold = team.turn;
+    runs[j] = run;
+    boots.push(runStep(layout[player], run, time + run.duration));
+  });
+}
+
 // Trap first, pivot around the stationary ball, then take a short touch.
 // The ball rolls ahead of the boot and slows until the next step catches it.
 function makeSpace(layout: Layout, team: Team, dt: number, field?: Point[]) {
@@ -586,7 +636,8 @@ function makeSpace(layout: Layout, team: Team, dt: number, field?: Point[]) {
   if (!team.carry) {
     const ball = team.reception ? onScreen(ground, team.reception)
       : routePoint(layout, team, from, team.clocks[from - first]);
-    const end = carryTarget(bootsOnField(layout, team, field), size, zone, from, ball, team.heading);
+    const end = carryTarget(bootsOnField(layout, team, field), size, zone, from, ball, team.heading,
+      team.restarting ? ground : undefined);
     if (!end) return;
     // A late block cancels the old swing. Leave time to plant again.
     team.elapsed = 0;
@@ -605,6 +656,7 @@ function makeSpace(layout: Layout, team: Team, dt: number, field?: Point[]) {
     b: touch.start.b + (touch.end.b - touch.start.b) * roll,
   };
   if (touch.progress === 1) {
+    if (team.restarting) team.restartTouch = touch.start;
     team.carry = undefined;
     team.scanIn = 0;
   }
@@ -615,6 +667,8 @@ function makeSpace(layout: Layout, team: Team, dt: number, field?: Point[]) {
 export function receive(team: Team, player: number, ground: Pitch, feet: { x: number; y: number },
   ball: { x: number; y: number }) {
   team.reception = relative(ground, ball);
+  team.restarting = !!team.retrieval?.restart;
+  team.restartTouch = undefined;
   if (team.from !== player) team.lastStrike = undefined;
   team.carry = undefined;
   team.redirect = undefined;
@@ -678,12 +732,18 @@ function advance(layout: Layout, team: Team, dt: number, busy: Set<number>, shot
       team.covered = blocked ? team.covered + dt : 0;
       const wait = team.passes ? .15 : .45;
       if (team.covered > wait) {
-        if ((team.covered - wait) % 1.2 < dt) {
+        const scan = (team.covered - wait) % 1.2 < dt;
+        if (!team.restarting && scan) {
           const start = team.reception ? onScreen(layout[from].ground, team.reception)
             : routePoint(layout, team, from, team.clocks[from - first]);
           offerSupport(layout, team, busy, radius, ball ?? start, false, field);
         }
+        const previousTouch = team.carry;
         makeSpace(layout, team, dt, field);
+        if (team.restarting && !previousTouch) {
+          const next = team.carry?.end ?? (scan ? team.reception : undefined);
+          if (next) openForRestart(layout, team, onScreen(layout[from].ground, next), busy, radius, field);
+        }
       }
       if (!shot && team.to !== from) {
         team.meetAt = meetingTime(layout, team, team.to, release - team.elapsed);
@@ -712,6 +772,8 @@ function advance(layout: Layout, team: Team, dt: number, busy: Set<number>, shot
       team.scanIn = 0;
       team.covered = 0;
       team.from = team.to;
+      team.restarting = false;
+      team.restartTouch = undefined;
       team.lastStrike = undefined;
       team.passes++;
       team.heading = team.incoming;
@@ -737,6 +799,8 @@ function advance(layout: Layout, team: Team, dt: number, busy: Set<number>, shot
 }
 
 function launchShot(team: Team, pitch: Pitch, kind: Shot, feet: Point, ball: Point, nextLeg?: number) {
+  team.restarting = false;
+  team.restartTouch = undefined;
   team.supportingShot = false;
   team.retrieval = startRetrieval(pitch, kind, feet, ball, nextLeg, team.finish);
   if (kind === "goal") team.finish = finishFor(team.finish.attempt + 1);
@@ -782,7 +846,7 @@ function chase(layout: Layout, team: Team, p: Pitch, poses: ReturnType<typeof wa
   const home = layout[team.from];
   const actor = poses[team.from - team.first];
   const next = state.nextLeg === undefined ? undefined : home.route.legs[state.nextLeg];
-  const destination = next
+  const destination = state.restart ? onScreen(p, state.restart) : next
     ? { x: home.x + next.x, y: home.y + next.y + home.size * .39 }
     : { x: actor.x, y: actor.y + home.size * .39 };
   const held = busy.has(team.from);
@@ -801,7 +865,9 @@ function chase(layout: Layout, team: Team, p: Pitch, poses: ReturnType<typeof wa
   } else {
     actor.frame = moving ? strideFrame(state.strides, dx, dy, running) : ready(state.elapsed, dx, dy);
   }
-  if (done) {
+  if (done && state.restart) {
+    receive(team, team.from, p, feet, ball);
+  } else if (done) {
     team.heading = state.returnAngle;
     if (next) team.clocks[0] = next.start;
     team.retrieval = undefined;
@@ -845,7 +911,11 @@ export function stepTeam(layout: Layout, team: Team, dt: number, busy: Set<numbe
     team.carry = undefined;
     team.clocks.forEach((time, j) => {
       const i = team.first + j;
-      if (i !== team.from && !busy.has(i)) team.clocks[j] = time + dt;
+      if (i === team.from || busy.has(i)) return;
+      const run = team.runs[j];
+      // Hold the opening while the collector is still walking to the net.
+      const end = run && run.start + run.duration;
+      team.clocks[j] = team.retrieval.restart && run?.hold && time <= end ? Math.min(time + dt, end) : time + dt;
     });
   } else advance(layout, team, dt, busy, shot, radius, last, field);
   const poses = team.clocks.map((time, j) => {

@@ -1,4 +1,4 @@
-import { type arrange, type ballGroups, followUp, passProgress, receive, stepTeam, strideFrame } from "./movement.ts";
+import { type arrange, type ballGroups, followUp, passProgress, prepareRestart, receive, stepTeam, strideFrame } from "./movement.ts";
 import { contactReach, moveBall, relative, startRetrieval, sweep } from "./shots.ts";
 
 type Layout = ReturnType<typeof arrange>;
@@ -218,9 +218,15 @@ function resolveContacts(layout: Layout, teams: Team[], frames: Frame[], poses: 
   }
 }
 
-function assignPursuit(layout: Layout, team: Team, frame: Frame, busy: Set<number>) {
+function assignPursuit(layout: Layout, team: Team, frame: Frame, poses: Pose[], busy: Set<number>, radius: number) {
   const state = team.retrieval;
-  if (team.count < 2 || !state || (!state.ball.rebounds && state.shot !== "pass") || state.ball.inNet || frame.inNet) return;
+  if (team.count < 2 || !state) return;
+  const goal = state.ball.inNet;
+  if (goal) {
+    // Lock the assignment at the goal. Only hand it off if the chosen
+    // player becomes unavailable before reaching the ball.
+    if (state.collected || (state.restart && !busy.has(team.from))) return;
+  } else if (!state.ball.rebounds && state.shot !== "pass") return;
   const { size, ground } = layout[team.first];
   if (state.collected) {
     // Play from the pickup spot. Dribbling two resting balls back through
@@ -233,7 +239,7 @@ function assignPursuit(layout: Layout, team: Team, frame: Frame, busy: Set<numbe
   let nearest = team.from;
   // Re-evaluate from scratch on every bounce. While rolling, keep a small
   // margin for nearly equidistant teammates to avoid trading places each tick.
-  const margin = state.pursuedRebound === state.ball.rebounds ? size * .1 : 0;
+  const margin = !goal && state.pursuedRebound === state.ball.rebounds ? size * .1 : 0;
   if (state.pursuedRebound < 0) team.lastPasser = team.from;
   state.pursuedRebound = state.ball.rebounds;
   let best = busy.has(nearest) ? Infinity : distance(frame.poses[nearest - team.first]) - margin;
@@ -246,12 +252,13 @@ function assignPursuit(layout: Layout, team: Team, frame: Frame, busy: Set<numbe
       best = gap;
     }
   });
-  if (nearest === team.from) return;
+  if (busy.has(nearest) || (!goal && nearest === team.from)) return;
   const actor = frame.poses[nearest - team.first];
   team.from = team.to = nearest;
   state.feet = relative(ground, { x: actor.x, y: actor.y + size * .39 });
   state.elapsed = Math.max(.35, state.elapsed);
   state.strides = 0;
+  if (goal) prepareRestart(layout, team, frame, poses, busy, radius);
 }
 
 export interface FieldFrame {
@@ -279,8 +286,11 @@ export function stepField(layout: Layout, teams: Team[], dt: number, busy: Set<n
   const collecting = new Set<number>();
   teams.forEach((team, i) => {
     const actor = poses[team.from], ball = frames[i];
+    // The ball is behind the line, farther than a boot on the turf.
+    // Give the collector room before a player at the post blocks the walk.
+    const reach = team.retrieval?.restart ? 1.45 : .8;
     if (team.retrieval && !team.retrieval.collected &&
-      Math.hypot(actor.x - ball.x, actor.y + size * .39 - ball.y) < size * .8) collecting.add(team.from);
+      Math.hypot(actor.x - ball.x, actor.y + size * .39 - ball.y) < size * reach) collecting.add(team.from);
   });
   separate(poses, previous?.poses, size, dt, busy, arriving, collecting);
   offsets.forEach((p, i) => {
@@ -335,7 +345,7 @@ export function stepField(layout: Layout, teams: Team[], dt: number, busy: Set<n
         }
         state.ball.offBoardOrPost = false;
       }
-      assignPursuit(layout, team, frames[i], busy);
+      assignPursuit(layout, team, frames[i], poses, busy, radius);
     });
   }
   return { frames, poses, offsets, origins };

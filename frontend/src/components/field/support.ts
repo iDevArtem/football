@@ -5,6 +5,7 @@ type Zone = Point & { w: number; h: number };
 
 export interface Run {
   rebound?: boolean;
+  hold?: number;
   start: number;
   duration: number;
   travel: number;
@@ -132,13 +133,23 @@ export function goalView(pitch: Pitch, ball: Point, boots: Point[], player: numb
 
 // Look beyond the next touch so the carrier can turn before reaching a
 // board or another player's feet. Prefer a side lane when facing traffic.
-export function carryTarget(boots: Point[], size: number, zone: Zone, owner: number, ball: Point, heading: number) {
+export function carryTarget(boots: Point[], size: number, zone: Zone, owner: number, ball: Point, heading: number,
+  restart?: Pitch) {
+  // The goal can be well outside the group's home area. Allow a short
+  // sidestep on the turf before trying to return through a crowded lane.
+  const bounds = restart ? {
+    x: (restart.vertical ? restart.sideLow : restart.frontLow) + size * .6,
+    y: (restart.vertical ? restart.frontLow : restart.sideLow) + size * .6,
+    w: (restart.vertical ? restart.sideHigh - restart.sideLow : restart.frontHigh - restart.frontLow) - size * 1.2,
+    h: (restart.vertical ? restart.frontHigh - restart.frontLow : restart.sideHigh - restart.sideLow) - size * 1.2,
+  } : zone;
+  const home = restart ? Math.atan2(zone.y + zone.h / 2 - ball.y, zone.x + zone.w / 2 - ball.x) : 0;
   let best = -Infinity;
   let target: Point | undefined;
   for (let i = 0; i < 16; i++) {
     const angle = i * Math.PI / 8;
-    const x = Math.max(zone.x, Math.min(zone.x + zone.w, ball.x + size * 1.45 * Math.cos(angle)));
-    const y = Math.max(zone.y, Math.min(zone.y + zone.h, ball.y + size * 1.45 * Math.sin(angle)));
+    const x = Math.max(bounds.x, Math.min(bounds.x + bounds.w, ball.x + size * 1.45 * Math.cos(angle)));
+    const y = Math.max(bounds.y, Math.min(bounds.y + bounds.h, ball.y + size * 1.45 * Math.sin(angle)));
     const dx = x - ball.x, dy = y - ball.y;
     const distance = Math.hypot(dx, dy);
     if (distance < size * .52) continue;
@@ -154,8 +165,9 @@ export function carryTarget(boots: Point[], size: number, zone: Zone, owner: num
       space = Math.min(space, Math.hypot(p.x - x, p.y - y));
     }
     if (space < size * .8) continue;
-    const turn = Math.atan2(dy, dx) - heading;
-    const score = (distance + space) / size + .35 * Math.cos(turn);
+    const direction = Math.atan2(dy, dx);
+    const progress = restart ? .65 * Math.cos(direction - home) : 0;
+    const score = (distance + space) / size + .35 * Math.cos(direction - heading) + progress;
     if (score <= best) continue;
     best = score;
     const touch = size * .52 / distance;
@@ -183,7 +195,7 @@ export function passingLane(boots: Point[], size: number, clearance: number, fro
 }
 
 export function findRun(boots: Point[], size: number, zone: Zone, player: number, source: Point,
-  lane: ReturnType<typeof passingLane>, start: number, duration: number, goal?: Point) {
+  lane: ReturnType<typeof passingLane>, start: number, duration: number, goal?: Point): Run | undefined {
   const origin = boots[player];
   const axis = Math.atan2(source.y - origin.y, source.x - origin.x);
   // Keep a run in front of the receiver on its own side of an open
