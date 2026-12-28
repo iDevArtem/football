@@ -1,13 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError, apiRequest } from "../api/client";
 import { loadPublicGames } from "../api/publicGames";
-import { watchGameData } from "../utils/gameRefresh";
+import { staleDelay, watchGameData } from "../utils/gameRefresh";
 import { getTelegramWebApp } from "../utils/pwa";
 import { useAuth } from "./useAuth";
 
 interface Snapshot<T> {
   key: string;
   data?: T;
+  updatedAt?: number;
+  stale?: string;
   error?: string;
   errorStatus?: number;
 }
@@ -26,9 +28,23 @@ export function useGameData<T>(
     setSnapshot(null);
     if (!key || !path) return;
     let latest: T;
+    let expiry: number | undefined;
     const watcher = watchGameData(
       load ?? ((signal) => apiRequest<T>(path, { signal, cache: "no-store" })),
-      (data) => { latest = data; setSnapshot({ key, data }); },
+      (data) => {
+        latest = data;
+        const updatedAt = Date.now();
+        setSnapshot({ key, data, updatedAt });
+        // Expire by age even when the browser pauses polling or a request hangs.
+        window.clearTimeout(expiry);
+        expiry = window.setTimeout(() => {
+          const time = new Date(updatedAt).toLocaleString("ru-RU", {
+            day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit",
+          });
+          setSnapshot(prev => prev?.key === key && prev.updatedAt === updatedAt
+            ? { ...prev, stale: "Данные устарели · " + time } : prev);
+        }, staleDelay(typeof interval === "function" ? interval(data) : interval));
+      },
       (err) => {
         const unavailable = err instanceof ApiError && [401, 403, 404].includes(err.status);
         setSnapshot((prev) => {
@@ -46,6 +62,7 @@ export function useGameData<T>(
     reload.current = watcher.refresh;
     return () => {
       reload.current = undefined;
+      window.clearTimeout(expiry);
       watcher.dispose();
     };
   }, [key, path, interval, load]);
@@ -54,6 +71,8 @@ export function useGameData<T>(
   const value = key && snapshot?.key === key ? snapshot : null;
   return {
     data: value?.data,
+    updatedAt: value?.updatedAt,
+    stale: value?.stale,
     loading: authLoading || Boolean(key && !value),
     error: value?.error,
     errorStatus: value?.errorStatus,

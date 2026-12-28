@@ -8,7 +8,9 @@ import pytest_asyncio
 from bson import ObjectId
 from test_venues import instance, key, pilot
 
-from app.footbolink import PRODUCT
+from app.footbolink import CALENDAR, PRODUCT
+from app.services.finance import training_rows
+from app.repositories.games import GameRepository
 from app.repositories.payments import PaymentRepository
 from app.repositories.venues import stamp
 from app.services.payment_collection import payment_roster, start_collection
@@ -65,6 +67,80 @@ async def desk(pilot, monkeypatch):
         for i, role in [(1, "owner"), (2, "manager"), (3, "player")]
     ])
     return d
+
+
+async def test_finance_summary_batches_games_and_keeps_history_private(desk, monkeypatch):
+    d = desk
+    people, _ = await d.setup_game()
+    pid = people[0]["_id"]
+    path = f"/games/{d.game}/{pid}"
+    before = (await d.get(who=2))["games"][0]["lines"][0]["version"]
+    await d.send(path, action="receive", amount=1500, version=before, method="cash", note="Часть")
+    for _ in range(5):
+        gid = ObjectId()
+        await d.db.games.insert_one({"_id": gid, "created_by": d.ids[1], "status": "closed",
+                                     "total_cost": 100, "start_at": datetime.now(UTC)})
+        cid = ObjectId()
+        await d.db.clubs.insert_one({"_id": cid, "slug": str(cid), "is_active": True, "name": "Клуб"})
+        await d.db.club_memberships.insert_one({"user_id": d.ids[1], "club_id": cid,
+                                                 "status": "active", "roles": ["player"]})
+    reads = []
+    cls = type(d.db.games)
+    original = cls.find
+
+    def track(self, *args, **kwargs):
+        reads.append(self.name)
+        return original(self, *args, **kwargs)
+
+    monkeypatch.setattr(cls, "find", track)
+    summary = await d.get("?summary=true")
+    assert len(summary["games"]) == 6
+    assert len(summary["clubs"]) == 6 and reads.count("finance_spaces") == 1
+    assert reads.count("payments") == reads.count("participants") == 1, reads
+    compact = next(g for g in summary["games"] if g["id"] == str(d.game))
+    full = next(g for g in (await d.get())["games"] if g["id"] == str(d.game))
+    assert all("history" not in line for line in compact["lines"])
+    assert compact["lines"] == [{k: v for k, v in line.items() if k != "history"} for line in full["lines"]]
+    paid = next(line for line in full["lines"] if line["id"] == str(pid))
+    assert paid["history"][-1]["note"] == "Часть" and paid["debt"] == 5000
+    for who in (1, 2):
+        assert await d.get(path + f"/history?version={paid['version']}", who) == paid["history"]
+    await d.get(path + f"/history?version={before}", 2, 409)
+    await d.get(path + f"/history?version={paid['version']}", 3, 404)
+
+
+async def test_calendar_projection_excludes_other_products_and_unrelated_history(desk):
+    d = desk
+    actor, other = str(d.ids[2]), str(d.ids[3])
+    common = {"owner": actor, "start": 100, "state": "confirmed", "amount": 10, "paid": 0, "refunded": 0}
+    booked = {"id": "football", **common, "product": PRODUCT, "sport_code": "football"}
+    venue = {"creation": key(), "venue": {"name": "Поле"}, "channels": {PRODUCT: {"managers": [other]}},
+             "bookings": {"a": booked, "b": {**booked, "id": "other", "owner": other},
+                          "x": {**booked, "id": "x", "product": "elsewhere"}, "old": common}}
+    legacy = {"creation": key(), "venue": {"name": "Старое", "managers": []},
+              "bookings": {"l": {**common, "id": "legacy"}}}
+    await d.db.venues.insert_many([venue, legacy])
+    owner = str(ObjectId())
+    private = "private" * 1000
+    await d.db.football_training.insert_many([
+        {"_id": str(ObjectId()), "lessons": {}, "tickets": {},
+         "orders": {"key": {"id": "hidden", "client": other, "history": [private]}}}
+        for _ in range(30)
+    ])
+    bill = {"amount": 100, "paid": 0, "refunded": 0}
+    await d.db.football_training.insert_one({
+        "_id": owner, "lessons": {"key": {"id": "lesson", "title": "Занятие", "start": 100, "state": "open",
+            "players": {who: {"entry": who, "ticket": None, "bill": bill, "state": "main"}
+                        for who in (actor, other)}, "history": [private]}},
+        "tickets": {}, "orders": {},
+    })
+    docs = await (await training_rows(d.db, actor)).to_list()
+    assert len(docs) == 1 and private not in str(docs)
+    assert list(docs[0]["lessons"][0]["players"]) == [actor]
+    async for doc in await CALENDAR.booking_rows(d.db.venues, actor):
+        assert all(b["owner"] == actor and b["id"] in ("football", "legacy") for b in doc["bookings"])
+    assert {o["id"] for o in (await d.get(who=2))["operations"]} == {"football", "legacy", "lesson"}
+    assert {o["id"] for o in (await d.get(who=0))["operations"]} == {"football", "other", "legacy"}
 
 
 async def test_closed_without_collection_is_not_missing_payments(desk):
@@ -138,6 +214,51 @@ async def test_personal_debt_confirmation_cannot_undo_or_replace_a_newer_payment
     assert paid["net"] == 6500 and paid["debt"] == 0
     assert await mark(paid["version"]) == 409
     assert await bill() == paid
+    # Undoing the player's own top-up must leave the organizer's partial receipt intact.
+    toggle = await d.p.c.post(url, headers={"test": "2"}, json={"payment_method": "cash"})
+    assert toggle.is_success
+    result = await bill()
+    assert result["net"] == 4000 and result["debt"] == 2500
+
+
+async def test_player_cannot_change_an_organizer_receipt_even_via_legacy_marks(desk):
+    d = desk
+    people, _ = await d.setup_game()
+    player, friend = people[:2]
+    await d.db.participants.update_one({"_id": player["_id"]}, {"$set": {"user_id": d.ids[3]}})
+    await d.db.participants.update_one({"_id": friend["_id"]}, {"$set": {
+        "type": "friend", "user_id": None, "added_by_user_id": d.ids[3],
+    }})
+    for person in (player, friend):
+        pid = str(person["_id"])
+        await d.send(f"/games/{d.game}/{pid}", action="receive", amount=6500, method="cash", version=1)
+        query = {"participant_id": person["_id"]}
+        before = await d.db.payments.find_one(query)
+        for target in ([{}, {"participant_id": pid}] if person is player else [{"participant_id": pid}]):
+            for mark in ({"payment_method": "cash"}, {"payment_method": "card"}, {"status": "paid"}):
+                res = await d.p.c.post(f"/games/{d.game}/payment/status", headers={"test": "3"},
+                                       json={**target, **mark})
+                assert res.status_code == 409
+                assert await d.db.payments.find_one(query) == before
+
+
+async def test_cancellation_cannot_orphan_a_collection_and_prior_cancellations_allow_refunds(desk):
+    d = desk
+    people, _ = await d.setup_game()
+    path = f"/games/{d.game}/{people[0]['_id']}"
+    await d.send(path, action="receive", amount=4000, method="cash", version=1)
+    res = await d.p.c.post(f"/admin/games/{d.game}/cancel", headers={"test": "1"}, json={})
+    assert res.status_code == 409
+    assert not await GameRepository(d.db).cancel_game(str(d.game))
+    assert (await d.get())["games"][0]["net"] == 4000
+    # A game cancelled by an older server still needs a refund trail.
+    await d.db.games.update_one({"_id": d.game}, {"$set": {"status": "cancelled"}})
+    row, = (await d.get(who=2))["games"][0]["lines"]
+    assert row["refund_due"] == 4000 and not row["debt"] and not row["included"]
+    await d.send(path, status=409, action="receive", amount=100, method="cash", version=2)
+    await d.send(path, action="refund", amount=4000, method="cash", version=2)
+    row, = (await d.get())["games"][0]["lines"]
+    assert row["returned"] == 4000 and not row["refund_due"]
 
 
 async def test_direct_mark_partial_correction_exclusion_and_refund(desk):

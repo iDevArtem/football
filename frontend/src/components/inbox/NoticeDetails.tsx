@@ -76,9 +76,12 @@ function context(row: Notice) {
             ? "Автор принял ваш отклик. Проверьте условия перед записью."
             : "Автор принял ваш отклик. Следите за группой на поле.";
     case "match":
-      return row.state === "reserve"
-        ? "До начала меньше суток. Вы пока в резерве."
-        : "До начала меньше суток. Вы в основном составе.";
+      if (row.state === "cancelled") return "Организатор отменил матч. Приезжать на игру не нужно.";
+      return [
+        row.previous_start && `Игру перенесли с ${date(row.previous_start)} на ${date(row.start)}.`,
+        !row.previous_start && !row.place_changed && "До начала меньше суток.",
+        row.state === "reserve" ? "Вы пока в резерве." : "Вы в основном составе.",
+      ].filter(Boolean).join(" ");
     case "booking":
       return row.state === "cancel"
         ? "Клиент просит отменить бронь. Проверьте условия в журнале."

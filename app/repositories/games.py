@@ -33,6 +33,24 @@ EDITABLE_REGISTRATION_STATUSES = [
 HISTORY_STATUSES = ["closed", "cancelled"]
 
 
+def _friends_due(now: datetime) -> dict:
+    return {
+        "status": "registration_open",
+        "friends_allowed": False,
+        "friends_auto_open_suppressed": {"$ne": True},
+        "friends_allowed_after": {"$lte": now},
+        "start_at": {"$gt": now},
+    }
+
+
+def start_change(game: dict, start_at: datetime) -> dict:
+    start = to_utc(start_at, get_settings().default_timezone)
+    if game.get("start_at") == start:
+        return {}
+    return {"start_at": start, "previous_start_at": game.get("start_at"),
+            "rescheduled_at": datetime.now(timezone.utc)}
+
+
 def _sanitize_location(location: dict | None) -> dict | None:
     if location is None:
         return None
@@ -133,6 +151,7 @@ class GameRepository:
         is_public: bool = False,
         source_key: str | None = None,
         team_id: ObjectId | None = None,
+        creation_signature: str | None = None,
     ) -> dict:
         created_by_oid = _to_object_id(created_by)
         if created_by_oid is None:
@@ -182,6 +201,8 @@ class GameRepository:
         }
         if source_key:
             doc["source_key"] = source_key
+        if creation_signature:
+            doc["creation_signature"] = creation_signature
         if team_id:
             doc["team_id"] = team_id
         result = await self.db.games.insert_one(doc)
@@ -526,16 +547,16 @@ class GameRepository:
             return None
         return await self.get(game_id)
 
-    async def open_friends(self, game_id: str) -> bool:
+    async def open_friends(self, game_id: str, *, automatic: bool = False) -> bool:
         # Manual opening means friends can be added immediately, only while registration is active.
         if not ObjectId.is_valid(game_id):
             return False
         now = datetime.now(timezone.utc)
+        conditions = _friends_due(now) if automatic else {
+            "status": {"$in": ["registration_open", "friends_allowed", "full"]}
+        }
         res = await self.db.games.update_one(
-            {
-                "_id": ObjectId(game_id),
-                "status": {"$in": ["registration_open", "friends_allowed", "full"]},
-            },
+            {"_id": ObjectId(game_id), **conditions},
             {"$set": {
                 "friends_allowed": True,
                 "friends_allowed_after": now,
@@ -568,7 +589,8 @@ class GameRepository:
         )
         return bool(getattr(res, "matched_count", 1) > 0)
 
-    async def set_status(self, game_id: str, status: str, *, allowed_from: list[str] | None = None) -> bool:
+    async def set_status(self, game_id: str, status: str, *, allowed_from: list[str] | None = None,
+                         due_start: datetime | None = None) -> bool:
         if not ObjectId.is_valid(game_id):
             return False
         set_fields: dict = {"status": status, "updated_at": datetime.now(timezone.utc)}
@@ -580,6 +602,8 @@ class GameRepository:
         query: dict = {"_id": ObjectId(game_id)}
         if allowed_from is not None:
             query["status"] = {"$in": allowed_from}
+        if due_start is not None:
+            query["start_at"] = {"$eq": due_start, "$lte": datetime.now(timezone.utc)}
         res = await self.db.games.update_one(
             query,
             {"$set": set_fields},
@@ -636,11 +660,14 @@ class GameRepository:
     async def cancel_game(self, game_id: str, reason: str | None = None) -> bool:
         if not ObjectId.is_valid(game_id):
             return False
-        return await terminate_game(self.db, ObjectId(game_id), {"$ne": "closed"}, {
+        now = datetime.now(timezone.utc)
+        blocked = {"$nin": ["closed", "cancelled", "payment_collection"]}
+        return await terminate_game(self.db, ObjectId(game_id), blocked, {
             "status": "cancelled",
             "friends_allowed": False,
             "cancel_reason": reason or "без причины",
-            "updated_at": datetime.now(timezone.utc),
+            "cancelled_at": now,
+            "updated_at": now,
         })
 
     async def close_registration(self, game_id: str) -> bool:
@@ -717,15 +744,18 @@ class GameRepository:
     async def restore_game(self, game_id: str) -> bool:
         return await self.open_registration(game_id)
 
-    async def update_start_at(self, game_id: str, start_at: datetime) -> None:
-        normalized_start = to_utc(start_at, get_settings().default_timezone)
-        await self.db.games.update_one(
-            {"_id": ObjectId(game_id)},
-            {"$set": {
-                "start_at": normalized_start,
-                "updated_at": datetime.now(timezone.utc),
-            }},
+    async def update_start_at(self, game_id: str, start_at: datetime) -> bool:
+        game = await self.get(game_id)
+        if not game or game["status"] not in EDITABLE_REGISTRATION_STATUSES:
+            return False
+        changes = start_change(game, start_at)
+        if not changes:
+            return True
+        result = await self.db.games.update_one(
+            {"_id": game["_id"], "start_at": game["start_at"], "status": {"$in": EDITABLE_REGISTRATION_STATUSES}},
+            {"$set": {**changes, "updated_at": changes["rescheduled_at"]}},
         )
+        return bool(result.matched_count)
 
     async def update_price(self, game_id: str, price: int) -> None:
         await self.db.games.update_one(
@@ -779,10 +809,10 @@ class GameRepository:
                 raise ValueError(f"Лимит игроков должен быть от {limits.min_players} до {limits.max_players}.")
             changes.update(teams_count=teams, players_per_team=players, max_players=maximum,
                            updated_at=datetime.now(timezone.utc))
-            result = await self.db.games.update_one(
-                {"_id": game["_id"], "status": {"$in": EDITABLE_REGISTRATION_STATUSES}},
-                {"$set": changes},
-            )
+            query = {"_id": game["_id"], "status": {"$in": EDITABLE_REGISTRATION_STATUSES}}
+            if "previous_start_at" in changes:
+                query["start_at"] = changes["previous_start_at"]
+            result = await self.db.games.update_one(query, {"$set": changes})
             if not result.matched_count:
                 raise ValueError("Статус игры изменился.")
             await ParticipantRepository(self.db)._normalize_roster_unlocked(game_id, maximum)
@@ -909,9 +939,40 @@ class GameRepository:
         elif active_only:
             flt["status"] = {"$in": ACTIVE_STATUSES}
 
+        # Keep the ordinary indexed query and history order for small calendars.
+        # Only a calendar that would be truncated needs personalised ranking.
+        active = flt.get("status") == {"$in": ACTIVE_STATUSES}
         cursor = self._list(flt).sort("start_at", -1)
         if hasattr(cursor, "limit"):
-            cursor = cursor.limit(limit)
+            cursor = cursor.limit(limit + 1 if active else limit)
+        games = [doc async for doc in cursor]
+        if not active or len(games) <= limit:
+            return games
+
+        personal = {"$or": [
+            {"$eq": ["$created_by", user_oid]},
+            {"$in": [user_oid, {"$ifNull": ["$co_organizers", []]}]},
+            {"$in": ["$_id", part_oids]},
+        ]}
+        upcoming = {"$and": [
+            {"$in": ["$status", EDITABLE_REGISTRATION_STATUSES]},
+            {"$gt": ["$start_at", datetime.now(timezone.utc)]},
+        ]}
+        cursor = await self.db.games.aggregate([
+            {"$match": flt},
+            {"$project": self._projection},
+            {"$set": {
+                "_phase": {"$switch": {"branches": [
+                    {"case": {"$eq": ["$status", "game_started"]}, "then": 0},
+                    {"case": upcoming, "then": 1},
+                ], "default": 2}},
+                "_personal": personal,
+                "_next": {"$cond": [upcoming, "$start_at", None]},
+            }},
+            {"$sort": {"_phase": 1, "_personal": -1, "_next": 1, "start_at": -1, "_id": 1}},
+            {"$limit": limit},
+            {"$unset": ["_phase", "_personal", "_next"]},
+        ])
         return [doc async for doc in cursor]
 
     async def list_active_by_manager(
@@ -973,13 +1034,7 @@ class GameRepository:
         )
 
     async def games_to_open_friends(self) -> list[dict]:
-        now = datetime.now(timezone.utc)
-        cursor = self._list({
-            "friends_allowed": False,
-            "friends_auto_open_suppressed": {"$ne": True},
-            "status": "registration_open",
-            "friends_allowed_after": {"$lte": now},
-        })
+        cursor = self._list(_friends_due(datetime.now(timezone.utc)))
         return [doc async for doc in cursor]
 
     async def games_to_auto_start(self) -> list[dict]:

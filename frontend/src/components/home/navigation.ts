@@ -31,6 +31,16 @@ export const destinations = {
 } as const;
 
 export type Destination = keyof typeof destinations;
+
+export function personalGamesPath(params?: URLSearchParams) {
+  const filters = new URLSearchParams();
+  for (const key of ["role", "match", "q", "city", "day", "free"]) {
+    const value = params?.get(key);
+    if (value) filters.set(key, value);
+  }
+  return destinations.myGames[0] + (filters.size ? "?" + filters : "");
+}
+
 export const primary = ["field", "map", "calls", "games"] as const;
 const local: Destination[] = [...primary, "players", "clubs", "venues", "coaches", "lessons", "services"];
 

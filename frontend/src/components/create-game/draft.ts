@@ -158,6 +158,16 @@ export function newDraft(
   };
 }
 
+export function creationRequest(payload: CreateGamePayload, keys: Map<string, string>) {
+  const body = JSON.stringify(payload);
+  let key = keys.get(body);
+  if (!key) {
+    key = Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, "0")).join("");
+    keys.set(body, key);
+  }
+  return { ...payload, creation_key: key };
+}
+
 export function callPayload(payload: CreateGamePayload) {
   return {
     title: payload.title,

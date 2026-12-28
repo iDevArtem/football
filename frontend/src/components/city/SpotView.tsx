@@ -16,7 +16,9 @@ import {
 } from "lucide-react";
 import { useAuth } from "../../hooks/useAuth";
 import { useGameData } from "../../hooks/useGameData";
-import { joinGame, leaveGame } from "../../api/gameRoster";
+import { leaveGame } from "../../api/gameRoster";
+import { useGameJoin } from "../../hooks/useGameJoin";
+import { acceptingReserves } from "../home/schedule";
 import { resolveMediaUrl } from "../../api/client";
 import type { Me } from "../../types/community";
 import { copyToClipboard } from "../../utils/clipboard";
@@ -39,6 +41,7 @@ type Props = {
   spot: Spot;
   loading?: boolean;
   refreshGames?: () => Promise<void>;
+  gamesStale?: string;
   favorite: boolean;
   star: () => void;
   city: string;
@@ -143,6 +146,7 @@ export function SpotView({
   spot,
   city,
   refreshGames,
+  gamesStale,
   favorite,
   star,
   demo,
@@ -156,7 +160,6 @@ export function SpotView({
   const { toast } = useToast();
   const { user } = useAuth();
   const [schedule, setSchedule] = useState(false);
-  const [joining, setJoining] = useState(false);
   const [creating, setCreating] = useState(false);
   const me = useGameData<Me>(creating ? "/community/me" : null);
   const { run } = useActions(me.refresh, (_, result) => {
@@ -168,6 +171,7 @@ export function SpotView({
   const spaces = Object.entries(site?.spaces ?? {});
   const eventId = params.get("event");
   const { sid, events, activity } = spotSchedule(spot, params.get("space"), eventId);
+  const { join, joining, confirmation } = useGameJoin(activity?.game, refreshGames);
   const space = site?.spaces[sid];
   const missing = eventId && !activity;
   const isCall = activity?.kind === "call";
@@ -226,16 +230,7 @@ export function SpotView({
       return;
     }
     if (!user || !activity.entry.join) return goTo(activity);
-    setJoining(true);
-    try {
-      const result = await joinGame(activity.id);
-      toast(result.status === "reserve" ? "Вы в резерве" : "Вы в основном составе");
-    } catch (err) {
-      toast(err instanceof Error ? err.message : "Ошибка записи", "error");
-    } finally {
-      await refreshGames?.();
-      setJoining(false);
-    }
+    if (activity.game) await join(acceptingReserves(activity.game, Date.now()));
   }
   const openSchedule = (
     <Link to={rentalPath}>
@@ -265,6 +260,7 @@ export function SpotView({
 
   return (
     <section {...useExitProps()} className="city-detail" aria-label={spot.name} ref={card} tabIndex={-1}>
+      {confirmation}
       <div className="city-scenery">
         {hasPhoto && (
           <img
@@ -317,6 +313,7 @@ export function SpotView({
       <div className="city-card">
         <div className="city-body">
           <h1>{spot.name}</h1>
+          {gamesStale && <ErrorState retry={refreshGames}>{gamesStale}</ErrorState>}
           {!demo && spot.address && <p>{spot.address}</p>}
           {activity ? <div className="city-amenities">{amenities}</div> : amenities}
           <div className="city-options">

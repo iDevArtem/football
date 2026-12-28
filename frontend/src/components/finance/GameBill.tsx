@@ -165,7 +165,7 @@ function GameInfo({ item, club, personal }: { item: GameItem; club?: Club; perso
     <>
       <div className="fn-caption">
         <small>{date(g.at)}</small>
-        <span>{g.state === "closed" ? "Сбор закрыт" : "Идёт сбор"}</span>
+        <span>{g.state === "cancelled" ? "Матч отменён" : g.state === "closed" ? "Сбор закрыт" : "Идёт сбор"}</span>
       </div>
       <section className="fn-collection">
         <div className="fn-caption">
@@ -176,7 +176,7 @@ function GameInfo({ item, club, personal }: { item: GameItem; club?: Club; perso
         </div>
         {bill.amount > 0 && <progress max={bill.amount} value={accounted} aria-label="Прогресс оплаты" />}
         <small>
-          {personal
+          {g.state === "cancelled" ? "Проверьте возвраты по отменённому матчу" : personal
             ? "Ваши записи и добавленные друзья"
             : `Оплатили ${count.filter((r) => !r.debt).length} из ${count.length} · Аренда ${money(g.total)} · Округление ${money(g.rounding)}`}
         </small>
@@ -216,12 +216,14 @@ function GameInfo({ item, club, personal }: { item: GameItem; club?: Club; perso
 
 export function GameBill({
   item,
+  stale,
   club,
   personal,
   close,
   refresh,
 }: {
   item: GameItem;
+  stale?: string;
   club?: Club;
   personal: boolean;
   close: () => void;
@@ -238,6 +240,13 @@ export function GameBill({
   const { toast } = useToast();
   const blocked = busy || marking;
   const row = rows.find((x) => x.id === picked?.id);
+  const history = useGameData<NonNullable<Line["history"]>>(
+    row && row.version === picked?.version && !row.history
+      ? "/finance/games/" + game.id + "/" + row.id + "/history?version=" + row.version
+      : null,
+    60000,
+  );
+  const changes = row?.history ?? history.data ?? [];
   const back = () => {
     select(undefined);
     clearError();
@@ -284,6 +293,7 @@ export function GameBill({
       }}
     >
       <fieldset disabled={blocked} className="fb fn">
+        {stale && <ErrorState retry={refresh}>{stale}</ErrorState>}
         {picked ? (
           <>
             <button className="fn-link" onClick={back}>
@@ -308,12 +318,18 @@ export function GameBill({
                 {personal && row.refund_due > 0 && (
                   <small>Возврат отмечает организатор после передачи денег.</small>
                 )}
-                {row.history.length > 0 && (
+                {history.loading && <LoadingState>Загружаем историю…</LoadingState>}
+                {(history.error || history.stale) && (
+                  <ErrorState retry={() => Promise.all([refresh(), history.refresh()])}>
+                    {history.error || history.stale}
+                  </ErrorState>
+                )}
+                {changes.length > 0 && (
                   <section className="fn-history">
                     <b>
                       <History size={17} /> История платежа
                     </b>
-                    {row.history
+                    {changes
                       .slice()
                       .reverse()
                       .map((x, i) => (

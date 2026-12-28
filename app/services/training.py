@@ -66,13 +66,18 @@ def elapsed(order, now):
     return order["state"]
 
 
+def order_state(doc, order, now):
+    state = elapsed(order, now)
+    if order["state"] in ("confirmed", "held", "performed") and not approved(
+        doc, order["terms"]["category"], min(now, order.get("deadline", now))
+    ):
+        return "disputed" if state not in ("held", "expired") else "expired"
+    return state
+
+
 def advance(doc, now, *, notify=True):
     for order in doc["orders"].values():
-        state = elapsed(order, now)
-        if order["state"] in ("confirmed", "held", "performed") and not approved(
-            doc, order["terms"]["category"], min(now, order.get("deadline", now))
-        ):
-            state = "disputed" if state != "held" and state != "expired" else "expired"
+        state = order_state(doc, order, now)
         if state != order["state"]:
             order["state"] = state
             recipients = [doc["_id"], order["client"]] if notify else ()

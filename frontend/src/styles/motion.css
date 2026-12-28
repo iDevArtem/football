@@ -39,7 +39,7 @@
     animation: ui-rise var(--ui-in) var(--ui-ease);
   }
   :where(.games-row, .ib-row, .fn-row, .fn-entry, .fb-panel, .cm-offer, .ac-card,
-    .match, .cl-tile, .call-choice, .chat-row, .ib-preview) {
+    .cl-tile, .call-choice, .chat-row, .ib-preview) {
     animation: ui-fade 150ms ease-out;
   }
   :where(.games-row, .ib-row, .fn-row, .games-tabs button, .games-days button, .scene-links > *,

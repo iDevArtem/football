@@ -3,6 +3,8 @@ import { it } from "node:test";
 import type { ClubSummary } from "../../types/domain";
 import type { Lesson } from "../../types/training";
 import {
+  canEditMember,
+  clubAccess,
   clubLessons,
   clubPage,
   clubPath,
@@ -23,6 +25,22 @@ const club: ClubSummary = {
   my_roles: [],
   my_status: null,
 };
+
+it("Разделяет доступ владельца, менеджера и обычного участника клуба", () => {
+  const active = { ...club, my_status: "active" } as const;
+  assert.deepEqual(clubAccess(active, false), { available: true, manage: false, owner: false });
+  assert.deepEqual(clubAccess({ ...active, my_roles: ["manager"] }, false),
+    { available: true, manage: true, owner: false });
+  assert.ok(clubAccess({ ...active, my_roles: ["owner"] }, false).owner);
+  assert.equal(clubAccess({ ...club, my_status: "banned", my_roles: ["owner"] }, false).manage, false);
+  assert.ok(clubAccess(club, true).owner);
+  assert.equal(clubAccess({ ...club, is_active: false }, true).available, false);
+  assert.equal(canEditMember(false, false, ["player"]), false);
+  assert.equal(canEditMember(false, true, ["coach", "player"]), true);
+  assert.equal(canEditMember(false, true, ["manager"]), false);
+  assert.equal(canEditMember(false, true, ["player", "owner"]), false);
+  assert.equal(canEditMember(true, true, ["owner"]), true);
+});
 const active: ClubSummary = { ...club, my_status: "active", visibility: "private", my_roles: ["player"] };
 const pending: ClubSummary = { ...club, id: "second", my_status: "pending" };
 

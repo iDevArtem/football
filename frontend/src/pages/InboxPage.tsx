@@ -1,7 +1,7 @@
 import { Presence } from "../components/ui/Presence";
 import { ErrorState, LoadingState } from "../components/ui/Feedback";
-import { useRef, useState } from "react";
-import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { useEffect, useRef, useState } from "react";
+import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import {
   ArrowLeft,
   Bell,
@@ -46,6 +46,7 @@ function Messages() {
   const navigate = useNavigate();
   const feed = useGameData<InboxData>(base, 30000);
   const [params, show] = useSearchParams();
+  const fromField = useRef(useLocation().state?.notice);
   const tab = tabFor(params.get("tab"));
   const unread = params.get("unread") === "1" && tab !== "sent";
   const [search, setSearch] = useState<string>();
@@ -84,6 +85,12 @@ function Messages() {
     pick(row.id);
     if (!row.read) void mark([row.id]);
   }
+  useEffect(() => {
+    if (!data || !fromField.current) return;
+    const row = data.items.find(item => item.id === fromField.current);
+    fromField.current = undefined;
+    if (row?.kind === "match") open(row);
+  }, [data]);
   async function submit(action: Decision) {
     if (lock.current) return false;
     lock.current = true;
@@ -192,6 +199,7 @@ function Messages() {
               </label>
             )}
             <div className="games-list ib-list" tabIndex={0} key={tab + unread}>
+              {feed.stale && <ErrorState retry={feed.refresh}>{feed.stale}</ErrorState>}
               {unread && (
                 <button className="ib-reset" onClick={() => change(tab)}>
                   Непрочитанные <X size={16} />

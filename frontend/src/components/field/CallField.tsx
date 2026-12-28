@@ -4,7 +4,9 @@ import { lazy, Suspense, type ReactNode, useEffect, useRef, useState } from "rea
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import {
   Bell,
+  CalendarDays,
   ChevronDown,
+  ChevronRight,
   CircleHelp,
   Gamepad2,
   LogIn,
@@ -15,12 +17,15 @@ import {
   Play,
   Plus,
   Radio,
+  Search,
   Users,
 } from "lucide-react";
 import { useAuth } from "../../hooks/useAuth";
 import { ALL_CITIES, useCityFilter } from "../../hooks/useCityFilter";
 import { useGameData } from "../../hooks/useGameData";
 import type { Call, Me } from "../../types/community";
+import type { GameSummary } from "../../types/domain";
+import type { Notice } from "../../types/inbox";
 import { canCreateFromCall } from "../../utils/createGame";
 import { GameGuide } from "../entry/GameGuide";
 import { canIntroduce, finishGuide, guideSeen } from "../entry/entry";
@@ -28,12 +33,16 @@ import { CallForm } from "../create-call/CallForm";
 import { base, date, states, useActions } from "../community/shared";
 import { DockLinks } from "../home/GameBottomNavigation";
 import { GameTopNavigation } from "../home/GameTopNavigation";
-import { prefersReducedMotion } from "../home/homeUtils";
+import { formatHomeMatchWhen, getMatchVenue, prefersReducedMotion } from "../home/homeUtils";
+import { fieldGame } from "../home/field";
+import { destinationPath } from "../home/navigation";
+import { gameRoster, placeLabel } from "../game/lobby";
+import { heading } from "../inbox/notices";
 import { ModalSheet } from "../ui/ModalSheet";
 import { Portrait } from "./Footballer";
 import { useFieldChat } from "./useFieldChat";
 import { FieldPark, Playground } from "./Playground";
-import { defaultFieldCity } from "./players";
+import { fieldCity } from "./players";
 import "../../styles/overhead.css";
 import "./playground.css";
 import "./chat.css";
@@ -54,8 +63,10 @@ export function FieldPanel({ children }: { children: ReactNode }) {
 
 type Panel = "chat" | "list" | "new" | "card" | "details" | "game";
 const pageSize = 6;
+const callInterval = (calls: Call[]) => calls.length ? 10_000 : 20_000;
 
-export function CallHeader({ frozen, toggle, city, demoCalls, onGuide }: {
+export function CallHeader({ frozen, toggle, city, demoCalls, onGuide, unread = 0 }: {
+  unread?: number;
   frozen: boolean;
   toggle: () => void;
   city?: string;
@@ -65,8 +76,6 @@ export function CallHeader({ frozen, toggle, city, demoCalls, onGuide }: {
   const { user } = useAuth();
   const [params] = useSearchParams();
   const demo = params.get("mode") === "demo";
-  const inbox = useGameData<{ unread: number }>(user && !demo ? "/community/inbox?summary=true" : null, 60000);
-  const unread = inbox.data?.unread ?? 0;
   const target = new URLSearchParams(params);
   if (demo) target.delete("mode");
   else target.set("mode", "demo");
@@ -243,6 +252,24 @@ export function CallChoices({ rows, choose }: { rows: Call[]; choose: (id: strin
   ));
 }
 
+function UpcomingGame({ game, uid }: { game: GameSummary; uid: string }) {
+  const { mine, base, reserve } = gameRoster(game, uid);
+  const { dayLabel, time } = formatHomeMatchWhen(game.start_at, game.duration_minutes);
+  const place = mine ? placeLabel(mine, base, reserve) : "Организатор";
+  return (
+    <div className="field-guest field-upcoming">
+      <Link to={"/cabinet/games/" + game.id}>
+        <CalendarDays size={21} />
+        <span>
+          <strong>{game.status === "game_started" ? "Идёт матч" : dayLabel + ", " + time} · {place}</strong>
+          <small>{game.title} · {getMatchVenue(game)}</small>
+        </span>
+        <ChevronRight size={19} />
+      </Link>
+    </div>
+  );
+}
+
 export default function CallField() {
   const [params, setParams] = useSearchParams();
   const navigate = useNavigate();
@@ -256,16 +283,24 @@ export default function CallField() {
   const [offset, setOffset] = useState(0);
   const [afterCard, setAfterCard] = useState<"new" | "details">("new");
   const me = useGameData<Me>(user ? base + "/me" : null, 60000);
+  const personal = useGameData<GameSummary[]>(user ? "/games/my" : null, 60000);
+  const inbox = useGameData<{ unread: number; match?: Extract<Notice, { kind: "match" }> }>(
+    user ? "/community/inbox?summary=true&field=true" : null, 60000,
+  );
+  const update = inbox.data?.match;
+  const next = user && fieldGame(personal.data ?? [], user.id, Date.now());
   const account = me.data;
   const enabled = account && !account.limited;
   const creating = panel === "new" && enabled && account.card;
-  const city =
-    params.get("city") || (selectedCity !== ALL_CITIES ? selectedCity : "") || defaultFieldCity;
+  const stored = selectedCity === ALL_CITIES ? "" : selectedCity;
+  const city = fieldCity(params.get("city"), stored, user?.city, account?.card?.city);
+  const waitingForCity = me.loading && !params.get("city")?.trim() && !stored && !user?.city?.trim();
   const query = new URLSearchParams({ field: "true", city, offset: String(offset) });
   if (focus) query.set("focus", focus);
   // Both endpoints check access. Wait for the account before exposing any group or action.
-  const loadCalls = user && !account?.limited && !me.error && (city || focus);
-  const feed = useGameData<Call[]>(loadCalls ? base + "/calls?" + query : null, 10000);
+  const loadCalls = user && !account?.limited && !me.error && !waitingForCity;
+  const feed = useGameData<Call[]>(loadCalls ? base + "/calls?" + query : null, callInterval);
+  const stale = personal.stale || feed.stale || inbox.stale || me.stale;
   const calls = enabled ? feed.data : undefined;
   const rows = calls?.slice(0, pageSize) ?? [];
   const currentCity = rows[0]?.city || city;
@@ -294,6 +329,11 @@ export default function CallField() {
     select(undefined);
     setOffset(0);
     setParams(name ? { city: name } : {}, { replace: true });
+  }
+
+  function chooseCity(name: string) {
+    setSelectedCity(name);
+    changeCity(name);
   }
 
   const refresh = async () => {
@@ -329,22 +369,39 @@ export default function CallField() {
 
   return (
     <main className="overhead call-field" data-chat={showChat || undefined}>
-      <CallHeader city={currentCity} frozen={paused} toggle={() => setPaused(!paused)} onGuide={() => setGuide(true)} />
-      {!user && !loading && (
-        <div className="field-guest">
-          <Link to={login}><LogIn size={18} />Войти</Link>
-          <button type="button" aria-haspopup="dialog" onClick={() => setGuide(true)}>
-            <CircleHelp size={18} />Как играть
-          </button>
-        </div>
+      <CallHeader city={currentCity} frozen={paused} toggle={() => setPaused(!paused)}
+        onGuide={() => setGuide(true)} unread={inbox.data?.unread} />
+      {stale && !row && !panel && !guide && (
+        <button type="button" className="field-update"
+          onClick={() => void Promise.all([refresh(), personal.refresh(), inbox.refresh()])}>
+          <span role="status">{stale}</span>Обновить
+        </button>
       )}
+      {!stale && update && !row && !panel && !guide && (
+        <Link className="field-update" to="/cabinet/notifications" state={{ notice: update.id }}>
+          <Bell size={16} />
+          <span>{heading(update)} · {update.title}</span>
+          <ChevronRight size={16} />
+        </Link>
+      )}
+      {!loading && !waitingForCity && !personal.loading && !row && !panel && !guide && (next ? (
+        <UpcomingGame game={next} uid={user.id} />
+      ) : (
+        <div className="field-guest">
+          <Link to={destinationPath("games", currentCity)}><Search size={18} />Найти игру</Link>
+          {user && !account?.limited ? (
+            <button type="button" onClick={() => open("new")} disabled={me.loading || !!me.error || busy}>
+              <Megaphone size={18} />Дать клич
+            </button>
+          ) : user ? (
+            <Link to="/cabinet/games">Мои игры</Link>
+          ) : <Link to={login}><LogIn size={18} />Войти</Link>}
+        </div>
+      ))}
       <Presence>{guide && (
         <GameGuide
           city={currentCity}
-          chooseCity={(name) => {
-            setSelectedCity(name);
-            changeCity(name);
-          }}
+          chooseCity={chooseCity}
           onClose={() => {
             if (user) finishGuide(user.id);
             setGuide(false);
@@ -444,7 +501,7 @@ export default function CallField() {
                   onSubmit={(e) => {
                     e.preventDefault();
                     const name = String(new FormData(e.currentTarget).get("city")).trim();
-                    if (name) changeCity(name);
+                    if (name) chooseCity(name);
                   }}
                 >
                   <input

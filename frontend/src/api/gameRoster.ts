@@ -1,8 +1,12 @@
 import { apiRequest } from "./client.ts";
 import type { GameParticipant } from "../types/domain";
 
-export function joinGame(gameId: string, invite?: string | null) {
-  const query = invite ? `?invite=${encodeURIComponent(invite)}` : "";
+export function joinGame(gameId: string, invite?: string | null, allowReserve?: boolean, version?: string) {
+  const params = new URLSearchParams();
+  if (invite) params.set("invite", invite);
+  if (allowReserve !== undefined) params.set("allow_reserve", String(allowReserve));
+  if (version) params.set("version", version);
+  const query = params.size ? "?" + params : "";
   return apiRequest<{ status: "confirmed" | "reserve" }>(
     `/games/${gameId}/join${query}`,
     { method: "POST" },

@@ -8,6 +8,8 @@ from test_community import BASE, env, example, group, local_mongo
 from test_training import desk, instance, pilot
 
 from app.services.community import now
+from app.repositories.games import GameRepository
+from app.repositories.participants import ParticipantRepository
 
 pytestmark = pytest.mark.asyncio
 URL = BASE + "/inbox"
@@ -28,6 +30,7 @@ async def test_read_state_is_personal_and_cannot_remove_or_accept_friendship(gro
     assert res.is_success
     sent, = await view(client, "friend")
     assert sent["group"] == "sent" and sent["read"]
+    assert (await client.get(URL + "?summary=true")).json() == {"unread": 0}
     login(6)
     row, = await view(client, "friend")
     assert row["group"] == "requests" and not row["read"]
@@ -115,6 +118,64 @@ async def test_club_applications_and_concurrent_read_receipts(group, monkeypatch
     row, = await view(client, "membership")
     assert (await client.delete(url + "/join-request", params={"pending_at": row["at"]})).is_success
     assert not await view(client, "membership")
+
+
+async def test_closed_registration_keeps_reminder_and_cancellation_replaces_it(group):
+    db, client, _, users, login, _ = group
+    game = await db.games.find_one({})
+    gid = str(game["_id"])
+    await db.games.update_one({"_id": game["_id"]}, {"$set": {"start_at": now() + timedelta(hours=2)}})
+    login(1)
+    first, = await view(client, "match")
+    repo = GameRepository(db)
+    assert await repo.close_registration(gid)
+    assert await view(client, "match") == [first]
+    assert await repo.cancel_game(gid)
+    cancelled, = await view(client, "match")
+    assert cancelled["state"] == "cancelled" and cancelled["id"] != first["id"]
+    summary = URL + "?summary=true&field=true"
+    assert (await client.get(summary)).json()["match"] == cancelled
+    assert "match" not in (await client.get(URL + "?summary=true")).json()
+    assert (await client.post(URL + "/read", json={"ids": [cancelled["id"]]})).is_success
+    assert "match" not in (await client.get(summary)).json()
+    login(len(users) - 1)
+    assert not await view(client, "match")
+    assert "match" not in (await client.get(summary)).json()
+
+
+async def test_reschedule_and_roster_moves_are_visible_before_the_one_day_reminder(group):
+    db, client, path, users, login, _ = group
+    game = await db.games.find_one({})
+    pid = (await db.participants.find_one({"user_id": users[1]["_id"]}))["_id"]
+    gid = str(game["_id"])
+    target = now() + timedelta(days=3)
+    login(0)
+    assert (await client.patch("/admin" + path, json={"start_at": target.isoformat()})).is_success
+    login(1)
+    moved, = await view(client, "match")
+    assert moved["previous_start"] == int(game["start_at"].timestamp() * 1000)
+    assert moved["start"] == int(target.timestamp() * 1000)
+    assert (await client.post(URL + "/read", json={"ids": [moved["id"]]})).is_success
+    people = ParticipantRepository(db)
+    await people.move_to_reserve(gid, pid)
+    reserve, = await view(client, "match")
+    assert not reserve["read"] and reserve["place_changed"] and reserve["state"] == "reserve"
+    await people.move_to_confirmed(gid, pid)
+    promoted, = await view(client, "match")
+    assert not promoted["read"] and promoted["state"] == "confirmed"
+    await people.join_player(game, users[-1], keep_active=True)
+    login(len(users) - 1)
+    assert not await view(client, "match")
+    assert await GameRepository(db).update_start_at(gid, target + timedelta(days=1))
+    later, = await view(client, "match")
+    assert later["previous_start"] == moved["start"]
+    # A transfer made days ago should give way to the regular personal reminder.
+    await db.games.update_one({}, {"$set": {"start_at": now() + timedelta(hours=2),
+                                           "rescheduled_at": now() - timedelta(days=2)}})
+    login(1)
+    await db.participants.update_one({"_id": pid}, {"$set": {"place_changed_at": now() - timedelta(days=2)}})
+    reminder, = await view(client, "match")
+    assert not reminder.get("place_changed") and not reminder.get("previous_start")
 
 
 async def test_current_place_reminder_and_expired_call(group):

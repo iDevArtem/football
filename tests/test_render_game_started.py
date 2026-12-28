@@ -49,6 +49,7 @@ async def test_scheduler_auto_starts_due_games():
     mock_game = {
         "_id": ObjectId("6724123456789abcdef01234"),
         "title": "Автостарт матч",
+        "start_at": datetime.now(timezone.utc),
         "status": "registration_open",
         "messages": [],
     }
@@ -68,6 +69,7 @@ async def test_scheduler_auto_starts_due_games():
             str(mock_game["_id"]),
             "game_started",
             allowed_from=["registration_open", "friends_allowed", "full", "registration_closed"],
+            due_start=mock_game["start_at"],
         )
         mock_update_msg.assert_called_once()
 

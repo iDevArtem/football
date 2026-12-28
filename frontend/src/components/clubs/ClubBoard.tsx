@@ -142,6 +142,7 @@ function ClubGames({ club, create }: { club: string; create?: () => void }) {
           <p>Здесь появятся матчи клуба, когда организатор объявит сбор.</p>
         </div>
       )}
+      {feed.stale && <ErrorState retry={feed.refresh}>{feed.stale}</ErrorState>}
       {games.map((game, i) => (
         <div key={game.id}>
           {labels[i - 1]?.dayLabel !== labels[i].dayLabel && <h2>{labels[i].dayLabel}</h2>}
@@ -180,6 +181,8 @@ function ClubGames({ club, create }: { club: string; create?: () => void }) {
               game={selected}
               uid={user?.id}
               now={now}
+              refresh={feed.refresh}
+              stale={feed.stale}
               roster={() => showRoster(true)}
               open={() => navigate("/cabinet/games/" + selected.id)}
             />

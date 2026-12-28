@@ -268,7 +268,9 @@ export interface PaymentSummary {
 }
 
 export interface GameSummary {
+  join_version?: string;
   payment_summary?: PaymentSummary;
+  my_payment?: { debt: number; refund_due: number; friends: number };
   live_summary?: import("./live").LiveSummary;
   id: string;
   club_id: string | null;

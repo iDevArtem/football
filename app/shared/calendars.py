@@ -85,6 +85,44 @@ class CalendarScope:
         check(view is not None, "Объект не найден", 404)
         return view
 
+    async def booking_rows(self, venues, actor, *, requests_at=None, admin=False):
+        """Project billing or pending requests without loading other products or receipts."""
+        legacy = {"$eq": [{"$type": "$channels"}, "missing"]} if self.legacy else False
+        managers = {"$cond": [legacy, "$venue.managers", f"${self.channel}.managers"]}
+        manager = {"$or": [admin, {"$in": [actor, {"$ifNull": [managers, []]}]}]}
+        product = {"$or": [
+            {"$and": [{"$eq": ["$$b.v.product", self.product]}, {"$eq": ["$$b.v.sport_code", self.sport]}]},
+            {"$and": [legacy, {"$eq": [{"$type": "$$b.v.product"}, "missing"]},
+                      {"$eq": [{"$type": "$$b.v.sport_code"}, "missing"]}]},
+        ]}
+        channel = [{self.channel: {"$type": "object"}}]
+        if self.legacy:
+            channel.append({"channels": {"$exists": False}})
+        query = {"$or": channel}
+        fields = ("id", "owner", "state", "start", "until", "amount", "paid", "refunded")
+        if requests_at is None:
+            allowed = {"$or": [manager, {"$eq": ["$$b.v.owner", actor]}]}
+            projection = {k: "$$b.v." + k for k in fields}
+        else:
+            # Keep manager lookups on the channel and legacy indexes.
+            query = {"$or": [{f"{self.channel}.managers": actor}]}
+            if self.legacy:
+                query["$or"].append({"channels": {"$exists": False}, "venue.managers": actor})
+            allowed = {"$or": [
+                {"$and": [{"$eq": ["$$b.v.state", "requested"]}, {"$gt": ["$$b.v.start", requests_at]}]},
+                {"$and": [{"$eq": ["$$b.v.state", "confirmed"]}, {"$eq": ["$$b.v.cancel_requested", True]}]},
+            ]}
+            projection = {k: "$$b.v." + k for k in ("id", "state", "start", "revision")}
+            projection["at"] = {"$arrayElemAt": ["$$b.v.history.at", -1]}
+        bookings = {"$filter": {"input": {"$objectToArray": "$bookings"}, "as": "b",
+                                "cond": {"$and": [product, allowed]}}}
+        return await venues.aggregate([
+            {"$match": query},
+            {"$project": {"name": "$venue.name", "manager": manager,
+                          "bookings": {"$map": {"input": bookings, "as": "b", "in": projection}}}},
+            {"$match": {"bookings.0": {"$exists": True}}},
+        ])
+
     def merge(self, raw, view):
         """Called under the single version check for all products. No wholesale channel replacement."""
         raw["config"] = view["config"]

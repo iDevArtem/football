@@ -2,7 +2,7 @@ import type { GameSummary } from "../../types/domain";
 import type { Live } from "../../types/live";
 import { parseUtcDate } from "../../utils/dates.ts";
 import { getKyivDayDiff, isKyivWeekend, sortGamesByStartAt, type HomeDateFilter } from "./homeUtils.ts";
-import { gameRoster, registrationStatuses } from "../game/lobby.ts";
+import { canRegister, gameRoster, registrationStatuses } from "../game/lobby.ts";
 
 export const scopes = { upcoming: "Сборы", my: "Мои", live: "LIVE", results: "Итоги" };
 export type Scope = keyof typeof scopes;
@@ -12,20 +12,27 @@ export const completed = (game: GameSummary) =>
 const normalize = (value?: string | null) => value?.trim().toLowerCase() || "";
 
 export function freePlaces(game: GameSummary, now: number) {
-  if (
-    !["registration_open", "friends_allowed"].includes(game.status) ||
-    !(parseUtcDate(game.start_at)?.getTime() > now)
-  )
-    return 0;
+  if (!canRegister(game, now) || game.status === "full") return 0;
   return Math.max(0, game.max_players - game.confirmed_count);
 }
 
 export function acceptingReserves(game: GameSummary, now: number) {
   return (
-    registrationStatuses.includes(game.status) &&
-    parseUtcDate(game.start_at)?.getTime() > now &&
+    canRegister(game, now) &&
     (game.status === "full" || game.confirmed_count >= game.max_players)
   );
+}
+
+export function matchBoard(
+  list: (filters: Filters) => GameSummary[], filters: Filters,
+  match: string | null, compact: boolean, now: number,
+) {
+  // Taking the last spot removes the row from "Есть места", but the open card must show the result.
+  const keepCard = filters.free && !!match;
+  const matches = list(keepCard ? { ...filters, free: false } : filters);
+  const rows = keepCard ? matches.filter(game => freePlaces(game, now) > 0) : matches;
+  const selected = match ? matches.find(game => game.id === match) : !compact ? rows[0] : undefined;
+  return { rows, selected };
 }
 
 export function personalList(games: GameSummary[], uid: string, tab: string, filters: Filters, now: number) {

@@ -28,26 +28,34 @@ class Adjustment(Input):
 
 
 @router.get("")
-async def workspace(ctx: Session):
+async def workspace(ctx: Session, summary: bool = False):
     now = millis()
     clubs = []
     actor = str(ctx.uid)
-    games = await reports.game_rows(ctx)
+    games = await reports.game_rows(ctx, summary=summary)
+    journals = await finance.club_summaries(ctx.db, PRODUCT, ctx.members[ctx.uid])
+    rounding = {}
     for cid, member in ctx.members[ctx.uid].items():
-        doc = await finance.read(ctx.db, PRODUCT, "club", str(cid))
+        doc = journals[str(cid)]
         rights = reports.access(doc, member, actor, now)
         fees = [f for f in doc["fees"].values() if f["member"] == actor]
         clubs.append({"id": str(cid), "name": ctx.clubs[cid]["name"], "rights": rights, "fees": fees})
-        for game in games:
-            if game.get("club") == str(cid) and game["manager"] and "read" in rights:
-                line = next((entry for entry in doc["entries"]
-                             if entry["kind"] == "rounding" and entry["source"] == game["id"]), None)
-                if line:
-                    game["posted"] = True
-                    game["in_cash"] = line["delta"] - line.get("returned", 0)
+        if "read" in rights:
+            for entry in doc["entries"]:
+                if entry["kind"] == "rounding":
+                    rounding[(str(cid), entry["source"])] = entry["delta"] - entry.get("returned", 0)
+    for game in games:
+        key = (game.get("club"), game["id"])
+        if game["manager"] and key in rounding:
+            game.update(posted=True, in_cash=rounding[key])
     return {"currency": "UAH", "games": games, "clubs": clubs, "operations": await reports.statements(ctx, now),
             "admin": bool(ctx.account.get("is_super_admin")), "as_of": now,
             "plan": plans.policy({}, now, pilot=True)}
+
+
+@router.get("/games/{game_id}/{participant}/history")
+async def payment_history(game_id: Id, participant: Id, version: int, ctx: Session):
+    return await reports.history_for(ctx, oid(game_id), oid(participant), version)
 
 
 @router.post("/games/{game_id}/{participant}")
@@ -56,11 +64,15 @@ async def adjust(game_id: Id, participant: Id, body: Adjustment, ctx: Session):
         db = ctx.db
         game = await db.games.find_one({"_id": oid(game_id)})
         check(game and reports.collects(ctx, game))
-        check(game["status"] in ("payment_collection", "closed"), "Сбор ещё не начат", 409)
+        cancelled = game["status"] == "cancelled"
+        if cancelled:
+            check(body.action in ("refund", "correct"), "Матч отменён. Доступны только возврат и исправление.", 409)
+        else:
+            check(game["status"] in ("payment_collection", "closed"), "Сбор ещё не начат", 409)
         row = await db.payments.find_one({"game_id": oid(game_id), "participant_id": oid(participant)})
         check(row, "Запись оплаты не найдена", 404)
         person = await db.participants.find_one({"_id": oid(participant), "game_id": oid(game_id)})
-        await adjust_payment(db, row, reports.active(person or {}), ctx.uid, body)
+        await adjust_payment(db, row, not cancelled and reports.active(person or {}), ctx.uid, body)
         if game["status"] == "payment_collection":
             if body.action != "receive":
                 await GameRepository(db).reset_all_paid_notified(game_id)

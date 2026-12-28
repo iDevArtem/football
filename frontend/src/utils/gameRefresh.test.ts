@@ -1,7 +1,13 @@
 import { it } from "node:test";
 import assert from "node:assert/strict";
-import { watchGameData } from "./gameRefresh.ts";
+import { staleDelay, watchGameData } from "./gameRefresh.ts";
 import { isPlaying, paymentReview } from "./payment.ts";
+
+it("warns after two missed polls with a grace period for rapid feeds", () => {
+  assert.equal(staleDelay(3000), 30000);
+  assert.equal(staleDelay(20000), 40000);
+  assert.equal(staleDelay(60000), 120000);
+});
 
 function setup() {
   const timers = new Map<number, () => Promise<void>>();

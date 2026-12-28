@@ -63,6 +63,10 @@ class RegistrationClosed(Exception):
     """The game started while the registration request waited for the roster."""
 
 
+class ReserveRequired(RegistrationClosed):
+    """The last regular place is gone and the player has not opted into reserve."""
+
+
 class ParticipantRepository:
     def __init__(self, db):
         self.db = db
@@ -74,6 +78,12 @@ class ParticipantRepository:
         closed = {"cancelled", "closed"}
         if not manager:
             closed.update(("game_started", "finished", "payment_collection", "registration_closed"))
+            start = game.get("start_at")
+            if isinstance(start, datetime):
+                if start.tzinfo is None:
+                    start = start.replace(tzinfo=timezone.utc)
+                if start <= datetime.now(timezone.utc):
+                    raise RegistrationClosed("Время начала матча наступило. Запись и отмена закрыты.")
         if game.get("status") in closed:
             raise RegistrationClosed("Запись на игру уже закрыта")
         return game
@@ -239,9 +249,9 @@ class ParticipantRepository:
             existing = await self.db.participants.find_one(query)
 
             if expected_terms and any(game.get(k) != v for k, v in expected_terms.items()):
-                raise RegistrationClosed("Условия игры изменились. Проверьте приглашение.")
+                raise RegistrationClosed("Условия игры изменились. Проверьте время, место и стоимость.")
             if status == "reserve" and not allow_reserve and (not existing or existing.get("status") not in ("confirmed", "reserve")):
-                raise RegistrationClosed("Места закончились. Подтвердите запись в резерв отдельно.")
+                raise ReserveRequired("Места закончились. Подтвердите запись в резерв отдельно.")
             if existing:
                 active = existing.get("status") in ("confirmed", "reserve")
                 if keep_active and active:
@@ -255,6 +265,8 @@ class ParticipantRepository:
                 }
                 if not active:
                     update_doc["position"] = await self.next_position(game_id)
+                    update_doc["joined_at"] = now
+                    update_doc["place_changed_at"] = None
                 await self.db.participants.update_one(query, {"$set": update_doc})
             else:
                 doc = {
@@ -531,7 +543,7 @@ class ParticipantRepository:
                             "_id": participant["_id"],
                             "status": {"$in": ["confirmed", "reserve"]},
                         },
-                        {"$set": {"status": new_status, "updated_at": now}},
+                        {"$set": {"status": new_status, "updated_at": now, "place_changed_at": now}},
                     )
                 )
         if operations:
@@ -560,13 +572,15 @@ class ParticipantRepository:
         async with roster_lock(gid):
             game = await self._registration(game_oid, manager=True)
             new_pos = await self._next_priority_position(gid)
+            now = datetime.now(timezone.utc)
             result = await self.db.participants.update_one(
                 {"_id": part_oid, "game_id": game_oid, "status": {"$in": ["confirmed", "reserve"]}},
                 {"$set": {
                     "position": new_pos,
                     "status": "confirmed",
                     "manual_reserve": False,
-                    "updated_at": datetime.now(timezone.utc),
+                    "updated_at": now,
+                    "place_changed_at": now,
                 }},
             )
             if not result.matched_count:
@@ -585,13 +599,15 @@ class ParticipantRepository:
         async with roster_lock(gid):
             game = await self._registration(game_oid, manager=True)
             new_pos = await self.next_position(gid)
+            now = datetime.now(timezone.utc)
             result = await self.db.participants.update_one(
                 {"_id": part_oid, "game_id": game_oid, "status": {"$in": ["confirmed", "reserve"]}},
                 {"$set": {
                     "position": new_pos,
                     "status": "reserve",
                     "manual_reserve": True,
-                    "updated_at": datetime.now(timezone.utc),
+                    "updated_at": now,
+                    "place_changed_at": now,
                 }},
             )
             if not result.matched_count:

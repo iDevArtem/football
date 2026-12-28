@@ -111,11 +111,11 @@
 }
 .games-hour { flex:none; text-align:center; min-width:3em; font-variant-numeric:tabular-nums; }
 .games-hour time { font-size:1.14em; letter-spacing:-.055em; }
-.games-name { flex:1; }
+.games-name { flex:1; min-width:0; grid-template-columns:minmax(0,1fr); }
 .games-name > *, .games-count > * { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .games-name b svg { margin-right:4px; }
-.games-count { flex:none; justify-items:end; font-size:.84em; }
-.games-count strong { color:var(--pine); }
+.games-count { flex:none; max-width:39%; grid-template-columns:minmax(0,1fr); justify-items:end; font-size:.84em; }
+.games-count strong { color:var(--pine); max-width:100%; white-space:normal; text-align:right; }
 .games-count:is([data-tone=reserve],[data-tone=pay]) strong { color:#96530c; }
 .games-count:is([data-tone=closed],[data-tone=done]) strong { color:var(--muted); }
 .games-count[data-tone=live] strong, .games-meta strong { color:#bd261e; }
@@ -151,6 +151,10 @@
   font:700 clamp(17px,2.35vmin,20px)/1.1 var(--gm-body); letter-spacing:-.035em;
 }
 .games-buttons > :not(.games-route) { flex:1; }
+.games-buttons[data-join] > .games-secondary { flex:0 0 auto; padding-inline:14px; }
+.games-buttons[data-join] > .games-action { padding-inline:8px; }
+.games-count strong, .games-occupancy > b { overflow-wrap:anywhere; text-wrap:balance; }
+.games-occupancy > b small { display:block; }
 .games-secondary, .games-route { background:var(--mist); color:var(--pine); }
 .games-route { padding:0; aspect-ratio:1; }
 .games-score {

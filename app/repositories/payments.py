@@ -3,6 +3,15 @@ from bson import ObjectId
 from app.services.game_money import CollectionConflict, balance, track_mark
 
 
+class OrganizerPayment(Exception):
+    """An organizer's receipt cannot be changed through personal payment buttons."""
+
+
+def _check_personal_mark(payment):
+    if payment and payment.get("status") == "paid" and payment.get("confirmed_by_admin"):
+        raise OrganizerPayment("Оплату подтвердил организатор. Для исправления обратитесь к нему.")
+
+
 def _to_object_id(value: ObjectId | str | None) -> ObjectId | None:
     if isinstance(value, ObjectId):
         return value
@@ -146,6 +155,7 @@ class PaymentRepository:
 
         if not is_admin and existing.get("status") == "not_played":
             return {"ok": False, "reason": "not_played"}
+        _check_personal_mark(existing)
 
         # A personal debt confirmation pays the displayed remainder once. The
         # game and bot retain their toggle behaviour without a version.
@@ -278,6 +288,7 @@ class PaymentRepository:
         })
         if existing and existing.get("status") == "not_played":
             return False
+        _check_personal_mark(existing)
 
         set_fields = {
             "status": "paid",
@@ -357,6 +368,8 @@ class PaymentRepository:
         })
         if not is_admin and existing and existing.get("status") == "not_played":
             return False
+        if not is_admin:
+            _check_personal_mark(existing)
 
         now = datetime.now(timezone.utc)
         set_fields: dict = {
@@ -411,6 +424,19 @@ class PaymentRepository:
             upsert=False,
         )
         return result.matched_count > 0
+
+    async def personal_marks(self, entries: dict[ObjectId, list[ObjectId]]) -> dict[str, dict]:
+        # Match the (game_id, participant_id) index without reading the receipt log.
+        queries = [{"game_id": gid, "participant_id": {"$in": ids}} for gid, ids in entries.items() if ids]
+        if not queries:
+            return {}
+        cursor = self.db.payments.find(
+            {"$or": queries},
+            {"participant_id": 1, "amount": 1, "status": 1, "settlement.product": 1,
+             "settlement.currency": 1, "settlement.received": 1, "settlement.returned": 1,
+             "settlement.version": 1},
+        )
+        return {str(row["participant_id"]): row async for row in cursor}
 
     async def list_by_game(self, game_id: str) -> list[dict]:
         if not ObjectId.is_valid(game_id):

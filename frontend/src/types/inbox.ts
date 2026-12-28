@@ -19,7 +19,14 @@ export type Notice = NoticeBase &
     | { kind: "game"; name: string; game: Offer }
     | { kind: "club"; name: string; club_name: string }
     | { kind: "membership"; title: string; club: string; state: "active" | "pending" | "rejected" }
-    | { kind: "match"; title: string; start: number; state: "confirmed" | "reserve" }
+    | {
+        kind: "match";
+        title: string;
+        start: number;
+        state: "confirmed" | "reserve" | "cancelled";
+        previous_start?: number;
+        place_changed?: boolean;
+      }
     | { kind: "lesson"; title: string; start: number; name: string }
     | { kind: "booking"; title: string; start: number; venue: string; state: "requested" | "cancel" }
     | { kind: "order"; title: string; start: number; state: "requested" | "held" | "performed" }

@@ -22,8 +22,8 @@ async def open_friends_job(bot) -> None:
             confirmed_count = len([p for p in participants if p["status"] == "confirmed"])
             if confirmed_count >= game["max_players"]:
                 continue
-            opened = await game_repo.open_friends(g_id)
-            if opened is False:
+            opened = await game_repo.open_friends(g_id, automatic=True)
+            if not opened or bot is None:
                 continue
             fresh_game = await game_repo.get(g_id)
             if fresh_game:
@@ -44,8 +44,9 @@ async def check_and_start_due_games_job(bot) -> None:
                 g_id,
                 "game_started",
                 allowed_from=["registration_open", "friends_allowed", "full", "registration_closed"],
+                due_start=game["start_at"],
             )
-            if changed is False:
+            if not changed or bot is None:
                 continue
             updated_game = await game_repo.get(g_id)
             if updated_game:
@@ -75,8 +76,9 @@ def setup_scheduler(bot) -> AsyncIOScheduler:
         coalesce=True,
         misfire_grace_time=30,
     )
-    scheduler.add_job(community_job, "interval", minutes=15, args=[bot], max_instances=1, coalesce=True)
-    scheduler.add_job(venue_job, "interval", minutes=1, args=[bot], max_instances=1, coalesce=True)
-    scheduler.add_job(training_job, "interval", minutes=1, args=[bot], max_instances=1, coalesce=True)
+    if bot is not None:
+        scheduler.add_job(community_job, "interval", minutes=15, args=[bot], max_instances=1, coalesce=True)
+        scheduler.add_job(venue_job, "interval", minutes=1, args=[bot], max_instances=1, coalesce=True)
+        scheduler.add_job(training_job, "interval", minutes=1, args=[bot], max_instances=1, coalesce=True)
     scheduler.start()
     return scheduler

@@ -22,12 +22,12 @@ import { RosterEditor, type RosterChange, actionLabels } from "./RosterEditor";
 import type { GameParticipant, GameSummary } from "../../types/domain";
 import { useTelegram } from "../../hooks/useTelegram";
 import { openMapsLocation } from "../../utils/pwa";
-import { formatMatchWhen } from "../MatchCard";
+import { formatMatchWhen } from "../../utils/dates";
 import { ArenaDialog } from "../live/ArenaDialog";
 import { Gathering } from "../live/Scenes";
 import { ModalSheet } from "../ui/ModalSheet";
 import { PlayerAvatar } from "../ui/PlayerAvatar";
-import { directions, endTime, type gameRoster, placeLabel, registrationStatuses, terms } from "./lobby";
+import { canRegister, directions, endTime, type gameRoster, placeLabel, terms } from "./lobby";
 import { LobbyArt, type LobbyScene } from "./LobbyArt";
 import "../live/live.css";
 import "../live/arena.css";
@@ -39,7 +39,6 @@ type Props = {
   roster: ReturnType<typeof gameRoster>;
   loading: boolean;
   error?: string;
-  declined: boolean;
   close: () => void;
   refresh: () => Promise<void>;
   share: () => void;
@@ -65,8 +64,8 @@ export function GameLobby(props: Props) {
   const { game, loading, close, share, join, leave, friends, refresh, guestLimit } = props;
   const { base, reserve, mine, spare, next } = props.roster;
   const manager = game.can_manage;
-  const full = spare === 0;
-  const open = registrationStatuses.includes(game.status);
+  const full = game.status === "full" || game.confirmed_count >= game.max_players;
+  const open = canRegister(game);
   const [personal, setPersonal] = useState(false);
   const [rosterOpen, setRosterOpen] = useState(false);
   const [side, setSide] = useState<Side>();
@@ -318,8 +317,6 @@ export function GameLobby(props: Props) {
                 <CircleCheck />
                 {mineLabel}
               </span>
-            ) : props.declined ? (
-              "Вы отказались"
             ) : (
               status
             ),
@@ -333,12 +330,12 @@ export function GameLobby(props: Props) {
             <ChevronRight />
           </button>
           {personalAction}
-          {open && (mine || !props.declined) && (
+          {open && mine && (
             <button className="arena-quiet" disabled={loading} onClick={leave}>
-              {mine ? "Отменить запись" : "Не смогу прийти"}
+              Отменить запись
             </button>
           )}
-          {!open && <small>Организатор закрыл запись</small>}
+          {!open && mine && <small>Запись закрыта</small>}
         </>
       );
     return (

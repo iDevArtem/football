@@ -1,12 +1,12 @@
 """One Footbolink calendar per provider. A version protects attendance, passes and orders together."""
 
-from bson import BSON
 from fastapi import HTTPException
 from pymongo.errors import DuplicateKeyError
 
 from app.footbolink import CALENDAR
 from app.services.booking import uid
 from app.services.training import MIN, advance, schedule
+from app.shared.capacity import check_capacity
 from app.shared.contracts import check, digest, oid
 
 
@@ -108,8 +108,8 @@ async def write(db, owner, actor, intent, body, change):
             if deadlines:
                 query["$expr"] = {"$lt": [{"$toLong": "$$NOW"}, min(deadlines)]}
             doc["version"] += 1
-            limit = 13_000_000 if intent in ("new", "offer", "request", "ticket") else 15_500_000
-            check(len(BSON.encode(doc)) < limit, "Архив заполнен. Обратитесь к администратору.", 409)
+            check_capacity("football_training", doc, "Архив заполнен. Обратитесь к администратору.",
+                           update=intent not in ("new", "offer", "request", "ticket"))
             try:
                 if (await col.replace_one(query, doc)).matched_count:
                     return result

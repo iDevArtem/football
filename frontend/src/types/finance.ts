@@ -11,7 +11,7 @@ export interface Line extends Amounts {
   version: number;
   mine: boolean;
   included: boolean;
-  history: { action: string; at: number; delta: number; method?: string; note?: string }[];
+  history?: { action: string; at: number; delta: number; method?: string; note?: string }[];
 }
 export interface Collection {
   id: string;

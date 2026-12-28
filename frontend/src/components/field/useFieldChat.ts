@@ -3,7 +3,7 @@ import { apiRequest } from "../../api/client";
 import { useGameData } from "../../hooks/useGameData";
 import type { Call } from "../../types/community";
 import { base } from "../community/shared";
-import { demoChat, speechFor, type ChatPage, type Content, type Message } from "./chat";
+import { chatInterval, demoChat, speechFor, type ChatPage, type Content, type Message } from "./chat";
 
 export const chatPath = base + "/field-chat";
 
@@ -19,7 +19,7 @@ export function useFieldChat(city: string, rows: Call[], open: boolean, mode: "c
     },
     [path],
   );
-  const feed = useGameData(path, open ? 2000 : 3000, load);
+  const feed = useGameData(path, chatInterval(open, rows.length), load);
   const [demo, setDemo] = useState<Message[]>(() => (mode === "demo" ? demoChat() : []));
   const [unreadCity, setUnread] = useState("");
   const seen = useRef<string>();
@@ -91,7 +91,7 @@ export function useFieldChat(city: string, rows: Call[], open: boolean, mode: "c
     before: feed.data?.before,
     error,
     loading: feed.loading,
-    failed: feed.error,
+    failed: feed.error || feed.stale,
     retry: feed.refresh,
     reset: () => setDemo(demoChat()),
   };

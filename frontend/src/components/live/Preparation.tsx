@@ -20,7 +20,7 @@ import {
 } from "lucide-react";
 import type { GameSummary } from "../../types/domain";
 import type { LiveControls, Team } from "../../types/live";
-import { formatMatchWhen } from "../MatchCard";
+import { formatMatchWhen } from "../../utils/dates";
 import { ModalSheet } from "../ui/ModalSheet";
 import { ArenaDialog } from "./ArenaDialog";
 import { Operator, RuleSettings } from "./Setup";

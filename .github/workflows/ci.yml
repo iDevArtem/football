@@ -26,11 +26,30 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements-dev.txt
 
+      - name: Install isolated test server from the MongoDB 8 image
+        run: |
+          mkdir -p "$RUNNER_TEMP/mongodb"
+          docker run --rm --network none --entrypoint /bin/cat mongo:8 /usr/bin/mongod > "$RUNNER_TEMP/mongodb/mongod"
+          chmod +x "$RUNNER_TEMP/mongodb/mongod"
+          "$RUNNER_TEMP/mongodb/mongod" --version | tee "$RUNNER_TEMP/mongo-version"
+          grep -E '^db version v8\.' "$RUNNER_TEMP/mongo-version"
+          echo "$RUNNER_TEMP/mongodb" >> "$GITHUB_PATH"
+
       - name: Run Pytest
         env:
           BOT_TOKEN: "test_bot_token"
         run: |
-          pytest tests/
+          pytest tests/ --junitxml="$RUNNER_TEMP/results.xml"
+          python - "$RUNNER_TEMP/results.xml" <<'PY'
+          import sys
+          from xml.etree import ElementTree
+
+          cases = ElementTree.parse(sys.argv[1]).findall(".//testcase")
+          for module in ("test_finance", "test_venues", "test_live_api", "test_backup"):
+              group = [case for case in cases if module in case.attrib["classname"].split(".")]
+              if not group or any(case.find("skipped") is not None for case in group):
+                  sys.exit(f"Missing or skipped mandatory tests in {module}")
+          PY
 
       - name: Set up Node.js
         uses: actions/setup-node@v5

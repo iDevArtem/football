@@ -31,6 +31,9 @@ export function heading(row: Notice) {
           ? "Отклик отклонён"
           : "Вы откликнулись";
     case "match":
+      if (row.state === "cancelled") return "Игра отменена";
+      if (row.place_changed) return row.state === "reserve" ? "Вы в резерве" : "Вы в основном составе";
+      if (row.previous_start) return "Игра перенесена";
       return row.state === "reserve" ? "Вы в резерве" : "Скоро игра";
     case "lesson":
       return "Приглашение на тренировку";

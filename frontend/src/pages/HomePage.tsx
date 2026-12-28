@@ -6,7 +6,6 @@ import {
   ArrowRight,
   CalendarSearch,
   ChevronDown,
-  Goal,
   History,
   MapPin,
 } from "lucide-react";
@@ -21,7 +20,8 @@ import { MatchEventCard } from "../components/home/MatchEventCard";
 import { MatchFilters, GamesFilterSheet } from "../components/home/MatchFilters";
 import { MatchPreview, MatchRoster } from "../components/home/MatchPreview";
 import { formatHomeMatchWhen, HOME_DATE_TABS } from "../components/home/homeUtils";
-import { schedule, scopes, type Scope, type Filters } from "../components/home/schedule";
+import { matchBoard, schedule, scopes, type Scope, type Filters } from "../components/home/schedule";
+import { personalGamesPath } from "../components/home/navigation";
 import { ModalSheet } from "../components/ui/ModalSheet";
 import "../styles/overhead.css";
 import "../styles/games.css";
@@ -40,7 +40,7 @@ const empty: Record<Scope, string> = {
 const reset = { free: false, day: "all", city: "", search: "" } as const;
 
 export function HomePage({ onCreateGame, onGoToCabinet }: HomePageProps) {
-  const { user, loading: authLoading } = useAuth();
+  const { user } = useAuth();
   const [params, setParams] = useSearchParams();
   const navigate = useNavigate();
   const location = useLocation();
@@ -52,7 +52,7 @@ export function HomePage({ onCreateGame, onGoToCabinet }: HomePageProps) {
     city: city === ALL_CITIES ? "" : city,
     search: params.get("q")?.trim() || "",
     day: HOME_DATE_TABS.find((t) => t.key === params.get("day"))?.key || "all",
-    free: params.get("free") === "1" && (scope === "upcoming" || scope === "my"),
+    free: params.get("free") === "1" && scope === "upcoming",
   };
   const [sheet, setSheet] = useState<"city" | "filters" | "dates" | "roster">();
   const narrow = useCompactBoard();
@@ -63,16 +63,18 @@ export function HomePage({ onCreateGame, onGoToCabinet }: HomePageProps) {
     user && scope === "results" ? "/games/history" : null,
     60000,
   );
-  const guest = scope === "my" && !user && !authLoading;
-  const feeds = scope === "my" ? [personal] : [publicFeed, personal, history];
+  const feeds = [publicFeed, personal, history];
   const loading = feeds.some((feed) => feed.loading);
   const errors = feeds.filter((feed) => feed.error);
-  const more = scope !== "my" && publicFeed.hasMore;
+  const stale = feeds.find(feed => feed.stale);
+  const more = publicFeed.hasMore;
   // Re-evaluate midnight and kickoff on each feed update, even if the visible rows haven't changed.
   const now = Date.now();
-  const games = schedule(publicFeed.data ?? [], personal.data ?? [], history.data ?? [], filters, now);
   const picked = params.get("match");
-  const selected = picked ? games.find((g) => g.id === picked) : !narrow ? games[0] : undefined;
+  const { rows: games, selected } = matchBoard(
+    f => schedule(publicFeed.data ?? [], personal.data ?? [], history.data ?? [], f, now),
+    filters, picked, narrow, now,
+  );
   const cities = useMemo(
     () => Array.from(new Set([ALL_CITIES, city, ...availableCities])),
     [city, availableCities],
@@ -106,6 +108,7 @@ export function HomePage({ onCreateGame, onGoToCabinet }: HomePageProps) {
     else update({ match: "" });
   }
   function change(patch: Partial<Filters>) {
+    if (patch.scope === "my") return navigate(personalGamesPath());
     const next = { ...filters, ...patch };
     if (patch.city !== undefined) setSelectedCity(next.city || ALL_CITIES);
     update({
@@ -127,6 +130,9 @@ export function HomePage({ onCreateGame, onGoToCabinet }: HomePageProps) {
       game={selected}
       uid={user?.id}
       now={now}
+      refresh={() => Promise.all(feeds.map(feed => feed.refresh()))}
+      stale={stale?.stale}
+      pin={!picked ? () => update({ match: selected.id }) : undefined}
       roster={() => {
         if (!picked) update({ match: selected.id });
         setSheet("roster");
@@ -163,85 +169,70 @@ export function HomePage({ onCreateGame, onGoToCabinet }: HomePageProps) {
       <section className="games-board" id="list" aria-label="Афиша игр">
         <MatchFilters value={filters} change={change} hasLive={hasLive} open={setSheet} />
         <div className="games-list" ref={scroller} tabIndex={0} aria-label="Список игр">
-          {guest ? (
-            <div className="games-empty">
-              <Goal />
-              <b>Ваши игры</b>
-              <p>Войдите, чтобы увидеть свои матчи и встречи клубов.</p>
-              <Link
-                className="games-action"
-                to={"/login?next=" + encodeURIComponent("/games?" + params)}
-              >
-                Войти
-              </Link>
+          {stale && <ErrorState retry={stale.refresh}>{stale.stale}</ErrorState>}
+          {!!errors.length && (
+            <ErrorState retry={() => Promise.all(errors.map((feed) => feed.refresh()))}>
+              {games.length ? "Не все игры загрузились" : errors[0].error}
+            </ErrorState>
+          )}
+          {picked && !selected && !loading && !!games.length && (
+            <div className="games-warning" role="status">
+              Встречи больше нет в списке
+              <button onClick={() => update({ match: "" })}>К играм</button>
             </div>
-          ) : (
-            <>
-              {!!errors.length && (
-                <ErrorState retry={() => Promise.all(errors.map((feed) => feed.refresh()))}>
-                  {games.length ? "Не все игры загрузились" : errors[0].error}
-                </ErrorState>
-              )}
-              {picked && !selected && !loading && !!games.length && (
-                <div className="games-warning" role="status">
-                  Встречи больше нет в списке
-                  <button onClick={() => update({ match: "" })}>К играм</button>
-                </div>
-              )}
-              {games.map((game) => {
-                const when = formatHomeMatchWhen(game.start_at, game.duration_minutes, new Date(now));
-                const date = when.dayLabel;
-                const first = date !== lastDay;
-                lastDay = date;
-                return (
-                  <div key={game.id}>
-                    {first && <h2>{date}</h2>}
-                    <MatchEventCard
-                      game={game}
-                      when={when}
-                      uid={user?.id}
-                      now={now}
-                      selected={game.id === selected?.id}
-                      onSelect={() => update({ match: game.id }, narrow)}
-                    />
-                  </div>
-                );
-              })}
-              {loading && (
-                <LoadingState>Загружаем игры…</LoadingState>
-              )}
-              {!loading && !errors.length && !games.length && (
-                <div className="games-empty" role="status">
-                  <CalendarSearch />
-                  <b>{filterActive ? "Нет подходящих игр" : empty[scope]}</b>
-                  {more && <p>В списке есть ещё матчи. Загрузите следующую страницу.</p>}
-                  {filterActive ? (
-                    <button className="games-action" onClick={() => change(reset)}>
-                      Сбросить фильтры
-                    </button>
-                  ) : scope === "upcoming" ? (
-                    <button className="games-action" onClick={onCreateGame}>
-                      Создать игру
-                    </button>
-                  ) : (
-                    <button className="games-action" onClick={() => change({ scope: "upcoming" })}>
-                      Смотреть сборы
-                    </button>
-                  )}
-                </div>
-              )}
-              {more && (
-                <button className="games-text" disabled={publicFeed.busy} onClick={publicFeed.more}>
-                  {publicFeed.moreLabel}
+          )}
+          {games.map((game) => {
+            const when = formatHomeMatchWhen(game.start_at, game.duration_minutes, new Date(now));
+            const date = when.dayLabel;
+            const first = date !== lastDay;
+            lastDay = date;
+            return (
+              <div key={game.id}>
+                {first && <h2>{date}</h2>}
+                <MatchEventCard
+                  game={game}
+                  when={when}
+                  uid={user?.id}
+                  now={now}
+                  selected={game.id === selected?.id}
+                  onSelect={() => update({ match: game.id }, narrow)}
+                />
+              </div>
+            );
+          })}
+          {loading && (
+            <LoadingState>Загружаем игры…</LoadingState>
+          )}
+          {!loading && !errors.length && !games.length && (
+            <div className="games-empty" role="status">
+              <CalendarSearch />
+              <b>{filterActive ? "Нет подходящих игр" : empty[scope]}</b>
+              {more && <p>В списке есть ещё матчи. Загрузите следующую страницу.</p>}
+              {filterActive ? (
+                <button className="games-action" onClick={() => change(reset)}>
+                  Сбросить фильтры
+                </button>
+              ) : scope === "upcoming" ? (
+                <button className="games-action" onClick={onCreateGame}>
+                  Создать игру
+                </button>
+              ) : (
+                <button className="games-action" onClick={() => change({ scope: "upcoming" })}>
+                  Смотреть сборы
                 </button>
               )}
-              {scope === "live" && user && (
-                <Link className="games-text" to="/cabinet/live">
-                  Мои табло и подготовка
-                  <ArrowRight size={17} />
-                </Link>
-              )}
-            </>
+            </div>
+          )}
+          {more && (
+            <button className="games-text" disabled={publicFeed.busy} onClick={publicFeed.more}>
+              {publicFeed.moreLabel}
+            </button>
+          )}
+          {scope === "live" && user && (
+            <Link className="games-text" to="/cabinet/live">
+              Мои табло и подготовка
+              <ArrowRight size={17} />
+            </Link>
           )}
         </div>
       </section>

@@ -76,13 +76,14 @@ export default function CityMap() {
     new Map(choices.filter(Boolean).map((s) => [normalize(s), s.trim()])).values(),
   );
   const loading = venues.loading || games.loading || calls.loading;
-  const error = venues.error || games.error || calls.error;
+  const error = venues.error || games.error || calls.error || games.stale || venues.stale || calls.stale;
   return (
     <CityScene
       key={city + ":" + user?.id}
       city={city}
       data={data}
       refreshGames={games.refresh}
+      gamesStale={games.stale}
       cities={cities}
       loading={loading}
       error={error}
@@ -128,6 +129,7 @@ export function DemoMap({ rows, close }: { rows: Call[]; close: (call?: string) 
 export type Demo = { close: (id?: string) => void; toggle: (id: string) => void };
 type SceneProps = {
   refreshGames?: () => Promise<void>;
+  gamesStale?: string;
   city: string;
   cities: string[];
   data: City;
@@ -139,7 +141,7 @@ type SceneProps = {
   demo?: Demo;
 };
 
-function CityScene({ city, cities, data, loading, error, retry, more, hasMore, demo, refreshGames }: SceneProps) {
+function CityScene({ city, cities, data, loading, error, retry, more, hasMore, demo, refreshGames, gamesStale }: SceneProps) {
   const [params, setParams] = useSearchParams();
   const navigate = useNavigate();
   const { state } = useLocation();
@@ -346,6 +348,7 @@ function CityScene({ city, cities, data, loading, error, retry, more, hasMore, d
           city={city}
           change={change}
           refreshGames={refreshGames}
+          gamesStale={gamesStale}
           star={() => star(selected.id)}
           favorite={favorites.includes(selected.id)}
           back={back}

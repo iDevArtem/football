@@ -1,5 +1,10 @@
 import type { Runner } from "./players";
 
+export function chatInterval(open: boolean, groups: number) {
+  // Preview expires after seven seconds on the server, including on an empty field.
+  return open ? 2000 : groups ? 3000 : 5000;
+}
+
 export const reactions = {
   "👋": "Привет",
   "👍": "Класс",

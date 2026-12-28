@@ -1,16 +1,17 @@
 import { PreviewCard } from "../ui/Presence";
-import { LoadingState } from "../ui/Feedback";
+import { ErrorState, LoadingState } from "../ui/Feedback";
 import { Link } from "react-router-dom";
 import { ArrowRight, ChevronRight, MapPin, Route, Shirt, Users } from "lucide-react";
 import type { GameSummary } from "../../types/domain";
 import type { LiveSummary } from "../../types/live";
 import { useGameData } from "../../hooks/useGameData";
+import { useGameJoin } from "../../hooks/useGameJoin";
 import { useLiveSession } from "../../hooks/useLiveSession";
 import { openMapsLocation } from "../../utils/pwa";
 import { MemberRow } from "../MemberRow";
 import { PlayerAvatar } from "../ui/PlayerAvatar";
-import { gameRoster, gameTerms, placeLabel, directions } from "../game/lobby";
-import { formatHomeMatchWhen, getHomeMatchCta, getMatchVenue, isPubliclyVisiblePlayer } from "./homeUtils";
+import { gameRoster, gameTerms, placeLabel, directions, canRegister } from "../game/lobby";
+import { formatHomeMatchWhen, getMatchVenue, isPubliclyVisiblePlayer, personalPaymentLabel } from "./homeUtils";
 import { kits } from "./kitArt";
 import { completed, freePlaces, scoreLine, acceptingReserves } from "./schedule";
 
@@ -50,12 +51,18 @@ export function MatchPreview({
   now,
   roster,
   open,
+  refresh,
+  pin,
+  stale,
 }: {
   game: GameSummary;
   uid?: string;
   now: number;
   roster: () => void;
   open: () => void;
+  refresh: () => Promise<unknown>;
+  pin?: () => void;
+  stale?: string;
 }) {
   const ended = completed(game);
   const live = game.status === "game_started";
@@ -70,18 +77,20 @@ export function MatchPreview({
     new Date(now),
   );
   const { format, cost } = gameTerms(game);
-  const cta = getHomeMatchCta(game, uid);
+  const { join, joining, confirmation } = useGameJoin(game, refresh);
+  const direct = !!uid && !mine && !game.can_manage && canRegister(game, now);
+  const personal = detail.data?.my_payment ?? game.my_payment;
+  const collecting = game.status === "payment_collection";
   const route = directions(game);
   const n = freePlaces(game, now);
   const waiting = acceptingReserves(game, now);
-  // Feed entries omit private queue numbers and may include manual reserves.
   const note =
     game.status === "cancelled"
       ? "Игра отменена"
       : mine
-        ? mine.status === "reserve"
+        ? mine.status === "reserve" && mine.queue_number === undefined
           ? "Вы в резерве"
-          : placeLabel(mine, base, reserve)
+          : placeLabel(mine, base, reserve).replace(/^В /, "Вы в ")
         : game.can_manage
           ? "Вы организатор"
           : n
@@ -89,12 +98,13 @@ export function MatchPreview({
             : waiting
               ? "Набор в резерв"
               : "Запись закрыта";
-  const label =
-    cta.label === "К оплате" ? cta.label : waiting && !mine && !game.can_manage ? "В резерв" : "Открыть игру";
+  const label = collecting && game.can_manage ? "Управлять сбором"
+    : collecting && personal ? "Расчёты" : direct ? "Детали" : "Открыть игру";
   const venue = getMatchVenue(game);
   const faces = base.filter(isPubliclyVisiblePlayer).slice(0, 3);
   return (
     <PreviewCard className="games-preview" aria-label="Выбранная игра">
+      {confirmation}
       <div className="games-meta">
         {live && (
           <strong>
@@ -115,10 +125,10 @@ export function MatchPreview({
           .filter(Boolean)
           .join(" · ")}
       </p>
-      {detail.error && (
-        <button className="games-text" onClick={() => void detail.refresh()}>
-          Обновить данные игры
-        </button>
+      {(detail.error || detail.stale || stale) && (
+        <ErrorState retry={() => Promise.all([refresh(), detail.refresh()])}>
+          {detail.error || detail.stale || stale}
+        </ErrorState>
       )}
       {scoreboard && (
         <Score key={summary.session_id} gameId={game.id} summary={summary} refresh={detail.refresh} />
@@ -153,18 +163,31 @@ export function MatchPreview({
               : ""}
           </small>
         )}
-        {!live && <b>{cost}</b>}
+        {!live && <b>{collecting && personal ? (
+          <>
+            {personalPaymentLabel(personal)}
+            {personal.friends > 0 && <small>С учётом друзей</small>}
+          </>
+        ) : cost}</b>}
       </div>
-      <div className="games-buttons">
+      <div className="games-buttons" data-join={direct || undefined}>
+        {direct && (
+          <button className="games-action" disabled={joining} onClick={() => {
+            pin?.();
+            void join(waiting);
+          }}>
+            {joining ? "Записываем…" : waiting ? "В резерв" : "Записаться"}
+          </button>
+        )}
         {scoreboard && (
           <Link className="games-action" to={"/cabinet/live/" + game.id}>
             {summary.state === "final" ? "Результаты" : "К табло"}
             <ArrowRight size={19} />
           </Link>
         )}
-        <button className={scoreboard ? "games-secondary" : "games-action"} onClick={open}>
+        <button className={scoreboard || direct ? "games-secondary" : "games-action"} onClick={open}>
           {label}
-          {!scoreboard && <ArrowRight size={19} />}
+          {!scoreboard && !direct && <ArrowRight size={19} />}
         </button>
         {route && !scoreboard && (
           <button
@@ -176,6 +199,9 @@ export function MatchPreview({
           </button>
         )}
       </div>
+      {(mine || game.can_manage) && !ended && game.status !== "cancelled" && (
+        <Link className="games-text" to={"/my-field?match=" + game.id}>Показать на поле</Link>
+      )}
     </PreviewCard>
   );
 }

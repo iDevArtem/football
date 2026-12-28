@@ -9,6 +9,7 @@ from fastapi.responses import JSONResponse
 
 from app.api.dependencies import require_admin
 from app.db import mongo
+from app.shared.capacity import LIMITS, warning_bytes
 
 LIVE = re.compile(r"/games/[0-9a-fA-F]{24}/live/?")
 samples = deque(maxlen=20000)
@@ -50,7 +51,22 @@ class Traffic:
                 samples.append((start, kind, elapsed, size, status))
 
 
-async def status(_admin=Depends(require_admin)):
+async def capacity_report(db):
+    result = {}
+    for name, limit in LIMITS.items():
+        threshold = warning_bytes(name)
+        cursor = await db[name].aggregate([
+            {"$project": {"bytes": {"$bsonSize": "$$ROOT"}}},
+            {"$group": {"_id": None, "max_bytes": {"$max": "$bytes"},
+                        "warning_count": {"$sum": {"$cond": [{"$gte": ["$bytes", threshold]}, 1, 0]}}}},
+            {"$unset": "_id"},
+        ])
+        counts = await anext(cursor, {"max_bytes": 0, "warning_count": 0})
+        result[name] = {**counts, "limit_bytes": limit, "warning_bytes": threshold}
+    return result
+
+
+async def status(_admin=Depends(require_admin), capacity: bool = False):
     db = mongo.get_db()
     rows = [r for r in samples if r[0] >= monotonic() - 300]
     result = {}
@@ -61,6 +77,9 @@ async def status(_admin=Depends(require_admin)):
                         "errors": sum(r[4] >= 500 for r in calls)}
     jobs = db.football_deliveries
     oldest = await jobs.find_one({"state": "pending"}, sort=[("created", 1)])
-    return {"requests": result, "transactions": mongo.transactions,
-            "deliveries": {"oldest_pending": oldest["created"] if oldest else None,
-                           "failed": await jobs.count_documents({"state": "failed"})}}
+    report = {"requests": result, "transactions": mongo.transactions,
+              "deliveries": {"oldest_pending": oldest["created"] if oldest else None,
+                             "failed": await jobs.count_documents({"state": "failed"})}}
+    if capacity:
+        report["capacity"] = await capacity_report(db)
+    return report

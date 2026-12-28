@@ -4,13 +4,14 @@ import type { GameSummary, GameParticipant } from "../../types/domain";
 import type { Live } from "../../types/live";
 import {
   personalList,
+  matchBoard,
   schedule,
   acceptingReserves,
   freePlaces,
   scoreLine,
   type Filters,
 } from "./schedule.ts";
-import { getHomeMatchCta, formatHomeMatchWhen } from "./homeUtils.ts";
+import { getHomeMatchCta, formatHomeMatchWhen, personalPaymentLabel } from "./homeUtils.ts";
 const now = Date.parse("2026-01-02T21:30:00Z");
 const base = {
   id: "a",
@@ -56,6 +57,16 @@ it("uses Kyiv midnight and weekend even on a device in another zone", () => {
   assert.equal(formatHomeMatchWhen(b.start_at, 60, new Date(now)).dayLabel, "Завтра");
   assert.equal(formatHomeMatchWhen(b.start_at, 60, new Date(now + 1800000)).dayLabel, "Сегодня");
 });
+it("keeps the refreshed selection when the last place disappears from the filtered list", () => {
+  const filled = { ...base, confirmed_count: 10 };
+  const board = (id: string | null, compact: boolean) =>
+    matchBoard(filterWithFree => schedule([base, b], [filled], [], filterWithFree, now),
+      { ...filter, free: true }, id, compact, now);
+  assert.deepEqual(board("a", true), { rows: [b], selected: filled });
+  assert.equal(board("missing", true).selected, undefined);
+  assert.equal(board(null, true).selected, undefined);
+  assert.equal(board(null, false).selected, b);
+});
 it("searches across club, title and address within the selected city", () => {
   assert.deepEqual(ids({ search: "  заря ЛЕСНАЯ парк вечер ", city: " киеВ " }), ["a", "b"]);
   assert.deepEqual(ids({ search: "Стадион" }), []);
@@ -77,11 +88,12 @@ it("does not promise a place based on the count alone", () => {
     assert.equal(schedule([], [game], [], { ...filter, scope: "my", free: true }, now).length, 0);
   }
   assert.equal(freePlaces(base, Date.parse(base.start_at)), 0);
+  assert.equal(getHomeMatchCta(base, null, Date.parse(base.start_at)).label, "Открыть");
 });
 it("does not take a friend or masked participant for the signed-in player", () => {
   const me = { user_id: "me", type: "player", status: "reserve" } as GameParticipant;
   assert.equal(getHomeMatchCta({ ...base, participants: [me] }, "me").isReserve, true);
-  assert.equal(getHomeMatchCta({ ...done, participants: [me] }, "me").label, "К оплате");
+  assert.equal(getHomeMatchCta({ ...done, participants: [me] }, "me").label, "Сбор открыт");
   assert.equal(
     getHomeMatchCta(
       {
@@ -95,6 +107,16 @@ it("does not take a friend or masked participant for the signed-in player", () =
     ).isJoined,
     false,
   );
+});
+it("shows the viewer's remaining charge separately from refunds and management", () => {
+  const paid = { ...done, my_payment: { debt: 0, refund_due: 0, friends: 0 } };
+  assert.equal(getHomeMatchCta(paid, "me").label, "Оплачено");
+  assert.equal(getHomeMatchCta({ ...paid, can_manage: true }, "me").label, "Управлять сбором");
+  assert.equal(personalPaymentLabel({ debt: 2500, refund_due: 0, friends: 0 }), "Осталось 25 ₴");
+  assert.equal(personalPaymentLabel({ debt: 0, refund_due: 1250, friends: 1 }), "К возврату 12,50 ₴");
+  assert.equal(personalPaymentLabel({ debt: 2500, refund_due: 1500, friends: 1 }),
+    "Осталось 25 ₴ · К возврату 15 ₴");
+  assert.equal(personalPaymentLabel(undefined), undefined);
 });
 it("preserves the order of each pair and never adds mini-match scores together", () => {
   const first = { id: 1, pair: ["a", "b"], score: [2, 1] },

@@ -13,7 +13,6 @@ import { useCityFilter } from "../hooks/useCityFilter";
 import { useTelegram } from "../hooks/useTelegram";
 import type { ClubSummary, PositionCode, PreferredFoot, User } from "../types/domain";
 import { formatAuthError } from "../utils/authErrors";
-import "../styles/players.css";
 import "../styles/profile-edit.css";
 
 const ALL_POSITIONS: PositionCode[] = ["GK", "DEF", "MID", "FWD"];

@@ -3,7 +3,8 @@ import { ErrorState } from "./ui/Feedback";
 import { useState } from "react";
 import { Banknote, Check, Copy, CreditCard } from "lucide-react";
 import { useTelegram } from "../hooks/useTelegram";
-import type { GameParticipant, PaymentSummary } from "../types/domain";
+import type { GameParticipant, GameSummary, PaymentSummary } from "../types/domain";
+import { personalPaymentLabel } from "./home/homeUtils";
 import { collectedMinor, isPlaying } from "../utils/payment";
 import { copyToClipboard } from "../utils/clipboard";
 import { Badge } from "./ui/Badges";
@@ -18,8 +19,10 @@ export interface PaymentBoxProps {
   recipient?: string;
   myStatus: "paid" | "not_played" | "unpaid" | "pending";
   myPaymentMethod?: "card" | "cash" | null;
+  confirmedByAdmin?: boolean;
   canPaySelf?: boolean;
   summary: PaymentSummary;
+  personal?: GameSummary["my_payment"];
   managerRoster?: GameParticipant[];
   onTogglePayment: (method: "card" | "cash") => Promise<void>;
   myFriends?: GameParticipant[];
@@ -37,8 +40,10 @@ export function PaymentBox({
   recipient,
   myStatus,
   myPaymentMethod,
+  confirmedByAdmin,
   canPaySelf = false,
   summary,
+  personal,
   managerRoster,
   onTogglePayment,
   myFriends = [],
@@ -61,6 +66,9 @@ export function PaymentBox({
   const isCollectionOpen = gameStatus === "payment_collection";
   const isCardActive = myStatus === "paid" && myPaymentMethod === "card";
   const isCashActive = myStatus === "paid" && myPaymentMethod === "cash";
+  const needsMark =
+    (canPaySelf && myStatus !== "paid" && myStatus !== "not_played") ||
+    myFriends.some((friend) => friend.payment_status === "pending" || friend.payment_status === "unpaid");
 
   const showInteractiveSection =
     isCollectionOpen && (canPaySelf || myFriends.length > 0 || Boolean(cardNumber));
@@ -124,9 +132,12 @@ export function PaymentBox({
       </div>
 
       <div className="row between wrap">
-        <div>
-          <strong className="time">{playing > 0 ? pricePerPlayer : 0} ₴</strong>
-          <small> с игрока</small>
+        <div className="stack">
+          {personal && <strong>{personalPaymentLabel(personal)}</strong>}
+          {personal?.friends > 0 && <small>Включая добавленных вами друзей</small>}
+          {personal
+            ? <small>Доля игрока · {pricePerPlayer} ₴</small>
+            : <div><strong className="time">{playing > 0 ? pricePerPlayer : 0} ₴</strong> <small>с игрока</small></div>}
         </div>
         {totalCost != null && <div className="muted">Аренда · {totalCost} ₴</div>}
       </div>
@@ -197,7 +208,9 @@ export function PaymentBox({
           ) : null}
 
           {canPaySelf ? (
-            myStatus === "not_played" ? (
+            myStatus === "paid" && confirmedByAdmin ? (
+              <b>Вашу оплату подтвердил организатор</b>
+            ) : myStatus === "not_played" ? (
               <div className="quiet">
                 Вы отмечены организатором как «Не играл» (оплата не требуется)
               </div>
@@ -252,7 +265,9 @@ export function PaymentBox({
             return (
               <div key={friend.id} className="row between wrap">
                 <b>{friend.display_name}</b>
-                {friend.payment_status === "not_played" ? (
+                {friend.payment_status === "paid" && friend.confirmed_by_admin ? (
+                  <b>Оплату подтвердил организатор</b>
+                ) : friend.payment_status === "not_played" ? (
                   <Badge color="gray">Не играл</Badge>
                 ) : (
                   <div className="row tiny">
@@ -296,7 +311,7 @@ export function PaymentBox({
             );
           })}
 
-          {canPaySelf || myFriends.length > 0 ? (
+          {needsMark ? (
             <small>
               Отметьте, как передали деньги. Сервис не списывает средства.
             </small>

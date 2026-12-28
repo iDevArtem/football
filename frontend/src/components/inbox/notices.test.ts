@@ -119,6 +119,11 @@ it("opens only the requested order, booking, training or match", () => {
   const match: Notice = { ...base, kind: "match", group: "updates", state: "reserve" };
   assert.equal(destination(match)?.[1], "/cabinet/games/g");
   assert.equal(heading(match), "Вы в резерве");
+  assert.equal(heading({ ...match, previous_start: 100 }), "Игра перенесена");
+  assert.equal(heading({ ...match, state: "confirmed", place_changed: true }), "Вы в основном составе");
+  const cancelled: Notice = { ...match, state: "cancelled" };
+  assert.equal(heading(cancelled), "Игра отменена");
+  assert.equal(destination(cancelled)?.[1], "/cabinet/games/g");
 });
 
 it("uses calendar days across midnight and respects missing legacy invitation dates", () => {

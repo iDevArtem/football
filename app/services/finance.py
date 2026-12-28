@@ -1,12 +1,13 @@
 """Footbolink financial views. Existing charges remain owned by their source."""
 
+from collections import defaultdict
+
 from app.repositories.club_memberships import ClubMembershipRepository
 from app.footbolink import CALENDAR, PRODUCT
-from app.services.booking import manages
 from app.services.game_money import balance, belongs, has_collection, money_state
 from app.services.permissions import can_manage_game
 from app.services.privacy import serialize_roster_for_viewer
-from app.services.training import advance
+from app.services.training import order_state
 from app.shared import finance, plans
 from app.shared.availability import status
 from app.shared.contracts import check, oid
@@ -44,35 +45,61 @@ def access(doc, member, actor, now):
     return []
 
 
-async def collection(ctx, game):
+def payment_history(payment):
+    return [{k: row[k] for k in ("at", "action", "delta", "method", "note")}
+            for row in money_state(payment)["history"]]
+
+
+def payment_line(ctx, pay, person, manager, cancelled):
+    mine = belongs(ctx.uid, person)
+    if not manager and not mine:
+        return None
+    included = not cancelled and active(person) and pay["status"] != "not_played"
+    bill = balance(pay, included)
+    if not included and not bill["net"] and not bill["returned"]:
+        return None
+    return {**bill, "id": str(pay["participant_id"]), "mine": mine,
+            "included": included, "method": pay.get("payment_method")}
+
+
+async def history_for(ctx, gid, pid, version):
+    missing = "Запись оплаты не найдена"
+    game = await ctx.db.games.find_one(
+        {"_id": gid, "status": {"$in": ["payment_collection", "closed", "cancelled"]}},
+        {"live": 0, "payment_details": 0},
+    )
+    check(game, missing, 404)
+    person = await ctx.db.participants.find_one({"_id": pid, "game_id": gid}) or {}
+    manager = collects(ctx, game)
+    check(manager or belongs(ctx.uid, person), missing, 404)
+    pay = await ctx.db.payments.find_one({"game_id": gid, "participant_id": pid}, {"settlement.receipts": 0})
+    cancelled = game["status"] == "cancelled"
+    check(pay and (cancelled or has_collection(game, [pay])), missing, 404)
+    line = payment_line(ctx, pay, person, manager, cancelled)
+    check(line, missing, 404)
+    check(line["version"] == version, "Запись изменилась. Обновите расчёт.", 409)
+    return payment_history(pay)
+
+
+def collection(ctx, game, payments, participants, names, *, summary):
     manager = collects(ctx, game)
     gid = game["_id"]
-    payments = await ctx.db.payments.find({"game_id": gid}).to_list()
-    if not has_collection(game, payments):
+    cancelled = game["status"] == "cancelled"
+    if (cancelled and not payments) or (not cancelled and not has_collection(game, payments)):
         return None
-    participants = await ctx.db.participants.find({"game_id": gid}).sort("position", 1).to_list()
     people = {p["_id"]: p for p in participants}
     payers = {p["participant_id"] for p in payments}
-    relevant = [p for p in participants if manager or belongs(ctx.uid, p)]
-    names = {p["id"]: p["display_name"] for p in await serialize_roster_for_viewer(
-        ctx.db, relevant, ctx.account, games=[game]
-    )}
     lines = []
     for pay in payments:
         person = people.get(pay["participant_id"], {})
-        mine = belongs(ctx.uid, person)
-        if not manager and not mine:
+        line = payment_line(ctx, pay, person, manager, cancelled)
+        if not line:
             continue
-        included = active(person) and pay["status"] != "not_played"
-        bill = balance(pay, active(person))
-        if not included and not bill["net"] and not bill["returned"]:
-            continue
-        pid = str(pay["participant_id"])
-        history = [{k: row[k] for k in ("at", "action", "delta", "method", "note")}
-                   for row in money_state(pay)["history"]]
-        lines.append({**bill, "id": pid, "name": names.get(pid) or "Участник", "mine": mine,
-                      "included": included, "method": pay.get("payment_method"), "history": history})
-    if not lines and not manager:
+        line["name"] = names.get(line["id"]) or "Участник"
+        if not summary:
+            line["history"] = payment_history(pay)
+        lines.append(line)
+    if not lines and (cancelled or not manager):
         return None
     result = {"id": str(gid), "manager": manager, "title": game.get("title") or "Футбол",
               "at": millis(game.get("start_at")), "state": game["status"], "lines": lines}
@@ -81,7 +108,7 @@ async def collection(ctx, game):
         total = int(game.get("total_cost") or 0) * 100
         charged = sum(x["amount"] for x in lines)
         net = sum(x["net"] for x in lines)
-        missing = any(active(p) and p["_id"] not in payers for p in participants)
+        missing = not cancelled and any(active(p) and p["_id"] not in payers for p in participants)
         final = (not missing and charged == net and all(not (x["debt"] or x["refund_due"]) for x in lines))
         rounding = int(info.get("rounding", 0))
         unchanged = (info.get("product") == PRODUCT and charged == total + rounding
@@ -92,19 +119,42 @@ async def collection(ctx, game):
     return result
 
 
-async def game_rows(ctx):
-    own = await ctx.db.participants.distinct("game_id", {"$or": [
-        {"type": "player", "user_id": ctx.uid}, {"type": "friend", "added_by_user_id": ctx.uid}
-    ]})
-    query = {"status": {"$in": ["payment_collection", "closed"]},
-             "$or": [{"created_by": ctx.uid}, {"co_organizers": ctx.uid},
-                     {"collection.started_by": ctx.uid}, {"_id": {"$in": own}}]}
+async def collections_for(ctx, games, *, summary):
+    if not games:
+        return []
+    query = {"game_id": {"$in": [g["_id"] for g in games]}}
+    projection = {"settlement.receipts": 0}
+    if summary:
+        projection["settlement.history"] = 0
+    payments, participants = defaultdict(list), defaultdict(list)
+    async for pay in ctx.db.payments.find(query, projection):
+        payments[pay["game_id"]].append(pay)
+    async for person in ctx.db.participants.find(query).sort("position", 1):
+        participants[person["game_id"]].append(person)
+    managed = {g["_id"] for g in games if collects(ctx, g)}
+    visible = [p for gid, people in participants.items() for p in people
+               if gid in managed or belongs(ctx.uid, p)]
+    names = {p["id"]: p["display_name"] for p in await serialize_roster_for_viewer(
+        ctx.db, visible, ctx.account, games=games
+    )}
     result = []
-    async for game in ctx.db.games.find(query, {"live": 0, "payment_details": 0}).sort("start_at", -1):
-        row = await collection(ctx, game)
+    for game in games:
+        gid = game["_id"]
+        row = collection(ctx, game, payments[gid], participants[gid], names, summary=summary)
         if row:
             result.append(row)
     return result
+
+
+async def game_rows(ctx, *, summary=False):
+    own = await ctx.db.participants.distinct("game_id", {"$or": [
+        {"type": "player", "user_id": ctx.uid}, {"type": "friend", "added_by_user_id": ctx.uid}
+    ]})
+    query = {"status": {"$in": ["payment_collection", "closed", "cancelled"]},
+             "$or": [{"created_by": ctx.uid}, {"co_organizers": ctx.uid},
+                     {"collection.started_by": ctx.uid}, {"_id": {"$in": own}}]}
+    games = await ctx.db.games.find(query, {"live": 0, "payment_details": 0}).sort("start_at", -1).to_list()
+    return await collections_for(ctx, games, summary=summary)
 
 
 def obligation(item, bill, kind, title, manager, state, at, cancelled=False, **extra):
@@ -116,33 +166,57 @@ def obligation(item, bill, kind, title, manager, state, at, cancelled=False, **e
             "debt": 0 if state == "disputed" else max(0, charge - net), **extra}
 
 
+async def training_rows(db, actor):
+    manager = {"$eq": ["$_id", actor]}
+
+    def selected(name, own, fields):
+        items = {"$filter": {"input": {"$objectToArray": "$" + name}, "as": "x",
+                             "cond": {"$or": [manager, own]}}}
+        return {"$map": {"input": items, "as": "x", "in": {"id": "$$x.v.id", **fields}}}
+
+    def fields(*keys):
+        return {k: "$$x.v." + k for k in keys}
+
+    mine = "$$x.v.players." + actor
+    projection = {
+        "checks": 1,
+        "orders": selected("orders", {"$eq": ["$$x.v.client", actor]},
+                           fields("client", "state", "start", "until", "deadline", "terms", "bill")),
+        "lessons": selected("lessons", {"$ne": [{"$type": mine}, "missing"]}, {
+            **fields("title", "start", "state"),
+            "players": {"$cond": [manager, "$$x.v.players", {actor: mine}]},
+        }),
+        "tickets": selected("tickets", {"$eq": ["$$x.v.player", actor]},
+                            fields("player", "created", "until", "bill")),
+    }
+    return await db.football_training.aggregate([
+        {"$project": projection},
+        {"$match": {"$or": [{name + ".0": {"$exists": True}} for name in ("orders", "lessons", "tickets")]}},
+        {"$unset": ["orders.bill.payments", "tickets.bill.payments"]},
+    ])
+
+
 async def statements(ctx, now):
     actor = str(ctx.uid)
     rows = []
-    async for raw in ctx.db.venues.find({}):
-        view = CALENDAR.project(raw)
-        if not view:
-            continue
-        manager = manages(view, ctx.account)
-        for b in view["bookings"].values():
-            if b["owner"] != actor and not manager:
-                continue
+    venues = await CALENDAR.booking_rows(ctx.db.venues, actor, admin=bool(ctx.account.get("is_super_admin")))
+    async for raw in venues:
+        for b in raw["bookings"]:
             state = status(b, now)
             if state in ("requested", "rejected", "block"):
                 continue
-            rows.append(obligation(b, b, "booking", view["venue"]["name"], manager, state, b["start"],
+            rows.append(obligation(b, b, "booking", raw["name"], raw["manager"], state, b["start"],
                                    state in ("cancelled", "expired"), venue=str(raw["_id"]),
                                    mine=b["owner"] == actor))
-    async for doc in ctx.db.football_training.find({}, {"tickets": 1, "lessons": 1, "orders": 1, "checks": 1}):
-        advance(doc, now, notify=False)
+    async for doc in await training_rows(ctx.db, actor):
         manager = doc["_id"] == actor
-        for item in doc["orders"].values():
+        for item in doc["orders"]:
             mine = item["client"] == actor
-            state = item["state"]
+            state = order_state(doc, item, now)
             if (manager or mine) and state in ("confirmed", "performed", "completed", "disputed", "cancelled"):
                 rows.append(obligation(item, item["bill"], "order", item["terms"]["title"], manager,
                                        state, item["start"], state == "cancelled", mine=mine))
-        for item in doc["lessons"].values():
+        for item in doc["lessons"]:
             for player, reg in item["players"].items():
                 if player != actor and not manager:
                     continue
@@ -152,7 +226,7 @@ async def statements(ctx, now):
                 rows.append(obligation(item, reg["bill"], "lesson", item["title"], manager,
                                        "cancelled" if cancelled else item["state"], item["start"], cancelled,
                                        mine=player == actor, entry=reg["entry"][-6:]))
-        for item in doc["tickets"].values():
+        for item in doc["tickets"]:
             if manager or item["player"] == actor:
                 rows.append(obligation(item, item["bill"], "ticket", "Абонемент", manager,
                                        "expired" if item["until"] <= now else "issued",
@@ -213,7 +287,7 @@ async def club_command(ctx, club, cmd, doc, ident, now):
         check("confirm" in rights and cmd.target)
         game = await ctx.db.games.find_one({"_id": oid(cmd.target), "club_id": oid(club), "status": "closed"})
         check(game and collects(ctx, game), "Нужны права на завершённый сбор этой игры")
-        row = await collection(ctx, game)
+        row = next(iter(await collections_for(ctx, [game], summary=True)), None)
         check(row and row["eligible"] and row["rounding"] == cmd.amount,
               "Состав или расчёт изменился. Проверьте оплату и возвраты.", 409)
         check(cmd.target not in doc["sources"], "Разница уже внесена", 409)

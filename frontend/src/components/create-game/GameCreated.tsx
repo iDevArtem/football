@@ -2,7 +2,7 @@ import { ArrowRight, ChevronLeft, CircleCheck, Clock3, Link2, MapPin, Send, User
 import { Link } from "react-router-dom";
 import type { GameSummary } from "../../types/domain";
 import { endTime } from "../game/lobby";
-import { formatMatchWhen } from "../MatchCard";
+import { formatMatchWhen } from "../../utils/dates";
 import { pluralizeRu, getLocationLabel } from "../../utils/createGame";
 import { ArenaDialog } from "../live/ArenaDialog";
 import { CreationArt } from "./CreationArt";

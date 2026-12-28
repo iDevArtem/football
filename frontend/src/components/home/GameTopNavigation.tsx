@@ -3,16 +3,11 @@ import { createPortal } from "react-dom";
 import {
   Bell,
   CalendarDays,
-  ChartNoAxesColumn,
   Check,
   ChevronRight,
   CircleUserRound,
   ContactRound,
   Dumbbell,
-  Goal,
-  GraduationCap,
-  History,
-  ListChecks,
   LogIn,
   Menu,
   MapPin,
@@ -20,7 +15,6 @@ import {
   Settings,
   Shield,
   ShieldCheck,
-  Trophy,
   UserPlus,
   Users,
   Wallet,
@@ -35,22 +29,17 @@ import "../../styles/navigation.css";
 
 type Entry = [Destination, LucideIcon];
 const catalog: Entry[] = [
-  ["mine", Goal],
+  ["myGames", CalendarDays],
   ["live", Radio],
   ["players", Users],
   ["clubs", Shield],
   ["venues", MapPin],
   ["lessons", Dumbbell],
-  ["coaches", GraduationCap],
-  ["services", ListChecks],
 ];
 const personal: Entry[] = [
   ["inbox", Bell],
   ["myGames", CalendarDays],
-  ["history", History],
   ["myClubs", Shield],
-  ["rating", ChartNoAxesColumn],
-  ["awards", Trophy],
   ["finance", Wallet],
   ["contacts", ContactRound],
   ["safety", ShieldCheck],

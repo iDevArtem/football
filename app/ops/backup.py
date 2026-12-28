@@ -6,12 +6,15 @@ import sys
 import time
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from shutil import copyfileobj
+from tempfile import NamedTemporaryFile
 
 from pymongo import MongoClient
 
 from app.ops.archive import backup, check, restore, verify
 
 VOLUME = Path("/backups")
+SECONDARY = Path("/backups-offsite")
 PATTERN = "football-%Y%m%dT%H%M%S%fZ.fbk"
 INTERVAL = 600
 MAX_AGE = 900
@@ -47,12 +50,35 @@ def newest(directory):
     return path
 
 
-def storage():
+def mounted_volume(directory):
     mounts = Path("/proc/self/mountinfo")
-    mounted = VOLUME.is_mount() or mounts.exists() and any(
-        line.split()[4] == str(VOLUME) for line in mounts.read_text().splitlines()
+    mounted = directory.is_mount() or mounts.exists() and any(
+        line.split()[4] == str(directory) for line in mounts.read_text().splitlines()
     )
-    check(mounted, "Mount a dedicated backup volume at /backups")
+    check(mounted, f"Mount a dedicated backup volume at {directory}")
+
+
+def secondary_volume():
+    mounted_volume(SECONDARY)
+    check(VOLUME.stat().st_dev != SECONDARY.stat().st_dev, "Mirror requires a separate filesystem")
+    return SECONDARY
+
+
+def mirror(source, directory, key):
+    """Publish a verified encrypted copy, never overwriting or pruning the secondary."""
+    target = directory / source.name
+    with NamedTemporaryFile(dir=directory, prefix=".copying-") as tmp:
+        with source.open("rb") as stream:
+            copyfileobj(stream, tmp, length=1024 * 1024)
+        tmp.flush()
+        os.fsync(tmp.fileno())
+        verify(tmp, key)
+        os.link(tmp.name, target)
+    return target
+
+
+def storage():
+    mounted_volume(VOLUME)
     key = base64.b64decode(os.environ["FOOTBO_BACKUP_KEY"], validate=True)
     check(len(key) == 32, "Invalid backup key")
     return key
@@ -60,8 +86,13 @@ def storage():
 
 def execute(action, filename=None):
     key = storage()
+    secondary = os.environ.get("FOOTBO_BACKUP_MIRROR", "0")
+    check(secondary in ("0", "1"), "Expected FOOTBO_BACKUP_MIRROR=0 or 1")
     if action == "health":
-        newest(VOLUME)
+        local = newest(VOLUME)
+        if secondary == "1":
+            copy = newest(secondary_volume())
+            check(copy.name == local.name and copy.stat().st_size == local.stat().st_size, "Mirror behind")
         return
     if action == "list":
         for path, _ in managed(VOLUME):
@@ -96,6 +127,15 @@ def execute(action, filename=None):
                     path = backup(db, VOLUME, key)
                     newest(VOLUME)
                     prune(VOLUME, datetime.now(UTC))
+                    if secondary == "1":
+                        try:
+                            mirror(path, secondary_volume(), key)
+                            print("Mirror verified", path.name, flush=True)
+                        except Exception as exc:
+                            if action == "once":
+                                raise
+                            # Keep the local cadence during an outage. Health stays red until recovery.
+                            print("Mirror failed:", type(exc).__name__, file=sys.stderr, flush=True)
                     elapsed = time.monotonic() - start
                     print("Verified", path.name, path.stat().st_size, "bytes", round(elapsed, 2), "s", flush=True)
                     if elapsed > MAX_AGE - INTERVAL:

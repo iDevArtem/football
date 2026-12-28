@@ -11,10 +11,8 @@ from app.api.routers.community import Session, dt, millis, terms
 from app.footbolink import CALENDAR
 from app.repositories.club_memberships import request_stamp
 from app.services import training
-from app.services.booking import manages
 from app.services.club_permissions import can_manage_requests
 from app.services.community import OPEN, now, paired, permitted, restricted
-from app.shared.availability import status
 from app.shared.contracts import Input, digest, oid
 
 router = APIRouter(prefix="/community/inbox", tags=["community"])
@@ -32,11 +30,11 @@ def notice(kind, group, target, at, *, revision=None, **fields):
     return {"id": key, "kind": kind, "group": group, "target": target, "at": at, **fields}
 
 
-async def contacts(ctx, since):
+async def contacts(ctx, since, summary=False):
     rows = await ctx.db.contacts.find({"$and": [
         {"$or": [{"sender": ctx.uid}, {"recipient": ctx.uid}]},
         {"$or": [
-            {"state": "pending", "expires": {"$gt": now()}},
+            {"state": "pending", "expires": {"$gt": now()}, **({"recipient": ctx.uid} if summary else {})},
             {"kind": "friend", "state": "active", "sender": ctx.uid, "at": {"$gte": since}},
         ]},
     ]}).to_list()
@@ -63,11 +61,12 @@ async def contacts(ctx, since):
                      expires=expires, **info)
 
 
-async def responses(ctx, ts):
+async def responses(ctx, ts, summary=False):
     actor = str(ctx.uid)
+    states = ["accepted", "rejected"] if summary else ["pending", "accepted", "rejected"]
     rows = await ctx.db.calls.find({
         "hidden": {"$ne": True}, "cancelled": {"$ne": True}, "expires": {"$gt": ts},
-        "$or": [{"owner": ctx.uid}, {"responses." + actor + ".state": {"$in": ["pending", "accepted", "rejected"]}}],
+        "$or": [{"owner": ctx.uid}, {"responses." + actor + ".state": {"$in": states}}],
     }).to_list()
     await ctx.load([r["owner"] for r in rows] + [
         oid(key) for r in rows if r["owner"] == ctx.uid for key, x in r["responses"].items()
@@ -99,7 +98,7 @@ async def responses(ctx, ts):
                          public_game=view.get("public_game"), **info)
 
 
-async def memberships(ctx, since):
+async def memberships(ctx, since, summary=False):
     managed = [cid for cid, m in ctx.members[ctx.uid].items() if can_manage_requests(m)]
     rows = await ctx.db.club_memberships.find({"$or": [
         {"club_id": {"$in": managed}, "status": "pending"},
@@ -112,7 +111,7 @@ async def memberships(ctx, since):
     clubs = {c["_id"]: c async for c in ctx.db.clubs.find(
         {"_id": {"$in": [m["club_id"] for m in rows]}, "is_active": True}, {"name": 1, "visibility": 1}
     )}
-    users = {u["_id"]: u async for u in ctx.db.users.find(
+    users = {} if summary else {u["_id"]: u async for u in ctx.db.users.find(
         {"_id": {"$in": [m["user_id"] for m in rows if m["club_id"] in managed]}},
         {"display_name": 1},
     )}
@@ -130,22 +129,48 @@ async def memberships(ctx, since):
                      name=users.get(m["user_id"], {}).get("display_name") or "Игрок")
 
 
-async def matches(ctx, ts):
+async def matches(ctx, ts, since):
     # Reminders are projected from current personal roster places, never public game listings.
     people = await ctx.db.participants.find({
         "user_id": ctx.uid, "type": "player", "status": {"$in": ["confirmed", "reserve"]},
-    }, {"game_id": 1, "status": 1}).to_list()
+    }, {"game_id": 1, "status": 1, "created_at": 1, "joined_at": 1, "place_changed_at": 1}).to_list()
     places = {p["game_id"]: p for p in people}
     if not places:
         return
     async for game in ctx.db.games.find({
-        "_id": {"$in": list(places)}, "status": {"$in": OPEN},
-        "start_at": {"$gt": dt(ts), "$lte": dt(ts + DAY)},
-    }, {"title": 1, "start_at": 1}):
+        "_id": {"$in": list(places)},
+        "$or": [
+            {"status": {"$in": [*OPEN, "registration_closed"]}, "start_at": {"$gt": dt(ts)}},
+            {"status": "cancelled", "cancelled_at": {"$gte": since}},
+        ],
+    }, {"title": 1, "start_at": 1, "status": 1, "cancelled_at": 1,
+        "previous_start_at": 1, "rescheduled_at": 1}):
         place = places[game["_id"]]
         start = stamp(game["start_at"])
-        yield notice("match", "updates", str(game["_id"]), start - DAY, title=game["title"],
-                     start=start, state=place["status"], revision=[str(place["_id"]), place["status"]])
+        if game["status"] == "cancelled":
+            yield notice("match", "updates", str(game["_id"]), stamp(game["cancelled_at"]),
+                         title=game["title"], start=start, state="cancelled", revision="cancelled")
+            continue
+        # One current notice per match. A later change or the 24h reminder
+        # replaces the previous version, including a return from reserve.
+        reminder = start - DAY if start - DAY <= ts else 0
+        at = reminder
+        changes = {}
+        moved = game.get("rescheduled_at")
+        joined = place.get("joined_at") or place.get("created_at")
+        if moved and game.get("previous_start_at") and (not joined or moved >= joined) and stamp(moved) > reminder:
+            changes["previous_start"] = stamp(game["previous_start_at"])
+            at = stamp(moved)
+        changed = place.get("place_changed_at")
+        if changed and stamp(changed) > reminder:
+            changes["place_changed"] = True
+            at = max(at, stamp(changed))
+        if at:
+            revision = [str(place["_id"]), place["status"]]
+            if changes:
+                revision.append(start)
+            yield notice("match", "updates", str(game["_id"]), at, title=game["title"],
+                         start=start, state=place["status"], revision=revision, **changes)
 
 
 async def lessons_and_orders(ctx, ts):
@@ -190,41 +215,38 @@ async def lessons_and_orders(ctx, ts):
 
 
 async def bookings(ctx, ts):
-    actor = str(ctx.uid)
-    query = {"$or": [
-        {f"{CALENDAR.channel}.managers": actor},
-        {"channels": {"$exists": False}, "venue.managers": actor},
-    ]}
-    async for raw in ctx.db.venues.find(query):
-        doc = CALENDAR.project(raw)
-        if not doc or not manages(doc, ctx.account):
-            continue
-        for b in doc["bookings"].values():
-            state = status(b, ts)
-            cancel = state == "confirmed" and b.get("cancel_requested")
-            if state == "requested" or cancel:
-                yield notice("booking", "requests", b["id"], b["history"][-1]["at"],
-                             title=doc["venue"]["name"], start=b["start"], venue=str(raw["_id"]),
-                             state="cancel" if cancel else state, revision=b["revision"])
+    async for doc in await CALENDAR.booking_rows(ctx.db.venues, str(ctx.uid), requests_at=ts):
+        for b in doc["bookings"]:
+            yield notice("booking", "requests", b["id"], b["at"],
+                         title=doc["name"], start=b["start"], venue=str(doc["_id"]),
+                         state="cancel" if b["state"] == "confirmed" else b["state"], revision=b["revision"])
 
 
 @router.get("")
-async def inbox(ctx: Session, summary: bool = False):
+async def inbox(ctx: Session, summary: bool = False, field: bool = False):
     ts = millis()
     since = now() - timedelta(days=30)
     viewer = await ctx.db.users.find_one({"_id": ctx.uid}, {"inbox_read": 1})
     seen = set((viewer or {}).get("inbox_read", []))
-    sources = [memberships(ctx, since), matches(ctx, ts), bookings(ctx, ts)]
+    sources = [memberships(ctx, since, summary), matches(ctx, ts, since), bookings(ctx, ts)]
     if not restricted(ctx.me):
-        sources.extend([contacts(ctx, since), responses(ctx, ts), lessons_and_orders(ctx, ts)])
-    items = [item for source in sources async for item in source if not summary or item["group"] != "sent"]
-    items.sort(key=lambda item: item["at"], reverse=True)
+        sources.extend([contacts(ctx, since, summary), responses(ctx, ts, summary), lessons_and_orders(ctx, ts)])
+    items = []
     unread = 0
-    for item in items:
-        item["read"] = item["group"] == "sent" or item["id"] in seen
-        unread += not item["read"]
+    latest = None
+    for source in sources:
+        async for item in source:
+            item["read"] = item["group"] == "sent" or item["id"] in seen
+            unread += not item["read"]
+            if not summary:
+                items.append(item)
+            elif (field and not item["read"] and item["kind"] == "match"
+                  and (item["state"] == "cancelled" or item.get("previous_start") or item.get("place_changed"))
+                  and (not latest or item["at"] > latest["at"])):
+                latest = item
     if summary:
-        return {"unread": unread}
+        return {"unread": unread, "match": latest} if latest else {"unread": unread}
+    items.sort(key=lambda item: item["at"], reverse=True)
     return {"items": items, "unread": unread, "as_of": ts}
 
 

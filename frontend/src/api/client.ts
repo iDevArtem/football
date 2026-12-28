@@ -43,11 +43,13 @@ export function clearToken() {
 
 export class ApiError extends Error {
   status: number;
+  code?: string;
 
-  constructor(message: string, status: number) {
+  constructor(message: string, status: number, code?: string) {
     super(message);
     this.name = "ApiError";
     this.status = status;
+    this.code = code;
   }
 }
 
@@ -117,7 +119,7 @@ async function handleApiResponse<T>(
   if (!res.ok) {
     const errorData = await res.json().catch(() => null);
     const message = formatErrorDetail(errorData?.detail, responseMessage(res.status));
-    throw new ApiError(message, res.status);
+    throw new ApiError(message, res.status, typeof errorData?.code === "string" ? errorData.code : undefined);
   }
 
   if (res.status === 204) {

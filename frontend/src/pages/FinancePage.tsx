@@ -186,7 +186,7 @@ function Receipt({ item, close }: { item: Exclude<Activity, { type: "game" }>; c
 }
 
 function Workspace() {
-  const feed = useGameData<Dashboard>("/finance", 30000);
+  const feed = useGameData<Dashboard>("/finance?summary=true", 30000);
   const [params, show] = useSearchParams();
   const [searching, setSearching] = useState(false);
   const [q, setQuery] = useState("");
@@ -302,6 +302,7 @@ function Workspace() {
           )}
           <div className="fn-scroll" key={clubId || tab + filter} tabIndex={0}>
             {feed.error && <p role="alert">{feed.error}</p>}
+            {feed.stale && <ErrorState retry={feed.refresh}>{feed.stale}</ErrorState>}
             {clubTab ? (
               clubId ? (
                 club ? (
@@ -426,6 +427,7 @@ function Workspace() {
             <GameBill
               key={current.key + tab}
               item={current}
+              stale={feed.stale}
               club={data.clubs.find((c) => c.id === current.game.club)}
               personal={tab === "personal"}
               close={close}

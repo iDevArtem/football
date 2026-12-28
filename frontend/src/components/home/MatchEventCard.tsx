@@ -20,9 +20,13 @@ function places(n: number) {
 
 function status(game: GameSummary, uid: string, now: number) {
   if (game.status === "cancelled") return ["closed", "Отменена"];
-  const player = getHomeMatchCta(game, uid);
+  const player = getHomeMatchCta(game, uid, now);
   if (game.status === "game_started") return ["live", "LIVE"];
-  if (completed(game)) return player.label === "К оплате" ? ["pay", "К оплате"] : ["done", "Завершена"];
+  if (game.status === "payment_collection") {
+    if (game.my_payment?.debt && game.my_payment.refund_due && !game.can_manage) return ["pay", "Долг и возврат"];
+    return [game.my_payment && !game.my_payment.debt && !game.my_payment.refund_due ? "joined" : "pay", player.label];
+  }
+  if (completed(game)) return ["done", "Завершена"];
   if (player.isJoined) return [player.isReserve ? "reserve" : "joined", player.label];
   if (game.can_manage) return ["manager", "Организатор"];
   const n = freePlaces(game, now);

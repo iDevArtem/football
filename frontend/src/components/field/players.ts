@@ -4,6 +4,10 @@ import type { Call } from "../../types/community";
 
 export const defaultFieldCity = "Кропивницкий";
 
+export function fieldCity(link: string | null, selected: string, profile?: string | null, card?: string | null) {
+  return link?.trim() || selected.trim() || profile?.trim() || card?.trim() || defaultFieldCity;
+}
+
 export interface Runner {
   key: string;
   call: string;
@@ -29,7 +33,6 @@ export function group(row?: Call): Runner[] {
         self: true,
         description: "Дать клич",
         title: "Кто на футбол?",
-        time: "Дать клич",
       },
     ];
   const players: Runner[] = [

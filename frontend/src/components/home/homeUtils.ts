@@ -1,5 +1,5 @@
 import type { GameParticipant, GameSummary } from "../../types/domain";
-import { gameRoster, registrationStatuses } from "../game/lobby.ts";
+import { canRegister, gameRoster } from "../game/lobby.ts";
 import { parseUtcDate } from "../../utils/dates.ts";
 
 export type HomeDateFilter = "all" | "today" | "tomorrow" | "weekend";
@@ -128,18 +128,30 @@ export function getMatchVenue(game: GameSummary): string {
   );
 }
 
+export function personalPaymentLabel(bill: GameSummary["my_payment"]) {
+  if (!bill) return;
+  const money = (minor: number) =>
+    (minor / 100).toLocaleString("ru-RU", { minimumFractionDigits: minor % 100 ? 2 : 0 }) + " ₴";
+  const parts = [];
+  if (bill.debt) parts.push("Осталось " + money(bill.debt));
+  if (bill.refund_due) parts.push("К возврату " + money(bill.refund_due));
+  return parts.join(" · ") || "Оплачено";
+}
+
 export function getHomeMatchCta(
   game: GameSummary,
   currentUserId: string | null,
+  now = Date.now(),
 ): { label: string; isFull: boolean; isJoined: boolean; isReserve: boolean } {
   const { mine: myEntry } = gameRoster(game, currentUserId);
   const isJoined = Boolean(myEntry);
   const isReserve = myEntry?.status === "reserve";
-  const isRegistrationOpen = registrationStatuses.includes(game.status);
+  const isRegistrationOpen = canRegister(game, now);
   const isFull = game.status === "full" || game.confirmed_count >= game.max_players;
 
-  if (game.status === "payment_collection" && (isJoined || game.can_manage)) {
-    return { label: "К оплате", isFull, isJoined, isReserve };
+  if (game.status === "payment_collection") {
+    const label = game.can_manage ? "Управлять сбором" : personalPaymentLabel(game.my_payment) || "Сбор открыт";
+    return { label, isFull, isJoined, isReserve };
   }
   if (isJoined) {
     return {

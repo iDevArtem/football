@@ -3,6 +3,10 @@ import { calculateMatchCost } from "../../utils/createGame.ts";
 import { parseUtcDate } from "../../utils/dates.ts";
 
 export const registrationStatuses = ["registration_open", "friends_allowed", "full"];
+export function canRegister(game: Pick<GameSummary, "status" | "start_at">, now = Date.now()) {
+  return registrationStatuses.includes(game.status) && (parseUtcDate(game.start_at)?.getTime() ?? 0) > now;
+}
+
 export function gameLabel(game: Pick<GameSummary, "club_name" | "is_public">) {
   return game.club_name?.trim() || (game.is_public ? "Открытый сбор" : "Игра по приглашению");
 }

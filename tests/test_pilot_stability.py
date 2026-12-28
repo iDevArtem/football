@@ -2,19 +2,198 @@
 
 import asyncio
 from datetime import UTC, datetime, timedelta
+from unittest.mock import AsyncMock
 
 import pytest
 from bson import ObjectId
 from fastapi import HTTPException
 from test_live_api import env, local_mongo
 
-from app.api.dependencies import get_optional_user
+from app.api.dependencies import get_current_user, get_optional_user
 from app.api.routers.games import CreateGameRequest, create_game_for_user
 from app.config.settings import Settings
 from app.main import app
+from app.footbolink import PRODUCT
 from app.repositories.games import GameRepository
+from app.repositories.participants import ParticipantRepository
+from app.services.scheduler import check_and_start_due_games_job, open_friends_job
 
 pytestmark = pytest.mark.asyncio
+
+
+async def test_timer_rechecks_date_and_manual_suppression_before_writing(env, monkeypatch):
+    db, _, path, _ = env
+    gid = ObjectId(path.split("/")[-1])
+    repo = GameRepository(db)
+    now = datetime.now(UTC)
+    await db.games.update_one({"_id": gid}, {"$set": {
+        "friends_allowed_after": now - timedelta(hours=1),
+        "max_players": 20,
+    }})
+    # Simulate work selected before each change to the timetable.
+    friends = await repo.games_to_open_friends()
+    await repo.update_start_at(str(gid), now - timedelta(seconds=5))
+    due = await repo.games_to_auto_start()
+    assert len(due) == len(friends) == 1
+    assert not await repo.games_to_open_friends()
+    await repo.update_start_at(str(gid), now + timedelta(days=2))
+    await repo.close_friends(str(gid))
+    with monkeypatch.context() as m:
+        m.setattr(GameRepository, "games_to_auto_start", AsyncMock(return_value=due))
+        m.setattr(GameRepository, "games_to_open_friends", AsyncMock(return_value=friends))
+        await open_friends_job(None)
+        await check_and_start_due_games_job(None)
+    updated = await repo.get(str(gid))
+    assert updated["status"] == "registration_open" and not updated["friends_allowed"]
+    await repo.update_friends_open_after_hours(str(gid), 0)
+    await open_friends_job(None)
+    assert (await repo.get(str(gid)))["friends_allowed"]
+    await repo.update_start_at(str(gid), now)
+    await check_and_start_due_games_job(None)
+    assert (await repo.get(str(gid)))["status"] == "game_started"
+    assert not await repo.update_start_at(str(gid), now + timedelta(days=1))
+    assert (await repo.get(str(gid)))["start_at"] <= now
+
+
+async def test_kickoff_blocks_self_service_even_when_scheduler_has_not_ticked(env, monkeypatch):
+    db, client, path, users = env
+    gid = ObjectId(path.split("/")[-1])
+    await db.games.update_one({"_id": gid}, {"$set": {
+        "start_at": datetime.now(UTC) - timedelta(minutes=1), "friends_allowed": True,
+        "friends_allowed_after": datetime.now(UTC) - timedelta(hours=1),
+    }})
+    monkeypatch.setitem(app.dependency_overrides, get_current_user, lambda: users[-1])
+    assert (await client.post(path + "/join")).status_code == 409
+    assert (await client.post(path + "/friends", json={"friend_name": "Запасной"})).status_code == 409
+    monkeypatch.setitem(app.dependency_overrides, get_current_user, lambda: users[1])
+    assert (await client.post(path + "/leave")).status_code == 409
+    monkeypatch.setitem(app.dependency_overrides, get_current_user, lambda: users[0])
+    assert (await client.post("/admin" + path + "/participants",
+                              json={"user_id": str(users[-1]["_id"])})).is_success
+
+
+async def test_join_requires_current_price_time_and_place(env, monkeypatch):
+    db, client, path, users = env
+    gid = ObjectId(path.split("/")[-1])
+    actor = users[-1]
+    monkeypatch.setitem(app.dependency_overrides, get_current_user, lambda: actor)
+    for change in ({"hourly_rate": 1200}, {"start_at": datetime.now(UTC) + timedelta(days=3)},
+                   {"location": {"title": "Другое поле"}}):
+        old = (await client.get(path)).json()["join_version"]
+        await db.games.update_one({"_id": gid}, {"$set": change})
+        res = await client.post(path + "/join", params={"version": old})
+        assert res.status_code == 409 and "условия" in res.json()["detail"].lower()
+        assert not await db.participants.find_one({"game_id": gid, "user_id": actor["_id"]})
+    current = (await client.get(path)).json()["join_version"]
+    assert (await client.post(path + "/join", params={"version": current})).status_code == 200
+
+
+async def test_last_place_requires_reserve_consent_and_keeps_manual_slots_out_of_queue(env, monkeypatch):
+    db, client, path, users = env
+    gid = ObjectId(path.split("/")[-1])
+    await db.games.update_one({"_id": gid}, {"$set": {"max_players": 15}})
+    actor = users[-1]
+    monkeypatch.setitem(app.dependency_overrides, get_current_user, lambda: actor)
+    no_reserve = path + "/join?allow_reserve=false"
+    conflict = await client.post(no_reserve)
+    assert conflict.status_code == 409 and conflict.json()["code"] == "reserve_required"
+    assert not await db.participants.find_one({"user_id": actor["_id"]})
+    # A legacy client may still join the reserve directly.
+    monkeypatch.setitem(app.dependency_overrides, get_current_user, lambda: users[-2])
+    manual = (await client.post(path + "/join")).json()
+    await ParticipantRepository(db).move_to_reserve(gid, manual["id"])
+    monkeypatch.setitem(app.dependency_overrides, get_current_user, lambda: actor)
+    accepted = (await client.post(path + "/join?allow_reserve=true")).json()
+    assert accepted["status"] == "reserve"
+    assert (await client.post(no_reserve)).json()["id"] == accepted["id"]
+    row, = (await client.get("/games/my")).json()
+    assert [(p["id"], p["queue_number"]) for p in row["participants"] if "queue_number" in p] == [
+        (accepted["id"], 1)]
+    monkeypatch.setitem(app.dependency_overrides, get_current_user, lambda: users[-2])
+    row, = (await client.get("/games/my")).json()
+    assert [p["queue_number"] for p in row["participants"] if "queue_number" in p] == [None]
+
+
+async def test_only_personal_game_views_include_my_balance_without_netting_a_friend_refund(env, monkeypatch):
+    db, client, path, users = env
+    gid = ObjectId(path.split("/")[-1])
+    await db.games.update_one({"_id": gid}, {"$set": {"status": "payment_collection", "price": 65}})
+    player, friend, other = await db.participants.find({}).sort("position", 1).limit(3).to_list()
+    await db.participants.update_one({"_id": friend["_id"]}, {"$set": {
+        "type": "friend", "added_by_user_id": users[1]["_id"], "user_id": None}})
+    for p, amount, net, status in [(player, 65, 4000, "pending"), (friend, 0, 1500, "not_played"),
+                                   (other, 65, 6500, "paid")]:
+        await db.payments.insert_one({
+            "game_id": gid, "participant_id": p["_id"], "amount": amount, "status": status,
+            "settlement": {"product": PRODUCT, "currency": "UAH", "version": 1,
+                           "received": net, "returned": 0, "parts": {"card": net, "cash": 0, "other": 0}},
+        })
+    for index, expected in [(1, {"debt": 2500, "refund_due": 1500, "friends": 1}),
+                            (3, {"debt": 0, "refund_due": 0, "friends": 0}), (0, None), (-1, None)]:
+        monkeypatch.setitem(app.dependency_overrides, get_current_user, lambda: users[index])
+        monkeypatch.setitem(app.dependency_overrides, get_optional_user, lambda: users[index])
+        assert (await client.get(path)).json().get("my_payment") == expected
+        for url in ("/games/my", "/games?scope=my"):
+            rows = (await client.get(url)).json()
+            assert len(rows) == (0 if index == -1 else 1)
+            for row in rows:
+                assert row.get("my_payment") == expected
+                assert all("payment_status" not in p for p in row["participants"])
+        public, = (await client.get("/games/public")).json()
+        assert "my_payment" not in public
+
+
+async def test_leave_requires_an_entry_and_repeating_a_real_leave_is_safe(env, monkeypatch):
+    db, client, path, users = env
+    monkeypatch.setitem(app.dependency_overrides, get_current_user, lambda: users[-1])
+    for action in ("/leave", "/decline"):
+        assert (await client.post(path + action)).status_code == 409
+    assert not await db.participants.find_one({"user_id": users[-1]["_id"]})
+    assert (await client.post(path + "/join")).is_success
+    for action in ("/leave", "/decline"):
+        assert (await client.post(path + action)).json()["status"] == "declined"
+
+
+async def test_normal_game_creation_retries_are_scoped_to_draft_and_owner(env, monkeypatch):
+    db, client, _, users = env
+    body = {"title": "Retry", "start_at": (datetime.now(UTC) + timedelta(days=2)).isoformat(),
+            "creation_key": "same-request-123"}
+    first, second = await asyncio.gather(*(client.post("/games", json=body) for _ in range(2)))
+    assert first.status_code == second.status_code == 201
+    assert first.json()["id"] == second.json()["id"]
+    assert (await client.post("/admin/games", json=body)).json()["id"] == first.json()["id"]
+    assert (await client.post("/games", json={**body, "max_players": 10})).status_code == 409
+    assert (await client.post("/games", json={**body, "creation_key": "other-request-456"})).is_success
+    monkeypatch.setitem(app.dependency_overrides, get_current_user, lambda: users[-1])
+    assert (await client.post("/games", json=body)).json()["id"] != first.json()["id"]
+    assert await db.games.count_documents({"title": "Retry"}) == 3
+
+
+async def test_personal_current_and_nearest_match_precede_a_large_club_schedule(env, monkeypatch):
+    db, client, path, users = env
+    now = datetime.now(UTC)
+    gid = ObjectId(path.split("/")[-1])
+    await db.games.update_one({"_id": gid}, {"$set": {"status": "game_started", "start_at": now}})
+    actor = users[1]
+    club = ObjectId()
+    await db.clubs.insert_one({"_id": club, "name": "Клуб", "is_active": True})
+    await db.club_memberships.insert_one({"club_id": club, "user_id": actor["_id"],
+                                          "status": "active", "roles": ["player"]})
+    game = await db.games.find_one({"_id": gid})
+    future = [{**game, "_id": ObjectId(), "club_id": club, "status": "registration_open",
+               "start_at": now + timedelta(days=i)} for i in range(1, 102)]
+    await db.games.insert_many(future)
+    # The last date is also a personal registration and should survive the cut.
+    await ParticipantRepository(db).join_player(future[-1], actor, keep_active=True)
+    monkeypatch.setitem(app.dependency_overrides, get_current_user, lambda: actor)
+    monkeypatch.setitem(app.dependency_overrides, get_optional_user, lambda: actor)
+    for url in ("/games/my", "/games?scope=my"):
+        result = await client.get(url)
+        assert result.is_success, result.text
+        ids = [row["id"] for row in result.json()]
+        assert len(set(ids)) == len(ids) == 100
+        assert str(gid) in ids and str(future[0]["_id"]) in ids
+        assert str(future[-1]["_id"]) in ids
 
 
 @pytest.mark.parametrize("live", [False, True])

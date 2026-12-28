@@ -9,6 +9,7 @@ import {
   callField,
   callPayload,
   chooseField,
+  creationRequest,
   matchesRental,
   newDraft,
   type Draft,
@@ -182,6 +183,7 @@ function CreateGameForm({
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
   const lock = useRef(false);
+  const creationKeys = useRef(new Map<string, string>());
   const { hapticNotification, hapticImpact } = useTelegram();
   const navigate = useNavigate();
   const index = gameSteps.indexOf(step);
@@ -238,8 +240,10 @@ function CreateGameForm({
               body: JSON.stringify(callPayload(payload)),
             })
           ).game
-        : (await apiRequest<{ id: string }>("/games", { method: "POST", body: JSON.stringify(payload) }))
-            .id;
+        : (await apiRequest<{ id: string }>("/games", {
+            method: "POST",
+            body: JSON.stringify(creationRequest(payload, creationKeys.current)),
+          })).id;
       hapticNotification("success");
       const slot = draft.rental;
       const matches = slot && matchesRental(slot, payload.start_at, payload.duration_minutes);

@@ -1,5 +1,4 @@
 import asyncio
-import shutil
 import socket
 import subprocess
 import time
@@ -36,16 +35,13 @@ def test_local_clock():
 
 
 @pytest.fixture(scope="module", params=[False, True], ids=["single", "replica"])
-def instance(tmp_path_factory, request):
-    exe = shutil.which("mongod")
-    if not exe:
-        pytest.skip("Install mongod for isolated venue tests")
+def instance(tmp_path_factory, request, mongod_executable):
     root = tmp_path_factory.mktemp("venues")
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
     cmd = [
-        exe,
+        mongod_executable,
         "--bind_ip",
         "127.0.0.1",
         "--port",

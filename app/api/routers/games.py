@@ -26,7 +26,7 @@ from app.repositories.clubs import ClubRepository
 from app.repositories.games import ACTIVE_STATUSES, GameRepository, active_game_slot
 from app.repositories.participants import ParticipantRepository
 from app.repositories.payments import PaymentRepository
-from app.services.game_money import belongs, has_collection, parts as payment_parts, payment_summary
+from app.services.game_money import belongs, has_collection, parts as payment_parts, payment_summary, personal_balance
 from app.repositories.settings import SettingsRepository
 from app.repositories.users import UserRepository
 from app.services.activity_notifications import (
@@ -39,6 +39,7 @@ from app.services.live import ACTIVE, TERMINAL
 from app.services.permissions import can_manage_game, can_manage_organizers, is_super_admin
 from app.services.privacy import get_visible_user_ids, serialize_roster_for_viewer
 from app.services.render import dynamic_format_text, status_text
+from app.shared.contracts import digest
 from app.utils.dates import format_iso_utc, to_utc
 
 # For patching in tests
@@ -102,6 +103,7 @@ def infer_format_from_max_players(max_players: int) -> tuple[int, int]:
 
 
 class CreateGameRequest(BaseModel):
+    creation_key: str | None = Field(default=None, pattern=r"^[a-zA-Z0-9_-]{12,80}$")
     title: str = Field(default="Футбол", min_length=1, max_length=limits.max_game_title_length)
     start_at: datetime
     max_players: Optional[int] = Field(default=None, ge=limits.min_players, le=limits.max_players)
@@ -231,6 +233,18 @@ def _attach_payment_fields(
     return result
 
 
+def join_terms(game):
+    return {k: game.get(k) for k in (
+        "title", "city", "start_at", "duration_minutes", "location", "price", "hourly_rate",
+        "max_players", "teams_count", "players_per_team",
+    )}
+
+
+def join_version(game):
+    # A change in occupancy alone is handled by the separate reserve confirmation.
+    return digest({**join_terms(game), "start_at": format_iso_utc(game.get("start_at"))})
+
+
 def serialize_game(
     game: dict,
     confirmed_count: int,
@@ -273,6 +287,7 @@ def serialize_game(
 
     data = {
         "id": g_id,
+        "join_version": join_version(game),
         "club_id": str(club_oid) if club_oid is not None else None,
         "club_name": club_name,
         "city": club_city or game.get("city"),
@@ -317,12 +332,26 @@ def serialize_game(
     return data
 
 
+def _queue_numbers(participants, roster, user_id, *, manager=False):
+    # Manual reserves never consume a position in the promotion queue.
+    number = 0
+    for raw, row in zip(participants, roster):
+        if raw.get("status") != "reserve":
+            continue
+        manual = raw.get("manual_reserve", False)
+        if not manual:
+            number += 1
+        if manager or (user_id and belongs(user_id, raw)):
+            row["queue_number"] = None if manual else number
+
+
 async def _serialize_games_for_viewer(
     db,
     games: list[dict],
     user: dict | None,
     *,
     live_only: bool = False,
+    personal: bool = False,
 ) -> list[dict]:
     if not games:
         return []
@@ -366,6 +395,13 @@ async def _serialize_games_for_viewer(
     )
 
     groups = await part_repo.active_by_games([g["_id"] for g in games])
+    viewer = user["_id"] if personal and user and not live_only else None
+    marks = {}
+    if viewer:
+        marks = await PaymentRepository(db).personal_marks({
+            g["_id"]: [p["_id"] for p in groups[g["_id"]] if belongs(viewer, p)]
+            for g in games if g["status"] == "payment_collection"
+        })
     rosters = await serialize_roster_for_viewer(
         db, [p for g in games for p in groups[g["_id"]]], user, games=games
     )
@@ -377,6 +413,8 @@ async def _serialize_games_for_viewer(
         reserve = sum(1 for p in active_parts if p.get("status") == "reserve")
         masked_roster = rosters[offset:offset + len(active_parts)]
         offset += len(active_parts)
+        if viewer:
+            _queue_numbers(active_parts, masked_roster, viewer)
 
         cid = _to_object_id(g.get("club_id"))
         club_doc = clubs_by_id.get(cid) if cid is not None else None
@@ -403,6 +441,10 @@ async def _serialize_games_for_viewer(
                 visible_organizer_ids=visible_organizer_ids,
             )
         )
+        if marks and g["status"] == "payment_collection":
+            bill = personal_balance(viewer, active_parts, marks)
+            if bill:
+                result[-1]["my_payment"] = bill
     return result
 
 
@@ -540,10 +582,16 @@ async def create_game_for_user(
         else ((req.city or "").strip() or (user.get("city") or "").strip() or None)
     )
 
+    signature = None
+    if req.creation_key and source_key is None:
+        source_key = f"game:{uid}:{req.creation_key}"
+        signature = digest(req.model_dump(mode="json", exclude={"creation_key"}))
     try:
         limit = None if super_admin else settings.max_active_games_per_user
         async with active_game_slot(game_repo, uid, limit, source_key=source_key) as existing:
             if existing:
+                if signature and (existing.get("creation_signature") != signature or existing.get("created_by") != uid):
+                    raise HTTPException(409, "Этот запрос уже использован для другой игры.")
                 return existing, club, membership
             game = await game_repo.create_game(
                 title=req.title,
@@ -560,6 +608,7 @@ async def create_game_for_user(
                 city=city,
                 is_public=req.is_public,
                 **({"source_key": source_key, "team_id": team_id} if source_key else {}),
+                **({"creation_signature": signature} if signature else {}),
             )
     except ValueError as exc:
         raise HTTPException(
@@ -619,7 +668,7 @@ async def list_my_games(
             not g.get("live"),
             _sort_dt(g.get("start_at")),
         ))
-    return await _serialize_games_for_viewer(db, games, user, live_only=live_only)
+    return await _serialize_games_for_viewer(db, games, user, live_only=live_only, personal=True)
 
 
 @router.get("/history")
@@ -707,7 +756,7 @@ async def list_games(
         else:
             games = await game_repo.list_active_public()
 
-    return await _serialize_games_for_viewer(db, games, user)
+    return await _serialize_games_for_viewer(db, games, user, personal=scope == "my")
 
 
 @router.post("", status_code=status.HTTP_201_CREATED)
@@ -814,18 +863,7 @@ async def get_game_detail(
     visible_ids = None if manager else {
         str(p["_id"]) for p in active_parts if user and belongs(user["_id"], p)
     }
-    # The list is already in canonical registration order. Manual reserves do not
-    # consume a place in the promotion queue. Share ranks only with the manager
-    # and the account responsible for the entry.
-    queue_number = 0
-    for raw, row in zip(active_parts, masked_roster):
-        if raw.get("status") != "reserve":
-            continue
-        manual = raw.get("manual_reserve", False)
-        if not manual:
-            queue_number += 1
-        if manager or row["id"] in visible_ids:
-            row["queue_number"] = None if manual else queue_number
+    _queue_numbers(active_parts, masked_roster, user.get("_id") if user else None, manager=manager)
     roster_with_payments = _attach_payment_fields(masked_roster, pay_map, visible_ids=visible_ids)
 
     serialized = serialize_game(
@@ -848,6 +886,10 @@ async def get_game_detail(
     can_view_payment_details = user is not None and (serialized["can_manage"] or is_participant)
     if can_view_payment_details and has_collection(game, payments):
         serialized["payment_summary"] = payment_summary(game, active_parts, pay_map)
+        if game["status"] == "payment_collection":
+            bill = personal_balance(user["_id"], active_parts, pay_map)
+            if bill:
+                serialized["my_payment"] = bill
         serialized["payment_details"] = {
             "card_number": game_details.get("card_number", ""),
             "recipient": game_details.get("recipient", ""),
@@ -882,6 +924,8 @@ async def join_game(
     game_id: str,
     invite: str | None = Query(default=None),
     user: dict = Depends(get_current_user),
+    allow_reserve: bool = True,
+    version: str | None = None,
 ):
     if not ObjectId.is_valid(game_id):
         raise HTTPException(status_code=400, detail="Invalid game_id")
@@ -926,7 +970,12 @@ async def join_game(
             )
             was_active = bool(existing and existing.get("status") in ("confirmed", "reserve"))
 
-    participant = await part_repo.join_player(game, user, keep_active=True)
+    if version is not None and version != join_version(game):
+        raise HTTPException(409, "Условия игры изменились. Проверьте время, место и стоимость.")
+    participant = await part_repo.join_player(
+        game, user, keep_active=True, allow_reserve=allow_reserve,
+        expected_terms=join_terms(game) if version is not None else None,
+    )
     trigger_sync(game_id)
     if not was_active and should_notify:
         actor_name = participant.get("display_name") or _user_display_name(user)
@@ -986,8 +1035,12 @@ async def _decline_game_impl(game_id: str, user: dict) -> dict:
         was_active = bool(existing and existing.get("status") in ("confirmed", "reserve"))
 
     declined = await part_repo.decline_player(game, user["_id"])
-    if declined is not None:
-        trigger_sync(game_id)
+    if declined is None:
+        previous = await part_repo.get_player(game_id, user["_id"])
+        if previous and previous.get("status") == "declined":
+            return {"status": "declined"}
+        raise HTTPException(409, "У вас нет активной записи на эту игру.")
+    trigger_sync(game_id)
 
     if was_active and should_notify:
         after_participants = await _safe_list_participants(part_repo, game_id) or []

@@ -2,7 +2,6 @@
 
 from datetime import UTC, datetime
 
-from bson import BSON
 from fastapi import HTTPException
 from pymongo.errors import DuplicateKeyError
 
@@ -10,6 +9,7 @@ from app.db import mongo
 from app.footbolink import CALENDAR
 from app.repositories.training import guard_venue_change
 from app.shared.calendars import CalendarScope
+from app.shared.capacity import check_capacity
 from app.shared.contracts import check, digest, oid
 
 
@@ -77,8 +77,8 @@ class VenueRepository:
             self.calendar.merge(doc, view)
             query = {"_id": doc["_id"], "version": doc["version"]}
             doc["version"] += 1
-            size_limit = 13_000_000 if scope == "reserve" else 15_500_000
-            check(len(BSON.encode(doc)) < size_limit, "Архив объекта заполнен. Обратитесь к администратору.", 409)
+            check_capacity("venues", doc, "Архив объекта заполнен. Обратитесь к администратору.",
+                           update=scope != "reserve")
             # Do not commit after crossing a payment deadline while computing the update.
             deadlines.extend(
                 b["until"] for b in doc["bookings"].values() if b["state"] == "held" and b["until"] > now

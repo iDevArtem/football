@@ -18,7 +18,8 @@ from app.bot.bot_instance import set_bot
 from app.api.sync import drain_background_tasks
 from app.services.scheduler import setup_scheduler
 from app.ops.monitor import Traffic, status
-from app.repositories.participants import RegistrationClosed
+from app.repositories.participants import RegistrationClosed, ReserveRequired
+from app.repositories.payments import OrganizerPayment
 
 from app.api.footbolink import router as footbolink_router
 
@@ -60,7 +61,6 @@ async def lifespan(app: FastAPI):
         dp = Dispatcher(storage=MemoryStorage())
         dp.include_router(bot_router)
 
-        scheduler = setup_scheduler(bot)
         # handle_signals=False allows Uvicorn to handle SIGINT/SIGTERM and trigger clean lifespan exit
         polling_task = asyncio.create_task(dp.start_polling(bot, handle_signals=False))
 
@@ -75,9 +75,11 @@ async def lifespan(app: FastAPI):
 
         polling_task.add_done_callback(_on_polling_done)
         app.state.polling_task = polling_task
-        logger.info("Bot polling and scheduler started.")
+        logger.info("Bot polling started.")
 
     try:
+        if not reader:
+            scheduler = setup_scheduler(bot)
         yield
     except asyncio.CancelledError:
         logger.info("Lifespan received cancellation signal; initiating shutdown.")
@@ -124,9 +126,13 @@ app = FastAPI(
 )
 
 
+@app.exception_handler(OrganizerPayment)
 @app.exception_handler(RegistrationClosed)
-async def registration_closed(request, exc):
-    return JSONResponse({"detail": str(exc)}, status_code=409)
+async def game_conflict(request, exc):
+    payload = {"detail": str(exc)}
+    if isinstance(exc, ReserveRequired):
+        payload["code"] = "reserve_required"
+    return JSONResponse(payload, status_code=409)
 
 
 app.add_middleware(Traffic)

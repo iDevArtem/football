@@ -5,27 +5,27 @@ import {
   ExternalLink,
   LockKeyhole,
   MapPin,
-  Tickets,
   Wallet,
 } from "lucide-react";
 import type { GameSummary } from "../types/domain";
 import { isStandalonePwa, openMapsLocation } from "../utils/pwa";
-import { formatMatchWhen, getPitchAsset } from "./MatchCard";
+import { formatMatchWhen } from "../utils/dates";
 import { gameLabel } from "./game/lobby";
 import { GameStateBadge } from "./ui/Badges";
 import { ClubCrest } from "./ui/ClubCrest";
 
-export interface GameHeroBannerProps {
-  game: GameSummary;
-  hubCta?: boolean;
-  onOpenGame?: () => void;
+function getPitchAsset(gameId: string): string {
+  if (!gameId) return new URL("../../assets/pitch0.webp", import.meta.url).href;
+  let hash = 2166136261;
+  for (let i = 0; i < gameId.length; i += 1) {
+    hash ^= gameId.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  const index = (hash >>> 0) % 3;
+  return new URL(`../../assets/pitch${index}.webp`, import.meta.url).href;
 }
 
-export function GameHeroBanner({
-  game,
-  hubCta = false,
-  onOpenGame,
-}: GameHeroBannerProps) {
+export function GameHeroBanner({ game }: { game: GameSummary }) {
   const { time, dayLabel, subLabel } = formatMatchWhen(
     game.start_at,
     game.duration_minutes
@@ -150,36 +150,6 @@ export function GameHeroBanner({
           </span>
         </b>
       </div>
-
-      {hubCta ? (
-        <div>
-          {onOpenGame ? (
-            <button
-              type="button"
-              className="btn primary"
-              onClick={onOpenGame}
-            >
-              <Tickets
-                size={18}
-                strokeWidth={1.85}
-                className="i"
-                aria-hidden="true"
-              />
-              <span>Открыть матч</span>
-            </button>
-          ) : (
-            <Link to={`/cabinet/games/${game.id}`} className="btn primary">
-              <Tickets
-                size={18}
-                strokeWidth={1.85}
-                className="i"
-                aria-hidden="true"
-              />
-              <span>Открыть матч</span>
-            </Link>
-          )}
-        </div>
-      ) : null}
     </section>
   );
 }

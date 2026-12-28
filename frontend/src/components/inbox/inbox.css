@@ -62,6 +62,8 @@
 .ib-sheet :is(.ib-decline,.ib-danger) { min-height:44px; border-radius:28px; font-size:16px; color:#a43624; background:#fceee9; }
 .ib-sheet .ib-danger { background:#a4311c; color:white; }
 .ib-sheet .games-action,.ib-sheet .games-secondary { min-height:46px; text-align:center; }
+.ib-sheet a.games-action { color:white; }
+.ib-sheet a.games-secondary { color:var(--pine); }
 @media (hover:hover) {
  .ib-row:hover { background:#d3ebcf; }
  .ib-counter:hover { background:#00633b; }

@@ -11,6 +11,7 @@ import {
   catalogField,
   changeFormat,
   chooseField,
+  creationRequest,
   endLabel,
   gameRental,
   matchesRental,
@@ -75,6 +76,16 @@ function payload(d: Draft) {
   assert.ok(result.ok);
   return result.payload;
 }
+
+it("reuses a request key only for the same submitted draft in this form", () => {
+  const keys = new Map<string, string>();
+  const game = payload(valid);
+  const first = creationRequest(game, keys);
+  assert.match(first.creation_key, /^[a-f0-9]{32}$/);
+  assert.notEqual(creationRequest({ ...game, title: "Другая игра" }, keys).creation_key, first.creation_key);
+  assert.deepEqual(creationRequest({ ...game }, keys), first);
+  assert.notEqual(creationRequest(game, new Map()).creation_key, first.creation_key);
+});
 
 it("switches between personal and club settings, preserving zero rent and clearing the previous field", () => {
   const selected = { ...valid, ...chooseField(catalogField(item, item.spaces.a)) };

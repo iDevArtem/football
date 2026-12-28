@@ -1,5 +1,37 @@
-import type { ClubSummary } from "../../types/domain";
+import type { ClubRole, ClubSummary } from "../../types/domain";
 import type { Lesson } from "../../types/training";
+import { parseUtcDate } from "../../utils/dates.ts";
+
+export function privileged(role: ClubRole) {
+  return role === "owner" || role === "manager";
+}
+
+export function clubAccess(club: ClubSummary, superAdmin: boolean) {
+  const available = club.is_active && (club.my_status === "active" || superAdmin);
+  const roles = club.my_roles ?? [];
+  const owner = available && (superAdmin || roles.includes("owner"));
+  const manage = owner || (available && roles.includes("manager"));
+  return { available, owner, manage };
+}
+
+export function canEditMember(owner: boolean, manage: boolean, roles: ClubRole[]) {
+  return owner || (manage && !roles.some(privileged));
+}
+
+export function formatDateTime(isoString?: string | null): string {
+  const d = parseUtcDate(isoString);
+  if (!d) return "";
+  const datePart = d.toLocaleDateString("ru-RU", {
+    weekday: "short",
+    day: "numeric",
+    month: "short",
+  });
+  const timePart = d.toLocaleTimeString("ru-RU", {
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+  return `${datePart}, ${timePart}`;
+}
 
 export function clubPage(params: URLSearchParams, maximum: number, initialCity: string) {
   const city = (params.get("city") ?? initialCity).trim();

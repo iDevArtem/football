@@ -38,7 +38,7 @@ from app.repositories.games import (
     EDITABLE_REGISTRATION_STATUSES, HISTORY_STATUSES, ActiveGameLimit, GameRepository, active_game_slot,
 )
 from app.repositories.participants import ParticipantRepository, RegistrationClosed, roster_lock
-from app.repositories.payments import PaymentRepository
+from app.repositories.payments import OrganizerPayment, PaymentRepository
 from app.repositories.settings import SettingsRepository
 from app.repositories.users import ConflictError, UserRepository
 from app.bot.keyboards import (
@@ -1384,6 +1384,15 @@ async def open_registration(message: Message) -> None:
     await temporary_reply(message, "🔓 Запись открыта.")
 
 
+_COLLECTION_CANCEL_WARNING = "Нельзя отменить матч во время сбора оплат. Проверьте расчёты и закройте сбор."
+
+
+def _cancel_prompt(game: dict) -> str:
+    title = html.escape(game.get("title") or "Футбол")
+    when = _format_inline_start_at(game.get("start_at"))
+    return f"Отменить игру «{title}» {when}? Действие необратимо."
+
+
 @router.message(Command("cancel_game"))
 async def cancel_game(message: Message) -> None:
     db = get_db()
@@ -1393,8 +1402,11 @@ async def cancel_game(message: Message) -> None:
         await message.reply("Активной игры нет.")
         return
     await delete_message_safely(message)
+    if game.get("status") == "payment_collection":
+        await message.answer(_COLLECTION_CANCEL_WARNING)
+        return
     await message.answer(
-        "Подтвердить отмену игры? Действие необратимо.",
+        _cancel_prompt(game),
         reply_markup=admin_confirm_keyboard(str(game["_id"]), "cancel"),
     )
 
@@ -1419,7 +1431,9 @@ async def edit_date(message: Message) -> None:
     if not game:
         await message.reply("Активной игры нет.")
         return
-    await game_repo.update_start_at(str(game["_id"]), start_at)
+    if not await game_repo.update_start_at(str(game["_id"]), start_at):
+        await message.reply("Перенос недоступен. Проверьте время и статус матча.")
+        return
     game = await game_repo.get(str(game["_id"]))
     await update_game_message(message.bot, game)
     await delete_message_safely(message)
@@ -2317,9 +2331,12 @@ async def admin_callback(callback: CallbackQuery, state: FSMContext) -> None:
         await callback.answer()
         return
 
+    if action in {"confirm_cancel", "do_cancel"} and status == "payment_collection":
+        await callback.answer(_COLLECTION_CANCEL_WARNING, show_alert=True)
+        return
     if action == "confirm_cancel":
         await edit_admin_message(
-            "Подтвердить отмену игры? Действие необратимо.",
+            _cancel_prompt(game),
             admin_confirm_keyboard(game_id, "cancel"),
         )
         await callback.answer()
@@ -2817,9 +2834,12 @@ async def game_callback(callback: CallbackQuery, state: FSMContext) -> None:
             await callback.answer("Тебя уже нет в составе")
             return
         try:
-            await participants_repo.decline_player(game, user_oid)
+            declined = await participants_repo.decline_player(game, user_oid)
         except RegistrationClosed as exc:
             await callback.answer(str(exc), show_alert=True)
+            return
+        if declined is None:
+            await callback.answer("Тебя уже нет в составе")
             return
         await callback.answer("❌ Отметил, что ты не будешь")
         game = await game_repo.get(game_id)
@@ -3104,7 +3124,10 @@ async def admin_edit_value(message: Message, state: FSMContext) -> None:
                         pass
                 await message.answer(past_msg, reply_markup=admin_cancel_edit_keyboard(game_id), parse_mode="HTML")
                 return
-            await game_repo.update_start_at(game_id, start_at)
+            if not await game_repo.update_start_at(game_id, start_at):
+                await state.clear()
+                await message.answer("Перенос недоступен. Проверьте время и статус матча.")
+                return
             ok_text = "✅ Дата и время изменены."
         elif edit_action == "edit_price":
             hourly_rate = _game_number(raw, edit_action)
@@ -3788,12 +3811,13 @@ async def payment_callback(callback: CallbackQuery) -> None:
         await callback.answer("Неизвестное действие", show_alert=True)
         return
 
-    res = await pay_repo.toggle_payment_by_user(
-        game_id,
-        user_oid,
-        payment_method,
-        updated_by_user_id=user_oid,
-    )
+    try:
+        res = await pay_repo.toggle_payment_by_user(
+            game_id, user_oid, payment_method, updated_by_user_id=user_oid,
+        )
+    except OrganizerPayment as exc:
+        await callback.answer(str(exc), show_alert=True)
+        return
     if not res.get("ok"):
         reason = res.get("reason")
         if reason == "not_played":
@@ -3866,14 +3890,14 @@ async def friend_payment_callback(callback: CallbackQuery) -> None:
         return
 
     is_mgr = await _can_manage_game_async(db, db_user, game)
-    res = await pay_repo.toggle_payment_method(
-        game_id,
-        participant_id,
-        payment_method,
-        user_oid,
-        is_admin=is_mgr,
-        updated_by_user_id=user_oid,
-    )
+    try:
+        res = await pay_repo.toggle_payment_method(
+            game_id, participant_id, payment_method, user_oid,
+            is_admin=is_mgr, updated_by_user_id=user_oid,
+        )
+    except OrganizerPayment as exc:
+        await callback.answer(str(exc), show_alert=True)
+        return
     if not res.get("ok"):
         reason = res.get("reason")
         if reason == "not_played":

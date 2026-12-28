@@ -6,6 +6,21 @@ from app.main import lifespan, app
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("role", ["reader", "writer"])
+async def test_only_writer_runs_game_timers_even_without_telegram(role):
+    settings = Settings(_env_file=None, bot_token="", footbo_role=role, jwt_secret="x" * 32)
+    with patch("app.main.get_settings", return_value=settings), patch("app.main.init_mongo"), \
+            patch("app.main.close_mongo"), patch("app.main.setup_scheduler") as setup:
+        async with lifespan(app):
+            if role == "writer":
+                setup.assert_called_once_with(None)
+            else:
+                setup.assert_not_called()
+        if role == "writer":
+            setup.return_value.shutdown.assert_called_once_with(wait=False)
+
+
+@pytest.mark.asyncio
 async def test_lifespan_empty_bot_token_shutdown():
     """Verify that lifespan shuts down cleanly without UnboundLocalError when bot_token is empty."""
     with patch("app.main.get_settings") as mock_settings, \

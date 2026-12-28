@@ -12,7 +12,7 @@ import { MatchEventCard } from "../components/home/MatchEventCard";
 import { MatchPreview, MatchRoster } from "../components/home/MatchPreview";
 import { GamesFilterSheet } from "../components/home/MatchFilters";
 import { HOME_DATE_TABS, formatHomeMatchWhen } from "../components/home/homeUtils";
-import { personalList, type Filters } from "../components/home/schedule";
+import { matchBoard, personalList, type Filters } from "../components/home/schedule";
 import { ModalSheet } from "../components/ui/ModalSheet";
 import type { GameSummary } from "../types/domain";
 import "../styles/personal.css";
@@ -38,10 +38,12 @@ export default function MyGamesPage({ history = false }: { history?: boolean }) 
   };
   const feed = useGameData<GameSummary[]>(history ? "/games/history" : "/games?scope=my");
   const now = Date.now();
-  const rows = personalList(feed.data ?? [], user.id, tab, filters, now);
   const filtered = filters.city || filters.search || filters.free || filters.day !== "all";
   const match = params.get("match");
-  const selected = match ? rows.find((g) => g.id === match) : !compact ? rows[0] : undefined;
+  const { rows, selected } = matchBoard(
+    f => personalList(feed.data ?? [], user.id, tab, f, now),
+    filters, match, compact, now,
+  );
   useEffect(() => {
     if (panel === "roster" && !selected) setPanel(undefined);
   }, [panel, selected]);
@@ -67,6 +69,9 @@ export default function MyGamesPage({ history = false }: { history?: boolean }) 
       uid={user.id}
       game={selected}
       now={now}
+      refresh={feed.refresh}
+      stale={feed.stale}
+      pin={!match ? () => update({}, selected.id) : undefined}
       roster={() => {
         update({}, selected.id);
         setPanel("roster");
@@ -81,9 +86,9 @@ export default function MyGamesPage({ history = false }: { history?: boolean }) 
       scene={history ? "results" : "my"}
       city={filters.city}
       location={
-        <Link className="call-location" to="/my-field">
+        <Link className="call-location" to="/games">
           <Goal size={19} />
-          <span>Моё поле</span>
+          <span>Афиша</span>
         </Link>
       }
       shortcut={
@@ -136,6 +141,7 @@ export default function MyGamesPage({ history = false }: { history?: boolean }) 
           </div>
         )}
         <div className="games-list" tabIndex={0} key={tab + JSON.stringify(filters)}>
+          {feed.stale && <ErrorState retry={feed.refresh}>{feed.stale}</ErrorState>}
           {feed.loading ? (
             <LoadingState>Загружаем игры…</LoadingState>
           ) : feed.error ? (

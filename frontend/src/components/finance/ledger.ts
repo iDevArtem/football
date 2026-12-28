@@ -81,7 +81,7 @@ export function activity(data: Dashboard, tab: Tab, clubId?: string | null): Ite
         bill: totals(rows),
         title: game.title,
         at: game.at,
-        caption: personal
+        caption: game.state === "cancelled" ? "Матч отменён" : personal
           ? rows.length > 1
             ? "Записей · " + rows.length
             : "Игра"

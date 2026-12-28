@@ -28,7 +28,9 @@ from app.config.limits import limits
 from app.config.settings import Settings, get_settings
 from app.db import mongo as _mongo_mod
 from app.db.mongo import get_db as _orig_get_db
-from app.repositories.games import ActiveGameLimit, GameRepository, active_game_slot
+from app.repositories.games import (
+    EDITABLE_REGISTRATION_STATUSES, ActiveGameLimit, GameRepository, active_game_slot, start_change,
+)
 from app.repositories.participants import ParticipantRepository, roster_lock
 from app.repositories.payments import PaymentRepository
 from app.repositories.settings import SettingsRepository
@@ -244,7 +246,9 @@ async def edit_game(
     if req.title is not None:
         update_fields["title"] = req.title.strip()
     if req.start_at is not None:
-        update_fields["start_at"] = req.start_at
+        if current_status not in EDITABLE_REGISTRATION_STATUSES:
+            raise HTTPException(409, "После старта матч нельзя переносить.")
+        update_fields.update(start_change(game, req.start_at))
     if req.hourly_rate is not None:
         update_fields["hourly_rate"] = req.hourly_rate
     if req.duration_minutes is not None:
@@ -280,7 +284,12 @@ async def edit_game(
             except ValueError as exc:
                 raise HTTPException(400, str(exc)) from exc
         else:
-            await db.games.update_one({"_id": ObjectId(game_id)}, {"$set": update_fields})
+            query = {"_id": ObjectId(game_id)}
+            if "start_at" in update_fields:
+                query.update(status={"$in": EDITABLE_REGISTRATION_STATUSES}, start_at=game["start_at"])
+            result = await db.games.update_one(query, {"$set": update_fields})
+            if not result.matched_count:
+                raise HTTPException(409, "Игра изменилась. Проверьте расписание.")
         trigger_sync(game_id)
 
     return {"status": "updated"}
@@ -295,6 +304,8 @@ async def cancel_game(
     _, game = auth
     if game.get("status") == "closed":
         raise HTTPException(status_code=400, detail="Cannot cancel a closed game")
+    if game.get("status") == "payment_collection":
+        raise HTTPException(409, "Нельзя отменить матч во время сбора оплат. Проверьте расчёты и закройте сбор.")
 
     db = _get_db()
     game_repo = GameRepository(db)

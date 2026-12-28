@@ -133,6 +133,23 @@ async def test_schema_rejects_incompatible_index_before_creating_collections(db)
     assert await db.list_collection_names() == ["games"]
 
 
+async def test_capacity_warning_does_not_change_write_limits(monkeypatch, caplog):
+    from fastapi import HTTPException
+    from app.shared import capacity
+
+    monkeypatch.setitem(capacity.LIMITS, "venues", 1000)
+    monkeypatch.setattr(capacity, "CALENDAR_UPDATE_LIMIT", 1200)
+    capacity.check_capacity("venues", {"private": "x" * 800}, "full")
+    assert "near capacity" in caplog.text and "private" not in caplog.text
+    row = {"private": "x" * 1000}
+    with pytest.raises(HTTPException) as err:
+        capacity.check_capacity("venues", row, "full")
+    assert err.value.status_code == 409
+    capacity.check_capacity("venues", row, "full", update=True)
+    with pytest.raises(HTTPException):
+        capacity.check_capacity("venues", {"data": "x" * 1200}, "full", update=True)
+
+
 async def test_monitor_is_aggregate_only(env):
     db, client, path, users = env
     assert (await client.get("/ops/status")).status_code == 403
@@ -142,6 +159,15 @@ async def test_monitor_is_aggregate_only(env):
     assert stats.status_code == 200 and stats.json()["requests"]["read"]["count"] > 0
     assert path not in stats.text and str(users[0]["_id"]) not in stats.text
     assert stats.json()["deliveries"]["failed"] == 0
+    assert "capacity" not in stats.json()
+    stats = await client.get("/ops/status?capacity=true")
+    assert set(stats.json()["capacity"]) == {"venues", "football_training", "finance_spaces"}
+    assert stats.json()["capacity"]["venues"]["warning_count"] == 0
+    await db.venues.insert_one({"receipts": {"private": "x" * 10_500_000}})
+    report = await client.get("/ops/status?capacity=true")
+    venue = report.json()["capacity"]["venues"]
+    assert venue["warning_count"] == 1 and venue["max_bytes"] >= 10_500_000
+    assert venue["limit_bytes"] == 13_000_000 and "private" not in report.text
 
 
 async def test_source_tag_changed_while_sending_is_not_cleared(db, monkeypatch):

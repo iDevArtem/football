@@ -12,7 +12,7 @@ COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
 COPY --chown=appuser:appuser app ./app
-RUN install -d -o appuser -g appuser -m 0700 /backups
+RUN install -d -o appuser -g appuser -m 0700 /backups /backups-offsite
 
 USER appuser
 

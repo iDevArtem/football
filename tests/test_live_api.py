@@ -1,7 +1,6 @@
 """API and conditional writes on an isolated, disposable local mongod."""
 
 import asyncio
-import shutil
 import socket
 import subprocess
 import time
@@ -23,17 +22,14 @@ from app.repositories.participants import ParticipantRepository
 
 
 @pytest.fixture(scope="module")
-def local_mongo(tmp_path_factory):
-    exe = shutil.which("mongod")
-    if not exe:
-        pytest.skip("Install mongod for isolated LIVE concurrency tests")
+def local_mongo(tmp_path_factory, mongod_executable):
     root = tmp_path_factory.mktemp("live")
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
     proc = subprocess.Popen(
         [
-            exe,
+            mongod_executable,
             "--dbpath",
             str(root),
             "--bind_ip",
@@ -597,6 +593,18 @@ async def test_revisions_and_privacy_in_active_clubs(env):
     after = (await client.get("/football/me")).json()
     assert after["stats"]["drawn"] == 1 and after["stats"]["goals"] is None
     assert [a["code"] for a in after["achievements"]] == ["debut"]
+    assert not await GameRepository(db).cancel_game(str(game["_id"]))
+    assert (await client.get("/football/me")).json()["history"] == after["history"]
+
+
+@pytest.mark.asyncio
+async def test_cancel_finished_game_without_collection_hides_history_and_votes(env):
+    db, client, path, _ = env
+    _, _, players = await played_game(env)
+    app.dependency_overrides[get_current_user] = lambda: players[0]
+    game = await db.games.find_one({})
+    assert game["status"] == "finished"
+    assert (await client.get("/football/me")).json()["history"]
     assert await GameRepository(db).cancel_game(str(game["_id"]))
     assert not (await client.get("/football/me")).json()["history"]
     assert (await client.get("/football" + path + "/votes")).status_code == 404

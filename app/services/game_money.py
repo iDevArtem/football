@@ -47,6 +47,26 @@ def belongs(user, person):
             or person.get("type") == "friend" and person.get("added_by_user_id") == user)
 
 
+def personal_balance(user_id, participants, by_participant):
+    """Separate debts and refunds for the viewer and their friends, in minor units."""
+    result = None
+    for person in participants:
+        if not belongs(user_id, person):
+            continue
+        payment = by_participant.get(str(person["_id"]))
+        if not payment:
+            continue
+        bill = balance(payment)
+        if not (bill["amount"] or bill["net"]):
+            continue
+        if result is None:
+            result = {"debt": 0, "refund_due": 0, "friends": 0}
+        result["debt"] += bill["debt"]
+        result["refund_due"] += bill["refund_due"]
+        result["friends"] += int(person["type"] == "friend")
+    return result
+
+
 def has_collection(game, payments):
     # A closed game may contain only attendance marks.
     return (game.get("status") == "payment_collection" or game.get("status") == "closed" and (

@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { GameParticipant, GameSummary } from "../../types/domain";
-import { beforeKickoff, directions, endTime, gameLabel, gameRoster, placeLabel, terms } from "./lobby.ts";
+import { beforeKickoff, canRegister, directions, endTime, gameLabel, gameRoster, placeLabel, terms } from "./lobby.ts";
 
 function game(fields: Partial<GameSummary> = {}) {
   return {
@@ -23,6 +23,16 @@ test("Подпись игры различает клуб, афишу и при�
     assert.equal(gameLabel(game({ status, is_public: true })), "Открытый сбор");
     assert.equal(gameLabel(game({ status, is_public: false, club_name: "Факел" })), "Факел");
   }
+});
+
+test("Запись и выход закрываются в момент старта даже до смены статуса", () => {
+  const start_at = "2030-04-13T15:00:00";
+  const now = Date.parse(start_at + "Z");
+  for (const status of ["registration_open", "friends_allowed", "full"]) {
+    assert.equal(canRegister(game({ status, start_at }), now - 1), true);
+    assert.equal(canRegister(game({ status, start_at }), now), false);
+  }
+  assert.equal(canRegister(game({ status: "registration_closed", start_at }), now - 1), false);
 });
 
 test("Поле доступно до старта, в том числе после закрытия записи и при подготовке LIVE", () => {

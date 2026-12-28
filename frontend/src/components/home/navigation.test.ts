@@ -5,6 +5,7 @@ import {
   destinationPath,
   destinationState,
   playersPath,
+  personalGamesPath,
   primary,
   scenePath,
   sceneTitle,
@@ -13,6 +14,14 @@ import {
 } from "./navigation.ts";
 
 const city = "Одесса & Юг";
+it("keeps the selected game and filters when opening old personal schedule links", () => {
+  const link = new URL(personalGamesPath(new URLSearchParams("tab=my&match=42&q=park&city=Town&day=today&free=1")), "https://example.invalid");
+  assert.equal(link.pathname, "/cabinet/games");
+  assert.deepEqual(Object.fromEntries(link.searchParams), {
+    match: "42", q: "park", city: "Town", day: "today", free: "1",
+  });
+  assert.equal(personalGamesPath(), "/cabinet/games");
+});
 const scene = (route: string) => {
   const url = new URL(route, "https://example.invalid");
   return scenePath(url.pathname, url.search);

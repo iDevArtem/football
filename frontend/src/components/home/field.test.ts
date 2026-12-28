@@ -26,6 +26,13 @@ it("selects personal games, including reserve, without borrowing a club or frien
   assert.equal(fieldGame([...games, match("now", { status: "game_started" })], "me", now)?.id, "now");
 });
 
+it("opens the chosen personal match on the pitch and never silently substitutes another one", () => {
+  const games = [match("first"), match("club", { participants: [] }), match("second", { start_at: "2026-03-11T11:00Z" })];
+  assert.equal(fieldGame(games, "me", now, "second")?.id, "second");
+  assert.equal(fieldGame(games, "me", now, "club"), undefined);
+  assert.equal(fieldGame(games, "me", now, "missing"), undefined);
+});
+
 it("fits every supported size with one goalkeeper", () => {
   for (let size = 2; size <= 15; size++) {
     const rows = formation(size);

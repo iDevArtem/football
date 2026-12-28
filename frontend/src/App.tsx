@@ -17,7 +17,7 @@ import { isEntryPath } from "./components/entry/entry";
 import { CabinetLayout } from "./components/CabinetLayout";
 import { LoadingState, SceneLoading } from "./components/ui/Feedback";
 import { GameTopNavigation } from "./components/home/GameTopNavigation";
-import { scenePath, sceneTitle, transitionScene } from "./components/home/navigation";
+import { personalGamesPath, scenePath, sceneTitle, transitionScene } from "./components/home/navigation";
 import { useSceneTransition } from "./components/home/useSceneTransition";
 import { GameDock } from "./components/home/GameBottomNavigation";
 import { OfflineNotice, OfflinePage } from "./components/OfflineNotice";
@@ -95,6 +95,8 @@ function resolvePageTitle(pathname: string): string {
 
 function HomeRoute({ onCreateGame }: { onCreateGame: () => void }) {
   const navigate = useNavigate();
+  const [params] = useSearchParams();
+  if (params.get("tab") === "my") return <Navigate replace to={personalGamesPath(params)} />;
   return (
     <HomePage
       onCreateGame={onCreateGame}

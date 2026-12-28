@@ -2,7 +2,7 @@ import "../styles/cabinet.css";
 import { useState, type DragEvent } from "react";
 import { Link } from "react-router-dom";
 import { ArrowLeft, Minus, Plus, Shuffle } from "lucide-react";
-import { DEMO_PLAYERS } from "../components/teasers/demoData";
+import type { PositionCode } from "../types/domain";
 import { Badge, PositionBadge } from "../components/ui/Badges";
 import { PlayerAvatar } from "../components/ui/PlayerAvatar";
 import { SectionHeading } from "../components/ui/SectionHeading";
@@ -10,11 +10,34 @@ import { useToast } from "../components/ui/ToastContext";
 
 const TEAM_LABELS = ["А", "Б", "В"] as const;
 
+const DEMO_PLAYER_SPECS: ReadonlyArray<[string, PositionCode]> = [
+  ["Артём Коваль", "MID"],
+  ["Максим Бондарь", "GK"],
+  ["Сергей Литвин", "FWD"],
+  ["Даниэль Коста", "DEF"],
+  ["Илья Мельник", "MID"],
+  ["Денис Олейник", "DEF"],
+  ["Роман Кравец", "GK"],
+  ["Ярослав Шевчук", "FWD"],
+  ["Никита Бойко", "MID"],
+  ["Антон Громов", "DEF"],
+  ["Иван Руденко", "FWD"],
+  ["Виктор Ткач", "MID"],
+  ["Влад Орлов", "MID"],
+  ["Алексей Макар", "GK"],
+  ["Марк Ким", "FWD"],
+];
+const DEMO_PLAYERS = DEMO_PLAYER_SPECS.map(([name, pos], index) => ({
+  name,
+  pos,
+  avatarUrl: index < 9 ? new URL(`../../assets/face${index}.webp`, import.meta.url).href : null,
+}));
+
 export function PitchPreviewPage() {
   const { toast } = useToast();
 
   const [teams, setTeams] = useState<2 | 3>(2);
-  const [pitch, setPitch] = useState<number[]>(() => Array.from({ length: 15 }, (_, i) => i));
+  const [pitch, setPitch] = useState<number[]>(() => DEMO_PLAYERS.map((_, i) => i));
   const [chosen, setChosen] = useState<number | null>(null);
   const [scores, setScores] = useState<[number, number, number]>([3, 2, 1]);
 

@@ -19,11 +19,12 @@ import {
   X,
 } from "lucide-react";
 import { apiRequest } from "../api/client";
-import { joinGame, leaveGame } from "../api/gameRoster";
+import { leaveGame } from "../api/gameRoster";
+import { useGameJoin } from "../hooks/useGameJoin";
 import { FriendsModal } from "../components/FriendsModal";
-import { beforeKickoff, gameRoster, placeLabel, registrationStatuses } from "../components/game/lobby";
+import { beforeKickoff, canRegister, gameRoster, placeLabel, registrationStatuses } from "../components/game/lobby";
 import { GameHeroBanner } from "../components/GameHeroBanner";
-import { formatMatchWhen } from "../components/MatchCard";
+import { formatMatchWhen } from "../utils/dates";
 import { PaymentBox } from "../components/PaymentBox";
 import { RosterList } from "../components/RosterList";
 import { GAME_STATE_MAP } from "../components/ui/Badges";
@@ -82,10 +83,7 @@ export function CabinetPage({
   );
   const [lobby, setLobby] = useState<boolean | null>(null);
   const [showLive, setShowLive] = useState<boolean | null>(null);
-  const [actionLoading, setActionLoading] = useState(false);
-  const [declinedByGameId, setDeclinedByGameId] = useState<
-    Record<string, boolean>
-  >({});
+  const [leaving, setActionLoading] = useState(false);
   const [actionError, setErrorMsg] = useState<string | null>(null);
 
   const navigate = useNavigate();
@@ -103,7 +101,6 @@ export function CabinetPage({
 
   useEffect(() => {
     setSelectedGameId(initialGameId || null);
-    setDeclinedByGameId({});
   }, [initialGameId, user?.id]);
 
   useEffect(() => {
@@ -112,13 +109,13 @@ export function CabinetPage({
 
   const token = selectedGameId && activeInviteFor(selectedGameId);
   const query = token ? `?invite=${encodeURIComponent(token)}` : "";
-  const { data: game, loading, error: detailError, errorStatus, refresh: refreshDetail } =
+  const { data: game, loading, error: detailError, errorStatus, stale, refresh: refreshDetail } =
     useGameData<GameSummary>(
       user && selectedGameId ? `/games/${selectedGameId}${query}` : null,
       gameInterval,
     );
-  const errorMsg = detailError || actionError || listError;
-  const registrationOpen = Boolean(game && registrationStatuses.includes(game.status));
+  const errorMsg = detailError || actionError || listError || stale;
+  const registrationOpen = Boolean(game && canRegister(game));
 
   useEffect(() => {
     setShowLive(null);
@@ -161,42 +158,23 @@ export function CabinetPage({
   const friendLimit = game?.max_friends_per_game;
   const friendCount = friendLimit == null ? String(myFriends.length) : `${myFriends.length}/${friendLimit}`;
 
-  const handleJoin = async () => {
-    if (!game) return;
-    setActionLoading(true);
+  const { join, joining, confirmation } = useGameJoin(game, refreshCurrentGame, token);
+  const actionLoading = joining || leaving;
+  const handleJoin = () => {
     setErrorMsg(null);
-    hapticImpact("medium");
-    try {
-      const res = await joinGame(game.id, activeInviteFor(game.id));
-      setDeclinedByGameId((prev) => ({ ...prev, [game.id]: false }));
-      hapticNotification("success");
-      toast(
-        res?.status === "reserve"
-          ? "Вы в резерве"
-          : "Вы в основном составе"
-      );
-      await refreshCurrentGame();
-    } catch (err: any) {
-      hapticNotification("error");
-      const msg = err?.message || "Ошибка записи";
-      setErrorMsg(msg);
-      toast(msg, "error");
-    } finally {
-      setActionLoading(false);
-    }
+    return join(isFull);
   };
 
   const handleLeave = async () => {
-    if (!game) return;
+    if (!game || !myParticipant) return;
     setActionLoading(true);
     setErrorMsg(null);
     hapticImpact("medium");
     try {
       await leaveGame(game.id);
-      setDeclinedByGameId((prev) => ({ ...prev, [game.id]: true }));
       setShowDeclineModal(false);
       hapticNotification("success");
-      toast(myParticipant ? "Запись отменена" : "Отказ отмечен");
+      toast("Запись отменена");
       await refreshCurrentGame();
     } catch (err: any) {
       hapticNotification("error");
@@ -339,19 +317,17 @@ export function CabinetPage({
     game &&
       (game.status === "full" || game.confirmed_count >= game.max_players)
   );
-  const userDeclined = Boolean(game && !isJoined && declinedByGameId[game.id]);
 
   const dockHeadingText = myParticipant
     ? placeLabel(myParticipant, base, reserve).replace(/^В /, "Вы в ")
-    : userDeclined
-      ? "Вы отказались"
-      : isFull
-        ? "Можно встать в очередь"
-        : "Сможете сыграть?";
+    : isFull
+      ? "Можно встать в очередь"
+      : "Сможете сыграть?";
   const friendsAvailable = (game?.friends_allowed && friendLimit > 0) || myFriends.length > 0;
 
   const dialogs = (
     <>
+      {confirmation}
       {/* Decline Confirmation Modal */}
       <ModalSheet
         open={showDeclineModal && registrationOpen}
@@ -514,7 +490,7 @@ export function CabinetPage({
           <Link className="btn primary" to="/cabinet/community">Вернуться к кличам</Link>
         </>
       ) : errorMsg && (
-        <ErrorState retry={detailError || (!actionError && listError) ? refreshCurrentGame : undefined}>
+        <ErrorState retry={detailError || stale || (!actionError && listError) ? refreshCurrentGame : undefined}>
           {errorMsg}
         </ErrorState>
       )}
@@ -537,12 +513,11 @@ export function CabinetPage({
             roster={roster}
             loading={actionLoading}
             error={errorMsg}
-            declined={userDeclined}
             close={() => { setLobby(false); setShowLive(false); }}
             refresh={refreshCurrentGame}
             share={() => setShowShareModal(true)}
             join={handleJoin}
-            leave={() => isJoined ? setShowDeclineModal(true) : void handleLeave()}
+            leave={() => setShowDeclineModal(true)}
             friends={registrationOpen && friendsAvailable ? () => setShowFriendsModal(true) : undefined}
             guestLimit={limits?.max_guest_name_length}
             live={game.live_summary && (
@@ -613,6 +588,7 @@ export function CabinetPage({
               {game.payment_summary ? (
                 <PaymentBox
                   summary={game.payment_summary}
+                  personal={game.my_payment}
                   gameStatus={game.status}
                   pricePerPlayer={game.price}
                   totalCost={game.total_cost}
@@ -620,6 +596,7 @@ export function CabinetPage({
                   recipient={game.payment_details?.recipient}
                   myStatus={myParticipant?.payment_status || "pending"}
                   myPaymentMethod={myParticipant?.payment_method}
+                  confirmedByAdmin={myParticipant?.confirmed_by_admin}
                   canPaySelf={isJoined && Boolean(myParticipant?.payment_status)}
                   managerRoster={game.can_manage ? participants : undefined}
                   onTogglePayment={handleTogglePayment}
@@ -628,7 +605,7 @@ export function CabinetPage({
                 />
               ) : null}
 
-              {statusIndex > 2 ? (
+              {!registrationOpen ? (
                 <div className="panel stack summaryPass">
                   {game.status === "cancelled" ? (
                     <>
@@ -639,6 +616,8 @@ export function CabinetPage({
                     </>
                   ) : game.status === "registration_closed" ? (
                     <p>Организатор остановил запись. Состав зафиксирован.</p>
+                  ) : registrationStatuses.includes(game.status) ? (
+                    <p>Время начала матча наступило. Запись и отмена закрыты.</p>
                   ) : game.status === "game_started" ? (
                     <>
                       <b className="red">Идёт игра</b>
@@ -697,26 +676,17 @@ export function CabinetPage({
                       </span>
                     </button>
 
-                    <button
-                      type="button"
-                      className={`btn ${userDeclined ? "danger" : "secondary"}`}
-                      disabled={actionLoading}
-                      onClick={() => {
-                        if (isJoined) {
-                          setShowDeclineModal(true);
-                        } else {
-                          void handleLeave();
-                        }
-                      }}
-                    >
-                      <X
-                        size={18}
-                        strokeWidth={1.85}
-                        className="i"
-                        aria-hidden="true"
-                      />
-                      <span>Не буду</span>
-                    </button>
+                    {isJoined && (
+                      <button
+                        type="button"
+                        className="btn secondary"
+                        disabled={actionLoading}
+                        onClick={() => setShowDeclineModal(true)}
+                      >
+                        <X size={18} strokeWidth={1.85} className="i" aria-hidden="true" />
+                        <span>Отменить запись</span>
+                      </button>
+                    )}
 
                     {friendsAvailable ? (
                       <button

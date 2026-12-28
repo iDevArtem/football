@@ -3,6 +3,21 @@ import { test } from "node:test";
 import { startMiniAppSession } from "./client.ts";
 import { joinGame, leaveGame } from "./gameRoster.ts";
 
+test("a request for a regular place cannot opt into reserve without a second action", async (t) => {
+  startMiniAppSession();
+  const requests: string[] = [];
+  t.mock.method(globalThis, "fetch", async (url: string) => {
+    requests.push(url);
+    return requests.length === 1
+      ? Response.json({ code: "reserve_required", detail: "Места закончились" }, { status: 409 })
+      : Response.json({ status: "reserve" });
+  });
+  await assert.rejects(joinGame("one", "a+b", false), { status: 409, code: "reserve_required" });
+  assert.deepEqual(requests, ["/games/one/join?invite=a%2Bb&allow_reserve=false"]);
+  assert.equal((await joinGame("one", "a+b", true, "terms")).status, "reserve");
+  assert.equal(requests[1], "/games/one/join?invite=a%2Bb&allow_reserve=true&version=terms");
+});
+
 test("leaving targets only the current player's registration and reports a closed game", async (t) => {
   startMiniAppSession();
   const requests: string[] = [];

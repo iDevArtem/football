@@ -280,6 +280,35 @@ def test_admin_keyboard_does_not_offer_blocked_actions():
     assert "admin:gid:open_friends" not in actions("registration_closed")
     assert "admin:gid:edit_teams" not in actions("game_started")
     assert "admin:gid:edit_players" not in actions("game_started")
+    assert "admin:gid:edit_date" not in actions("game_started")
+
+
+@pytest.mark.asyncio
+async def test_old_payment_and_cancel_buttons_cannot_undo_collection(chat):
+    db, send = chat
+    await send("/new_game 2099-01-01 18:00")
+    game = db.games.docs[0]
+    gid = str(game["_id"])
+    prompts = await send("/cancel_game")
+    assert any(game["title"] in m.text and "01.01" in m.text for m in prompts if m.__api_method__ == "sendMessage")
+    await send("/open_friends")
+    await send(f"game:{gid}:join", 201, button=True)
+    await send(f"game:{gid}:add_friend", 201, button=True)
+    await send("Друг", 201)
+    player, friend = db.participants.docs
+    game["status"] = "payment_collection"
+    for person in (player, friend):
+        await db.payments.insert_one({"game_id": game["_id"], "participant_id": person["_id"],
+                                       "status": "paid", "amount": 65, "payment_method": "cash",
+                                       "confirmed_by_admin": True})
+    for button in (f"pay:{gid}:cash", f"pf:{friend['_id']}:c"):
+        reply = await send(button, 201, button=True)
+        assert reply.show_alert and "организатор" in reply.text
+    assert all(p["status"] == "paid" and p["payment_method"] == "cash" for p in db.payments.docs)
+    for action in ("confirm_cancel", "do_cancel"):
+        reply = await send(f"admin:{gid}:{action}", button=True)
+        assert reply.show_alert and "сбора" in reply.text
+    assert game["status"] == "payment_collection"
 
 
 @pytest.mark.asyncio

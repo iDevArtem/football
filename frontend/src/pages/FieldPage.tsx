@@ -1,11 +1,12 @@
 import { ErrorState, LoadingState } from "../components/ui/Feedback";
 import { useCallback, useEffect, useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { CalendarDays, History, ChevronRight, MapPin, Medal, Play, Radio, Trophy } from "lucide-react";
 import { FieldPitch } from "../components/home/FieldPitch";
 import { HomeHero } from "../components/home/HomeHero";
 import { BoardFrame } from "../components/home/BoardFrame";
 import { fieldGame, myEntry } from "../components/home/field";
+import { gameRoster, placeLabel } from "../components/game/lobby";
 import { formatHomeMatchWhen, getMatchVenue } from "../components/home/homeUtils";
 import { useAuth } from "../hooks/useAuth";
 import { useGameData } from "../hooks/useGameData";
@@ -45,12 +46,14 @@ function Timer({ start, live, offset }: { start: number; live?: Live; offset: nu
   return <strong className="field-clock">{clockText(ms)}</strong>;
 }
 
-function GameScene({ game, user, refresh }: { game: GameSummary; user: User; refresh: () => Promise<void> }) {
+function GameScene({ game, user, refresh, selected }: {
+  game: GameSummary; user: User; refresh: () => Promise<void>; selected: boolean;
+}) {
   const summary = game.live_summary;
   const open = !!summary?.can_open && !["aborted", "final"].includes(summary.state);
   const { live, offset, stale, message } = useLiveSession(game.id, summary ?? {}, open, refresh);
   const me = myEntry(game, user.id);
-  const queue = game.participants?.filter((p) => p.status === "reserve") ?? [];
+  const { base, reserve: queue } = gameRoster(game, user.id);
   const reserve = me?.status === "reserve";
   const { dayLabel, time } = formatHomeMatchWhen(game.start_at, game.duration_minutes);
   const match = live?.current_match;
@@ -61,7 +64,7 @@ function GameScene({ game, user, refresh }: { game: GameSummary; user: User; ref
   const entry = onPitch
     ? "Вы на поле"
     : reserve
-      ? "Резерв · №" + (queue.findIndex((p) => p.id === me.id) + 1)
+      ? placeLabel(me, base, queue)
       : me
         ? match
           ? "Вне поля"
@@ -71,7 +74,8 @@ function GameScene({ game, user, refresh }: { game: GameSummary; user: User; ref
     <>
       <section className="field-event">
         <div className="field-status">
-          {open ? states[live?.state ?? summary.state] : started ? "Игра началась" : "Ближайшая игра"}
+          {open ? states[live?.state ?? summary.state] : started ? "Игра началась"
+            : selected ? "Выбранная игра" : "Ближайшая игра"}
           {(!started || live) && live?.state !== "review" && (
             <Timer start={parseUtcDate(game.start_at)?.getTime()} live={live} offset={offset} />
           )}
@@ -183,11 +187,13 @@ function Progress({ data, vote }: { data: Football; vote?: Meeting }) {
 
 export default function FieldPage() {
   const navigate = useNavigate();
+  const [params] = useSearchParams();
+  const match = params.get("match");
   const { user, loading } = useAuth();
   const games = useGameData<GameSummary[]>(user ? "/games/my" : null);
   const profile = useGameData<Football>(user ? "/football/me" : null, 60000);
   const now = Date.now();
-  const next = user && fieldGame(games.data ?? [], user.id, now);
+  const next = user && fieldGame(games.data ?? [], user.id, now, match);
   const detail = useGameData<GameSummary>(next ? "/games/" + next.id : null);
   const refresh = useCallback(async () => {
     await Promise.all([games.refresh(), detail.refresh(), profile.refresh()]);
@@ -201,7 +207,7 @@ export default function FieldPage() {
       className="field-page"
       city={user?.city}
       location={
-        <Link className="call-location" to="/cabinet/games">
+        <Link className="call-location" to={match ? "/cabinet/games?match=" + encodeURIComponent(match) : "/cabinet/games"}>
           <CalendarDays size={18} />
           <span>Мои игры</span>
         </Link>
@@ -219,6 +225,7 @@ export default function FieldPage() {
       action={{ label: "Создать игру", onClick: () => navigate("/games/new") }}
     >
       <div className="hub" aria-label="Моё поле" role="region" tabIndex={0}>
+        {(games.stale || detail.stale) && <ErrorState retry={refresh}>{games.stale || detail.stale}</ErrorState>}
         {loading ? (
           <LoadingState>Открываем поле…</LoadingState>
         ) : (
@@ -234,10 +241,16 @@ export default function FieldPage() {
             ) : active ? (
               <GameScene
                 key={user.id + game.id + game.live_summary?.session_id}
+                selected={!!match}
                 user={user}
                 game={game}
                 refresh={refresh}
               />
+            ) : match && user ? (
+              <section className="field-event">
+                <p>Эта встреча больше недоступна на поле.</p>
+                <Link className="games-secondary" to="/cabinet/games">Мои игры</Link>
+              </section>
             ) : (
               <FreeScene user={user} vote={vote} />
             )}

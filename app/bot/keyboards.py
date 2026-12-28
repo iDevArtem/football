@@ -130,7 +130,6 @@ def admin_game_keyboard(
 
     rows = [
         [
-            InlineKeyboardButton(text="📅 Дата", callback_data=f"admin:{game_id}:edit_date"),
             InlineKeyboardButton(text="💰 Цена", callback_data=f"admin:{game_id}:edit_price"),
         ],
         [
@@ -146,6 +145,7 @@ def admin_game_keyboard(
     ]
 
     if status != "game_started":
+        rows[0].insert(0, InlineKeyboardButton(text="📅 Дата", callback_data=f"admin:{game_id}:edit_date"))
         rows.insert(1, [
             InlineKeyboardButton(text="👥 Команды", callback_data=f"admin:{game_id}:edit_teams"),
             InlineKeyboardButton(text="🏃 Игроки", callback_data=f"admin:{game_id}:edit_players"),

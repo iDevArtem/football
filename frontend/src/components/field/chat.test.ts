@@ -1,8 +1,24 @@
 import assert from "node:assert/strict";
 import { it } from "node:test";
-import { chatAppearance, demoChat, placeSpeech, reactions, speechFor, type Speech } from "./chat.ts";
-import { group } from "./players.ts";
+import { chatAppearance, chatInterval, demoChat, placeSpeech, reactions, speechFor, type Speech } from "./chat.ts";
+import { fieldCity, group } from "./players.ts";
 import { demoCall } from "./demo.ts";
+
+it("backs off the preview on an empty field without slowing active groups or an open chat", () => {
+  const idle = chatInterval(false, 0);
+  assert.ok(idle < 7000, "preview must poll within the server's seven-second speech window");
+  assert.equal(idle, 5000);
+  assert.equal(chatInterval(false, 1), 3000);
+  assert.equal(chatInterval(true, 0), 2000);
+});
+
+it("prefers a linked or chosen city, then the player profile, then the pilot city", () => {
+  assert.equal(fieldCity(" Львов ", "Одесса", "Киев", "Харьков"), "Львов");
+  assert.equal(fieldCity(null, "Одесса", "Киев", "Харьков"), "Одесса");
+  assert.equal(fieldCity("", "", " Киев ", "Харьков"), "Киев");
+  assert.equal(fieldCity(null, "", null, "Харьков"), "Харьков");
+  assert.equal(fieldCity(null, "", "  "), "Кропивницкий");
+});
 
 const message: Speech = { id: "one", name: "Макс", text: "Играем?", mine: false, at: 0, until: 5000 };
 

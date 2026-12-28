@@ -10,18 +10,22 @@ from pymongo import AsyncMongoClient, MongoClient
 
 from app.db import mongo
 from app.ops.archive import backup, restore, verify
-from app.ops.backup import managed, newest, PATTERN, prune
+from app.ops.backup import managed, mirror, newest, PATTERN, prune
+from test_live_api import local_mongo
 from test_venues import instance
 
 
 @pytest.mark.asyncio
-async def test_verified_restore_empty_only(instance, tmp_path):
+async def test_verified_restore_empty_only(instance, local_mongo, tmp_path):
     port, replica = instance
+    assert port != local_mongo
     name = "original_" + str(ObjectId())
     client = AsyncMongoClient("127.0.0.1", port, directConnection=True)
+    target = AsyncMongoClient("127.0.0.1", local_mongo, directConnection=True)
     try:
         await mongo.ensure_schema(client[name])
-        with MongoClient("127.0.0.1", port, directConnection=True) as connection:
+        with (MongoClient("127.0.0.1", port, directConnection=True) as connection,
+              MongoClient("127.0.0.1", local_mongo, directConnection=True) as destination):
             db = connection[name]
             user, game = ObjectId(), ObjectId()
             db.users.insert_one({"_id": user, "email": "test@example.invalid", "display_name": "PrivateName"})
@@ -50,7 +54,16 @@ async def test_verified_restore_empty_only(instance, tmp_path):
             assert b"PrivateName" not in path.read_bytes()
             with path.open("rb") as stream:
                 assert verify(stream, key)["snapshot"] is replica
-            dest = connection["restore_" + str(ObjectId())]
+            remote = tmp_path / "second-volume"
+            remote.mkdir()
+            with pytest.raises(InvalidTag):
+                mirror(path, remote, os.urandom(32))
+            assert not list(remote.iterdir())
+            path = mirror(path, remote, key)
+            assert newest(remote) == path and path.read_bytes() == newest(tmp_path).read_bytes()
+            with pytest.raises(FileExistsError):
+                mirror(path, remote, key)
+            dest = destination["restore_" + str(ObjectId())]
             with pytest.raises(InvalidTag):
                 restore(dest, path, os.urandom(32))
             broken = tmp_path / "bad"
@@ -60,7 +73,7 @@ async def test_verified_restore_empty_only(instance, tmp_path):
             assert not dest.list_collection_names()
             start = monotonic()
             assert restore(dest, path, key) == 564
-            await mongo.ensure_schema(client[dest.name])
+            await mongo.ensure_schema(target[dest.name])
             duration = monotonic() - start
             print({"replica": replica, "backup_s": round(elapsed, 3), "restore_s": round(duration, 3)})
             assert duration < 3600
@@ -77,6 +90,34 @@ async def test_verified_restore_empty_only(instance, tmp_path):
                 restore(db, path, key)
     finally:
         await client.close()
+        await target.close()
+
+
+def test_mirror_is_opt_in_and_health_requires_current_copy(tmp_path, monkeypatch):
+    from app.ops import backup as service
+
+    local, remote = tmp_path / "primary", tmp_path / "secondary"
+    local.mkdir()
+    remote.mkdir()
+    monkeypatch.setattr(service, "VOLUME", local)
+    monkeypatch.setattr(service, "SECONDARY", remote)
+    monkeypatch.setattr(service, "mounted_volume", lambda path: None)
+    monkeypatch.setenv("FOOTBO_BACKUP_KEY", service.base64.b64encode(os.urandom(32)).decode())
+    monkeypatch.delenv("FOOTBO_BACKUP_MIRROR", raising=False)
+    name = datetime.now(UTC).strftime(PATTERN)
+    (local / name).write_bytes(b"example")
+    service.execute("health")
+    monkeypatch.setenv("FOOTBO_BACKUP_MIRROR", "1")
+    with pytest.raises(ValueError, match="separate filesystem"):
+        service.execute("health")
+    monkeypatch.setattr(service, "secondary_volume", lambda: remote)
+    with pytest.raises(ValueError, match="No completed archive"):
+        service.execute("health")
+    (remote / name).write_bytes(b"short")
+    with pytest.raises(ValueError, match="Mirror behind"):
+        service.execute("health")
+    (remote / name).write_bytes(b"example")
+    service.execute("health")
 
 
 def test_local_retention_and_staleness(tmp_path):

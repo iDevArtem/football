@@ -7,6 +7,10 @@ declare global {
   }
 }
 
+export function staleDelay(interval: number) {
+  return Math.max(30_000, interval * 2);
+}
+
 export function watchGameData<T>(
   load: (signal: AbortSignal) => Promise<T>,
   receive: (data: T) => void,

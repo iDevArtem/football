@@ -2,11 +2,12 @@
 
 from typing import Annotated, Literal
 
-from bson import BSON, ObjectId
+from bson import ObjectId
 from fastapi import HTTPException
 from pydantic import Field, AfterValidator
 from pymongo.errors import DuplicateKeyError
 
+from app.shared.capacity import check_capacity
 from app.shared.contracts import Id, Input, check, digest, safe_text
 
 Key = Annotated[str, Field(pattern=r"^[a-zA-Z0-9_-]{12,80}$")]
@@ -44,11 +45,28 @@ def blank(product, area, owner):
 async def read(db, product, area, owner):
     empty = blank(product, area, owner)
     doc = await db.finance_spaces.find_one({"_id": empty["_id"]})
+    return validated(doc, empty)
+
+
+def validated(doc, empty):
     if doc is None:
         return empty
     check(all(doc.get(k) == empty[k] for k in ("product", "area", "owner", "currency")),
           "Не совпадает область расчёта", 409)
     return doc
+
+
+async def club_summaries(db, product, clubs):
+    expected = {str(c): blank(product, "club", str(c)) for c in clubs}
+    if not expected:
+        return {}
+    cursor = db.finance_spaces.find(
+        {"_id": {"$in": [doc["_id"] for doc in expected.values()]}},
+        {"product": 1, "area": 1, "owner": 1, "currency": 1, "grants": 1, "fees": 1,
+         "entries.kind": 1, "entries.source": 1, "entries.delta": 1, "entries.returned": 1},
+    )
+    found = {doc["_id"]: doc async for doc in cursor}
+    return {cid: validated(found.get(empty["_id"]), empty) for cid, empty in expected.items()}
 
 
 async def change(db, product, area, owner, actor, body, apply):
@@ -65,7 +83,7 @@ async def change(db, product, area, owner, actor, body, apply):
     doc["version"] += 1
     result = {"id": ident, "version": doc["version"]}
     doc["receipts"][token] = {"signature": signature, "result": result}
-    check(len(BSON.encode(doc)) < 15_000_000, "Достигнут лимит журнала", 409)
+    check_capacity("finance_spaces", doc, "Достигнут лимит журнала")
     try:
         if not body.version:
             await db.finance_spaces.insert_one(doc)

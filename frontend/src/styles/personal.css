@@ -1,8 +1,7 @@
 .my-games .games-tabs button:first-child { flex:.6; }
 .my-games .games-tabs button:nth-child(3) { flex:1.4; }
 .my-games .games-heading h1 { font-size:clamp(25px,4.5vmin,42px); }
-.my-games .games-row .games-name { min-width:0; grid-template-columns:minmax(0,1fr); }
-.my-games .games-row .games-count { max-width:31%; grid-template-columns:minmax(0,1fr); }
+.my-games .games-row .games-count { max-width:34%; }
 @media (max-width:480px),(max-height:540px) {
  .my-games .games-row { padding-inline:6px; gap:6px; }
  .my-games .games-row .games-count { font-size:13px; }
