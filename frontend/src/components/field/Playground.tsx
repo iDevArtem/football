@@ -163,7 +163,8 @@ export function Playground({ rows, paused, selected, select, closeTeam, speech =
       for (const i of roaming) {
         const { x, y } = runners[i];
         const r = layout[i].size / 2;
-        placed.push({ left: x - r * .45, right: x + r * .45, top: y - r, bottom: y + r * 1.2 });
+        const half = layout[i].keeper?.dive ? r : r * .45;
+        placed.push({ left: x - half, right: x + half, top: y - r, bottom: y + r * 1.2, keeper: !!layout[i].keeper });
       }
       function position({ label, i, w, h }: typeof previews[number]) {
         const { x, y } = runners[i];
@@ -240,7 +241,7 @@ export function Playground({ rows, paused, selected, select, closeTeam, speech =
             runner.pose = pose;
             const column = pose % 8;
             const row = Math.floor(pose / 8);
-            sprite.style.setProperty("--pose", `${column * 100 / 7}% calc(${row * 100}% / (var(--sheet-rows, 25) - 1))`);
+            sprite.style.setProperty("--pose", `${column * 100 / 7}% calc(${row * 100}% / (var(--sheet-rows) - 1))`);
           }
         });
       });

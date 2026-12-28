@@ -1,5 +1,6 @@
 import { aim, approachAngle, contactReach, finishFor, onScreen, relative, retrieve, stance, startRetrieval, turnBy, type Finish, type Pitch, type Shot, type Retrieval } from "./shots.ts";
 import { carryTarget, findRun, goalView, leadRun, passingLane, reboundRun, runStep, shootingStep, stopReboundRun, type Run } from "./support.ts";
+import type { Keeper } from "./keepers.ts";
 
 // Keep one cell per call, independent of the number of accepted replies.
 function cells(count: number, width: number, height: number, columns: number) {
@@ -123,7 +124,7 @@ export function arrange(groups: number[], width: number, height: number, close =
         reachY,
         inward: Math.sign(-x) || Math.sign(spots[(i + 1) % spots.length].x - x) || 1,
         pitch, ground, zone,
-        keeper: undefined as { sign: number; clock: number; recovery: number; action?: "parry" | "pass" | "clear"; facing?: number },
+        keeper: undefined as Keeper,
         solo: spots.length === 1,
         route: route(reachX, reachY, size, spots.length === 1, team * 3 + i, !!pitch),
       };
@@ -142,7 +143,7 @@ export function arrange(groups: number[], width: number, height: number, close =
 
 type Layout = ReturnType<typeof arrange>;
 
-export type Box = { left: number; top: number; right: number; bottom: number };
+export type Box = { left: number; top: number; right: number; bottom: number; keeper?: boolean };
 
 // Work in the same local coordinates as the player. Only the bubble moves
 // to make room at an edge, its pointer always aims back at the author.
@@ -184,7 +185,9 @@ export function placePreview(home: Layout[number], x: number, y: number, w: numb
     const shifted = horizontal ? box(b.side, start, b.top) : box(b.side, b.left, start);
     if (!occupied.some(a => overlaps(shifted, a))) return shifted;
   }
-  return fits[0] ?? (y < height / 2 ? below : above);
+  // In a crowd, keep the save visible even if two labels have to overlap.
+  return fits.find(b => !occupied.some(a => a.keeper && overlaps(b, a)))
+    ?? fits[0] ?? (y < height / 2 ? below : above);
 }
 
 // Each leg ends with a planted foot. A solo player walks a longer circuit,
@@ -925,6 +928,10 @@ export function followUp(layout: Layout, team: Team, player: number, poses: Retu
 }
 
 // Only the player pursuing the loose ball leaves their route.
+export function guardedGoal(layout: Layout, state: Retrieval) {
+  return state.ball.inNet && layout.some(home => home.keeper?.sign === (state.ball.a < .5 ? 1 : -1));
+}
+
 function chase(layout: Layout, team: Team, p: Pitch, poses: ReturnType<typeof walk>[],
   dt: number, busy: Set<number>, radius: number) {
   const state = team.retrieval!;
@@ -934,7 +941,7 @@ function chase(layout: Layout, team: Team, p: Pitch, poses: ReturnType<typeof wa
   const destination = state.restart ? onScreen(p, state.restart) : next
     ? { x: home.x + next.x, y: home.y + next.y + home.size * .39 }
     : { x: actor.x, y: actor.y + home.size * .39 };
-  const held = busy.has(team.from) || !!state.hands;
+  const held = busy.has(team.from) || !!state.hands || guardedGoal(layout, state);
   const { feet, ball, dx, dy, running, moving, done } =
     retrieve(p, state, destination, home.size, radius, dt, held);
   actor.x = feet.x;

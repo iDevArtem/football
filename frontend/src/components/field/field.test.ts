@@ -255,6 +255,14 @@ it("flips the invitation around the author, including a return from beyond the l
   assert.ok(beside.top < 90 && beside.bottom > 90 && beside.bottom < lower.top);
 });
 
+it("keeps the dive visible when every invitation position has an obstacle", () => {
+  const [home] = arrange([1], 275, 534);
+  const keeper = { left: 102, right: 156, top: 10, bottom: 59, keeper: true };
+  const crowded = { left: 0, right: 275, top: 190, bottom: 240 };
+  const label = placePreview(home, 135, 120, 130, 76, 275, 534, [keeper, crowded]);
+  assert.equal(label.side, "below");
+});
+
 it("keeps moving previews on the pitch and clear of each other", () => {
   for (const [width, height] of [[243, 396], [300, 404], [360, 643], [688, 194], [1270, 561]]) {
     for (const sizes of [[1], [3, 2, 1, 4], [15, 12, 3, 1, 1, 1], [1, 1, 1, 1, 1, 61]]) {

@@ -1,6 +1,6 @@
-import { type arrange, type ballGroups, followUp, passProgress, prepareRestart, receive, stepTeam, strideFrame } from "./movement.ts";
+import { type arrange, type ballGroups, followUp, guardedGoal, passProgress, prepareRestart, receive, stepTeam, strideFrame } from "./movement.ts";
 import { contactReach, moveBall, relative, startRetrieval, sweep } from "./shots.ts";
-import { distribute, guard, save } from "./keepers.ts";
+import { distribute, gloveContact, guard, save } from "./keepers.ts";
 
 type Layout = ReturnType<typeof arrange>;
 type Team = ReturnType<typeof ballGroups>[number];
@@ -140,12 +140,17 @@ function resolveContacts(layout: Layout, teams: Team[], frames: Frame[], poses: 
         const skip = incoming ? -1 : team.from;
         const canSave = (k: number) => {
           const { keeper, ground } = layout[k];
-          return !!keeper && !keeper.recovery && !occupied.has(k) && !holding.has(k) &&
+          return !!keeper && !keeper.recovery && !keeper.dive && !occupied.has(k) && !holding.has(k) &&
             keeper.sign * (ground.vertical ? end.y - a.y : end.x - a.x) < 0 &&
             a.lift < size * .75;
         };
         const foot = firstContact(a, end, previous.poses, poses, size, radius, skip, receiver, remaining, canSave);
         if (foot && (!hit || foot.t < hit.t)) hit = { i, other: foot.index, player: true, nz: 0, ...foot };
+        for (let k = 0; k < layout.length; k++) {
+          if (!layout[k].keeper?.dive || occupied.has(k) || blockers[i] === k) continue;
+          const glove = gloveContact(layout[k], previous.poses[k], poses[k], a, end, dt, remaining, radius);
+          if (glove && (!hit || glove.t < hit.t)) hit = { i, other: k, player: true, save: true, ...glove };
+        }
       }
       for (let j = i + 1; j < frames.length; j++) {
         if (previous.frames[j].inNet || teams[j].retrieval?.hands) continue;
@@ -371,7 +376,7 @@ export function stepField(layout: Layout, teams: Team[], dt: number, busy: Set<n
       // If the rebound stopped first, retrieve() reports the arriving
       // boot instead of a moving-ball contact. Decide once, before control.
       const state = team.retrieval;
-      if (state?.hands) return;
+      if (state && (state.hands || guardedGoal(layout, state))) return;
       if (state?.collected && state.ball.offBoardOrPost && !state.ball.inNet) {
         if (!reserved.has(team.from) && canShoot(teams, team) &&
           followUp(layout, team, team.from, poses, frames[i], radius, reserved)) {

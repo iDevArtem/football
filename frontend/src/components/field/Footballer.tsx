@@ -46,7 +46,7 @@ const playing = new Map<string, { url: Promise<string>; users: number; model: nu
 function loadMotion(team: number, model: number, close: boolean) {
   const key = [team, model, close].join("-");
   if (!playing.has(key)) {
-    // The overview adds three goalkeeper rows after the common 8×22 frames.
+    // The overview adds goalkeeper rows after the common 8×22 frames.
     const src = close
       ? closeUps[model]
       : new URL(`../../../assets/field-small-${model}.webp`, import.meta.url).href;
