@@ -249,3 +249,104 @@ it("leaves a field player room to collect a rebound stopped just outside the kee
   assert.equal(teams[0].from, 0);
   assert.ok(teams[0].reception);
 });
+
+function outlets(wide: boolean, blockers = 0) {
+  const p = wide ? pitchBounds(1060, 597, 95, 96) : pitchBounds(393, 786, 59, 118);
+  const layout = arrange([3 + blockers], wide ? 869 : 275, wide ? 382 : 534, false, p, [2]);
+  const { size, keeper } = layout[2];
+  const sign = keeper.sign;
+  const teams = ballGroups([layout.length]);
+  const busy = new Set(layout.slice(3).map((_, j) => 3 + j));
+  let field = stepField(layout, teams, 0, busy, size * .095);
+  const feet = (i: number) => ({ x: field.poses[i].x, y: field.poses[i].y + size * .39 });
+  const source = feet(2);
+  const place = (i: number, point: { x: number; y: number }) =>
+    Object.assign(field.poses[i], { x: point.x, y: point.y - size * .39 });
+  const point = (depth: number, side: number) => ({
+    x: source.x + size * (wide ? sign * depth : side),
+    y: source.y + size * (wide ? side : sign * depth),
+  });
+  place(0, point(3, -.5));
+  place(1, point(3, .5));
+  busy.forEach(i => place(i, point(5 + (i - 3), -2)));
+  Object.assign(field.frames[0], point(1.1, 0));
+  const state = startRetrieval(p, "goal", feet(0), field.frames[0]);
+  teams[0].retrieval = state;
+  Object.assign(state.ball, { va: -sign * .42, vb: 0, vz: 0 });
+  function tick() { field = stepField(layout, teams, 1 / 60, busy, size * .095, field); }
+  for (let i = 0; i < 20 && !state.hands; i++) tick();
+  assert.equal(state.hands?.keeper, 2);
+  const side = (i: number) => (wide ? feet(i).y - source.y : feet(i).x - source.x) / size;
+  const block = (i: number, receiver: number, t: number) => place(i, {
+    x: source.x + (feet(receiver).x - source.x) * t,
+    y: source.y + (feet(receiver).y - source.y) * t,
+  });
+  function kick() {
+    for (let i = 0; i < 90 && state.hands; i++) tick();
+    assert.equal(field.frames[0].kick, 2);
+    return state.ball;
+  }
+  return { tick, side, block, kick, team: teams[0], place, point, sign, busy };
+}
+
+for (const marked of [0, 1]) {
+  it("prefers more room for the first touch even with two clear lanes, marked " + marked, () => {
+    const { tick, block, kick } = outlets(true, 1);
+    for (let i = 0; i < 39; i++) tick();
+    // A marker just beyond the boots limits space without crossing the pass.
+    block(3, marked, 1.25);
+    const ball = kick();
+    assert.equal(ball.vz, 0);
+    assert.equal(Math.sign(ball.vb), marked === 0 ? 1 : -1);
+  });
+}
+
+it("leaves a player who stops mid-run in place and serves the other runner", () => {
+  const { tick, side, busy, kick } = outlets(true);
+  for (let i = 0; i < 16; i++) tick();
+  busy.add(1);
+  const stayed = side(1);
+  const ball = kick();
+  assert.equal(side(1), stayed);
+  assert.ok(ball.vb < 0 && !ball.vz);
+});
+
+it("avoids feeding a tightly marked player even if the ball can reach the boots", () => {
+  const { tick, block, kick } = outlets(true, 2);
+  for (let i = 0; i < 49; i++) tick();
+  block(3, 0, 1.16);
+  block(4, 1, 1.16);
+  assert.ok(kick().vz > 0);
+});
+
+for (const wide of [true, false]) {
+  it("splits the shooter and partner into opposite passing lanes on a catch " + wide, () => {
+    const { tick, side, kick, sign } = outlets(wide);
+    const low = side(0), high = side(1);
+    for (let i = 0; i < 39; i++) tick();
+    assert.ok(side(0) < low - .45 && side(1) > high + .45);
+    const ball = kick();
+    assert.ok(ball.va * sign > 0 && !ball.vz);
+  });
+
+  it("passes to the better opening and lets the intended player receive " + wide, () => {
+    const { tick, block, kick, team } = outlets(wide, 1);
+    for (let i = 0; i < 49; i++) tick();
+    block(3, 0, .5);
+    const ball = kick();
+    assert.ok(ball.vb > 0 && !ball.vz);
+    for (let i = 0; i < 100 && team.retrieval; i++) tick();
+    assert.equal(team.from, 1);
+    assert.ok(team.reception);
+  });
+
+  it("clears towards the free flank when both lanes close during wind-up " + wide, () => {
+    const { tick, block, kick, place, point, sign } = outlets(wide, 3);
+    for (let i = 0; i < 49; i++) tick();
+    block(3, 0, .55);
+    block(4, 1, .55);
+    place(5, point(5, -2));
+    const ball = kick();
+    assert.ok(ball.va * sign > 0 && ball.vz > 0 && ball.vb > 0);
+  });
+}

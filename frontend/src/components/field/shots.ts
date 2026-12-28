@@ -18,7 +18,7 @@ export function pitchBounds(width: number, height: number, left: number, top: nu
   };
 }
 
-export type Pitch = ReturnType<typeof pitchBounds>;
+export type Pitch = ReturnType<typeof pitchBounds> & { soleKeeper?: { sign: number } };
 export type Shot = "bank" | "goal";
 
 // Two independent phase increments vary aim and pace without drawing
@@ -51,13 +51,14 @@ export function onScreen(p: Pitch, point: { a: number; b: number }) {
   return p.vertical ? { x: across, y: along } : { x: along, y: across };
 }
 
-// Both goals have the same lateral coordinate. Pick the nearer one from
-// the ball, not the support foot, which can be across the halfway line.
+// A lone keeper defines the attacking end even while off the line.
+// With two or no keepers use the ball's half, not the support foot.
 export function aim(p: Pitch, shot: Shot, ball: Point, finish?: Finish) {
   const { a, b } = relative(p, ball);
   const across = p.goal + (finish?.placement ?? 0) * p.halfMouth;
+  const low = p.soleKeeper ? p.soleKeeper.sign > 0 : a < .5;
   const target = shot === "goal"
-    ? { a: a < .5 ? 0 : 1, b: (across - p.sideLow) / (p.sideHigh - p.sideLow) }
+    ? { a: low ? 0 : 1, b: (across - p.sideLow) / (p.sideHigh - p.sideLow) }
     : { a: a + (a < .5 ? .16 : -.16), b: b < .5 ? 1 : 0 };
   return onScreen(p, target);
 }
@@ -85,7 +86,8 @@ type Ball = ReturnType<typeof releaseBall>;
 const gravity = 1.3;
 export function chip(p: Pitch, state: Retrieval, size: number) {
   const { ball, target } = state;
-  const apex = size * 1.26 / (p.sideHigh - p.sideLow);
+  state.chipped = true;
+  const apex = size * (1.1 + (state.power - .86) * .6) / (p.sideHigh - p.sideLow);
   ball.vz = Math.sqrt(2 * gravity * apex);
   const flight = 2 * ball.vz / gravity;
   ball.va = (target.a - ball.a) * 1.04 / flight;
@@ -242,13 +244,15 @@ export function startRetrieval(p: Pitch, shot: Shot | "pass", feet: Point, start
   return {
     ball: shot === "pass" ? { ...relative(p, start), va: 0, vb: 0, height: 0, vz: 0, inNet: false, rebounds: 0, offBoardOrPost: false }
       : releaseBall(p, shot, start, target, power),
-    feet: relative(p, feet), nextLeg, shot, power,
+    feet: relative(p, feet), nextLeg, shot, power, chipped: false,
     restart: undefined as ReturnType<typeof relative> | undefined,
     target: relative(p, target),
     // A blocked pass has already left the boot. Skip the shot follow-through.
     elapsed: shot === "pass" ? .35 : 0, strides: 0, collected: false, pause: 0, returnAngle: 0, arc: 0,
     deflected: false, pursuedRebound: -1,
-    hands: undefined as { keeper: number; elapsed: number; fromNet?: boolean; target?: { a: number; b: number } },
+    outletRebound: undefined as number | undefined,
+    hands: undefined as { keeper: number; elapsed: number; fromNet?: boolean; opened?: boolean;
+      target?: { a: number; b: number; receiver?: number } },
   };
 }
 

@@ -1,7 +1,7 @@
 import { kickFacing, strideFrame, swing, type arrange, type ballGroups, type stepTeam } from "./movement.ts";
 import { contactReach, onScreen, relative, rollingDeceleration, sweep, type Pitch, type Retrieval } from "./shots.ts";
-import { passingLane } from "./support.ts";
-import { closeDown, lowGloves, type Rush } from "./breakaway.ts";
+import { openForKeeper, outletRoom, passingLane } from "./support.ts";
+import { closeDown, extension, jumpTime, lowGloves, type Rush } from "./breakaway.ts";
 import type { FieldFrame } from "./contacts.ts";
 
 type Layout = ReturnType<typeof arrange>;
@@ -15,6 +15,7 @@ export interface Keeper {
   clock: number;
   recovery: number;
   action?: "parry" | "pass" | "clear";
+  kick?: Point;
   facing?: number;
   dive?: { elapsed: number; side: number; origin: number; travel: number; parried: boolean };
   returning?: boolean;
@@ -45,24 +46,37 @@ function divePose(keeper: Keeper, p: Pitch, pose: Pose) {
   pose.facing = p.vertical ? side * keeper.sign : keeper.sign;
 }
 
-// Sweep the moving gloves in the same time interval as boots and other
-// balls. The reach follows the arm extension and the descent of the torso.
+// Sweep the active glove (or the boot during a goal-line clearance)
+// relative to the moving ball, including both heights.
 export function gloveContact(home: Layout[number], before: Point, after: Point,
   start: Point & { lift: number }, end: Point & { lift: number }, dt: number, remaining: number, radius: number) {
   const { keeper, size, ground: p } = home;
   const tackle = keeper.rush?.tackle;
-  const { elapsed } = tackle ?? keeper.dive!;
-  if (tackle) {
+  const lob = keeper.rush?.lob;
+  const { elapsed } = lob ?? tackle ?? keeper.dive!;
+  if (lob) {
+    if (lob.touched) return;
+  } else if (tackle) {
     if (tackle.contact || elapsed > .4) return;
   } else if (keeper.dive!.parried || elapsed < .1 || elapsed > landingTime ||
     keeper.sign * (p.vertical ? end.y - start.y : end.x - start.x) >= 0) return;
   function glove(pose: Point, t: number) {
+    if (lob) {
+      if (elapsed >= jumpTime) {
+        const boot = axes(p, -keeper.sign * .13, 0);
+        return { x: pose.x + boot.x * size, y: pose.y + size * (.39 + boot.y), z: size * .13 };
+      }
+      const high = extension(t);
+      const offset = axes(p, keeper.sign * .06, lob.side * .18);
+      return { x: pose.x + size * offset.x, y: pose.y + size * (.39 + offset.y),
+        z: size * (.5 + high * .59) };
+    }
     if (tackle) {
       const reach = lowGloves(tackle, t, size);
       return { x: pose.x + reach.x, y: pose.y + size * .39 + reach.y, z: reach.z };
     }
-    const extension = Math.max(0, Math.min(1, (t - .06) / .21));
-    const offset = axes(p, keeper.sign * .17, keeper.dive!.side * (.16 + extension * .23));
+    const stretch = Math.max(0, Math.min(1, (t - .06) / .21));
+    const offset = axes(p, keeper.sign * .17, keeper.dive!.side * (.16 + stretch * .23));
     return { x: pose.x + size * offset.x, y: pose.y + size * (.39 + offset.y),
       z: size * Math.max(.04, .34 - t * .83) };
   }
@@ -70,7 +84,8 @@ export function gloveContact(home: Layout[number], before: Point, after: Point,
   const dx = end.x - start.x - (b.x - a.x) * remaining;
   const dy = end.y - start.y - (b.y - a.y) * remaining;
   const dz = end.lift - start.lift - (b.z - a.z) * remaining;
-  return sweep(end.x - b.x - dx, end.y - b.y - dy, end.lift - b.z - dz, dx, dy, dz, radius + size * .10);
+  const reach = lob ? (elapsed >= jumpTime ? .19 : .06) : .10;
+  return sweep(end.x - b.x - dx, end.y - b.y - dy, end.lift - b.z - dz, dx, dy, dz, radius + size * reach);
 }
 
 // Project the actual flight to the keeper line. The keeper needs time to
@@ -126,7 +141,7 @@ export function guard(layout: Layout, i: number, teams: Team[], frames: Frame[],
     }
     const shooting = state?.shot === "goal" && !state.deflected && !state.ball.rebounds && sign * state.ball.va < 0;
     if (distance < 0 || (!shooting && distance > nearest)) continue;
-    if (shooting && !busy && !keeper.recovery && state.elapsed >= .11) {
+    if (shooting && !state.chipped && !busy && !keeper.recovery && state.elapsed >= .11) {
       attemptDive(layout[i], state.ball, distance, old);
     }
     const reach = p.halfMouth * .32;
@@ -178,8 +193,10 @@ export function guard(layout: Layout, i: number, teams: Team[], frames: Frame[],
       keeper.returning = true;
     }
   } else if (keeper.recovery) {
+    const direction = keeper.kick ?? view;
     pose.frame = keeper.action === "parry" ? row + (keeper.recovery > .17 ? 7 : 6)
-      : swing(.3 - keeper.recovery, keeper.action === "clear", view.x, view.y);
+      : swing(.3 - keeper.recovery, keeper.action === "clear", direction.x, direction.y);
+    if (keeper.action !== "parry") pose.away = direction.y < -Math.abs(direction.x) * .9;
     pose.facing = keeper.facing;
   }
 }
@@ -192,6 +209,17 @@ export function save(layout: Layout, i: number, team: Team, point: Point & { lif
   const state = team.retrieval!;
   if (keeper.rush) {
     keeper.rush.retreat = true;
+    const lob = keeper.rush.lob;
+    if (lob) {
+      lob.touched = true;
+      if (lob.elapsed < jumpTime) return axes(p, speed * .48 * keeper.sign, speed * .68 * lob.side);
+      keeper.action = "clear";
+      keeper.recovery = .3;
+      const clearance = axes(p, size * 4.2 * keeper.sign, size * 5.1 * lob.side);
+      keeper.kick = clearance;
+      keeper.facing = kickFacing(clearance.x, clearance.y);
+      return clearance;
+    }
     if (keeper.rush.tackle) keeper.rush.tackle.contact = true;
   }
   if (keeper.dive) {
@@ -213,27 +241,53 @@ export function save(layout: Layout, i: number, team: Team, point: Point & { lif
   return axes(p, speed * .48 * keeper.sign, speed * .3 * side);
 }
 
-function outlet(layout: Layout, team: Team, poses: Pose[], busy: Set<number>, radius: number,
-  keeper: number, source: Point) {
-  const { size, ground: p } = layout[keeper];
-  const boots = poses.map(actor => ({ x: actor.x, y: actor.y + size * .39 }));
-  // A crowded goalmouth calls for a clearance even if a distant lane is open.
-  if (boots.some((b, j) => j !== keeper && Math.hypot(b.x - source.x, b.y - source.y) < size * 1.35)) return;
-  const lane = passingLane(boots, size, contactReach(size, radius) + size * .08, keeper, source);
-  let best = -Infinity, target: Point | undefined;
+// Aim the clearance into space near midfield. Account for both the flight
+// corridor near the keeper and how crowded the landing zone is.
+function clearanceZone(p: Pitch, boots: Point[], i: number, sign: number, size: number) {
+  const source = boots[i];
+  const origin = relative(p, source);
+  const a = sign > 0 ? Math.max(.5, origin.a + .18) : Math.min(.5, origin.a - .18);
+  let best = -Infinity, target = { a, b: .5 };
+  for (const b of [.5, .32, .68, .16, .84]) {
+    const end = onScreen(p, { a, b });
+    const dx = end.x - source.x, dy = end.y - source.y;
+    let room = Infinity, path = Infinity;
+    boots.forEach((boot, k) => {
+      if (k === i) return;
+      const x = boot.x - source.x, y = boot.y - source.y;
+      const t = Math.max(0, Math.min(1, (dx * x + dy * y) / (dx * dx + dy * dy)));
+      path = Math.min(path, Math.hypot(x - t * dx, y - t * dy));
+      room = Math.min(room, Math.hypot(x - dx, y - dy));
+    });
+    const score = Math.min(path / size, 1.5) * 2 + room / size - Math.abs(b - .5) * .5;
+    if (score > best) {
+      target = { a, b };
+      best = score;
+    }
+  }
+  return target;
+}
+
+function outlet(layout: Layout, team: Team, boots: Point[], busy: Set<number>, radius: number,
+  i: number): NonNullable<Retrieval["hands"]>["target"] {
+  const { size, ground: p, keeper } = layout[i];
+  const source = boots[i];
+  const lane = passingLane(boots, size, contactReach(size, radius) + size * .08, i, source, size * outletRoom);
+  let best = -Infinity, receiver: number | undefined;
   // Every group keeps its own ball, even when another group's keeper saves it.
   for (let j = team.first; j < team.first + team.count; j++) {
     if (busy.has(j)) continue;
     const end = boots[j];
-    const ahead = layout[keeper].keeper.sign * (p.vertical ? end.y - source.y : end.x - source.x);
+    const ahead = keeper.sign * (p.vertical ? end.y - source.y : end.x - source.x);
     if (ahead < size * .7 || ahead > (p.high - p.low) * .52) continue;
     const score = lane(j, end);
     if (score > best) {
       best = score;
-      target = end;
+      receiver = j;
     }
   }
-  return target && relative(p, target);
+  return receiver === undefined ? clearanceZone(p, boots, i, keeper.sign, size)
+    : { ...relative(p, boots[receiver]), receiver };
 }
 
 // Gather, hold at chest height, then drop to the kicking foot. Commit to
@@ -245,6 +299,11 @@ export function distribute(layout: Layout, team: Team, frame: Frame, poses: Pose
   const i = hands.keeper;
   const { size, ground: p, keeper } = layout[i];
   const actor = poses[i], view = axes(p, keeper.sign, 0);
+  const boots = () => poses.map(actor => ({ x: actor.x, y: actor.y + size * .39 }));
+  if (!hands.opened) {
+    openForKeeper(p, boots(), size, contactReach(size, radius) + size * .08, i, keeper.sign, busy, team);
+    hands.opened = true;
+  }
   const tackle = keeper.rush?.tackle;
   if (tackle) {
     const reach = lowGloves(tackle, tackle.elapsed, size);
@@ -289,12 +348,24 @@ export function distribute(layout: Layout, team: Team, frame: Frame, poses: Pose
     actor.frame = keeperRow(p.vertical, keeper.sign) + 2 + Math.floor(3 * gather);
   }
   frame.inNet = false;
-  if (before < .67 && t >= .67) hands.target = outlet(layout, team, poses, busy, radius, i, frame);
+  // Recheck as the ball drops and at contact in case the lane closed.
+  if ((before < .67 && t >= .67) || (before < .9 && t >= .9) || t >= 1.12) {
+    hands.target = outlet(layout, team, boots(), busy, radius, i);
+  }
+  const receiver = hands.target?.receiver;
+  const pass = receiver !== undefined;
   const end = hands.target && onScreen(p, hands.target);
-  const dx = end ? end.x - frame.x : view.x, dy = end ? end.y - frame.y : view.y;
+  // Animate the drop, the swing and the follow-through along the same
+  // vector as the ball. Aim from the feet so the moving ball can't flip it.
+  const footY = actor.y + size * .39;
+  const dx = end ? end.x - actor.x : view.x, dy = end ? end.y - footY : view.y;
+  const distance = Math.hypot(dx, dy) || 1;
   if (t >= .67) {
-    actor.frame = swing(t - 1.12, !end, dx, dy);
+    frame.x += (actor.x + dx / distance * size * .27 - frame.x) * drop;
+    frame.y += (footY + dy / distance * size * .27 - frame.y) * drop;
+    actor.frame = swing(t - 1.12, !pass, dx, dy);
     actor.facing = kickFacing(dx, dy);
+    actor.away = dy < -Math.abs(dx) * .9;
   }
   if (t < 1.12) return;
   state.hands = undefined;
@@ -302,11 +373,15 @@ export function distribute(layout: Layout, team: Team, frame: Frame, poses: Pose
   // replay the rest of that kick when the keeper puts the ball back in play.
   state.elapsed = Math.max(state.elapsed, .35);
   keeper.recovery = .3;
-  keeper.action = end ? "pass" : "clear";
+  keeper.action = pass ? "pass" : "clear";
+  keeper.kick = { x: dx, y: dy };
   keeper.facing = actor.facing;
   frame.kick = i;
-  const distance = Math.hypot(dx, dy) || 1;
-  const speed = end ? Math.sqrt(2 * rollingDeceleration(p) * distance + size ** 2)
-    : (p.high - p.low) * .72;
-  return { x: speed * dx / distance, y: speed * dy / distance, z: end ? 0 : (p.sideHigh - p.sideLow) * .32 };
+  const decel = rollingDeceleration(p);
+  const travel = Math.max(0, distance - size * .27);
+  // Budget for flight and bounces before rolling friction takes over.
+  const air = .75 * decel;
+  const speed = pass ? Math.sqrt(2 * decel * travel + size ** 2)
+    : Math.min((p.high - p.low) * .72, Math.sqrt(air * air + 2 * decel * travel) - air);
+  return { receiver, x: speed * dx / distance, y: speed * dy / distance, z: pass ? 0 : (p.sideHigh - p.sideLow) * .32 };
 }

@@ -5,6 +5,7 @@ type Zone = Point & { w: number; h: number };
 
 export interface Run {
   rebound?: boolean;
+  outlet?: boolean;
   hold?: number;
   start: number;
   duration: number;
@@ -94,7 +95,7 @@ export function runStep({ zone, ground }: { zone: Zone; ground: Pitch }, run: Ru
   const first = run.travel * .46;
   const paused = elapsed >= first && elapsed < first + wait;
   const t = Math.min(1, (paused ? first : elapsed < first ? elapsed : elapsed - wait) / run.travel);
-  if (run.rebound) {
+  if (run.rebound || run.outlet) {
     const from = onScreen(ground, { a: run.origin.x, b: run.origin.y });
     const to = onScreen(ground, { a: run.destination.x, b: run.destination.y });
     const dx = to.x - from.x, dy = to.y - from.y;
@@ -130,7 +131,17 @@ export function goalView(pitch: Pitch, ball: Point, boots: Point[], player: numb
     gap(ball, dx, dy, dx * dx + dy * dy || 1, p) < clearance);
   const quality = 1 - range * 1.6 - angle * .55;
   const inRange = depth > clearance * .5 && range <= .37 && angle < Math.PI / 4 && quality >= .32;
-  return { open: inRange && !blocked, inRange, blocked, quality, offset, target };
+  // From the opposite half or a tight angle, work towards a central
+  // shooting position. Heading straight for the post traps play by the board.
+  const approach = !inRange && pitch.soleKeeper ? onScreen(pitch, {
+    a: pitch.soleKeeper.sign > 0 ? .22 : .78,
+    b: (pitch.goal - pitch.sideLow) / (pitch.sideHigh - pitch.sideLow),
+  }) : undefined;
+  return { open: inRange && !blocked, inRange, blocked, quality, offset, target, approach };
+}
+
+export function gain(from: Point, to: Point, target: Point) {
+  return Math.hypot(from.x - target.x, from.y - target.y) - Math.hypot(to.x - target.x, to.y - target.y);
 }
 
 // One lateral touch must clear both the runner's path and the shot to
@@ -156,7 +167,7 @@ export function shootingStep(pitch: Pitch, ball: Point, boots: Point[], player: 
 // Look beyond the next touch so the carrier can turn before reaching a
 // board or another player's feet. Prefer a side lane when facing traffic.
 export function carryTarget(boots: Point[], size: number, zone: Zone, owner: number, ball: Point, heading: number,
-  restart?: Pitch) {
+  restart?: Pitch, approach?: Point) {
   // The goal can be well outside the group's home area. Allow a short
   // sidestep on the turf before trying to return through a crowded lane.
   const bounds = restart ? {
@@ -188,8 +199,8 @@ export function carryTarget(boots: Point[], size: number, zone: Zone, owner: num
     }
     if (space < size * .8) continue;
     const direction = Math.atan2(dy, dx);
-    const progress = restart ? .65 * Math.cos(direction - home) : 0;
-    const score = (distance + space) / size + .35 * Math.cos(direction - heading) + progress;
+    const progress = approach ? 1.6 * gain(ball, { x, y }, approach) / size : restart ? .65 * Math.cos(direction - home) : 0;
+    const score = (distance + space) / size + .35 * Math.cos(direction - (heading ?? direction)) + progress;
     if (score <= best) continue;
     best = score;
     const touch = size * .52 / distance;
@@ -200,7 +211,7 @@ export function carryTarget(boots: Point[], size: number, zone: Zone, owner: num
 
 // Evaluate a proposed opening and an actual pass with the same clearance.
 // All coordinates here refer to the ground at the players' feet.
-export function passingLane(boots: Point[], size: number, clearance: number, from: number, start: Point) {
+export function passingLane(boots: Point[], size: number, clearance: number, from: number, start: Point, minRoom = size * .5) {
   return (to: number, end: Point) => {
     const dx = end.x - start.x, dy = end.y - start.y;
     const distance2 = dx * dx + dy * dy;
@@ -210,14 +221,61 @@ export function passingLane(boots: Point[], size: number, clearance: number, fro
       if (k === from || k === to) continue;
       lane = Math.min(lane, gap(start, dx, dy, distance2, boots[k]));
       room = Math.min(room, Math.hypot(boots[k].x - end.x, boots[k].y - end.y));
-      if (lane < clearance || room < size * .5) return -Infinity;
+      if (lane < clearance || room < minRoom) return -Infinity;
     }
     return (lane + room * .55 - Math.sqrt(distance2) * .055) / size;
   };
 }
 
+// Leave space to turn after receiving a ball facing the keeper.
+export const outletRoom = .86;
+
+// Split by current lateral order so the runners don't swap sides through
+// each other. Reserve each endpoint before choosing the next opening.
+export function openForKeeper(p: Pitch, boots: Point[], size: number, clearance: number,
+  keeper: number, sign: number, busy: Set<number>,
+  { first, clocks, runs }: { first: number; clocks: number[]; runs: (Run | undefined)[] }) {
+  const source = boots[keeper];
+  const along = (point: Point) => p.vertical ? point.y : point.x;
+  const across = (point: Point) => p.vertical ? point.x : point.y;
+  const lane = passingLane(boots, size, clearance, keeper, source, size * outletRoom);
+  const players = clocks.map((_, j) => first + j).filter(j => !busy.has(j));
+  players.sort((a, b) => across(boots[a]) - across(boots[b]));
+  players.forEach((i, rank) => {
+    const origin = boots[i];
+    const side = Math.sign(rank - (players.length - 1) / 2) || Math.sign(across(origin) - p.goal) || 1;
+    const depth = sign * (along(origin) - along(source));
+    const forward = depth > (p.high - p.low) * .42 ? -1 : 1;
+    let best = -Infinity, end = origin;
+    for (const [push, spread] of [[.65, 1.25], [1.15, .75], [1.35, 0], [.15, 1.2], [1, -.7]]) {
+      const a = along(origin) + sign * forward * push * size;
+      const b = across(origin) + side * spread * size;
+      if (a < p.frontLow + size * .45 || a > p.frontHigh - size * .45 ||
+          b < p.sideLow + size * .45 || b > p.sideHigh - size * .45) continue;
+      const point = p.vertical ? { x: b, y: a } : { x: a, y: b };
+      const dx = point.x - origin.x, dy = point.y - origin.y;
+      if (boots.some((other, k) => k !== i && gap(origin, dx, dy, dx * dx + dy * dy, other) <
+        Math.min(size * .72, Math.hypot(origin.x - other.x, origin.y - other.y)))) continue;
+      const score = lane(i, point) + spread * .8;
+      if (score > best) {
+        best = score;
+        end = point;
+      }
+    }
+    const from = relative(p, origin), to = relative(p, end);
+    const travel = Math.max(.01, Math.hypot(end.x - origin.x, end.y - origin.y) / (size * 2.25));
+    const j = i - first;
+    runs[j] = {
+      outlet: true, start: clocks[j], travel, duration: travel, hold: 2,
+      origin: { x: from.a, y: from.b }, destination: { x: to.a, y: to.b },
+      facing: Math.atan2(source.y - end.y, source.x - end.x),
+    };
+    boots[i] = end;
+  });
+}
+
 export function findRun(boots: Point[], size: number, zone: Zone, player: number, source: Point,
-  lane: ReturnType<typeof passingLane>, start: number, duration: number, goal?: Point): Run | undefined {
+  lane: ReturnType<typeof passingLane>, start: number, duration: number, goal?: Point, approach?: Point): Run | undefined {
   const origin = boots[player];
   const axis = Math.atan2(source.y - origin.y, source.x - origin.x);
   // Keep a run in front of the receiver on its own side of an open
@@ -245,7 +303,8 @@ export function findRun(boots: Point[], size: number, zone: Zone, player: number
       if (distance < size * .5 || distance > size * 2.05 || Math.hypot(x - source.x, y - source.y) < size) continue;
       if (cutsAcrossShot(x, y)) continue;
       const lateral = Math.abs(dx * Math.sin(axis) - dy * Math.cos(axis));
-      const score = lane(player, { x, y }) + (.45 * lateral + .14 * distance) / size;
+      const progress = approach ? gain(origin, { x, y }, approach) : 0;
+      const score = lane(player, { x, y }) + (.45 * lateral + .14 * distance + progress) / size;
       if (score <= best) continue;
       // Two players may already be shoulder to shoulder. Allow a step
       // away, but reject a route that takes them any closer together.

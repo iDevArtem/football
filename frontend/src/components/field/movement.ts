@@ -1,5 +1,5 @@
 import { aim, approachAngle, chip, contactReach, finishFor, onScreen, relative, retrieve, stance, startRetrieval, turnBy, type Finish, type Pitch, type Shot, type Retrieval } from "./shots.ts";
-import { carryTarget, findRun, goalView, leadRun, passingLane, reboundRun, runStep, shootingStep, stopReboundRun, type Run } from "./support.ts";
+import { carryTarget, findRun, gain, goalView, leadRun, passingLane, reboundRun, runStep, shootingStep, stopReboundRun, type Run } from "./support.ts";
 import type { Keeper } from "./keepers.ts";
 import { counter, openFinish, squareTime, type Counter, type Outlet } from "./attack.ts";
 
@@ -138,6 +138,10 @@ export function arrange(groups: number[], width: number, height: number, close =
       const sign = (slots.length === 1 ? depth(i) < .5 : j === 0) ? 1 : -1;
       layout[i].keeper = { sign, clock: 0, recovery: 0 };
     });
+    if (slots.length === 1) {
+      const field = { ...pitch, soleKeeper: layout[slots[0]].keeper };
+      for (const home of layout) home.pitch = home.ground = field;
+    }
   }
   return layout;
 }
@@ -298,8 +302,10 @@ export function walk(layout: Layout, i: number, time: number, canShoot = true, a
     // Start the ball before the first step, then let each touch roll ahead
     // and slow down until the foot catches up. End at rest at the next stop.
     const sinceKick = elapsed + .28;
-    shotWindow = !!leg.shot;
-    const target = canShoot && leg.shot && home.pitch ? aim(home.pitch, leg.shot, { x, y: ballY }, finish) : undefined;
+    const positionOnPitch = { x, y: ballY };
+    shotWindow = !!leg.shot && (!home.pitch?.soleKeeper || (leg.shot === "goal" &&
+      goalView(home.pitch, positionOnPitch, [], i, home.size * .3, finish).inRange));
+    const target = canShoot && shotWindow && home.pitch ? aim(home.pitch, leg.shot, positionOnPitch, finish) : undefined;
     const previous = legs[(leg.index + legs.length - 1) % legs.length];
     const incoming = arrival ?? Math.atan2(previous.dy, previous.dx);
     const aimX = target ? target.x - x : dx;
@@ -482,7 +488,7 @@ function groupShot(layout: Layout, team: Team, busy: Set<number>, radius: number
       return { start: point, end: step.end };
     }
   }
-  if (team.restarting || team.sidestep) return;
+  if (team.restarting || team.sidestep || pitch.soleKeeper) return;
   // A wide player can play off the board when the angle is poor. Never
   // use the board to force a shot through a crowded goal lane.
   if (!view.blocked && view.offset > (pitch.sideHigh - pitch.sideLow) * .26) {
@@ -566,7 +572,8 @@ function chooseReceiver(layout: Layout, team: Team, busy: Set<number>, delay: nu
   const boots = bootsOnField(layout, team, field);
   const clearance = contactReach(size, radius) + size * .08;
   const lane = passingLane(boots, size, clearance, from, start);
-  const blocked = pitch && goalView(pitch, start, boots, from, clearance, team.finish).blocked;
+  const current = pitch && goalView(pitch, start, boots, from, clearance, team.finish);
+  const blocked = current?.blocked;
   let best = -Infinity;
   let chosen = from;
   for (let j = 0; j < count; j++) {
@@ -586,15 +593,19 @@ function chooseReceiver(layout: Layout, team: Team, busy: Set<number>, delay: nu
         Math.hypot(end.x - atKick.ballX, end.y - atKick.ballY) >= size * .16;
       if (!canRedirect && !blocked) continue;
     }
+    const view = pitch && goalView(pitch, end, boots, i, clearance, team.finish);
+    const progress = current?.approach ? gain(start, end, current.approach) / size : 0;
+    // A sideways return pass that gains no angle just repeats the same
+    // combination. Take a touch infield while the partner moves forward.
+    if (current?.approach && !view.open && progress < .25) continue;
     if (i === team.to && delay <= .45 && !blocked) return i;
     // Among similarly open options favour a run or a new combination.
     const run = team.runs[j];
     const offering = run && team.clocks[j] + delay < run.start + run.duration;
-    const combination = space + (running ? .32 : 0) - (i === team.lastPasser && !offering ? .16 : 0)
+    const combination = space + progress * .3 + (running ? .32 : 0) - (i === team.lastPasser && !offering ? .16 : 0)
       - (i === team.lastTarget[from - first] ? .48 : 0) + (i === team.to ? .08 : 0);
     // Compare the view from the receiving point, not from the start of
     // the run. An open finish takes priority over rotating the passer.
-    const view = pitch && goalView(pitch, end, boots, i, clearance, team.finish);
     const score = !view ? combination : blocked
       ? (view.open ? 3 : view.blocked ? -1 : 0) + view.quality + combination * .15
       : combination + (view.open ? .65 : 0);
@@ -646,15 +657,15 @@ function offerSupport(layout: Layout, team: Team, busy: Set<number>, radius: num
   boots[to] = source;
   const clearance = contactReach(size, radius) + size * .08;
   const lane = passingLane(boots, size, clearance, to, source);
-  const view = afterKick && pitch ? goalView(pitch, source, boots, to, clearance, team.finish) : undefined;
-  const goal = view?.open ? view.target : undefined;
+  const view = pitch && (afterKick || pitch.soleKeeper) ? goalView(pitch, source, boots, to, clearance, team.finish) : undefined;
+  const goal = afterKick && view?.open ? view.target : undefined;
   const duration = afterKick ? team.turn - .4 + flightTime - settleTime : team.turn - settleTime;
   if (afterKick && !busy.has(from)) {
     const j = from - first;
     // Replacing the old route must preserve the exact release point even
     // while the support foot is still returning from its planted stance.
     boots[from] = team.reception ? onScreen(ground, team.reception) : routePoint(layout, team, from, team.releasedAt);
-    const run = findRun(boots, size, zone, from, source, lane, clocks[j], duration, goal);
+    const run = findRun(boots, size, zone, from, source, lane, clocks[j], duration, goal, view?.approach);
     if (run) {
       runs[j] = run;
       // Reserve the return lane's endpoint during this planning step.
@@ -671,7 +682,7 @@ function offerSupport(layout: Layout, team: Team, busy: Set<number>, radius: num
   options.sort((a, b) => a.score - b.score);
   for (const { i } of options.slice(0, 3)) {
     const j = i - first;
-    const run = findRun(boots, size, zone, i, source, lane, clocks[j], duration, goal);
+    const run = findRun(boots, size, zone, i, source, lane, clocks[j], duration, goal, view?.approach);
     if (!run) continue;
     runs[j] = run;
     break;
@@ -726,8 +737,10 @@ function makeSpace(layout: Layout, team: Team, dt: number, field?: Point[]) {
   if (!team.carry) {
     const ball = team.reception ? onScreen(ground, team.reception)
       : routePoint(layout, team, from, team.clocks[from - first]);
-    const end = carryTarget(bootsOnField(layout, team, field), size, zone, from, ball, team.heading,
-      team.restarting ? ground : undefined);
+    const boots = bootsOnField(layout, team, field);
+    const approach = ground.soleKeeper && goalView(ground, ball, boots, from, size * .3, team.finish).approach;
+    const end = carryTarget(boots, size, zone, from, ball, team.heading,
+      team.restarting || approach ? ground : undefined, approach);
     if (!end) return;
     // A late block cancels the old swing. Leave time to plant again.
     team.elapsed = 0;
@@ -967,6 +980,8 @@ function chase(layout: Layout, team: Team, p: Pitch, poses: ReturnType<typeof wa
   const held = busy.has(team.from) || !!state.hands || guardedGoal(layout, state);
   const { feet, ball, dx, dy, running, moving, done } =
     retrieve(p, state, destination, home.size, radius, dt, held);
+  // The former shooter can offer a pass just like any other teammate.
+  if (state.hands && team.runs[team.from - team.first]?.outlet) return { poses, kick: -1, ...ball };
   actor.x = feet.x;
   actor.y = feet.y - home.size * .39;
   actor.away = dy < -Math.abs(dx) * .9;
@@ -1118,16 +1133,17 @@ export function stepTeam(layout: Layout, team: Team, dt: number, busy: Set<numbe
     team.carry = undefined;
     team.clocks.forEach((time, j) => {
       const i = team.first + j;
-      if (i === team.from || busy.has(i)) return;
       const run = team.runs[j];
+      const opening = team.retrieval.hands && run?.outlet;
+      if ((i === team.from && !opening) || busy.has(i)) return;
       // Hold the opening while the collector is still walking to the net.
       const end = run && run.start + run.duration;
-      team.clocks[j] = team.retrieval.restart && run?.hold && time <= end ? Math.min(time + dt, end) : time + dt;
+      team.clocks[j] = (opening || team.retrieval.restart) && run?.hold && time <= end ? Math.min(time + dt, end) : time + dt;
     });
   } else advance(layout, team, dt, busy, shot, radius, last, field);
   const poses = team.clocks.map((time, j) => {
     const i = team.first + j;
-    const pose = team.count === 1 ? walk(layout, i, time, canShoot, team.heading, team.finish) : teamPose(layout, team, i, time);
+    const pose = team.count === 1 && !team.retrieval?.hands ? walk(layout, i, time, canShoot, team.heading, team.finish) : teamPose(layout, team, i, time);
     if (busy.has(i)) pose.frame = 88;
     return pose;
   });

@@ -128,11 +128,15 @@ function resolveContacts(layout: Layout, teams: Team[], frames: Frame[], poses: 
       if (previous.frames[i].inNet || teams[i].retrieval?.hands) continue;
       const team = teams[i], state = team.retrieval;
       const a = starts[i], end = frames[i];
+      // The goalkeeper's glove and outstretched boot have their own
+      // height-aware sweep. Do not hit the same foot again on follow-through.
+      const chasing = state?.chipped
+        ? layout.findIndex(({ keeper }) => keeper?.rush?.team === i && keeper.rush.lob) : -1;
       const dribbling = team.covered > 0 && team.reception && (end.x !== a.x || end.y !== a.y);
       if (state ? !state.collected : team.count > 1 && (dribbling || passProgress(team) > 0)) {
         // A boot can push a ball for the entire tick. Do not keep resolving
         // the same resting contact at t=0 and starve a later ball impact.
-        const receiver = blockers[i] ?? (!state && !busy.has(team.to) ? team.to : -1);
+        const receiver = blockers[i] ?? (!state && !busy.has(team.to) ? team.to : chasing);
         // Once the ball changes direction it can roll back to the kicker
         // or straight into the path of the player chasing it.
         const owner = poses[team.from];
@@ -141,7 +145,8 @@ function resolveContacts(layout: Layout, teams: Team[], frames: Frame[], poses: 
         const skip = incoming ? -1 : team.from;
         const canSave = (k: number) => {
           const { keeper, ground } = layout[k];
-          return !!keeper && !keeper.recovery && !keeper.dive && !keeper.rush?.tackle && !occupied.has(k) && !holding.has(k) &&
+          return !!keeper && !keeper.recovery && !keeper.dive && !keeper.rush?.tackle && !keeper.rush?.lob &&
+            !occupied.has(k) && !holding.has(k) &&
             keeper.sign * (ground.vertical ? end.y - a.y : end.x - a.x) < 0 &&
             a.lift < size * .75;
         };
@@ -152,7 +157,8 @@ function resolveContacts(layout: Layout, teams: Team[], frames: Frame[], poses: 
       // when the ball itself may not be moving at all.
       for (let k = 0; k < layout.length; k++) {
         const keeper = layout[k].keeper;
-        if ((!keeper?.dive && !keeper?.rush?.tackle) || occupied.has(k) || holding.has(k) || blockers[i] === k) continue;
+        const lob = chasing === k && !state.deflected && !end.inNet;
+        if ((!keeper?.dive && !keeper?.rush?.tackle && !lob) || occupied.has(k) || holding.has(k) || blockers[i] === k) continue;
         const glove = gloveContact(layout[k], previous.poses[k], poses[k], a, end, dt, remaining, radius);
         if (glove && (!hit || glove.t < hit.t)) hit = { i, other: k, player: true, save: true, ...glove };
       }
@@ -188,8 +194,11 @@ function resolveContacts(layout: Layout, teams: Team[], frames: Frame[], poses: 
       if (hit.save) {
         if (!team.retrieval || team.retrieval.collected) rebound(i, 0, 0, 0);
         const parry = save(layout, other, team, starts[i], a, { x: nx, y: ny });
-        if (parry) rebound(i, parry.x, parry.y, 0);
-        else holding.add(other);
+        if (parry) {
+          rebound(i, parry.x, parry.y, 0);
+          const keeper = layout[other].keeper;
+          if (keeper.action === "clear" && keeper.recovery && keeper.rush?.lob) frames[i].kick = other;
+        } else holding.add(other);
         continue;
       }
       const own = other >= team.first && other < team.first + team.count;
@@ -246,6 +255,8 @@ function resolveContacts(layout: Layout, teams: Team[], frames: Frame[], poses: 
 function assignPursuit(layout: Layout, team: Team, frame: Frame, poses: Pose[], busy: Set<number>, radius: number) {
   const state = team.retrieval;
   if (team.count < 2 || !state) return;
+  if (state.outletRebound === state.ball.rebounds && !busy.has(team.from) &&
+      (state.ball.va || state.ball.vb) && !state.ball.inNet) return;
   const goal = state.ball.inNet;
   if (goal) {
     // Lock the assignment at the goal. Only hand it off if the chosen
@@ -372,7 +383,16 @@ export function stepField(layout: Layout, teams: Team[], dt: number, busy: Set<n
     const hands = team.retrieval?.hands;
     if (hands) {
       const kick = distribute(layout, team, frames[i], poses, reserved, busy.has(hands.keeper), radius, dt);
-      if (kick) release(layout, team, frames[i], frames[i], kick.x, kick.y, kick.z, 0, radius);
+      if (!kick) return;
+      release(layout, team, frames[i], frames[i], kick.x, kick.y, kick.z, 0, radius);
+      // Keep the other runners open until the pass is intercepted or deflected.
+      if (kick.receiver !== undefined) {
+        const state = team.retrieval!;
+        const actor = poses[kick.receiver];
+        team.from = team.to = kick.receiver;
+        state.feet = relative(ground, { x: actor.x, y: actor.y + size * .39 });
+        state.outletRebound = state.ball.rebounds;
+      }
     }
   });
   if (dt && previous) {

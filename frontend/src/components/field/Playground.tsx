@@ -11,6 +11,7 @@ import { Footballer, warmField } from "./Footballer";
 import { startFieldClock } from "./fieldClock";
 import { actionFrame, arrange, ballGroups, behindPlayer, occupied, placePreview, rollBall, type Box } from "./movement";
 import { pitchBounds } from "./shots";
+import { jumpLift } from "./breakaway";
 import { fieldPage, group, keeperSlots, waiting } from "./players";
 
 interface Props {
@@ -239,6 +240,11 @@ export function Playground({ rows, paused, selected, select, closeTeam, speech =
           }
           const pose = actionFrame(actor.dataset, time.current, frame);
           if (runner.pose !== pose) {
+            if (pose >= 312 || runner.pose >= 312 || runner.pose < 0) {
+              const lift = jumpLift(pose);
+              sprite.toggleAttribute("data-jump", lift > 0);
+              if (lift) sprite.style.setProperty("--jump", lift * 100 + "%");
+            }
             runner.pose = pose;
             const column = pose % 8;
             const row = Math.floor(pose / 8);

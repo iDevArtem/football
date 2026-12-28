@@ -1,5 +1,6 @@
 import { passProgress, strideFrame, type arrange, type ballGroups, type stepTeam } from "./movement.ts";
 import type { FieldFrame } from "./contacts.ts";
+import { onScreen } from "./shots.ts";
 
 type Layout = ReturnType<typeof arrange>;
 type Team = ReturnType<typeof ballGroups>[number];
@@ -10,11 +11,30 @@ export interface Rush {
   team: number;
   carrier: number;
   retreat: boolean;
+  lob?: { elapsed: number; side: number; touched: boolean };
   tackle?: { elapsed: number; direction: Point; travel: number; contact: boolean };
 }
 
 const stretch = .3;
 const rise = .8;
+export const jumpTime = .36;
+
+// The first part of the jump is a crouch. The keeper reaches up with
+// one glove, then comes down facing the flight and turns to chase.
+export function extension(time: number) {
+  const t = Math.max(0, Math.min(1, (time / jumpTime - .1) / .85));
+  return 4 * t * (1 - t);
+}
+
+// Correct the atlas inset for the raised glove, then lift the player
+// above the turf. Physics and the shadow stay anchored at ground level.
+const handInset = [0, .12, .67, .97, 1, .79, .29, 0];
+export function jumpLift(frame: number) {
+  if (frame < 312 || frame >= 336) return 0;
+  const stage = frame % 8;
+  const inset = handInset[stage] * (frame >= 328 ? .196 : .156);
+  return inset + .105 * extension((stage + .5) / 8 * jumpTime);
+}
 
 // The gloves extend in front of the planted boots, then pull back under
 // the chest. The direction is locked at take-off so a sidestep can beat it.
@@ -69,6 +89,46 @@ export function closeDown(layout: Layout, i: number, teams: Team[], frames: Fram
   const dx = ball.x - foot.x, dy = ball.y - foot.y;
   const gap = Math.hypot(dx, dy);
   const ahead = depth(ball) - advanced;
+  const delta = busy.has(i) ? 0 : dt;
+  const chip = state?.chipped && !state.deflected && !state.ball.rebounds && !state.ball.inNet &&
+    state.ball.va * keeper.sign < 0;
+  if (chip && !rush.lob && !rush.tackle && !rush.retreat && !fetching) {
+    const time = ahead / (Math.abs(state.ball.va) * (p.high - p.low));
+    if (time > .21) return false;
+    const offset = across(ball) - across(foot) + state.ball.vb * time * (p.sideHigh - p.sideLow);
+    rush.lob = { elapsed: time > 0 ? 0 : jumpTime, side: Math.sign(offset) || 1, touched: false };
+  }
+  if (rush.lob) {
+    const leap = rush.lob;
+    if (leap.elapsed < jumpTime) {
+      const back = Math.min(delta, jumpTime - leap.elapsed) * size * .6;
+      leap.elapsed += delta;
+      pose.x = last.x - (p.vertical ? 0 : keeper.sign * back);
+      pose.y = last.y - (p.vertical ? keeper.sign * back : 0);
+      pose.away = p.vertical && keeper.sign < 0;
+      pose.facing = p.vertical ? keeper.sign * leap.side : keeper.sign;
+      const view = p.vertical ? (pose.away ? 1 : 0) : 2;
+      pose.frame = 312 + view * 8 + Math.min(7, Math.floor(leap.elapsed * 8 / jumpTime));
+      return true;
+    }
+    if (chip && !leap.touched) {
+      // Race the ball to its crossing point, keeping both boots on the turf.
+      const target = onScreen(p, state.target);
+      const line = (keeper.sign > 0 ? p.frontLow : p.frontHigh) + keeper.sign * size * .06;
+      const x = (p.vertical ? target.x : line) - foot.x;
+      const y = (p.vertical ? line : target.y) - foot.y;
+      const step = Math.min(1, delta * size * 2.55 / Math.max(.001, Math.hypot(x, y)));
+      keeper.clock += delta;
+      pose.x = last.x + x * step;
+      pose.y = last.y + y * step;
+      pose.away = y < -Math.abs(x) * .9;
+      pose.facing = Math.sign(x) || last.facing;
+      pose.frame = strideFrame(keeper.clock * 2.8, x, y);
+      return true;
+    }
+    rush.lob = undefined;
+    rush.retreat = true;
+  }
   const crossing = team.counter?.kind === "round" && !!team.carry;
   if (!rush.tackle && !rush.retreat) {
     // Stay square to an incoming shot at the new depth. The normal shot
@@ -87,7 +147,6 @@ export function closeDown(layout: Layout, i: number, teams: Team[], frames: Fram
         travel: Math.min(size * .52, Math.max(0, gap - size * .56)), contact: false };
     }
   }
-  const delta = busy.has(i) ? 0 : dt;
   keeper.clock += delta;
   pose.x = last.x;
   pose.y = last.y;

@@ -4,11 +4,12 @@ import { firstContact, stepField } from "./contacts.ts";
 import { arrange, ballGroups, receive } from "./movement.ts";
 import { pitchBounds, relative } from "./shots.ts";
 
-function attack(wide: boolean, offset = 0, partner = false) {
+function attack(wide: boolean, offset = 0, partner = false, depth = 3.1, end?: number) {
   const pitch = wide ? pitchBounds(1060, 597, 95, 96) : pitchBounds(393, 786, 59, 118);
   const sizes = [partner ? 3 : 2];
   const layout = arrange(sizes, wide ? 869 : 275, wide ? 382 : 534, false, pitch, [1]);
   const { size, keeper } = layout[1];
+  if (end) keeper.sign = end;
   const sign = keeper.sign;
   const line = sign > 0 ? pitch.frontLow : pitch.frontHigh;
   const [team] = ballGroups(sizes);
@@ -17,7 +18,7 @@ function attack(wide: boolean, offset = 0, partner = false) {
     const along = line + sign * size * depth, across = pitch.goal + size * side;
     return wide ? { x: along, y: across } : { x: across, y: along };
   }
-  receive(team, 0, pitch, point(3.31, offset), point(3.1, offset));
+  receive(team, 0, pitch, point(depth + .21, offset), point(depth, offset));
   if (partner) {
     const { a, b } = relative(pitch, point(1.35, -1.18));
     const spot = { x: a, y: b };
@@ -28,7 +29,7 @@ function attack(wide: boolean, offset = 0, partner = false) {
   function step() {
     field = stepField(layout, [team], 1 / 60, busy, 4, field);
     const ball = field.frames[0], goalie = field.poses[1];
-    return { lift: ball.lift / size, net: ball.inNet, kick: ball.kick,
+    return { lift: ball.lift / size, net: ball.inNet, kick: ball.kick, frame: goalie.frame,
       side: ((wide ? ball.y : ball.x) - pitch.goal) / size,
       depth: sign * ((wide ? ball.x : ball.y) - line) / size,
       keeper: sign * ((wide ? goalie.x : goalie.y + size * .39) - line) / size };
@@ -44,6 +45,45 @@ it("clears the first player but can hit the next one as the chip descends", () =
 });
 
 for (const wide of [false, true]) {
+  for (const sign of [-1, 1]) it("tips a reachable chip away and lands " + [wide, sign], () => {
+    const { step, team } = attack(wide, 0, false, 3.1, sign);
+    team.finish = { attempt: 1, placement: -.24 * sign, power: .89 };
+    let parried = false, landed = false;
+    for (let i = 0; i < 105; i++) {
+      const b = step();
+      const jumping = b.frame >= 312 && b.frame < 336;
+      if (!parried && team.retrieval?.deflected) {
+        assert.ok(jumping && b.lift > .9 && !team.retrieval.hands);
+        assert.ok(team.retrieval.ball.va * sign > 0 && team.retrieval.ball.vb * sign < 0);
+        parried = true;
+      }
+      if (parried && !jumping) landed = true;
+    }
+    assert.ok(parried && landed);
+  });
+
+  it("turns after a missed jump and kicks a dropping chip off the line " + wide, () => {
+    const { step, team } = attack(wide, 0, false, 2.73, 1);
+    team.finish = { attempt: 2, placement: -.35, power: 1.21 };
+    let jumped = false, sprinted = false, cleared = false;
+    for (let i = 0; i < 135; i++) {
+      const b = step();
+      if (b.frame >= 312) jumped = true;
+      if (jumped && b.frame < 36 && b.keeper < 1.2) sprinted = true;
+      assert.ok(!b.net);
+      if (team.retrieval?.deflected) {
+        assert.ok(b.depth >= 0 && b.depth < .45 && b.lift < .5);
+        assert.ok(!team.retrieval.hands && team.retrieval.ball.va > 0 && b.kick === 1);
+        const next = step();
+        assert.equal(team.retrieval.ball.rebounds, 1);
+        assert.ok(next.depth > b.depth);
+        cleared = true;
+        break;
+      }
+    }
+    assert.ok(jumped && sprinted && cleared);
+  });
+
   it("calls off the square ball if the runner stops to chat before release " + wide, () => {
     const { step, busy, team } = attack(wide, .4, true);
     for (let i = 0; i < 28; i++) step();
