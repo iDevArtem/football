@@ -120,6 +120,13 @@ it("plants the passer through wind-up, contact and recovery", () => {
     assert.equal(before.poses[i].y, after.poses[i].y);
     const recovered = at(release + .5).poses[i].frame;
     assert.ok(recovered < 72 || recovered >= 88);
+    if (player === 1) {
+      // Keep the return option unavailable until the trap so the second
+      // player also takes a full swing instead of playing first time.
+      free.add(1);
+      at(team.turn - .005);
+      free.clear();
+    }
   }
 });
 

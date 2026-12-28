@@ -10,6 +10,14 @@ export interface Run {
   facing: number;
 }
 
+// An immediate pass lets the runner skip the wait between the two strides.
+// Preserve all movement up to the instant of the kick.
+export function leadRun(run: Run | undefined, kick: number) {
+  if (!run) return;
+  const wait = Math.max(0, kick - run.start - run.travel * .46);
+  return wait + run.travel < run.duration ? { ...run, duration: wait + run.travel } : run;
+}
+
 // Store both ends relative to the group's playable area. A resize changes
 // the route and the predicted meeting point together.
 function local(zone: Zone, point: Point) {
@@ -37,6 +45,40 @@ function gap(start: Point, dx: number, dy: number, distance2: number, point: Poi
   const x = point.x - start.x, y = point.y - start.y;
   const t = Math.max(0, Math.min(1, (x * dx + y * dy) / distance2));
   return Math.hypot(x - t * dx, y - t * dy);
+}
+
+// Look beyond the next touch so the carrier can turn before reaching a
+// board or another player's feet. Prefer a side lane when facing traffic.
+export function carryTarget(boots: Point[], size: number, zone: Zone, owner: number, ball: Point, heading: number) {
+  let best = -Infinity;
+  let target: Point | undefined;
+  for (let i = 0; i < 16; i++) {
+    const angle = i * Math.PI / 8;
+    const x = Math.max(zone.x, Math.min(zone.x + zone.w, ball.x + size * 1.45 * Math.cos(angle)));
+    const y = Math.max(zone.y, Math.min(zone.y + zone.h, ball.y + size * 1.45 * Math.sin(angle)));
+    const dx = x - ball.x, dy = y - ball.y;
+    const distance = Math.hypot(dx, dy);
+    if (distance < size * .52) continue;
+    let space = size * 2;
+    for (let j = 0; j < boots.length; j++) {
+      if (j === owner) continue;
+      const p = boots[j];
+      const room = gap(ball, dx, dy, distance * distance, p);
+      if (room < Math.min(size * .75, Math.hypot(p.x - ball.x, p.y - ball.y))) {
+        space = 0;
+        break;
+      }
+      space = Math.min(space, Math.hypot(p.x - x, p.y - y));
+    }
+    if (space < size * .8) continue;
+    const turn = Math.atan2(dy, dx) - heading;
+    const score = (distance + space) / size + .35 * Math.cos(turn);
+    if (score <= best) continue;
+    best = score;
+    const touch = size * .52 / distance;
+    target = { x: ball.x + dx * touch, y: ball.y + dy * touch };
+  }
+  return target;
 }
 
 // Evaluate a proposed opening and an actual pass with the same clearance.

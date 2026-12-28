@@ -73,6 +73,52 @@ it("breaks into space after the kick and meets the return pass in stride", () =>
   }
 });
 
+it("redirects the incoming pass at first contact, leading the runner without a second wind-up", () => {
+  for (const hz of [30, 60]) {
+    const { layout, teams } = formation([2], [[80, 160], [420, 160]]);
+    const [team] = teams;
+    const busy = new Set<number>();
+    let view = stepField(layout, teams, 0, busy, 7);
+    for (let n = 0; n < 3 * hz && !team.passes; n++) view = stepField(layout, teams, 1 / hz, busy, 7, view);
+    const contact = view.frames[0];
+    assert.equal(team.from, 1);
+    assert.ok(Math.hypot(contact.x - 420, contact.y - 160) < .01);
+    const runner = view.poses[0];
+    const next = stepField(layout, teams, 1 / hz, busy, 7, view);
+    assert.equal(next.frames[0].kick, 1);
+    assert.ok(next.frames[0].x < contact.x - 4);
+    assert.ok(next.frames[0].y > contact.y);
+    view = next;
+    for (let n = 0; n < 1.2 * hz && team.passes < 2; n++) view = stepField(layout, teams, 1 / hz, busy, 7, view);
+    assert.equal(team.from, 0);
+    assert.ok(view.frames[0].y > runner.ballY + 45);
+  }
+});
+
+it("plays first time to a third runner who gets clear while the ball is travelling", () => {
+  const { layout, teams } = formation([4], [[80, 130], [415, 130], [415, 335], [415, 234]]);
+  const [team] = teams;
+  const busy = new Set([2, 3]);
+  let view = stepField(layout, teams, 0, busy, 7);
+  for (let n = 0; n < 90 && !team.passes; n++) {
+    view = stepField(layout, teams, 1 / 30, busy, 7, view);
+    if (view.frames[0].kick === 0) {
+      busy.delete(2);
+      busy.add(0);
+    }
+  }
+  const runner = view.poses[2];
+  view = stepField(layout, teams, 1 / 30, busy, 7, view);
+  assert.equal(view.frames[0].kick, 1);
+  assert.equal(team.to, 2);
+  for (let n = 0; n < 38 && team.passes < 2; n++) {
+    view = stepField(layout, teams, 1 / 30, busy, 7, view);
+    assert.ok(Math.hypot(view.frames[0].x - 415, view.frames[0].y - 234) > 28);
+  }
+  assert.equal(team.from, 2);
+  assert.ok(view.frames[0].x < runner.ballX - 45);
+});
+
 it("pauses a support run for a greeting and plays the open third player", () => {
   const { layout, teams } = formation([3], [[80, 120], [420, 120], [260, 330]]);
   const busy = new Set([2]);
@@ -90,6 +136,42 @@ it("pauses a support run for a greeting and plays the open third player", () => 
   assert.equal(teams[0].from, 2);
 });
 
+it("traps a late-closed return, dribbles into space, pauses for speech and passes when clear", () => {
+  for (const hz of [30, 60]) {
+    const { layout, teams } = formation([3], [[80, 160], [435, 160], [435, 245]]);
+    const [team] = teams;
+    const busy = new Set([2]);
+    let view = stepField(layout, teams, 0, busy, 7);
+    for (let n = 0; n < 3 * hz && !team.passes; n++) {
+      if (team.elapsed > team.turn - .1) busy.add(0);
+      view = stepField(layout, teams, 1 / hz, busy, 7, view);
+    }
+    assert.equal(team.from, 1);
+    const trap = view.frames[0];
+    for (let n = 0; n < 2 * hz; n++) {
+      const last = view.frames[0];
+      view = stepField(layout, teams, 1 / hz, busy, 7, view);
+      const ball = view.frames[0], owner = view.poses[1];
+      assert.equal(ball.kick, -1);
+      assert.ok(Math.hypot(ball.x - last.x, ball.y - last.y) < 170 / hz);
+      assert.ok(Math.hypot(ball.x - owner.x, ball.y - owner.y - layout[1].size * .39) < layout[1].size * .36);
+      assert.ok(Math.hypot(ball.x - 435, ball.y - 245) > 75);
+      assert.ok(ball.x < 510 && ball.y > 10);
+      if (n === hz) {
+        busy.add(1);
+        for (let i = 0; i < hz; i++) view = stepField(layout, teams, 1 / hz, busy, 7, view);
+        assert.deepEqual([view.poses[1].x, view.poses[1].y, view.frames[0].x, view.frames[0].y],
+          [owner.x, owner.y, ball.x, ball.y]);
+        busy.delete(1);
+      }
+    }
+    assert.ok(Math.hypot(view.frames[0].x - trap.x, view.frames[0].y - trap.y) > 55);
+    busy.delete(0);
+    for (let n = 0; n < 4 * hz && team.from === 1; n++) view = stepField(layout, teams, 1 / hz, busy, 7, view);
+    assert.equal(team.from, 0);
+  }
+});
+
 it("opens a second lane during the pass and regroups smoothly when the new owner waits", () => {
   const { layout, teams } = formation([4], [[80, 130], [415, 130], [415, 335], [415, 234]]);
   const busy = new Set([2, 3]);
@@ -99,7 +181,17 @@ it("opens a second lane during the pass and regroups smoothly when the new owner
     const last = view.poses[2];
     view = stepField(layout, teams, 1 / 30, busy, 7, view);
     if (view.frames[0].kick === 0) busy.delete(2);
-    if (teams[0].from === 1) busy.add(1);
+    // Both lanes close just before contact. This receiver must wait
+    // instead of immediately redirecting the ball to either runner.
+    if (!teams[0].passes && teams[0].elapsed > teams[0].turn - .05) {
+      busy.add(0);
+      busy.add(2);
+    }
+    if (teams[0].from === 1) {
+      busy.delete(0);
+      busy.delete(2);
+      busy.add(1);
+    }
     const p = view.poses[2];
     assert.ok(Math.hypot(p.x - last.x, p.y - last.y) < layout[2].size * .05);
     if (!teams[0].passes) {
@@ -163,6 +255,25 @@ it("varies the combination when more than one teammate stays open", () => {
     if (view.frames[0].kick === 0) partners.add(team.to);
   }
   assert.deepEqual(partners, new Set([1, 2]));
+});
+
+it("lets a teammate intercept a dribble after the carrier has pushed the ball ahead", () => {
+  const { layout, teams } = formation([2], [[120, 160], [200, 160]]);
+  const [team] = teams;
+  receive(team, 0, layout[0].ground, { x: 102, y: 150.6 }, { x: 120, y: 160 });
+  // Begin mid-touch. The second player starts crossing after the decision.
+  team.carry = { start: team.reception!, end: { a: 170 / 520, b: 160 / 400 }, progress: 0 };
+  team.covered = 1;
+  const busy = new Set([1]);
+  let view = stepField(layout, teams, 1 / 30, busy, 10);
+  busy.clear();
+  layout[1].x = 150;
+  for (let n = 0; n < 15 && !team.from; n++) {
+    view = stepField(layout, teams, 1 / 30, busy, 10, view);
+  }
+  assert.equal(team.from, 1);
+  assert.ok(view.frames[0].x < 150);
+  assert.equal(team.carry, undefined);
 });
 
 it("holds a planted ball against a gentle nudge but loses it on a hard hit", () => {

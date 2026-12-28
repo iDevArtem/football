@@ -134,7 +134,8 @@ function resolveContacts(layout: Layout, teams: Team[], frames: Frame[], poses: 
       if (previous.frames[i].inNet) continue;
       const team = teams[i], state = team.retrieval;
       const a = starts[i], end = frames[i];
-      if (state ? !state.collected : team.count > 1 && passProgress(team) > 0) {
+      const dribbling = team.covered > 0 && team.reception && (end.x !== a.x || end.y !== a.y);
+      if (state ? !state.collected : team.count > 1 && (dribbling || passProgress(team) > 0)) {
         // A boot can push a ball for the entire tick. Do not keep resolving
         // the same resting contact at t=0 and starve a later ball impact.
         const receiver = blockers[i] ?? (!state && !busy.has(team.to) ? team.to : -1);
