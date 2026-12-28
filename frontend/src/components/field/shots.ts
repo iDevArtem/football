@@ -21,6 +21,19 @@ export function pitchBounds(width: number, height: number, left: number, top: nu
 export type Pitch = ReturnType<typeof pitchBounds>;
 export type Shot = "bank" | "goal";
 
+// Two independent phase increments vary aim and pace without drawing
+// random numbers per frame. The tails of the spread extend past the posts.
+export function finishFor(attempt: number) {
+  const lateral = 2 * ((attempt * (Math.sqrt(5) - 1) / 2) % 1) - 1;
+  return {
+    attempt,
+    placement: lateral * .85 + lateral ** 9 * .98,
+    power: .86 + (attempt * Math.SQRT2 % 1) * .36,
+  };
+}
+
+export type Finish = ReturnType<typeof finishFor>;
+
 interface Point { x: number; y: number }
 
 // Store positions in pitch coordinates so turning the phone or opening chat
@@ -40,21 +53,22 @@ export function onScreen(p: Pitch, point: { a: number; b: number }) {
 
 // Both goals have the same lateral coordinate. Pick the nearer one from
 // the ball, not the support foot, which can be across the halfway line.
-export function aim(p: Pitch, shot: Shot, ball: Point) {
+export function aim(p: Pitch, shot: Shot, ball: Point, finish?: Finish) {
   const { a, b } = relative(p, ball);
+  const across = p.goal + (finish?.placement ?? 0) * p.halfMouth;
   const target = shot === "goal"
-    ? { a: a < .5 ? 0 : 1, b: (p.goal - p.sideLow) / (p.sideHigh - p.sideLow) }
+    ? { a: a < .5 ? 0 : 1, b: (across - p.sideLow) / (p.sideHigh - p.sideLow) }
     : { a: a + (a < .5 ? .16 : -.16), b: b < .5 ? 1 : 0 };
   return onScreen(p, target);
 }
 
-export function releaseBall(p: Pitch, shot: Shot, start: Point, target: Point) {
+export function releaseBall(p: Pitch, shot: Shot, start: Point, target: Point, power = 1) {
   const position = relative(p, start);
   const direction = relative(p, target);
   const length = p.high - p.low;
   const width = p.sideHigh - p.sideLow;
   const distance = Math.max(1, Math.hypot(target.x - start.x, target.y - start.y));
-  const speed = shot === "goal" ? Math.sqrt(length * distance * 1.4) : width * 1.86;
+  const speed = shot === "goal" ? power * Math.sqrt(length * distance * 1.4) : width * 1.86;
   const scale = speed / distance;
   return {
     ...position,
@@ -90,6 +104,45 @@ function arrivingAtFeet(p: Pitch, ball: Ball, dx: number, dy: number, reach: num
   return toward - Math.sqrt(reach * reach - acrossPath * acrossPath) < travel;
 }
 
+// Find the first contact along the relative path through one frame.
+// A separating pair must not receive a second impulse on the next tick.
+export function sweep(x: number, y: number, z: number, dx: number, dy: number, dz: number, reach: number) {
+  const dot = x * dx + y * dy + z * dz;
+  if (dot >= -1e-9) return;
+  const speed2 = dx * dx + dy * dy + dz * dz;
+  const disc = dot * dot - speed2 * (x * x + y * y + z * z - reach * reach);
+  if (disc <= 0) return;
+  const t = Math.max(0, (-dot - Math.sqrt(disc)) / speed2);
+  if (t > 1) return;
+  const length = Math.hypot(x + dx * t, y + dy * t, z + dz * t);
+  if (!length) return;
+  return { t, nx: (x + dx * t) / length, ny: (y + dy * t) / length, nz: (z + dz * t) / length };
+}
+
+// Sweep in turf pixels: the two normalized axes have different scales.
+// A round post damps the normal component and preserves most of the
+// tangential speed. Use the remaining fraction of the step for the rebound.
+function hitPost(p: Pitch, ball: Ball, radius: number, dt: number, length: number, width: number) {
+  if (p.halfMouth <= 0 || ball.inNet) return false;
+  const line = ball.a < .5 ? 0 : 1;
+  const x = (ball.a - line) * length;
+  const vx = ball.va * length, vy = ball.vb * width;
+  const reach = radius + p.halfMouth * .055;
+  if (Math.abs(x) > reach + Math.abs(vx * dt)) return false;
+  const across = p.sideLow + ball.b * width;
+  const post = p.goal + (across < p.goal ? -p.halfMouth : p.halfMouth);
+  const hit = sweep(x, across - post, 0, vx * dt, vy * dt, 0, reach);
+  if (!hit) return false;
+  const { nx, ny, t } = hit;
+  const normal = vx * nx + vy * ny;
+  ball.va = (.94 * vx - 1.64 * normal * nx) / length;
+  ball.vb = (.94 * vy - 1.64 * normal * ny) / width;
+  ball.a = line + nx * reach / length + ball.va * dt * (1 - t);
+  ball.b = (post - p.sideLow + ny * reach) / width + ball.vb * dt * (1 - t);
+  ball.rebounds++;
+  return true;
+}
+
 // Use short substeps even on a slow frame. Friction works on ground speed,
 // while boards reverse the normal component and dissipate some energy.
 export function moveBall(p: Pitch, ball: Ball, dt: number, radius: number) {
@@ -106,8 +159,10 @@ export function moveBall(p: Pitch, ball: Ball, dt: number, radius: number) {
       ball.va = factor ? ball.va * factor : 0;
       ball.vb = factor ? ball.vb * factor : 0;
     }
-    ball.a += ball.va * h;
-    ball.b += ball.vb * h;
+    if (!hitPost(p, ball, radius, h, length, width)) {
+      ball.a += ball.va * h;
+      ball.b += ball.vb * h;
+    }
     ball.vz -= 1.3 * h;
     ball.height += ball.vz * h;
     if (ball.height <= 0) {
@@ -120,13 +175,15 @@ export function moveBall(p: Pitch, ball: Ball, dt: number, radius: number) {
       ball.vb *= -.56;
       ball.va *= .87;
     }
-    const mouth = Math.abs(p.sideLow + ball.b * width - p.goal) + radius <= p.halfMouth;
-    if (!mouth && !ball.inNet && (ball.a < line || ball.a > 1 - line)) {
+    // The flat board stops at the post axis. The rounded inside edge
+    // already accounts for the ball radius in hitPost.
+    const mouth = Math.abs(p.sideLow + ball.b * width - p.goal) < p.halfMouth;
+    if (!mouth && !ball.inNet && ((ball.a < line && ball.va < 0) || (ball.a > 1 - line && ball.va > 0))) {
       ball.rebounds++;
       ball.a = ball.a < line ? line : 1 - line;
       ball.va *= -.56;
       ball.vb *= .87;
-    } else if (ball.a < 0 || ball.a > 1) {
+    } else if ((mouth || ball.inNet) && (ball.a < 0 || ball.a > 1)) {
       // The net absorbs the shot. Only a player can move the ball again.
       const depth = ball.a < 0 ? p.low - p.netLow : p.netHigh - p.high;
       const inset = Math.min(depth / 2, Math.max(1, radius * 1.25)) / length;
@@ -164,12 +221,13 @@ export function stance(actor: Point, size: number, heading: number, weight = 1) 
   actor.y -= Math.sin(heading + bootAngle) * reach;
 }
 
-export function startRetrieval(p: Pitch, shot: Shot | "pass", feet: Point, start: Point, nextLeg?: number) {
-  const target = shot === "pass" ? start : aim(p, shot, start);
+export function startRetrieval(p: Pitch, shot: Shot | "pass", feet: Point, start: Point, nextLeg?: number, finish?: Finish) {
+  const target = shot === "pass" ? start : aim(p, shot, start, finish);
+  const power = shot === "goal" ? finish?.power ?? 1 : 1;
   return {
     ball: shot === "pass" ? { ...relative(p, start), va: 0, vb: 0, height: 0, vz: 0, inNet: false, rebounds: 0 }
-      : releaseBall(p, shot, start, target),
-    feet: relative(p, feet), nextLeg, shot,
+      : releaseBall(p, shot, start, target, power),
+    feet: relative(p, feet), nextLeg, shot, power,
     target: relative(p, target),
     // A blocked pass has already left the boot. Skip the shot follow-through.
     elapsed: shot === "pass" ? .35 : 0, strides: 0, collected: false, pause: 0, returnAngle: 0, arc: 0,

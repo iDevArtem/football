@@ -1,5 +1,5 @@
 import { type arrange, type ballGroups, passProgress, receive, stepTeam, strideFrame } from "./movement.ts";
-import { contactReach, moveBall, relative, startRetrieval } from "./shots.ts";
+import { contactReach, moveBall, relative, startRetrieval, sweep } from "./shots.ts";
 
 type Layout = ReturnType<typeof arrange>;
 type Team = ReturnType<typeof ballGroups>[number];
@@ -58,21 +58,6 @@ export function separate(poses: Point[], previous: Point[] | undefined, size: nu
     }
     if (!changed) break;
   }
-}
-
-// Find the first contact along the relative path through one frame.
-// A separating pair must not receive a second impulse on the next tick.
-function sweep(x: number, y: number, z: number, dx: number, dy: number, dz: number, reach: number) {
-  const dot = x * dx + y * dy + z * dz;
-  if (dot >= -1e-9) return;
-  const speed2 = dx * dx + dy * dy + dz * dz;
-  const disc = dot * dot - speed2 * (x * x + y * y + z * z - reach * reach);
-  if (disc <= 0) return;
-  const t = Math.max(0, (-dot - Math.sqrt(disc)) / speed2);
-  if (t > 1) return;
-  const length = Math.hypot(x + dx * t, y + dy * t, z + dz * t);
-  if (!length) return;
-  return { t, nx: (x + dx * t) / length, ny: (y + dy * t) / length, nz: (z + dz * t) / length };
 }
 
 export function firstContact(start: Point, end: Point, before: Point[], after: Point[], size: number,

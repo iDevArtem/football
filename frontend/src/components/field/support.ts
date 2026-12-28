@@ -1,4 +1,4 @@
-import { aim, type Pitch } from "./shots.ts";
+import { aim, type Finish, type Pitch } from "./shots.ts";
 
 type Point = { x: number; y: number };
 type Zone = Point & { w: number; h: number };
@@ -51,19 +51,20 @@ function gap(start: Point, dx: number, dy: number, distance2: number, point: Poi
 
 // Measure the actual line used by the shot physics. A short distance to
 // the goal line alone isn't enough when the shooter is out by the corner.
-export function goalView(pitch: Pitch, ball: Point, boots: Point[], player: number, clearance: number) {
-  const target = aim(pitch, "goal", ball);
+export function goalView(pitch: Pitch, ball: Point, boots: Point[], player: number, clearance: number, finish: Finish) {
+  // Judge the position relative to the goal, but check obstacles on the
+  // line the ball will actually take.
+  const target = aim(pitch, "goal", ball, finish);
   const dx = target.x - ball.x, dy = target.y - ball.y;
   const depth = Math.abs(pitch.vertical ? dy : dx);
-  const offset = Math.abs(pitch.vertical ? dx : dy);
-  const distance = Math.hypot(dx, dy);
-  const range = distance / (pitch.high - pitch.low);
+  const offset = Math.abs((pitch.vertical ? ball.x : ball.y) - pitch.goal);
+  const range = Math.hypot(depth, offset) / (pitch.high - pitch.low);
   const angle = Math.atan2(Math.max(0, offset - pitch.halfMouth * .6), depth);
   const blocked = boots.some((p, i) => i !== player &&
-    gap(ball, dx, dy, distance * distance || 1, p) < clearance);
+    gap(ball, dx, dy, dx * dx + dy * dy || 1, p) < clearance);
   const quality = 1 - range * 1.6 - angle * .55;
   const open = !blocked && depth > clearance * .5 && range <= .37 && angle < Math.PI / 4 && quality >= .32;
-  return { open, blocked, quality, offset };
+  return { open, blocked, quality, offset, target };
 }
 
 // Look beyond the next touch so the carrier can turn before reaching a

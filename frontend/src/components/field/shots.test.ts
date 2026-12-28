@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { it } from "node:test";
 import { stepField } from "./contacts.ts";
-import { arrange, ballGroups, behindPlayer, stepTeam } from "./movement.ts";
+import { arrange, ballGroups, behindPlayer, receive, stepTeam } from "./movement.ts";
 import { aim, moveBall, pitchBounds, releaseBall, retrieve, startRetrieval } from "./shots.ts";
 
 const free = new Set<number>();
@@ -37,6 +37,39 @@ it("shoots from a clear close position on either end regardless of the preceding
     for (let i = 0; i < 100 && !team.retrieval; i++) stepTeam(layout, team, 1 / 60, free, 4);
     assert.equal(team.retrieval?.shot, "goal");
     assert.equal(team.retrieval.target.a, depth < .5 ? 0 : 1);
+  }
+});
+
+it("varies placement and pace from the same spot, with occasional misses and post rebounds", () => {
+  for (const field of fields) for (const hz of [30, 60]) {
+    const { pitch } = field;
+    const { layout, team } = shootingDrill(field, [[.24, 0], [.55, .2]]);
+    const feet = layout.map(p => ({ x: p.x, y: p.y + p.size * .39 }));
+    const width = pitch.sideHigh - pitch.sideLow, length = pitch.high - pitch.low;
+    const speeds: number[] = [];
+    const corners = new Set<number>();
+    let goals = 0, wide = 0, posts = 0;
+    for (let n = 0; n < 32; n++) {
+      // Feed the same shooter a fresh ball after every attempt.
+      for (const i of [1, 0]) receive(team, i, pitch, feet[i], feet[i]);
+      for (let k = 0; k < 2 * hz && !team.retrieval; k++) stepTeam(layout, team, 1 / hz, free, 4);
+      assert.equal(team.retrieval?.shot, "goal");
+      const { ball, target } = team.retrieval;
+      const offset = pitch.sideLow + target.b * width - pitch.goal;
+      speeds.push(Math.hypot(ball.va * length, ball.vb * width));
+      const initial = ball.vb;
+      for (let k = 0; k < 2 * hz && !ball.rebounds && !ball.inNet; k++) moveBall(pitch, ball, 1 / hz, 4);
+      if (ball.inNet) {
+        goals++;
+        if (Math.abs(offset) > pitch.halfMouth * .45) corners.add(Math.sign(offset));
+      } else if (ball.rebounds) {
+        if (Math.abs(offset) > pitch.halfMouth + 6) wide++;
+        else if (Math.abs(ball.vb - initial) * width > 20) posts++;
+      }
+    }
+    assert.deepEqual(corners, new Set([-1, 1]));
+    assert.ok(Math.max(...speeds) > Math.min(...speeds) * 1.2);
+    assert.ok(goals > 16 && wide > 0 && posts > 0);
   }
 });
 
@@ -240,6 +273,39 @@ it("launches passes and shots in front of the planted foot at both refresh rates
     }
     assert.deepEqual(kinds, new Set(["pass", "bank", "goal"]));
   }
+});
+
+it("deflects off either round post, losing speed and turning with the side of impact", () => {
+  for (const { pitch } of fields) for (const far of [false, true]) for (const side of [-1, 1]) {
+    const { vertical, low, high, sideLow, sideHigh, goal, halfMouth } = pitch;
+    const line = far ? high : low;
+    const sign = far ? 1 : -1;
+    const post = goal + side * halfMouth;
+    for (const offset of [-3, 0, 3]) for (const hz of [30, 60]) {
+      const point = (along: number) => vertical ? { x: post + offset, y: along } : { x: along, y: post + offset };
+      const ball = releaseBall(pitch, "goal", point(line - sign * 80), point(line));
+      const speed = Math.abs(ball.va) * (high - low);
+      for (let n = 0; n < hz && !ball.rebounds; n++) moveBall(pitch, ball, 1 / hz, 6);
+      assert.equal(ball.rebounds, 1);
+      assert.ok(!ball.inNet && sign * ball.va < 0);
+      assert.ok(Math.hypot(ball.va * (high - low), ball.vb * (sideHigh - sideLow)) < speed);
+      if (offset) assert.ok(ball.vb * offset > 0);
+      else assert.ok(Math.abs(ball.vb) < 1e-8);
+      moveBall(pitch, ball, .04, 6);
+      assert.equal(ball.rebounds, 1);
+    }
+  }
+});
+
+it("can glance inside a post and cross the goal line without hitting an invisible board", () => {
+  const { pitch } = fields[0];
+  const x = pitch.goal + pitch.halfMouth - 5.9;
+  const ball = releaseBall(pitch, "goal", { x, y: pitch.low + 8 }, { x, y: pitch.low });
+  ball.va = -80 / (pitch.high - pitch.low);
+  moveBall(pitch, ball, .45, 6);
+  assert.equal(ball.rebounds, 1);
+  assert.ok(ball.inNet);
+  assert.ok(pitch.sideLow + ball.b * (pitch.sideHigh - pitch.sideLow) < x);
 });
 
 it("absorbs a goal in either net, but reflects an off-target shot", () => {

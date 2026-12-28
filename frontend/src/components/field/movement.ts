@@ -1,4 +1,4 @@
-import { aim, approachAngle, contactReach, onScreen, relative, retrieve, stance, startRetrieval, turnBy, type Pitch, type Shot, type Retrieval } from "./shots.ts";
+import { aim, approachAngle, contactReach, finishFor, onScreen, relative, retrieve, stance, startRetrieval, turnBy, type Finish, type Pitch, type Shot, type Retrieval } from "./shots.ts";
 import { carryTarget, findRun, goalView, leadRun, passingLane, runStep, type Run } from "./support.ts";
 
 // Keep one cell per call, independent of the number of accepted replies.
@@ -253,7 +253,7 @@ function kickFacing(dx: number, dy: number) {
     : Math.sign(dx) || 1;
 }
 
-export function walk(layout: Layout, i: number, time: number, canShoot = true, arrival?: number) {
+export function walk(layout: Layout, i: number, time: number, canShoot = true, arrival?: number, finish?: Finish) {
   const home = layout[i];
   const { legs, duration } = home.route;
   const t = time % duration;
@@ -284,7 +284,7 @@ export function walk(layout: Layout, i: number, time: number, canShoot = true, a
     // and slow down until the foot catches up. End at rest at the next stop.
     const sinceKick = elapsed + .28;
     shotWindow = !!leg.shot;
-    const target = canShoot && leg.shot && home.pitch ? aim(home.pitch, leg.shot, { x, y: ballY }) : undefined;
+    const target = canShoot && leg.shot && home.pitch ? aim(home.pitch, leg.shot, { x, y: ballY }, finish) : undefined;
     const previous = legs[(leg.index + legs.length - 1) % legs.length];
     const incoming = arrival ?? Math.atan2(previous.dy, previous.dx);
     const aimX = target ? target.x - x : dx;
@@ -303,7 +303,8 @@ export function walk(layout: Layout, i: number, time: number, canShoot = true, a
     }
     if (sinceKick >= -.4 && elapsed < 0) {
       turn = kickFacing(aimX, aimY);
-      frame = swing(sinceKick, !!target, aimX, aimY);
+      const power = leg.shot === "goal" && target ? finish?.power ?? 1 : 1;
+      frame = swing(sinceKick * power, !!target, aimX, aimY);
     }
     if (leg.shot && target) {
       if (sinceKick >= 0) strike = { shot: leg.shot, seconds: sinceKick, nextLeg: leg.nextLeg };
@@ -334,7 +335,7 @@ export function ballGroups(sizes: number[]) {
       lastTarget: Array<number>(count).fill(-1),
       runs: Array<Run | undefined>(count).fill(undefined),
       redirect: undefined as { to: number; angle: number } | undefined,
-      quick: false,
+      quick: false, finish: finishFor(2 + team * 7),
       lastStrike: undefined as ReturnType<typeof relative> | undefined,
       carry: undefined as { start: ReturnType<typeof relative>; end: ReturnType<typeof relative>; progress: number } | undefined,
       heading: undefined as number | undefined, incoming: undefined as number | undefined,
@@ -426,7 +427,7 @@ function groupShot(layout: Layout, team: Team, radius: number, ball?: Point, fie
   }
   const boots = bootsOnField(layout, team, field);
   const clearance = contactReach(size, radius) + size * .08;
-  const view = goalView(pitch, point, boots, from, clearance);
+  const view = goalView(pitch, point, boots, from, clearance, team.finish);
   if (view.open) return "goal";
   // A wide player can play off the board when the angle is poor. Never
   // use the board to force a shot through a crowded goal lane.
@@ -444,7 +445,7 @@ function chooseReceiver(layout: Layout, team: Team, busy: Set<number>, delay: nu
   const boots = bootsOnField(layout, team, field);
   const clearance = contactReach(size, radius) + size * .08;
   const lane = passingLane(boots, size, clearance, from, start);
-  const blocked = pitch && goalView(pitch, start, boots, from, clearance).blocked;
+  const blocked = pitch && goalView(pitch, start, boots, from, clearance, team.finish).blocked;
   let best = -Infinity;
   let chosen = from;
   for (let j = 0; j < count; j++) {
@@ -472,7 +473,7 @@ function chooseReceiver(layout: Layout, team: Team, busy: Set<number>, delay: nu
       - (i === team.lastTarget[from - first] ? .48 : 0) + (i === team.to ? .08 : 0);
     // Compare the view from the receiving point, not from the start of
     // the run. An open finish takes priority over rotating the passer.
-    const view = pitch && goalView(pitch, end, boots, i, clearance);
+    const view = pitch && goalView(pitch, end, boots, i, clearance, team.finish);
     const score = !view ? combination : blocked
       ? (view.open ? 3 : view.blocked ? -1 : 0) + view.quality + combination * .15
       : combination + (view.open ? .65 : 0);
@@ -494,7 +495,7 @@ function firstTouch(layout: Layout, team: Team, busy: Set<number>, delay: number
   const { pitch, size } = layout[to];
   if (pitch) {
     const boots = bootsOnField(layout, team, field);
-    if (goalView(pitch, point, boots, to, contactReach(size, radius) + size * .08).open) return;
+    if (goalView(pitch, point, boots, to, contactReach(size, radius) + size * .08, team.finish).open) return;
   }
   const origin = team.reception ? onScreen(layout[from].ground, team.reception)
     : routePoint(layout, team, from, team.releasedAt);
@@ -524,8 +525,8 @@ function offerSupport(layout: Layout, team: Team, busy: Set<number>, radius: num
   boots[to] = source;
   const clearance = contactReach(size, radius) + size * .08;
   const lane = passingLane(boots, size, clearance, to, source);
-  const goal = afterKick && pitch && goalView(pitch, source, boots, to, clearance).open
-    ? aim(pitch, "goal", source) : undefined;
+  const view = afterKick && pitch ? goalView(pitch, source, boots, to, clearance, team.finish) : undefined;
+  const goal = view?.open ? view.target : undefined;
   const duration = afterKick ? team.turn - .4 + flightTime - settleTime : team.turn - settleTime;
   if (afterKick && !busy.has(from)) {
     const j = from - first;
@@ -737,7 +738,7 @@ function chase(layout: Layout, team: Team, p: Pitch, poses: ReturnType<typeof wa
     actor.frame = swing(.16 - state.pause, false, dx, dy);
   } else if (state.elapsed < .35) {
     const target = onScreen(p, state.target);
-    actor.frame = swing(state.elapsed, true, target.x - feet.x, target.y - feet.y);
+    actor.frame = swing(state.elapsed * state.power, true, target.x - feet.x, target.y - feet.y);
     actor.facing = kickFacing(target.x - feet.x, target.y - feet.y);
   } else {
     actor.frame = moving ? strideFrame(state.strides, dx, dy, running) : ready(state.elapsed, dx, dy);
@@ -782,7 +783,7 @@ export function stepTeam(layout: Layout, team: Team, dt: number, busy: Set<numbe
   } else advance(layout, team, dt, busy, shot, radius, last, field);
   const poses = team.clocks.map((time, j) => {
     const i = team.first + j;
-    const pose = team.count === 1 ? walk(layout, i, time, canShoot, team.heading) : teamPose(layout, team, i, time);
+    const pose = team.count === 1 ? walk(layout, i, time, canShoot, team.heading, team.finish) : teamPose(layout, team, i, time);
     if (busy.has(i)) pose.frame = 88;
     return pose;
   });
@@ -794,7 +795,8 @@ export function stepTeam(layout: Layout, team: Team, dt: number, busy: Set<numbe
   function strikeBall(kind: Shot, x: number, y: number, nextLeg?: number) {
     const owner = last?.poses[from - team.first] ?? a;
     const feet = { x: owner.x, y: owner.y + layout[from].size * .39 };
-    team.retrieval = startRetrieval(pitch, kind, feet, last ?? { x, y }, nextLeg);
+    team.retrieval = startRetrieval(pitch, kind, feet, last ?? { x, y }, nextLeg, team.finish);
+    if (kind === "goal") team.finish = finishFor(team.finish.attempt + 1);
   }
   const release = turn - flightTime;
   const sinceKick = elapsed - release;
@@ -824,7 +826,7 @@ export function stepTeam(layout: Layout, team: Team, dt: number, busy: Set<numbe
     }
   }
   const meeting = !shot && from !== to ? teamPose(layout, team, to, team.meetAt) : b;
-  const target = pitch && shot ? aim(pitch, shot, start) : { x: meeting.ballX, y: meeting.ballY };
+  const target = pitch && shot ? aim(pitch, shot, start, team.finish) : { x: meeting.ballX, y: meeting.ballY };
   const dx = target.x - start.x;
   const dy = target.y - start.y;
   const heading = Math.atan2(dy, dx);
@@ -861,7 +863,8 @@ export function stepTeam(layout: Layout, team: Team, dt: number, busy: Set<numbe
     if (a.pivot) a.frame = strideFrame(elapsed * 1.9, Math.cos(angle), Math.sin(angle), false);
     else if ((shot || from !== to) && sinceKick >= -.45) {
       a.facing = kickFacing(Math.cos(angle), Math.sin(angle));
-      a.frame = swing(sinceKick, !!shot || (!team.quick && Math.hypot(dx, dy) > size * 2), Math.cos(angle), Math.sin(angle));
+      const power = shot === "goal" ? team.finish.power : 1;
+      a.frame = swing(sinceKick * power, !!shot || (!team.quick && Math.hypot(dx, dy) > size * 2), Math.cos(angle), Math.sin(angle));
     } else if (team.carry) {
       a.frame = strideFrame(team.covered * 1.6, Math.cos(angle), Math.sin(angle), false);
     } else a.frame = ready(elapsed, Math.cos(angle), Math.sin(angle));
