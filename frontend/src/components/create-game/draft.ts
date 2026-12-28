@@ -5,6 +5,7 @@ import {
   getDefaultGameDate,
   getLocationLabel,
   inferFormatFromMaxPlayers,
+  gameStepError,
   type CreateGameFormValues,
   type CreateGamePayload,
 } from "../../utils/createGame.ts";
@@ -18,6 +19,8 @@ export type FieldChoice = {
   lights: boolean;
 };
 export interface Rental extends FieldChoice {
+  bookingId: string;
+  revision: number;
   time: number;
   duration: number;
 }
@@ -56,6 +59,8 @@ export function gameRental(item: Summary, booking: Booking, now = Date.now()): R
   if (!Number.isInteger(duration) || duration < 15 || duration > 480) return;
   return {
     ...catalogField(item, space),
+    bookingId: booking.id,
+    revision: booking.revision,
     time: booking.start,
     duration,
     rate: Math.round(((booking.amount / 100) * 3600000) / (booking.end - booking.start)),
@@ -192,4 +197,27 @@ export function endLabel(draft: Draft) {
     end.toTimeString().slice(0, 5) +
     (end.toDateString() === start.toDateString() ? "" : " на следующий день")
   );
+}
+
+// Only non-sensitive, numeric preferences from a successful personal game.
+// Access, location, rates and bookings always come from the current context.
+export function gamePreferences(draft: Draft) {
+  const { teamsCount, playersPerTeam, maxPlayers, durationMinutes, friendsOpenAfterHours } = draft;
+  return { teamsCount, playersPerTeam, maxPlayers, durationMinutes, friendsOpenAfterHours };
+}
+
+export function restorePreferences(draft: Draft, limits: FieldLimits, saved: unknown) {
+  if (!saved || typeof saved !== "object") return draft;
+  const preferences = gamePreferences(draft);
+  for (const key of Object.keys(preferences) as (keyof typeof preferences)[]) {
+    const value = (saved as Record<string, unknown>)[key];
+    if (typeof value !== "string" || !/^\d+$/.test(value)) return draft;
+    preferences[key] = value;
+  }
+  const next = { ...draft, ...preferences };
+  if (draft.rental) next.durationMinutes = draft.durationMinutes;
+  if (gameStepError("format", next, limits) || gameStepError("terms", next, limits)
+    || Number(next.durationMinutes) < limits.min_duration_minutes
+    || Number(next.durationMinutes) > limits.max_duration_minutes) return draft;
+  return next;
 }

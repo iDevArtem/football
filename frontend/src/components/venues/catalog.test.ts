@@ -8,6 +8,7 @@ import {
   fieldsFor,
   venueLink,
   venueList,
+  venueView,
   venuePhotos,
 } from "./catalog.ts";
 
@@ -88,4 +89,15 @@ it("subtracts the outgoing buffer before a booking, not after closing time", () 
   assert.equal(availableMinutes(period, "busy", 60), 0);
   assert.equal(availableMinutes(period, "closed", 15), 45);
   assert.equal(availableMinutes(period, undefined, 15), 45);
+});
+
+it("keeps rental filters between map and list without carrying an old selection", () => {
+  const params = new URLSearchParams("list=stars&q=park&lights=1&players=5&rate=400&pick=old");
+  const map = new URL(venueView(params, city, true), "https://example.invalid");
+  assert.equal(map.searchParams.get("layer"), "fields");
+  assert.equal(map.searchParams.get("map"), "1");
+  const list = new URL(venueView(map.searchParams, city, false), map);
+  assert.deepEqual(Object.fromEntries(list.searchParams), {
+    city, list:"stars", q:"park", lights:"1", players:"5", rate:"400",
+  });
 });

@@ -38,27 +38,6 @@
   inset: 30% 10% 21%;
   pointer-events: none;
 }
-.cg-scene button.cg-pin {
-  position: absolute;
-  color: white;
-  left: 51%;
-  top: 44%;
-  padding: 0;
-  translate: -50% -93%;
-  width: clamp(48px, 15cqw, 102px);
-  aspect-ratio: 1;
-  background: none;
-  filter: drop-shadow(0 4px 5px #05261055);
-}
-.cg-scene button.cg-pin svg {
-  width: 100%;
-  height: 100%;
-  fill: #005523;
-  stroke-width: 1.25;
-}
-.cg-scene button.cg-pin:hover:not(:disabled) {
-  color: white;
-}
 .cg-speech {
   position: absolute;
   top: 14%;
@@ -143,8 +122,7 @@
 .cg-control svg,
 .cg-note svg,
 .cg-more svg,
-.cg-review svg,
-.cg-booking svg {
+.cg-review svg {
   flex: none;
   height: 1.22em;
   width: 1.22em;
@@ -251,7 +229,6 @@
 }
 .cg-note,
 .cg-card button.cg-line,
-.cg-booking,
 .cg-review div {
   display: flex;
   align-items: center;
@@ -318,13 +295,6 @@
 .cg-review p {
   font-size: 0.95em;
   color: var(--gm-soft);
-}
-.cg-stage[data-step="created"] .cg-card {
-  grid-template-rows: auto auto;
-  gap: clamp(8px, 1.6dvh, 18px);
-}
-.cg-stage[data-step="created"] .cg-review {
-  margin-block: 0.48em;
 }
 .cg-card button.arena-quiet {
   min-height: 40px;
@@ -408,8 +378,7 @@
 }
 @media (orientation: landscape) and (max-height: 570px),
   (orientation: portrait) and (max-height: 700px) {
-  .cg-stage .cg-card,
-  .cg-stage[data-step="created"] .cg-card {
+  .cg-stage .cg-card {
     gap: 8px;
     --row-height: 40px;
   }
@@ -456,4 +425,43 @@
   .cg-stage .cg-card button.arena-quiet {
     min-height: 34px;
   }
+}
+
+/* A single scroll area keeps validation messages and the submit action in view. */
+.cg-stage .cg-card.cg-single {
+  min-height:0; height:100%; grid-template-rows:auto minmax(0,1fr) auto;
+  overflow:hidden; gap:12px; font-size:16px; --row-height:44px;
+}
+.cg-single .cg-scroll {
+  min-height:0; overflow:auto; overscroll-behavior:contain; scrollbar-width:thin;
+  padding:3px 5px; margin-inline:-5px;
+}
+.cg-single .cg-scroll fieldset { gap:10px; align-content:start; }
+.cg-single fieldset + fieldset { margin-top:18px; padding-top:16px; border-top:1px solid #dce4d8; }
+.cg-single h3 { margin:0; text-transform:none; letter-spacing:-.035em; font:750 20px/1.2 var(--gm-body); }
+.cg-single h2 { margin:0; font-size:28px; }
+.cg-single footer { display:grid; gap:8px; }
+.cg-single details summary { cursor:pointer; padding-block:9px; }
+.cg-single footer [role="alert"] { color:#a42b17; }
+.arena-dialog .cg-single label.cg-link { display:flex; align-items:center; gap:10px; }
+.cg-stage .cg-single .cg-link input { appearance:auto; min-height:22px; height:22px; width:22px; accent-color:#005226; }
+@media (min-width:1080px) {
+  .cg-stage .cg-card.cg-single { width:min(65vw,920px); }
+  .cg-single .cg-scroll { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:24px; align-items:start; }
+  .cg-single .cg-scroll fieldset { margin:0; padding:0; border:0; }
+  .cg-single fieldset:last-child { grid-column:1/-1; grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .cg-single fieldset:last-child h3 { grid-column:1/-1; }
+}
+@media (max-height:480px) {
+  .cg-stage .cg-card.cg-single { gap:6px; }
+  .cg-single > header { display:none; }
+  .cg-stage .cg-card.cg-single { grid-template-rows:minmax(0,1fr) auto; }
+}
+
+.cg-stage .cg-single footer button.cg-summary {
+  background:#eef4eb; color:#18522b; font-size:14px; padding:7px; min-height:34px;
+}
+@media (max-height:440px) {
+  .cg-stage .cg-single footer { gap:3px; }
+  .cg-stage .cg-single footer button.cg-summary { padding:3px; min-height:28px; }
 }

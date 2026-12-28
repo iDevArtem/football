@@ -11,18 +11,19 @@ export function MatchFilters({
   change,
   open,
   hasLive,
-}: Props & { open: (panel: "dates" | "filters") => void; hasLive: boolean }) {
+  archive,
+}: Props & { open: (panel: "dates" | "filters") => void; hasLive: boolean; archive?: boolean }) {
   const current = HOME_DATE_TABS.find((t) => t.key === value.day);
   const active = value.free || !!value.search || value.day !== "all";
   return (
     <>
       <header className="games-heading">
         <h1>Игры</h1>
-        <button className="games-dates" onClick={() => open("dates")} aria-haspopup="dialog">
+        {!archive && <button className="games-dates" onClick={() => open("dates")} aria-haspopup="dialog">
           <CalendarDays size={17} />
           {current.label}
           <ChevronDown size={15} />
-        </button>
+        </button>}
         <button
           className="games-adjust"
           data-active={active}

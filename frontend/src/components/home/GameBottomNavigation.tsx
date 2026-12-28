@@ -1,4 +1,8 @@
-import { Plus } from "lucide-react";
+import { Fragment, useState } from "react";
+import { createPortal } from "react-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
+import { CalendarPlus, Megaphone, Plus } from "lucide-react";
+import { ModalSheet } from "../ui/ModalSheet";
 import { destinations, primary } from "./navigation";
 import { primaryIcons, SceneLink } from "./SceneLink";
 import "../../styles/overhead.css";
@@ -6,70 +10,58 @@ import "../../styles/navigation.css";
 
 type Action = { label: string; onClick: () => void; disabled?: boolean };
 
-export function DockLinks({
-  city,
-  demo,
-}: {
-  city?: string;
-  demo?: { open: () => void; disabled?: boolean; count: string };
-}) {
+export function DockLinks({ city, action, call }: { city?: string; action?: Action; call?: Action }) {
+  const navigate = useNavigate();
+  const [params] = useSearchParams();
+  const demoCall = params.get("mode") === "demo" && call;
+  const [open, setOpen] = useState(false);
+  const close = () => setOpen(false);
+  const createCall = () => navigate(
+    "/cabinet/community?tab=new" + (city ? "&city=" + encodeURIComponent(city) : ""),
+    { state: { fromCommunity: true } },
+  );
   return (
-    <nav className="scene-links" aria-label="Игровая панель">
-      {primary.map((id) => {
-        const Icon = primaryIcons[id];
-        const label = destinations[id][1];
-        const content = (
-          <>
-            <Icon aria-hidden="true" />
-            <span>{label}</span>
-          </>
-        );
-        return id === "calls" && demo ? (
-          <button
-            key={id}
-            type="button"
-            onClick={demo.open}
-            disabled={demo.disabled}
-            aria-haspopup="dialog"
-            aria-label={label + " · " + demo.count}
-            title={label + " · " + demo.count}
-          >
-            {content}
-          </button>
-        ) : (
-          <SceneLink key={id} id={id} city={city}>
-            {content}
-          </SceneLink>
-        );
-      })}
-    </nav>
+    <>
+      <nav className="scene-links" aria-label="Игровая панель">
+        {primary.map((id) => {
+          const Icon = primaryIcons[id];
+          return (
+            <Fragment key={id}>
+              {id === "map" && (action || call) && (
+                <button type="button" className="dock-create" aria-label={demoCall ? call.label : "Создать"} aria-haspopup="dialog"
+                  disabled={!!demoCall && call.disabled} aria-expanded={demoCall ? undefined : open}
+                  onClick={demoCall ? call.onClick : () => setOpen(true)}>
+                  <Plus size={26} />
+                </button>
+              )}
+              <SceneLink id={id} city={city}>
+                <Icon aria-hidden="true" />
+                <span>{destinations[id][1]}</span>
+              </SceneLink>
+            </Fragment>
+          );
+        })}
+      </nav>
+      {createPortal(
+        <ModalSheet open={open} className="game-switcher" title="Создать" onClose={close}>
+          <div className="switcher-body">
+            <div className="switcher-links">
+              <button type="button" disabled={action?.disabled}
+                onClick={() => { close(); action ? action.onClick() : navigate("/games/new"); }}>
+                <CalendarPlus size={20} />Создать игру
+              </button>
+              <button type="button" disabled={call?.disabled}
+                onClick={() => { close(); call ? call.onClick() : createCall(); }}>
+                <Megaphone size={20} />Дать клич
+              </button>
+            </div>
+          </div>
+        </ModalSheet>, document.body,
+      )}
+    </>
   );
 }
 
-export function GameDock({
-  city,
-  action,
-  standalone,
-}: {
-  city?: string;
-  action?: Action;
-  standalone?: boolean;
-}) {
-  return (
-    <div className={standalone ? "field-dock consoleDock" : "field-dock"}>
-      <DockLinks city={city} />
-      {action && (
-        <button
-          type="button"
-          className="field-plus"
-          aria-label={action.label}
-          title={action.label}
-          disabled={action.disabled}
-          onClick={action.onClick}
-        >
-          <Plus size={26} aria-hidden="true" />
-        </button>
-      )}
-    </div>
-  );
+export function GameDock({ standalone, ...props }: Parameters<typeof DockLinks>[0] & { standalone?: boolean }) {
+  return <div className={standalone ? "field-dock consoleDock" : "field-dock"}><DockLinks {...props} /></div>;
 }

@@ -47,8 +47,11 @@ const InviteAcceptPage = lazy(() => import("./pages/InviteAcceptPage"));
 const CreateGamePage = lazy(() => import("./pages/CreateGamePage"));
 const CallField = lazy(() => import("./components/field/CallField"));
 const DemoField = lazy(() => import("./components/field/DemoField"));
-const MyGamesPage = lazy(() => import("./pages/MyGamesPage"));
-const FieldPage = lazy(() => import("./pages/FieldPage"));
+function LegacyField() {
+  const [params] = useSearchParams();
+  const match = params.get("match");
+  return <Navigate replace to={match ? "/cabinet/games/" + encodeURIComponent(match) + "?lineup=1" : "/cabinet/profile"} />;
+}
 const InboxPage = lazy(() => import("./pages/InboxPage"));
 const FinancePage = lazy(() => import("./pages/FinancePage"));
 const TrainingPage = lazy(() => import("./pages/TrainingPage"));
@@ -94,27 +97,14 @@ function resolvePageTitle(pathname: string): string {
 }
 
 function HomeRoute({ onCreateGame }: { onCreateGame: () => void }) {
-  const navigate = useNavigate();
   const [params] = useSearchParams();
   if (params.get("tab") === "my") return <Navigate replace to={personalGamesPath(params)} />;
-  return (
-    <HomePage
-      onCreateGame={onCreateGame}
-      onGoToCabinet={(gameId) => {
-        if (gameId) {
-          navigate(`/cabinet/games/${gameId}`);
-        } else {
-          navigate("/");
-        }
-      }}
-    />
-  );
+  return <HomePage onCreateGame={onCreateGame} />;
 }
 
 function CabinetGameRoute({ liveOnly = false }: { liveOnly?: boolean }) {
   const { gameId } = useParams<{ gameId?: string }>();
   const [searchParams] = useSearchParams();
-  const navigate = useNavigate();
   const inviteToken = searchParams.get("invite")?.trim() || null;
 
   return (
@@ -123,9 +113,6 @@ function CabinetGameRoute({ liveOnly = false }: { liveOnly?: boolean }) {
       liveOnly={liveOnly}
       initialGameId={gameId || null}
       inviteToken={inviteToken}
-      onSelectGame={(id) => {
-        navigate(`/cabinet/${liveOnly ? "live" : "games"}/${id}`);
-      }}
     />
   );
 }
@@ -209,7 +196,8 @@ function AppShell() {
   const trainingBoard = useMatch("/training");
   const venuesBoard = useMatch("/venues/:id?");
   const cityMap = /^\/venues\/?$/.test(location.pathname) && new URLSearchParams(location.search).get("map") === "1";
-  const gamesBoard = useMatch("/games");
+  const liveBoard = useMatch("/cabinet/live");
+  const gamesBoard = useMatch("/games") || liveBoard;
   const communityBoard = useMatch("/cabinet/community");
   const catalog = useMatch("/clubs/:slug?");
   const club = useMatch("/cabinet/clubs/:clubId?");
@@ -301,7 +289,7 @@ function AppShell() {
           new URLSearchParams(location.search).get("mode") === "demo" ? <DemoField /> : <CallField />
         } />
         <Route path="/field" element={<Navigate to={{ pathname: "/", search: location.search, hash: location.hash }} replace />} />
-        <Route path="/my-field" element={<FieldPage />} />
+        <Route path="/my-field" element={<LegacyField />} />
         <Route path="/games" element={<HomeRoute onCreateGame={handleCreateGame} />} />
 
         <Route path="/training" element={<TrainingPage />} />
@@ -344,14 +332,15 @@ function AppShell() {
           <Route path="/cabinet/profile/edit" element={<ProfileEditPage key={user?.id} />} />
           <Route path="/cabinet/profile/votes" element={<VotesPage key={user?.id} />} />
           <Route path="/cabinet/players/:userId" element={<PlayerProfilePage />} />
-          <Route path="/cabinet/games" element={<MyGamesPage key={user?.id} />} />
-          <Route path="/cabinet/games/history" element={<MyGamesPage key={"history:" + user?.id} history />} />
+          <Route path="/cabinet/live" element={<HomePage mode="boards" onCreateGame={handleCreateGame} />} />
+          <Route path="/cabinet/games" element={<HomePage mode="my" onCreateGame={handleCreateGame} />} />
+          <Route path="/cabinet/games/history" element={<HomePage mode="archive" onCreateGame={handleCreateGame} />} />
         </Route>
 
         {/* Protected Cabinet Routes */}
         <Route path="/cabinet" element={<RequireCabinetAuth />}>
           <Route index element={<Navigate to="/" replace />} />
-          <Route path="live/:gameId?" element={<CabinetGameRoute liveOnly />} />
+          <Route path="live/:gameId" element={<CabinetGameRoute liveOnly />} />
           <Route path="games/pitch" element={<PitchPreviewPage />} />
           <Route path="games/:gameId" element={<CabinetGameRoute />} />
         </Route>

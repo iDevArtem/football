@@ -8,6 +8,7 @@ import {
   gameDecision,
   heading,
   inTab,
+  matchesTopic,
   tabFor,
 } from "./notices.ts";
 import type { Notice } from "../../types/inbox.ts";
@@ -131,4 +132,13 @@ it("uses calendar days across midnight and respects missing legacy invitation da
   assert.equal(dateLabel(now - 60000, now), "Сегодня");
   assert.equal(dateLabel(now - 300000, now), "Вчера");
   assert.equal(dateLabel(0, now), "Ранее");
+});
+
+it("scopes club requests to the selected club without mixing in invitations", () => {
+  const row: Notice = { ...base, kind:"membership", group:"requests", club:"a", state:"pending" };
+  assert.ok(matchesTopic(row, "clubs", "a"));
+  assert.ok(!matchesTopic(row, "clubs", "b"));
+  assert.ok(!matchesTopic(row, "people"));
+  assert.ok(matchesTopic(reply, "calls"));
+  assert.ok(!matchesTopic(reply, "games"));
 });

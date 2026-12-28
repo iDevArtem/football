@@ -3,10 +3,10 @@ import type { Call } from "../../types/community";
 export const tabs = {
   calls: "Кличи",
   players: "Игроки",
-  mine: "Мои заявки",
-  contacts: "Связи",
+  mine: "Мои кличи и отклики",
+  contacts: "Друзья и подписки",
   settings: "Карточка",
-  safety: "Безопасность",
+  safety: "Блокировки и жалобы",
   new: "Новый клич",
 };
 export type Tab = keyof typeof tabs;

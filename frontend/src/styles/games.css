@@ -197,7 +197,7 @@
 .games-roster > div > small { display:block; margin:-6px 0 8px 64px; }
 .games-picked .games-meta { padding-right:33px; min-height:30px; }
 @media (hover:hover) {
-  .games-action:hover,.games-page .field-plus:hover { background:#026e34; }
+  .games-action:hover { background:#026e34; }
   .games-row:not([aria-pressed=true]):hover, .games-cities button:hover { background:var(--mist); }
   .games-page :is(.games-secondary,.games-route,.games-history,.games-occupancy button,.games-heading button):hover { background:#dcead8; color:var(--pine); }
 }
@@ -303,4 +303,18 @@
   .games-filter-form :is(.games-switch, .games-days) { grid-column: span 2; }
   .games-filter-form .games-days { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   .games-filter-form .games-days button { font-size: 14px; }
+}
+
+.schedule-options {
+  display:flex; flex-wrap:wrap; gap:5px; padding:10px 0 3px;
+}
+.schedule-options button {
+  border:0; border-radius:20px; padding:7px 10px; min-height:34px;
+  color:var(--muted); background:var(--mist); font:inherit; font-size:14px; font-weight:700;
+}
+.schedule-options button[aria-pressed=true] { background:#cef2c7; color:#075127; }
+#list .games-tabs button { flex:auto; padding-inline:4px; white-space:nowrap; }
+@media (max-width:360px) {
+  #list .games-tabs button { padding-inline:3px; font-size:12px; }
+  .schedule-options button { padding-inline:7px; font-size:12px; }
 }

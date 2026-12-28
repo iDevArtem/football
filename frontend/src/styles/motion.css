@@ -43,12 +43,12 @@
     animation: ui-fade 150ms ease-out;
   }
   :where(.games-row, .ib-row, .fn-row, .games-tabs button, .games-days button, .scene-links > *,
-    .switcher-tabs button, .city-dock button, .field-plus, .games-action, .games-secondary,
+    .city-dock button, .games-action, .games-secondary,
     .field-motion, .chat-toggle, .game-menu > button, .call-location, .call-preview,
     .switcher-body :is(a,button), .games-cities button, .pf-panel nav button) {
     transition: background-color 140ms ease, color 140ms ease, scale 100ms ease-out;
   }
-  :where(.games-row, .ib-row, .fn-row, .games-tabs button, .scene-links > *, .field-plus,
+  :where(.games-row, .ib-row, .fn-row, .games-tabs button, .scene-links > *,
     .games-action, .games-secondary, .chat-toggle, .game-menu > button, .call-location,
     .switcher-body :is(a,button), .games-cities button):active:not(:disabled) { scale: .97; }
 

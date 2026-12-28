@@ -27,10 +27,10 @@ const scene = (route: string) => {
   return scenePath(url.pathname, url.search);
 };
 
-it("the menu and dock address the same city scenes in the same order", () => {
+it("the dock orders the four primary destinations and deep links resolve", () => {
   assert.deepEqual(
     primary.map((id) => destinations[id][1]),
-    ["Поле", "Карта", "Кличи", "Игры"],
+    ["Поле", "Игры", "Карта", "Профиль"],
   );
   for (const id of Object.keys(destinations) as Destination[]) {
     const target = destinationPath(id, city);
@@ -61,6 +61,7 @@ it("layers, selected cards, filters and deep links do not restart scene transiti
 
 it("only moving between different boards animates the scene", () => {
   const key = (url: string) => transitionScene(scene(url));
+  for (const url of ["/cabinet/games", "/cabinet/games/history", "/cabinet/live"]) assert.equal(key(url), key("/games"));
   assert.equal(key("/cabinet/community?tab=mine"), key("/cabinet/community"));
   assert.equal(key("/cabinet/community?tab=contacts"), key("/cabinet/community?tab=players"));
   assert.equal(key("/cabinet/profile?tab=awards"), key("/cabinet/profile?tab=rating"));

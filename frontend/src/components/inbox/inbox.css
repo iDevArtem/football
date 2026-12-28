@@ -107,3 +107,8 @@
  .ib-counter strong { margin:0; font-size:19px; }
  .ib-counter { padding:5px 10px; border-radius:32px; }
 }
+
+.ib-filter { display:flex; gap:8px; align-items:center; flex-wrap:wrap; padding-top:8px; }
+.ib-filter select { background:var(--mist); color:var(--pine); border:0; padding:8px 12px; border-radius:18px; font:inherit; font-size:16px; }
+.ib-page .ib-panel .games-tabs button { flex:auto; font-size:clamp(12px,2.5vw,16px); padding-inline:4px; }
+@media (max-width:440px) { .ib-page .ib-panel .games-tabs { display:grid; grid-template-columns:1fr 1fr; border-radius:20px; } }

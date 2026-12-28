@@ -1,4 +1,4 @@
-import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
+import { Navigate, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { ProfileArenaLayout } from "../components/ProfileArenaLayout";
 import { ErrorState, LoadingState } from "../components/ui/Feedback";
 import { useGameData } from "../hooks/useGameData";
@@ -14,6 +14,8 @@ export default function CommunityPage() {
   const [params, setParams] = useSearchParams();
   const tab = communityTab(params);
   const me = useGameData<Me>(base + "/me", 60000);
+  if (tab === "contacts" && params.get("view") === "requests")
+    return <Navigate replace to="/cabinet/notifications?topic=people" />;
   if (isFeed(tab)) return <CallFeed me={me} />;
   if (isDirectory(tab)) return <PlayerDirectory me={me} tab={tab} />;
   return (
@@ -22,9 +24,11 @@ export default function CommunityPage() {
       tab={tab}
       me={me}
       go={(next) =>
-        setParams(next === "calls" ? {} : { tab: next }, {
+        setParams(next === "calls" ? {} : { tab: next, ...(params.get("city") ? { city: params.get("city") } : {}) }, {
           replace: tab === "new",
-          state: next === "new" ? { fromCommunity: true } : null,
+          state: tab === "new" && next === "settings"
+            ? { fromCommunity: true, createAfterCard: true }
+            : next === "new" ? { fromCommunity: true } : null,
         })
       }
     />
@@ -66,7 +70,7 @@ function CommunitySection({
     );
   }
   return (
-    <ProfileArenaLayout tab={tab} go={go} limited={data?.limited} canCreate={!!data?.card && !data.limited}>
+    <ProfileArenaLayout tab={tab} go={go} limited={data?.limited}>
       {!data ? (
         me.error ? (
           <ErrorState retry={me.refresh}>{me.error}</ErrorState>

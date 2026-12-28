@@ -41,7 +41,7 @@ export function OrganizerSettings({
   const field = home.value;
   const exists = payment ? !!(savedCard?.card_number || savedCard?.recipient) : !!field;
   const coords = fieldCoordinates(String(field?.latitude ?? ""), String(field?.longitude ?? ""));
-  const title = payment ? "Реквизиты" : "Домашнее поле";
+  const title = payment ? "Реквизиты" : "Домашняя площадка";
 
   function resetEditor() {
     setModal(undefined);
@@ -71,8 +71,8 @@ export function OrganizerSettings({
             ? "Реквизиты удалены"
             : "Реквизиты сохранены"
           : modal === "clear"
-            ? "Домашнее поле удалено"
-            : "Домашнее поле сохранено",
+            ? "Домашняя площадка удалена"
+            : "Домашняя площадка сохранена",
       );
     } catch (err) {
       hapticNotification("error");
@@ -155,7 +155,7 @@ export function OrganizerSettings({
           <button
             className="ac-delete"
             onClick={() => setModal("clear")}
-            aria-label={payment ? "Удалить реквизиты" : "Удалить домашнее поле"}
+            aria-label={payment ? "Удалить реквизиты" : "Удалить домашнюю площадку"}
           >
             <Trash2 size={19} />
             Удалить
@@ -221,7 +221,7 @@ export function OrganizerSettings({
           open
           onClose={close}
           className="games-sheet pf-sheet ac-sheet board-form"
-          title={payment ? "Удалить реквизиты?" : "Удалить домашнее поле?"}
+          title={payment ? "Удалить реквизиты?" : "Удалить домашнюю площадку?"}
         >
           <p>
             {payment

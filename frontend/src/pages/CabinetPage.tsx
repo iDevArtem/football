@@ -2,9 +2,9 @@ import "../styles/cabinet.css";
 import { Presence } from "../components/ui/Presence";
 import { ErrorState, LoadingState } from "../components/ui/Feedback";
 import { useGameData } from "../hooks/useGameData";
-import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react";
-import { Link, useLocation, useNavigate } from "react-router-dom";
-import { Archive, CalendarPlus, LayoutGrid, LockKeyhole, Plus } from "lucide-react";
+import { lazy, Suspense, useEffect, useState } from "react";
+import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
+import { CalendarPlus, LayoutGrid, LockKeyhole, ChevronLeft } from "lucide-react";
 import { apiRequest } from "../api/client";
 import { leaveGame } from "../api/gameRoster";
 import { useGameJoin } from "../hooks/useGameJoin";
@@ -12,10 +12,10 @@ import { FriendsModal } from "../components/FriendsModal";
 import { GameDetails } from "../components/game/GameDetails";
 import { ShareGame, useGameShare } from "../components/game/ShareGame";
 import { beforeKickoff, canRegister, gameRoster, liveInProgress } from "../components/game/lobby";
-import { formatMatchWhen } from "../utils/dates";
+import { fieldGame } from "../components/home/field";
 import { EmptyState } from "../components/ui/EmptyState";
 import { ModalSheet } from "../components/ui/ModalSheet";
-import { SectionHeading } from "../components/ui/SectionHeading";
+
 import { useToast } from "../components/ui/ToastContext";
 import { useAppConfig } from "../hooks/useAppConfig";
 import { useAuth } from "../hooks/useAuth";
@@ -24,9 +24,8 @@ import type { GameSummary } from "../types/domain";
 
 type GameDialog = "leave" | "friends" | "share" | "publish";
 
-const GameCreated = lazy(() =>
-  import("../components/create-game/GameCreated").then(({ GameCreated }) => ({ default: GameCreated }))
-);
+const Lineup = lazy(() => import("../components/game/MatchLineup"));
+const AdminControls = lazy(() => import("../components/AdminControls").then(m => ({ default: m.AdminControls })));
 const GameLobby = lazy(() =>
   import("../components/game/GameLobby").then(({ GameLobby }) => ({ default: GameLobby }))
 );
@@ -41,27 +40,26 @@ export interface CabinetPageProps {
   liveOnly?: boolean;
   initialGameId?: string | null;
   inviteToken?: string | null;
-  onSelectGame?: (gameId: string) => void;
 }
 
 export function CabinetPage({
   liveOnly = false,
   initialGameId,
   inviteToken,
-  onSelectGame,
 }: CabinetPageProps) {
   const { limits, loaded: configLoaded, retry: retryConfig } = useAppConfig();
   const { user, loading: authLoading } = useAuth();
   const { hapticImpact, hapticNotification } = useTelegram();
   const { toast } = useToast();
 
-  const listPath = liveOnly ? "/games/my?live_only=true" : "/games?scope=my";
-  const { data: games = [], loading: gamesLoading, error: listError, refresh: refreshList } =
-    useGameData<GameSummary[]>(user ? listPath : null);
-  const [selectedGameId, setSelectedGameId] = useState<string | null>(
-    initialGameId || null
-  );
-  const [lobby, setLobby] = useState<boolean | null>(null);
+  const selectedGameId = initialGameId;
+  const [params, setParams] = useSearchParams();
+  const setLineup = (open: boolean) => {
+    const next = new URLSearchParams(params);
+    if (open) next.set("lineup", "1");
+    else next.delete("lineup");
+    setParams(next, { replace: true, state: location.state });
+  };
   const [showLive, setShowLive] = useState<boolean | null>(null);
   const [leaving, setActionLoading] = useState(false);
   const [actionError, setErrorMsg] = useState<string | null>(null);
@@ -69,31 +67,22 @@ export function CabinetPage({
   const navigate = useNavigate();
   const location = useLocation();
   const created = location.state?.createdGameId;
-  const enterGame = () => navigate(location.pathname + location.search, { replace: true, state: null });
+  const back = () => location.state?.fromSchedule ? navigate(-1) : navigate(liveOnly ? "/cabinet/live" : "/cabinet/games");
   const [dialog, setDialog] = useState<GameDialog | null>(null);
 
-  useEffect(() => {
-    setSelectedGameId(initialGameId || null);
-  }, [initialGameId, user?.id]);
-
-  useEffect(() => {
-    if (!selectedGameId && games.length) setSelectedGameId(games[0].id);
-  }, [selectedGameId, games]);
-
-  const token = selectedGameId === initialGameId ? inviteToken : null;
+  const token = inviteToken;
   const query = token ? `?invite=${encodeURIComponent(token)}` : "";
   const { data: game, loading, error: detailError, errorStatus, stale, refresh: refreshDetail } =
     useGameData<GameSummary>(
       user && selectedGameId ? `/games/${selectedGameId}${query}` : null,
       gameInterval,
     );
-  const errorMsg = detailError || actionError || listError || stale;
+  const errorMsg = detailError || actionError || stale;
   const registrationOpen = Boolean(game && canRegister(game));
   const share = useGameShare(game);
 
   useEffect(() => {
     setShowLive(null);
-    setLobby(null);
     setErrorMsg(null);
     setDialog(null);
   }, [selectedGameId, user?.id]);
@@ -104,16 +93,7 @@ export function CabinetPage({
     }
   }, [registrationOpen]);
 
-  const refreshCurrentGame = useCallback(async () => {
-    await Promise.all([refreshDetail(), refreshList()]);
-  }, [refreshDetail, refreshList]);
-
-  const tabGames = useMemo(() => {
-    if (!game) return games;
-    if (!games.some((m) => m.id === game.id)) return [...games, game];
-    return games.map((m) => m.id === game.id ? game : m);
-  }, [games, game]);
-
+  const refreshCurrentGame = refreshDetail;
   const roster = gameRoster(game, user?.id);
   const { mine: myParticipant, friends: myFriends } = roster;
   const friendLimit = game?.max_friends_per_game;
@@ -198,11 +178,12 @@ export function CabinetPage({
   }
 
   const canManage = Boolean(game?.can_manage);
-  const canUseLobby = !liveOnly && beforeKickoff(game);
-  const lobbyWanted = canUseLobby && (lobby ?? (game?.id === initialGameId));
-  const liveOpen = !!game?.live_summary?.can_open && (showLive ??
+  const lobbyWanted = !liveOnly && beforeKickoff(game);
+  const canArrange = game && !!fieldGame([game], user.id, Date.now());
+  const lineupOpen = canArrange && params.get("lineup") === "1";
+  const liveOpen = !lineupOpen && !!game?.live_summary?.can_open && (showLive ??
     (!lobbyWanted && game.live_summary.state !== "aborted" && (liveOnly || game.live_summary.state !== "final")));
-  const lobbyOpen = lobbyWanted && !liveOpen;
+  const lobbyOpen = lobbyWanted && !liveOpen && !lineupOpen;
   const playerActions = {
     roster,
     loading: actionLoading,
@@ -280,64 +261,12 @@ export function CabinetPage({
 
   return (
     <div className={game ? "cab-match" : "cab-overview"}>
-      <div className="row between wrap gamesHeading">
-        <SectionHeading as="h1">{liveOnly ? "Мои табло" : "Мои игры"}</SectionHeading>
-        <button
-          type="button"
-          className="btn primary"
-          onClick={() => navigate("/games/new")}
-        >
-          <Plus size={18} strokeWidth={1.85} className="i" aria-hidden="true" />
-          <span>Создать игру</span>
-        </button>
-      </div>
-
-      <nav className="tabs gametabs" aria-label="Выбор матча">
-        {(tabGames.length > 1 || (tabGames.length === 1 && tabGames[0].id !== selectedGameId)) && (
-          <select
-            aria-label="Матч"
-            value={selectedGameId ?? ""}
-            onChange={(event) => {
-              const id = event.currentTarget.value;
-              setSelectedGameId(id);
-              setLobby(true);
-              onSelectGame?.(id);
-            }}
-          >
-            {!tabGames.some((m) => m.id === selectedGameId) && (
-              <option value={selectedGameId ?? ""} disabled>Выберите матч</option>
-            )}
-            {tabGames.map((m) => {
-              const when = formatMatchWhen(m.start_at, m.duration_minutes);
-              return (
-                <option key={m.id} value={m.id}>
-                  {when.dayLabel} · {when.time}{m.title ? " · " + m.title : ""}
-                </option>
-              );
-            })}
-          </select>
-        )}
-
-        <Link to="/cabinet/games/history" className="btn ghost">
-          <Archive
-            size={18}
-            strokeWidth={1.85}
-            className="i"
-            aria-hidden="true"
-          />
-          <span>История</span>
-        </Link>
-
-        {!liveOnly && !game?.live_summary?.can_open && <Link to="/cabinet/games/pitch" className="btn ghost">
-          <LayoutGrid
-            size={18}
-            strokeWidth={1.85}
-            className="i"
-            aria-hidden="true"
-          />
-          <span>Расстановка · Демо</span>
-        </Link>}
-      </nav>
+      {!lobbyOpen && <nav className="tabs gametabs" aria-label="Матч">
+        <button className="btn ghost" onClick={back}><ChevronLeft size={18} /> Игры</button>
+        {canArrange && <button className="btn ghost" onClick={() => setLineup(true)}>
+          <LayoutGrid size={18} /> Расстановка
+        </button>}
+      </nav>}
 
       {configLoaded && !limits && (
         <ErrorState retry={retryConfig}>Не удалось загрузить ограничения матча.</ErrorState>
@@ -348,29 +277,30 @@ export function CabinetPage({
           <Link className="btn primary" to="/cabinet/community">Вернуться к кличам</Link>
         </>
       ) : errorMsg && (
-        <ErrorState retry={detailError || stale || (!actionError && listError) ? refreshCurrentGame : undefined}>
+        <ErrorState retry={detailError || stale ? refreshCurrentGame : undefined}>
           {errorMsg}
         </ErrorState>
       )}
 
-      <Presence>{game && lobbyOpen && (canManage && created === game.id ? (
-        <Suspense fallback={<LoadingState>Игра создана…</LoadingState>}>
-          <GameCreated
-            game={game}
-            copy={share.copy}
-            invite={share.invite}
-            enter={enterGame}
-            venueId={location.state.bookingVenue}
-          />
-        </Suspense>
-      ) : (
+      <Presence>{game && lobbyOpen && (
         <Suspense fallback={<LoadingState>Открываем поле…</LoadingState>}>
           <GameLobby
             key={user.id + game.id}
             game={game}
             {...playerActions}
             error={errorMsg}
-            close={() => { setLobby(false); setShowLive(false); }}
+            close={back}
+            arrange={canArrange ? () => setLineup(true) : undefined}
+            settings={canManage && <Suspense fallback={<LoadingState />}>
+              <AdminControls game={game} limits={limits} onPublish={() => setDialog("publish")}
+                onLive={() => setShowLive(true)} onRefresh={refreshCurrentGame} />
+            </Suspense>}
+            notice={created === game.id && canManage && (
+              <div role="status" className="lobby-created">
+                {location.state.bookingMessage || "Игра создана"}
+                {location.state.bookingLink && <Link to={location.state.bookingLink}>Проверить бронь</Link>}
+              </div>
+            )}
             guestLimit={limits?.max_guest_name_length}
             live={game.live_summary && (
               <LivePanel
@@ -385,9 +315,9 @@ export function CabinetPage({
             {dialogs}
           </GameLobby>
         </Suspense>
-      ))}</Presence>
+      )}</Presence>
 
-      {(loading || (!selectedGameId && (gamesLoading || games.length > 0))) && !game ? (
+      {loading && !game ? (
         <LoadingState>{liveOnly && !selectedGameId ? "Загружаем табло…" : "Загружаем матч…"}</LoadingState>
       ) : !game && errorMsg ? null : !game ? (
         <EmptyState
@@ -402,7 +332,7 @@ export function CabinetPage({
             </Link>
           }
         />
-      ) : lobbyOpen ? null : (
+      ) : lobbyOpen || lineupOpen ? null : (
         <>
           {game.live_summary && (
             <Suspense fallback={<LoadingState>Загружаем табло…</LoadingState>}>
@@ -417,11 +347,6 @@ export function CabinetPage({
             </Suspense>
           )}
           {!liveOpen && <>
-            {canUseLobby && (
-              <button className="btn primary" onClick={() => { setLobby(true); setShowLive(false); }}>
-                <LayoutGrid size={18} />Открыть поле игры
-              </button>
-            )}
             <GameDetails
               game={game}
               userId={user.id}
@@ -438,6 +363,9 @@ export function CabinetPage({
       )}
 
       {!lobbyOpen && dialogs}
+      {lineupOpen && <Suspense fallback={<LoadingState />}>
+        <Lineup game={game} user={user} refresh={refreshCurrentGame} close={() => setLineup(false)} />
+      </Suspense>}
     </div>
   );
 }

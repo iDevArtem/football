@@ -200,7 +200,7 @@ export function MatchPreview({
         )}
       </div>
       {(mine || game.can_manage) && !ended && game.status !== "cancelled" && (
-        <Link className="games-text" to={"/my-field?match=" + game.id}>Показать на поле</Link>
+        <Link className="games-text" to={"/cabinet/games/" + game.id + "?lineup=1"}>Расстановка</Link>
       )}
     </PreviewCard>
   );

@@ -1,7 +1,7 @@
 import { Presence } from "../components/ui/Presence";
 import { ErrorState, LoadingState } from "../components/ui/Feedback";
 import { useState } from "react";
-import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import {
   ArrowLeft,
   CalendarDays,
@@ -450,7 +450,6 @@ function Workspace() {
 }
 export default function FinancePage() {
   const { user } = useAuth();
-  const navigate = useNavigate();
   return (
     <BoardFrame
       className="fin-page"
@@ -471,7 +470,6 @@ export default function FinancePage() {
           <CreditCard size={21} />
         </Link>
       }
-      action={{ label: "Создать игру", onClick: () => navigate("/games/new") }}
     >
       <Workspace key={user.id} />
     </BoardFrame>

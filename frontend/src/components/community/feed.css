@@ -2,8 +2,8 @@
   background: #446227 url(/assets/calls-park.webp) left top / cover no-repeat;
 }
 .calls-page .games-tabs button:first-child { flex:.75; }
-.calls-page .games-tabs button:last-child { flex:1.2; }
-.calls-page .games-tabs button { white-space:nowrap; }
+.calls-page .games-tabs button { white-space:normal; min-width:0; line-height:1.12; }
+.calls-page .games-tabs button:last-child { flex:1.6; }
 .calls-page .games-board > h1 { flex:none; }
 .calls-page .games-list { padding-bottom:20px; }
 .calls-page .calls-row { padding-inline:12px; }

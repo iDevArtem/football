@@ -13,7 +13,6 @@ import {
   MapPin,
   Navigation,
   Plus,
-  Settings2,
   Share,
   UserPlus,
   Users,
@@ -47,6 +46,9 @@ type Props = {
   friends?: () => void;
   guestLimit?: number;
   live?: ReactNode;
+  settings?: ReactNode;
+  notice?: ReactNode;
+  arrange?: () => void;
   children: ReactNode;
 };
 type Side = "confirmed" | "reserve";
@@ -151,12 +153,7 @@ export function GameLobby(props: Props) {
         <Clock3 />
         {date}
       </div>
-      {showPersonal && (
-        <div>
-          <Users />
-          {terms(game)}
-        </div>
-      )}
+      <div><Users />{terms(game)} · {game.hourly_rate} ₴/час</div>
     </div>
   );
   const progress = (
@@ -401,7 +398,11 @@ export function GameLobby(props: Props) {
           className="arena-card prep-card lobby-card"
           key={target?.id || (list ? "roster" : showPersonal ? "personal" : "home")}
         >
+          {!list && props.notice}
           {content()}
+          {!target && !rosterOpen && props.arrange && (
+            <button className="arena-quiet" onClick={props.arrange}>Расстановка</button>
+          )}
           {!target && !rosterOpen && props.live}
           {props.error && <small role="alert">{props.error}</small>}
         </section>
@@ -463,10 +464,7 @@ export function GameLobby(props: Props) {
                 {game.club_name || "Клуб"}
               </Link>
             )}
-            <button onClick={close}>
-              <Settings2 />
-              {manager ? "Все настройки игры" : "Подробности игры"}
-            </button>
+            {props.settings}
           </div>
         </ModalSheet>
       )}</Presence>

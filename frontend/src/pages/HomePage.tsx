@@ -6,21 +6,21 @@ import {
   ArrowRight,
   CalendarSearch,
   ChevronDown,
-  History,
+  LayoutGrid,
   MapPin,
 } from "lucide-react";
 import { useGameData, usePublicGames } from "../hooks/useGameData";
 import { useCompactBoard } from "../hooks/useCompactBoard";
 import { useAuth } from "../hooks/useAuth";
 import { ALL_CITIES, useCityFilter } from "../hooks/useCityFilter";
-import type { GameSummary } from "../types/domain";
+import type { ClubSummary, GameSummary } from "../types/domain";
 import { GameDock } from "../components/home/GameBottomNavigation";
 import { GameTopNavigation } from "../components/home/GameTopNavigation";
 import { MatchEventCard } from "../components/home/MatchEventCard";
 import { MatchFilters, GamesFilterSheet } from "../components/home/MatchFilters";
 import { MatchPreview, MatchRoster } from "../components/home/MatchPreview";
 import { formatHomeMatchWhen, HOME_DATE_TABS } from "../components/home/homeUtils";
-import { matchBoard, schedule, scopes, type Scope, type Filters } from "../components/home/schedule";
+import { matchBoard, personalList, schedule, scopes, type Scope, type Filters } from "../components/home/schedule";
 import { personalGamesPath } from "../components/home/navigation";
 import { ModalSheet } from "../components/ui/ModalSheet";
 import "../styles/overhead.css";
@@ -28,7 +28,7 @@ import "../styles/games.css";
 
 export interface HomePageProps {
   onCreateGame: () => void;
-  onGoToCabinet: (gameId?: string) => void;
+  mode?: "my" | "archive" | "boards";
 }
 
 const empty: Record<Scope, string> = {
@@ -39,31 +39,35 @@ const empty: Record<Scope, string> = {
 };
 const reset = { free: false, day: "all", city: "", search: "" } as const;
 
-export function HomePage({ onCreateGame, onGoToCabinet }: HomePageProps) {
+export function HomePage({ onCreateGame, mode }: HomePageProps) {
   const { user } = useAuth();
   const [params, setParams] = useSearchParams();
   const navigate = useNavigate();
   const location = useLocation();
   const { selectedCity, setSelectedCity, availableCities, registerCities } = useCityFilter();
-  const city = params.get("city")?.trim() || selectedCity;
-  const scope = (Object.keys(scopes) as Scope[]).find((k) => k === params.get("tab")) ?? "upcoming";
+  const archive = mode === "archive";
+  const boards = mode === "boards";
+  const role = ["manager", "player", "clubs"].includes(params.get("role")) ? params.get("role") : "all";
+  const city = params.get("city")?.trim() || (mode ? ALL_CITIES : selectedCity);
+  const scope: Scope = archive ? "results" : boards ? "live" : mode ? "my" : (Object.keys(scopes) as Scope[]).find((k) => k === params.get("tab")) ?? "upcoming";
   const filters: Filters = {
     scope,
     city: city === ALL_CITIES ? "" : city,
     search: params.get("q")?.trim() || "",
-    day: HOME_DATE_TABS.find((t) => t.key === params.get("day"))?.key || "all",
-    free: params.get("free") === "1" && scope === "upcoming",
+    day: archive ? "all" : HOME_DATE_TABS.find((t) => t.key === params.get("day"))?.key || "all",
+    free: params.get("free") === "1" && (scope === "upcoming" || scope === "my"),
   };
   const [sheet, setSheet] = useState<"city" | "filters" | "dates" | "roster">();
   const narrow = useCompactBoard();
   const scroller = useRef<HTMLDivElement>(null);
-  const publicFeed = usePublicGames();
-  const personal = useGameData<GameSummary[]>(user ? "/games/my" : null);
+  const publicFeed = usePublicGames(!mode);
+  const personal = useGameData<GameSummary[]>(user && !archive ? boards ? "/games/my?live_only=true" : mode ? "/games?scope=my" : "/games/my" : null);
   const history = useGameData<GameSummary[]>(
     user && scope === "results" ? "/games/history" : null,
     60000,
   );
-  const feeds = [publicFeed, personal, history];
+  const clubs = useGameData<ClubSummary[]>(mode === "my" && role === "clubs" ? "/clubs/my" : null, 60000);
+  const feeds = [publicFeed, personal, history, clubs];
   const loading = feeds.some((feed) => feed.loading);
   const errors = feeds.filter((feed) => feed.error);
   const stale = feeds.find(feed => feed.stale);
@@ -72,7 +76,10 @@ export function HomePage({ onCreateGame, onGoToCabinet }: HomePageProps) {
   const now = Date.now();
   const picked = params.get("match");
   const { rows: games, selected } = matchBoard(
-    f => schedule(publicFeed.data ?? [], personal.data ?? [], history.data ?? [], f, now),
+    f => mode
+      ? personalList((archive ? history : personal).data ?? [], user.id,
+          archive ? "history" : boards ? "all" : role, f, now, clubs.data)
+      : schedule(publicFeed.data ?? [], personal.data ?? [], history.data ?? [], f, now),
     filters, picked, narrow, now,
   );
   const cities = useMemo(
@@ -108,11 +115,19 @@ export function HomePage({ onCreateGame, onGoToCabinet }: HomePageProps) {
     else update({ match: "" });
   }
   function change(patch: Partial<Filters>) {
-    if (patch.scope === "my") return navigate(personalGamesPath());
+    if (patch.scope && patch.scope !== scope) {
+      const query = new URLSearchParams(params);
+      for (const key of ["match", "tab", "role", "day"]) query.delete(key);
+      if (!patch.free) query.delete("free");
+      if (patch.scope === "my") return navigate(personalGamesPath(query));
+      if (patch.scope !== "upcoming") query.set("tab", patch.scope);
+      navigate("/games" + (query.size ? "?" + query : ""));
+      return;
+    }
     const next = { ...filters, ...patch };
-    if (patch.city !== undefined) setSelectedCity(next.city || ALL_CITIES);
+    if (!mode && patch.city !== undefined) setSelectedCity(next.city || ALL_CITIES);
     update({
-      tab: next.scope === "upcoming" ? "" : next.scope,
+      tab: mode || next.scope === "upcoming" ? "" : next.scope,
       day: next.day === "all" ? "" : next.day,
       free: next.free ? "1" : "",
       city: next.city,
@@ -120,6 +135,14 @@ export function HomePage({ onCreateGame, onGoToCabinet }: HomePageProps) {
       match: "",
     });
     scroller.current?.scrollTo(0, 0);
+  }
+  function togglePersonal() {
+    const query = new URLSearchParams(params);
+    for (const key of ["match", "tab", "role"]) query.delete(key);
+    if (!mode && scope === "results") query.delete("day");
+    if (mode) query.set("tab", scope);
+    const path = mode ? "/games" : scope === "live" ? "/cabinet/live" : "/cabinet/games/history";
+    navigate(path + (query.size ? "?" + query : ""));
   }
   function close() {
     setSheet(undefined);
@@ -137,7 +160,7 @@ export function HomePage({ onCreateGame, onGoToCabinet }: HomePageProps) {
         if (!picked) update({ match: selected.id });
         setSheet("roster");
       }}
-      open={() => onGoToCabinet(selected.id)}
+      open={() => navigate((boards ? "/cabinet/live/" : "/cabinet/games/") + selected.id, { state: { fromSchedule: true } })}
     />
   );
   let lastDay = "";
@@ -156,19 +179,25 @@ export function HomePage({ onCreateGame, onGoToCabinet }: HomePageProps) {
         <ChevronDown size={16} />
       </button>
       <GameDock city={filters.city} action={{ label: "Создать игру", onClick: onCreateGame }} />
-      {user && (
-        <Link
-          className="games-history"
-          aria-label="История игр"
-          title="История игр"
-          to="/cabinet/games/history"
-        >
-          <History size={21} />
-        </Link>
-      )}
       <section className="games-board" id="list" aria-label="Афиша игр">
-        <MatchFilters value={filters} change={change} hasLive={hasLive} open={setSheet} />
+        <MatchFilters value={filters} change={change} hasLive={hasLive} archive={archive} open={setSheet} />
         <div className="games-list" ref={scroller} tabIndex={0} aria-label="Список игр">
+          {scope === "my" && (
+            <div className="schedule-options" role="group" aria-label="Роль в игре">
+              {Object.entries({ all: "Все", player: "Играю", manager: "Организую", clubs: "Мои клубы" }).map(([key, label]) =>
+                <button key={key} aria-pressed={role === key}
+                  onClick={() => update({ role: key === "all" ? "" : key, match: "" })}>{label}</button>
+              )}
+            </div>
+          )}
+          {user && (scope === "live" || scope === "results") && (
+            <div className="schedule-options" role="group" aria-label="Какие игры показать">
+              <button aria-pressed={!mode} onClick={() => mode && togglePersonal()}>Все</button>
+              <button aria-pressed={!!mode} onClick={() => !mode && togglePersonal()}>
+                {scope === "live" ? "Мои и подготовка" : "Мои и отменённые"}
+              </button>
+            </div>
+          )}
           {stale && <ErrorState retry={stale.refresh}>{stale.stale}</ErrorState>}
           {!!errors.length && (
             <ErrorState retry={() => Promise.all(errors.map((feed) => feed.refresh()))}>
@@ -195,7 +224,10 @@ export function HomePage({ onCreateGame, onGoToCabinet }: HomePageProps) {
                   uid={user?.id}
                   now={now}
                   selected={game.id === selected?.id}
-                  onSelect={() => update({ match: game.id }, narrow)}
+                  onSelect={() => {
+                    if (!narrow || !user) return update({ match: game.id }, narrow);
+                    navigate((boards ? "/cabinet/live/" : "/cabinet/games/") + game.id, { state: { fromSchedule: true } });
+                  }}
                 />
               </div>
             );
@@ -218,7 +250,7 @@ export function HomePage({ onCreateGame, onGoToCabinet }: HomePageProps) {
                 </button>
               ) : (
                 <button className="games-action" onClick={() => change({ scope: "upcoming" })}>
-                  Смотреть сборы
+                  Ближайшие игры
                 </button>
               )}
             </div>
@@ -228,9 +260,9 @@ export function HomePage({ onCreateGame, onGoToCabinet }: HomePageProps) {
               {publicFeed.moreLabel}
             </button>
           )}
-          {scope === "live" && user && (
-            <Link className="games-text" to="/cabinet/live">
-              Мои табло и подготовка
+          {scope === "my" && user && (
+            <Link className="games-text" to="/cabinet/games/pitch">
+              <LayoutGrid size={17} /> Расстановка · Демо
               <ArrowRight size={17} />
             </Link>
           )}
@@ -238,7 +270,7 @@ export function HomePage({ onCreateGame, onGoToCabinet }: HomePageProps) {
       </section>
       <PreviewSlot>{!narrow && preview}</PreviewSlot>
       <Presence>{(sheet === "filters" || sheet === "city" || sheet === "dates") && (
-        <GamesFilterSheet value={filters} change={change} cities={cities} panel={sheet} close={close} />
+        <GamesFilterSheet archive={archive} value={filters} change={change} cities={cities} panel={sheet} close={close} />
       )}</Presence>
       <Presence>{sheet === "roster" && selected && (
         <ModalSheet open onClose={close} title="Состав" className="games-sheet">

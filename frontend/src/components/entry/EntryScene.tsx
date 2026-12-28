@@ -41,7 +41,7 @@ export function EntryScene() {
   return (
     <main className="overhead entry-scene" data-page={page}>
       <div className="entry-park" aria-hidden="true" />
-      <GameTopNavigation key={key} user={user} />
+      <GameTopNavigation withoutDock key={key} user={user} />
       <Link className="call-location" to="/">
         <ArrowLeft size={19} aria-hidden="true" />
         На поле

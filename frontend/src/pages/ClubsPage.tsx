@@ -103,7 +103,7 @@ export default function ClubsPage({ mine = false }: { mine?: boolean }) {
               Повторить
             </button>
             <button className="games-action" onClick={closePreview}>
-              Каталог
+              Все
             </button>
           </div>
         </>
@@ -114,7 +114,6 @@ export default function ClubsPage({ mine = false }: { mine?: boolean }) {
   return (
     <ClubFrame
       city={city}
-      action={{ label: "Создать клуб", onClick: create }}
       location={
         mine ? (
           <Link className="call-location" to={"/clubs" + catalog}>
@@ -158,21 +157,17 @@ export default function ClubsPage({ mine = false }: { mine?: boolean }) {
             aria-pressed={!mine}
             onClick={() => (mine ? navigate("/clubs" + catalog) : slug && closePreview())}
           >
-            Каталог
+            Все
           </button>
           <button
             aria-pressed={mine && !pending}
             onClick={() => (mine ? change({ tab: "", q: "" }) : navigate("/cabinet/clubs" + catalog))}
           >
-            Мои клубы
+            Мои
           </button>
           <button
             aria-pressed={pending}
-            onClick={() =>
-              mine
-                ? change({ tab: "requests", q: "" })
-                : navigate("/cabinet/clubs" + catalog + "&tab=requests")
-            }
+            onClick={() => navigate("/cabinet/notifications?tab=sent&topic=clubs")}
           >
             Заявки{requests && !pending && <i />}
           </button>

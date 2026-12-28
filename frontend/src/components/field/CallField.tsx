@@ -1,6 +1,6 @@
 import { Presence } from "../ui/Presence";
 import { ErrorState, LoadingState } from "../ui/Feedback";
-import { lazy, Suspense, type ReactNode, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, type ReactNode, useEffect, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import {
   Bell,
@@ -15,8 +15,7 @@ import {
   MessageCircle,
   Pause,
   Play,
-  Plus,
-  Radio,
+  List,
   Search,
   Users,
 } from "lucide-react";
@@ -75,6 +74,7 @@ export function CallHeader({ frozen, toggle, city, demoCalls, onGuide, unread = 
 }) {
   const { user } = useAuth();
   const [params] = useSearchParams();
+  const navigate = useNavigate();
   const demo = params.get("mode") === "demo";
   const target = new URLSearchParams(params);
   if (demo) target.delete("mode");
@@ -84,7 +84,12 @@ export function CallHeader({ frozen, toggle, city, demoCalls, onGuide, unread = 
       <GameTopNavigation
         user={user}
         city={city}
-        demoCalls={demoCalls}
+        switchView={
+          <button type="button" className="view-toggle" aria-label="Список кличей" title="Список кличей"
+            onClick={() => demoCalls ? demoCalls() : navigate(destinationPath("calls", city))}>
+            <List size={21} /><span>Список</span>
+          </button>
+        }
         catalogExtra={
           !demo && (
             <div className="field-help-links">
@@ -143,30 +148,6 @@ export function CallDock({
   loading?: boolean;
   busy?: boolean;
 }) {
-  const [expanded, setExpanded] = useState(false);
-  const actions = useRef<HTMLDivElement>(null);
-  const toggle = useRef<HTMLButtonElement>(null);
-  useEffect(() => {
-    if (!expanded) return;
-    function dismiss(event: Event) {
-      if (!actions.current?.contains(event.target as Node)) setExpanded(false);
-    }
-    function escape(event: KeyboardEvent) {
-      if (event.key === "Escape") {
-        setExpanded(false);
-        toggle.current?.focus();
-      }
-    }
-    document.addEventListener("pointerdown", dismiss);
-    document.addEventListener("focusin", dismiss);
-    document.addEventListener("keydown", escape);
-    return () => {
-      document.removeEventListener("pointerdown", dismiss);
-      document.removeEventListener("focusin", dismiss);
-      document.removeEventListener("keydown", escape);
-    };
-  }, [expanded]);
-
   return (
     <>
       <button
@@ -174,7 +155,7 @@ export function CallDock({
         onClick={() => open("list")}
         aria-haspopup="dialog"
         title={city}
-        aria-label={city + " · Город и список кличей · " + count}
+        aria-label={city + " · Город и страницы поля · " + count}
         disabled={loading}
       >
         <MapPin size={19} />
@@ -182,44 +163,8 @@ export function CallDock({
         <ChevronDown size={16} />
       </button>
       <div className="field-dock">
-        <DockLinks
-          city={city}
-          demo={demo ? { open: () => open("list"), disabled: loading, count } : undefined}
-        />
-        <div className="field-actions" ref={actions}>
-          <button
-            className="field-plus"
-            ref={toggle}
-            aria-label="Действия на поле"
-            aria-expanded={expanded}
-            aria-controls="field-options"
-            onClick={() => setExpanded(!expanded)}
-          >
-            <Plus size={30} />
-          </button>
-          <nav id="field-options" {...(!expanded ? { inert: "" } : {})} aria-hidden={!expanded} aria-label="Действия на поле">
-            <button
-              disabled={busy || loading}
-              aria-haspopup="dialog"
-              onClick={() => {
-                setExpanded(false);
-                toggle.current?.focus();
-                open("new");
-              }}
-            >
-              <Megaphone size={19} />
-              Дать клич
-            </button>
-            <Link to="/games/new">
-              <Plus size={20} />
-              Создать игру
-            </Link>
-            <Link to="/cabinet/live">
-              <Radio size={19} />
-              LIVE
-            </Link>
-          </nav>
-        </div>
+        <DockLinks city={demo ? undefined : city}
+          call={{ label: "Дать клич", disabled: busy || loading, onClick: () => open("new") }} />
         <button
           type="button"
           className="chat-toggle"
@@ -413,7 +358,7 @@ export default function CallField() {
           <LoadingState>Открываем поле…</LoadingState>
         ) : account?.limited ? (
           <p role="alert">
-            Доступ к сообществу ограничен. <Link to="/cabinet/community?tab=safety">Безопасность</Link>
+            Доступ к сообществу ограничен. <Link to="/cabinet/community?tab=safety">Блокировки и жалобы</Link>
           </p>
         ) : error ? (
           <div className="field-error">
@@ -517,13 +462,6 @@ export default function CallField() {
                 {pending && <p>Ищем кличи…</p>}
                 {error && <p role="alert">{error}</p>}
                 {!pending && !rows.length && !error && <p>Пока нет кличей. Можно дать первый.</p>}
-                <CallChoices
-                  rows={rows}
-                  choose={(id) => {
-                    select(id);
-                    close();
-                  }}
-                />
                 <div className="cm-row">
                   {offset > 0 && (
                     <button className="btn secondary" onClick={() => setOffset(offset - pageSize)}>
@@ -535,8 +473,8 @@ export default function CallField() {
                       Дальше
                     </button>
                   )}
-                  <Link to={"/cabinet/community?city=" + encodeURIComponent(currentCity)}>Все кличи</Link>
-                  <Link to="/cabinet/community?tab=mine">Мои заявки</Link>
+                  <Link to={"/cabinet/community?city=" + encodeURIComponent(currentCity)}>Список кличей</Link>
+                  <Link to="/cabinet/community?tab=mine">Мои кличи и отклики</Link>
                 </div>
               </>
             )}

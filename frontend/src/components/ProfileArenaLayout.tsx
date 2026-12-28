@@ -10,11 +10,10 @@ interface CommunityProps {
   tab: Tab;
   go: (tab: Tab) => void;
   limited?: boolean;
-  canCreate: boolean;
   children: ReactNode;
 }
 
-export function ProfileArenaLayout({ tab, go, limited, canCreate, children }: CommunityProps) {
+export function ProfileArenaLayout({ tab, go, limited, children }: CommunityProps) {
   return (
     <BoardFrame
       className="community-page"
@@ -28,7 +27,6 @@ export function ProfileArenaLayout({ tab, go, limited, canCreate, children }: Co
           <CalendarDays size={20} />
         </Link>
       }
-      action={canCreate ? { label: "Создать клич", onClick: () => go("new") } : undefined}
     >
       <section className="games-board" aria-label="Сообщество">
         <header className="games-heading">

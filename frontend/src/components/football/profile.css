@@ -232,3 +232,11 @@
 @media (orientation:portrait) {
  .pf-votes .pf-panel .pf-scroll { margin-top:0; }
 }
+
+.pf-personal { grid-template-columns:repeat(2,minmax(0,1fr)); }
+.pf-personal a { font-size:15px; line-height:1.16; }
+.pf-personal svg { width:19px; flex:none; }
+@container (max-width:340px) {
+  .pf-page .pf-personal a { font-size:13px; padding:8px; }
+  .pf-personal svg { width:16px; }
+}

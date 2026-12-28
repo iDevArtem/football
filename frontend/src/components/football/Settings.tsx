@@ -22,7 +22,7 @@ export function FootballSettings({ settings, clubs, refresh, close }: Props) {
     <ModalSheet
       className="games-sheet pf-sheet"
       open
-      title="Футбольный профиль"
+      title="Футбольные настройки"
       onClose={() => {
         if (!busy) close();
       }}

@@ -1,34 +1,32 @@
-import { Presence } from "../components/ui/Presence";
+import { fieldGame } from "../components/home/field";
+import { formatHomeMatchWhen, getMatchVenue } from "../components/home/homeUtils";
+import type { GameSummary } from "../types/domain";
 import { ErrorState, LoadingState } from "../components/ui/Feedback";
-import { useCallback, useState, useEffect } from "react";
+import { useCallback, useEffect } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import {
   Goal,
   ChevronRight,
   Settings,
-  SlidersHorizontal,
+  Users,
+  Dumbbell,
+  MapPin,
   Shield,
   LockKeyhole,
   UserRoundX,
   Pencil,
-  GraduationCap,
   Wallet,
   Megaphone,
   CalendarDays,
-  Bell,
-  KeyRound,
-  Landmark,
 } from "lucide-react";
 import { apiRequest, ApiError } from "../api/client";
 import { useAuth } from "../hooks/useAuth";
 import { useGameData } from "../hooks/useGameData";
 import { useCityFilter } from "../hooks/useCityFilter";
-import { ModalSheet } from "../components/ui/ModalSheet";
 import { ProfileFrame, Identity } from "../components/football/ProfileFrame";
 import { PlayerOverview } from "../components/football/PlayerOverview";
 import { Achievements, Statistics } from "../components/football/FootballProfile";
 import { Rating } from "../components/football/Rating";
-import { FootballSettings } from "../components/football/Settings";
 import { availableTabs, currentTab, tabs, type ProfileTab } from "../components/football/profile";
 import type { ClubSummary, PublicPlayerProfile, User } from "../types/domain";
 import type { Football } from "../types/football";
@@ -43,8 +41,9 @@ function Profile({ id, own }: { id: string; own: boolean }) {
   const { user } = useAuth();
   const { registerCities } = useCityFilter();
   const [params, setParams] = useSearchParams();
-  const [panel, setPanel] = useState<"menu" | "settings">();
-  const close = () => setPanel(undefined);
+  const schedule = useGameData<GameSummary[]>(own ? "/games/my" : null, 60000);
+  const next = own && fieldGame(schedule.data ?? [], user.id, Date.now());
+  const when = next && formatHomeMatchWhen(next.start_at, next.duration_minutes);
   const path = own ? "/users/me/profile" : "/users/" + encodeURIComponent(id);
   const load = useCallback(
     async (signal: AbortSignal) => {
@@ -81,19 +80,12 @@ function Profile({ id, own }: { id: string; own: boolean }) {
   const name =
     person?.display_name || [person?.first_name, person?.last_name].filter(Boolean).join(" ") || "Игрок";
   const settings = data?.settings;
-  const visible = Object.values(settings?.visibility ?? {}).filter((ids) => ids.length).length;
   const shortcut = own ? (
-    <button
-      className="games-history"
-      aria-label="Меню профиля"
-      title="Меню профиля"
-      aria-haspopup="dialog"
-      onClick={() => setPanel("menu")}
-    >
+    <Link className="games-history" aria-label="Настройки аккаунта" title="Настройки аккаунта" to="/cabinet/profile?tab=account">
       <Settings size={21} />
-    </button>
+    </Link>
   ) : (
-    <Link className="games-history" aria-label="Моё поле" title="Моё поле" to="/my-field">
+    <Link className="games-history" aria-label="Мой профиль" title="Мой профиль" to="/cabinet/profile">
       <Goal size={20} />
     </Link>
   );
@@ -183,6 +175,26 @@ function Profile({ id, own }: { id: string; own: boolean }) {
                 <>
                   {tab === "player" && (
                     <>
+                      {own && (
+                        <>
+                          {schedule.error && <ErrorState retry={schedule.refresh}>{schedule.error}</ErrorState>}
+                          {next && <Link className="pf-privacy" to={"/cabinet/games/" + next.id}>
+                            <CalendarDays size={21} />
+                            <span>{next.status === "game_started" ? "Идёт матч" : when.dayLabel + ", " + when.time}
+                              <small>{next.title} · {getMatchVenue(next)}</small>
+                            </span>
+                            <ChevronRight size={17} />
+                          </Link>}
+                          <nav className="pf-links pf-personal" aria-label="Мои разделы">
+                            <Link to="/cabinet/community?tab=mine"><Megaphone />Мои кличи и отклики</Link>
+                            <Link to="/cabinet/community?tab=contacts&view=friends"><Users />Друзья и подписки</Link>
+                            <Link to="/cabinet/finance"><Wallet />Финансы</Link>
+                            <Link to="/venues?list=mine&city="><MapPin />Площадки и брони</Link>
+                            <Link to="/training?tab=mine"><Dumbbell />Тренировки и услуги</Link>
+                            <Link to="/cabinet/community?tab=safety"><Shield />Блокировки и жалобы</Link>
+                          </nav>
+                        </>
+                      )}
                       <PlayerOverview person={person} data={data} clubs={clubs} own={own} />
                       {group.error && (
                         <ErrorState retry={group.refresh}>{group.error}</ErrorState>
@@ -198,24 +210,6 @@ function Profile({ id, own }: { id: string; own: boolean }) {
                     />
                   )}
                   {tab === "awards" && <Achievements data={data} own={own} />}
-                  {own && settings && (
-                    <button
-                      className="pf-privacy"
-                      onClick={() => setPanel("settings")}
-                      aria-haspopup="dialog"
-                    >
-                      <SlidersHorizontal size={20} />
-                      <span>
-                        Профиль и доступ
-                        <small>
-                          {visible
-                            ? "Открыто разделов для клубов · " + visible
-                            : "Спортивные данные видны только вам"}
-                        </small>
-                      </span>
-                      <ChevronRight size={17} />
-                    </button>
-                  )}
                   {!own && options.length > 1 && <p>Показаны данные, доступные в общих клубах.</p>}
                 </>
               )}
@@ -223,61 +217,6 @@ function Profile({ id, own }: { id: string; own: boolean }) {
           </section>
         </div>
       )}
-      <Presence>{own && panel === "menu" && (
-        <ModalSheet open title="Мой профиль" className="games-sheet pf-sheet" onClose={close}>
-          <div className="pf-links">
-            <Link to="/cabinet/profile/edit">
-              <Pencil />
-              Изменить профиль
-            </Link>
-            {settings && (
-              <button onClick={() => setPanel("settings")}>
-                <SlidersHorizontal />
-                Профиль и доступ
-              </button>
-            )}
-            <Link to="/cabinet/profile?tab=coach">
-              <GraduationCap />
-              Данные тренера
-            </Link>
-            <Link to="/cabinet/profile?tab=account">
-              <KeyRound />
-              Доступ к аккаунту
-            </Link>
-            <Link to="/cabinet/notifications">
-              <Bell />
-              Уведомления и приглашения
-            </Link>
-            <Link to="/cabinet/profile?tab=notifications">
-              <SlidersHorizontal />
-              Настроить уведомления
-            </Link>
-            <Link to="/cabinet/profile?tab=personal">
-              <Landmark />
-              Реквизиты
-            </Link>
-            <Link to="/cabinet/profile?tab=location">
-              <Goal />
-              Домашнее поле
-            </Link>
-            <Link to="/cabinet/games">
-              <CalendarDays />
-              Мои игры
-            </Link>
-            <Link to="/cabinet/finance">
-              <Wallet />
-              Финансы и клубные кассы
-            </Link>
-            <Link to="/cabinet/community">
-              <Megaphone />
-              Кличи и поиск игроков
-            </Link>
-          </div>
-        </ModalSheet>
-      )}</Presence>
-      <Presence>{own && panel === "settings" && settings && (
-        <FootballSettings settings={settings} clubs={data.clubs} refresh={sport.refresh} close={close} />
-      )}</Presence>
     </ProfileFrame>
   );
 }

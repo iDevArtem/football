@@ -282,3 +282,6 @@
     min-width: 0;
   }
 }
+
+.lobby-created { background:#e1f8d7; padding:10px 14px; border-radius:15px; font-weight:700; color:#13522c; }
+.lobby-created a { display:block; text-decoration:underline; }

@@ -57,18 +57,7 @@ export function MyProfilePage({ activeTab }: { activeTab: AccountTab }) {
               ID
             </button>
           }
-        >
-          <div className="pf-quick ac-quick">
-            <Link to="/cabinet/profile/edit">
-              <Pencil size={17} />
-              Изменить профиль
-            </Link>
-            <button onClick={() => handleSelectTab("coach")}>
-              <GraduationCap size={20} />
-              Данные тренера
-            </button>
-          </div>
-        </Identity>
+        />
         <div className="pf-panel">
           {activeTab === "coach" ? (
             <button className="pf-inline ac-back" onClick={() => handleSelectTab("account")}>
@@ -87,7 +76,19 @@ export function MyProfilePage({ activeTab }: { activeTab: AccountTab }) {
           )}
           <div className="pf-scroll" key={activeTab} tabIndex={0}>
             {activeTab === "account" && (
-              <AccessSettings user={user} config={config} openTelegram={openTelegram} />
+              <>
+                <div className="ac-quick">
+                  <Link to="/cabinet/profile/edit">
+                    <Pencil size={17} />
+                    Изменить профиль
+                  </Link>
+                  <button onClick={() => handleSelectTab("coach")}>
+                    <GraduationCap size={20} />
+                    Данные тренера
+                  </button>
+                </div>
+                <AccessSettings user={user} config={config} openTelegram={openTelegram} />
+              </>
             )}
             {activeTab === "notifications" && (
               <NotificationSettings user={user} bot={bot} openTelegram={openTelegram} />

@@ -80,7 +80,7 @@ export function useGameData<T>(
   };
 }
 
-export function usePublicGames() {
+export function usePublicGames(enabled = true) {
   const { user } = useAuth();
   const pages = useRef(1);
   const [busy, setBusy] = useState(false);
@@ -101,7 +101,7 @@ export function usePublicGames() {
       throw error;
     }
   }, []);
-  const feed = useGameData("/games/public", 20_000, load);
+  const feed = useGameData(enabled ? "/games/public" : null, 20_000, load);
   const more = async () => {
     setBusy(true);
     if (!failed) pages.current++;

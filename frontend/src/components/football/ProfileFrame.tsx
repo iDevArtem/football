@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { ArrowLeft, Goal, CalendarDays, MapPin, Shield } from "lucide-react";
+import { ArrowLeft, CalendarDays, MapPin, Shield } from "lucide-react";
 import { playersPath } from "../home/navigation";
 import { BoardFrame } from "../home/BoardFrame";
 import { useAuth } from "../../hooks/useAuth";
@@ -43,9 +43,9 @@ export function ProfileFrame({
             <span>К профилю</span>
           </Link>
         ) : (
-          <Link className="call-location" to="/my-field">
-            <Goal size={19} />
-            <span>Моё поле</span>
+          <Link className="call-location" to="/cabinet/games">
+            <CalendarDays size={19} />
+            <span>Мои игры</span>
           </Link>
         )
       }
@@ -56,7 +56,6 @@ export function ProfileFrame({
           </Link>
         )
       }
-      action={{ label: "Создать игру", onClick: () => navigate("/games/new") }}
     >
       {children}
     </BoardFrame>

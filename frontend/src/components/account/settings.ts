@@ -4,7 +4,7 @@ export const sections = [
   ["account", "Доступ"],
   ["notifications", "Уведомления"],
   ["personal", "Реквизиты"],
-  ["location", "Поле"],
+  ["location", "Домашняя площадка"],
 ] as const;
 export type AccountTab = (typeof sections)[number][0] | "coach";
 

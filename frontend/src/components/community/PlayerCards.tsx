@@ -191,7 +191,7 @@ export function PlayerPreview({
             </button>
           )}
           {sent.some((c) => c.kind !== "friend") && (
-            <Link to="/cabinet/community?tab=contacts&view=requests">Приглашение отправлено</Link>
+            <Link to="/cabinet/notifications?tab=sent&topic=people">Приглашение отправлено</Link>
           )}
         </div>
       )}

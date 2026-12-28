@@ -1,6 +1,6 @@
 import type { Amounts, Book, Collection, Dashboard, Fee, Line, Operation } from "../../types/finance";
 
-export const tabs = { personal: "Мои", games: "Сборы", work: "Услуги", clubs: "Кассы" };
+export const tabs = { personal: "Мои", games: "Сбор оплаты", work: "Услуги", clubs: "Кассы" };
 export type Tab = keyof typeof tabs;
 export const filters = { all: "Все", debt: "Долги", refund_due: "Возвраты", settled: "Закрыто" };
 export type Filter = keyof typeof filters;

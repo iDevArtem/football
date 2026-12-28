@@ -117,8 +117,11 @@ function Workspace({ clubId }: { clubId: string }) {
             {section === "requests" && (
               requests.loading ? <LoadingState>Загружаем заявки…</LoadingState> :
               requests.error ? <ErrorState retry={requests.refresh}>{requests.error}</ErrorState> :
-              <ClubRequests clubId={club.id} requests={requests.data ?? []}
-                remove={onDecision} showInvites={() => choose("invites")} />
+              user.is_super_admin ? <ClubRequests clubId={club.id} requests={requests.data ?? []}
+                remove={onDecision} showInvites={() => choose("invites")} /> :
+              <Link className="btn primary" to={"/cabinet/notifications?tab=requests&topic=clubs&club=" + encodeURIComponent(club.id)}>
+                Заявки на вступление · {count}
+              </Link>
             )}
             {section === "invites" && <ClubInvites clubId={club.id} isOwner={access.owner} />}
             {section === "chats" && <ClubChats clubId={club.id} />}

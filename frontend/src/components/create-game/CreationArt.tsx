@@ -1,10 +1,8 @@
 import type { ReactNode } from "react";
-import { MapPin } from "lucide-react";
-import { type GameStep } from "../../utils/createGame";
 import { pitchLines } from "../home/field";
 import { Player } from "../live/Scenes";
 
-const tiles = { organizer: 0, place: 1, schedule: 2, format: 3, terms: 4, created: 5, call: 0 };
+const tiles = { organizer: 0, schedule: 2, format: 3, created: 5, call: 0 };
 
 function PreviewSides({ size }: { size: number }) {
   return (
@@ -37,12 +35,10 @@ function PreviewSides({ size }: { size: number }) {
 export function CreationArt({
   step,
   size,
-  search,
   speech,
 }: {
-  step: GameStep | "created" | "call";
+  step: keyof typeof tiles;
   size?: number;
-  search?: () => void;
   speech?: ReactNode;
 }) {
   const tile = tiles[step];
@@ -55,16 +51,6 @@ export function CreationArt({
         >
           {step === "format" && size >= 2 && size <= 15 && Number.isInteger(size) && (
             <PreviewSides size={size} />
-          )}
-          {step === "place" && (
-            <button type="button" className="cg-pin" aria-label="Найти площадку" onClick={search}>
-              <MapPin />
-            </button>
-          )}
-          {step === "created" && !speech && (
-            <span className="cg-speech" aria-hidden="true">
-              Кто играет?
-            </span>
           )}
         </div>
         {speech && <span className="cg-speech" aria-hidden="true">{speech}</span>}

@@ -2,7 +2,7 @@ import { Presence } from "../components/ui/Presence";
 import { ErrorState, LoadingState } from "../components/ui/Feedback";
 import { useRef, useState, type FormEvent } from "react";
 import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
-import { ArrowRight, ChevronLeft, Search, X } from "lucide-react";
+import { ChevronLeft } from "lucide-react";
 import { apiRequest } from "../api/client";
 import { CreationArt } from "../components/create-game/CreationArt";
 import {
@@ -11,6 +11,8 @@ import {
   chooseField,
   creationRequest,
   matchesRental,
+  gamePreferences,
+  restorePreferences,
   newDraft,
   type Draft,
   type FieldChoice,
@@ -31,6 +33,8 @@ import type { Summary } from "../types/venues";
 import type { Call, Me } from "../types/community";
 import type { ClubDetail, FieldLimits, User } from "../types/domain";
 import {
+  calculateMatchCost,
+  formatPreviewDate,
   canCreateFromCall,
   gameStepError,
   gameSteps,
@@ -43,7 +47,7 @@ import "../components/live/preparation.css";
 import "../styles/create-game.css";
 
 const titles = {
-  organizer: "Начнём с игры",
+  organizer: "Организатор и доступ",
   place: "Выбор поля",
   schedule: "Когда играем?",
   format: "Формат игры",
@@ -174,37 +178,42 @@ function CreateGameForm({
   loadingClubs,
   retryClubs,
 }: Props) {
-  const [draft, setDraft] = useState<Draft>(() => ({
-    ...newDraft(user, limits, club, rental, call),
-    ...(field && chooseField(field)),
-  }));
-  const [step, setStep] = useState<GameStep>("organizer");
+  const preferenceKey = "football.game.preferences." + user.id;
+  const [draft, setDraft] = useState<Draft>(() => {
+    const initial = { ...newDraft(user, limits, club, rental, call), ...(field && chooseField(field)) };
+    if (call || club) return initial;
+    try {
+      return restorePreferences(initial, limits, JSON.parse(localStorage.getItem(preferenceKey) || "null"));
+    } catch {
+      return initial;
+    }
+  });
+  const [linkBooking, setLinkBooking] = useState(false);
+  const form = useRef<HTMLFormElement>(null);
+  const slot = draft.rental;
+  const compatible = slot?.bookingId && Number.isInteger(slot.revision) &&
+    matchesRental(slot, draft.date + "T" + draft.time, Number(draft.durationMinutes));
   const [panel, setPanel] = useState<PickerMode | "review">();
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
   const lock = useRef(false);
   const creationKeys = useRef(new Map<string, string>());
-  const { hapticNotification, hapticImpact } = useTelegram();
+  const { hapticNotification } = useTelegram();
   const navigate = useNavigate();
-  const index = gameSteps.indexOf(step);
   const fixedCity = !!(draft.selectedClubId || call);
   const update: Patch = (changes) => {
+    if ("rental" in changes || "date" in changes || "time" in changes || "durationMinutes" in changes)
+      setLinkBooking(false);
     setDraft((previous) => ({ ...previous, ...changes }));
     setError("");
   };
-  function go(next: GameStep) {
-    setError("");
-    setPanel(undefined);
-    setStep(next);
-  }
   function back() {
     if (lock.current) return;
     if (panel) setPanel(undefined);
-    else if (index) go(gameSteps[index - 1]);
     else exit();
   }
-  function fail(message: string, at: GameStep = step) {
-    setStep(at);
+  function fail(message: string, at?: GameStep) {
+    if (at) form.current?.querySelector<HTMLElement>("#game-" + at)?.focus();
     setError(message);
     hapticNotification("error");
   }
@@ -212,14 +221,7 @@ function CreateGameForm({
     event.preventDefault();
     if (lock.current || panel) return;
     const now = Date.now();
-    const message = gameStepError(step, draft, limits, now);
-    if (message) return fail(message);
-    if (step === "place" && call && !draft.venue.trim()) return fail("Укажите поле для игры из клича");
-    if (step !== "terms") {
-      hapticImpact("light");
-      go(gameSteps[index + 1]);
-      return;
-    }
+    if (call && !draft.venue.trim()) return fail("Укажите поле для игры из клича", "place");
     const result = validateCreateGameForm(draft, limits, now);
     if (result.ok === false)
       return fail(
@@ -244,12 +246,34 @@ function CreateGameForm({
             method: "POST",
             body: JSON.stringify(creationRequest(payload, creationKeys.current)),
           })).id;
+      if (!call && !draft.selectedClubId) {
+        try {
+          localStorage.setItem(preferenceKey, JSON.stringify(gamePreferences(draft)));
+        } catch { /* Storage may be unavailable in a private webview. */ }
+      }
+      let bookingMessage: string | undefined;
+      let bookingLink: string | undefined;
+      if (linkBooking && compatible && matchesRental(slot, payload.start_at, payload.duration_minutes)) {
+        const path = "/venues/" + encodeURIComponent(slot.venueId);
+        bookingLink = path + "?tab=bookings&booking=" + encodeURIComponent(slot.bookingId);
+        try {
+          await apiRequest(path + "/bookings/" + encodeURIComponent(slot.bookingId), {
+            method: "POST",
+            body: JSON.stringify({
+              action: "link", revision: slot.revision, game: id,
+              key: Array.from(crypto.getRandomValues(new Uint32Array(4))).join("-"),
+            }),
+          });
+          bookingMessage = "Игра создана и связана с бронью";
+        } catch {
+          // The match already exists. Never offer to create it again after a failed link.
+          bookingMessage = "Игра создана. Не удалось подтвердить связь с бронью.";
+        }
+      }
       hapticNotification("success");
-      const slot = draft.rental;
-      const matches = slot && matchesRental(slot, payload.start_at, payload.duration_minutes);
       navigate("/cabinet/games/" + id, {
         replace: true,
-        state: { createdGameId: id, bookingVenue: matches ? slot.venueId : undefined },
+        state: { createdGameId: id, bookingMessage, bookingLink },
       });
     } catch (err) {
       lock.current = false;
@@ -261,73 +285,48 @@ function CreateGameForm({
     }
   }
   const props = { draft, update, limits, call };
+  const cost = calculateMatchCost(draft.hourlyRate, draft.durationMinutes, draft.maxPlayers);
   return (
     <ArenaDialog label="Новая игра" back={back}>
-      <div className="arena-stage prep-stage cg-stage" data-step={step}>
-        <CreationArt
-          step={step}
-          size={Number(draft.playersPerTeam)}
-          search={() => setPanel("catalog")}
-        />
+      <div className="arena-stage prep-stage cg-stage" data-step="format">
+        <CreationArt step="format" size={Number(draft.playersPerTeam)} />
         <nav aria-label="Создание игры">
-          <button aria-label="Назад" disabled={saving} onClick={back}>
-            <ChevronLeft />
-          </button>
-          {step === "place" ? (
-            <button aria-label="Найти поле" onClick={() => setPanel("catalog")}>
-              <Search />
-            </button>
-          ) : (
-            index > 0 && (
-              <button aria-label="Закрыть создание игры" disabled={saving} onClick={exit}>
-                <X />
-              </button>
-            )
-          )}
+          <button aria-label="Назад" disabled={saving} onClick={back}><ChevronLeft /></button>
         </nav>
-        <form
-          className="arena-card prep-card cg-card"
-          key={step}
-          id="create-game-form"
-          noValidate
-          onSubmit={submit}
-        >
-          <header aria-live="polite">
-            <small>
-              {call ? "Из клича" : "Новая игра"} · {index + 1} из {gameSteps.length}
-            </small>
-            <h2>{titles[step]}</h2>
-          </header>
-          <fieldset disabled={saving}>
-            {step === "organizer" && (
-              <>
-                <Organizer {...props} user={user} clubs={clubs} loading={loadingClubs} />
-                {retryClubs && (
-                  <button type="button" onClick={retryClubs}>
-                    Повторить загрузку клубов
-                  </button>
+        <form ref={form} className="arena-card prep-card cg-card cg-single" id="create-game-form"
+          noValidate onSubmit={submit}>
+          <header><h2>{call ? "Игра из клича" : "Новая игра"}</h2></header>
+          <div className="cg-scroll">
+            {gameSteps.map((step) => (
+              <fieldset key={step} disabled={saving} aria-labelledby={"game-" + step}>
+                <h3 id={"game-" + step} tabIndex={-1}>{titles[step]}</h3>
+                {step === "organizer" && (
+                  <>
+                    <Organizer {...props} user={user} clubs={clubs} loading={loadingClubs} />
+                    {retryClubs && <button type="button" onClick={retryClubs}>Повторить загрузку клубов</button>}
+                  </>
                 )}
-              </>
-            )}
-            {step === "place" && <Place {...props} pick={setPanel} />}
-            {step === "schedule" && <Schedule {...props} />}
-            {step === "format" && <Format {...props} />}
-            {step === "terms" && <Terms {...props} review={() => setPanel("review")} />}
-          </fieldset>
-          {error && <small role="alert">{error}</small>}
-          <button type="submit" className="main-action" disabled={saving}>
-            {step === "terms" ? (
-              saving ? (
-                "Создаём игру…"
-              ) : (
-                "Создать игру"
-              )
-            ) : (
-              <>
-                {step === "place" && draft.venue ? "Выбрать поле" : "Далее"} <ArrowRight />
-              </>
-            )}
-          </button>
+                {step === "place" && <Place {...props} pick={setPanel} />}
+                {step === "schedule" && <Schedule {...props} />}
+                {step === "format" && <Format {...props} />}
+                {step === "terms" && <Terms {...props} review={() => setPanel("review")} />}
+              </fieldset>
+            ))}
+          </div>
+          <footer>
+            <button className="cg-summary" type="button" disabled={saving} onClick={() => setPanel("review")}>
+              {formatPreviewDate(draft.date)} · {draft.time} · {draft.durationMinutes} мин · {cost.totalRent.toLocaleString("ru-RU")} ₴
+            </button>
+            {compatible && <label className="cg-link">
+              <input type="checkbox" checked={linkBooking} disabled={saving}
+                onChange={(e) => setLinkBooking(e.target.checked)} />
+              Связать игру с выбранной бронью
+            </label>}
+            {error && <small role="alert">{error}</small>}
+            <button type="submit" className="main-action" disabled={saving}>
+              {saving ? "Создаём игру…" : linkBooking && compatible ? "Создать и связать с бронью" : "Создать игру"}
+            </button>
+          </footer>
         </form>
       </div>
       <Presence>{panel === "review" && (

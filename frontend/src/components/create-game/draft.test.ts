@@ -15,6 +15,8 @@ import {
   endLabel,
   gameRental,
   matchesRental,
+  restorePreferences,
+  gamePreferences,
   newDraft,
   organizerDefaults,
   type Draft,
@@ -55,6 +57,8 @@ const item = {
 const start = new Date(2030, 5, 10, 23, 30).getTime();
 const now = start - 3600000;
 const slot = {
+  id: "booking-a",
+  revision: 7,
   space: "a",
   mine: true,
   state: "confirmed",
@@ -150,6 +154,8 @@ it("keeps the coordinates of a selected field and drops them for a manual title"
 
 it("uses the booked interval and effective rate instead of the list price", () => {
   const r = gameRental(item, slot, now);
+  assert.equal(r.bookingId, "booking-a");
+  assert.equal(r.revision, 7);
   assert.ok(r);
   assert.equal(r.rate, 1000);
   const d = newDraft(user, limits, undefined, r);
@@ -260,4 +266,12 @@ it("suggests only the original, still public venue for a game from a map call", 
   assert.equal(callField(source, { ...published, id: "other" }), undefined);
   assert.equal(callField({ ...source, city: "Киев" }, published), undefined);
   assert.equal(callField(source, { ...published, spaces: {} }), undefined);
+});
+
+it("restores valid personal settings without overriding access, rate or a rental interval", () => {
+  const saved = { ...gamePreferences(valid), durationMinutes: "60", isPublic: true, hourlyRate: "0" };
+  assert.deepEqual(restorePreferences(valid, limits, saved), { ...valid, durationMinutes: "60" });
+  const booked = newDraft(user, limits, undefined, gameRental(item, slot, now));
+  assert.equal(restorePreferences(booked, limits, saved).durationMinutes, "90");
+  assert.equal(restorePreferences(valid, limits, { ...saved, teamsCount:"999" }), valid);
 });

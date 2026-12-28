@@ -2,7 +2,7 @@ import { Presence, PreviewSlot } from "../ui/Presence";
 import { ErrorState, LoadingState } from "../ui/Feedback";
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
-import { ChevronDown, Map, MapPinned, MapPin, Search, SlidersHorizontal, Star } from "lucide-react";
+import { ChevronDown, MapPinned, MapPin, Search, SlidersHorizontal, Star } from "lucide-react";
 import { useAuth } from "../../hooks/useAuth";
 import { useCityFilter, ALL_CITIES } from "../../hooks/useCityFilter";
 import { useCompactBoard } from "../../hooks/useCompactBoard";
@@ -13,8 +13,7 @@ import { BoardFrame } from "../home/BoardFrame";
 import { ModalSheet } from "../ui/ModalSheet";
 import { CityPicker } from "../ui/CityPicker";
 import { VenueCard, VenueRow } from "./VenueCard";
-import { cityLink, venueList, venueLink } from "./catalog";
-import { VenueMap } from "./Map";
+import { venueView, venueList, venueLink } from "./catalog";
 import { Editor } from "./Editor";
 import { text, useVenueActions } from "./shared";
 const cleared = { q: "", lights: "", players: "", rate: "" };
@@ -24,8 +23,7 @@ export function Directory() {
   const { selectedCity, registerCities } = useCityFilter();
   const compact = useCompactBoard();
   const [params, setParams] = useSearchParams();
-  const [mapFailed, setMapFailed] = useState(false);
-  const [panel, setPanel] = useState<"city" | "map" | "filters" | "add">();
+  const [panel, setPanel] = useState<"city" | "filters" | "add">();
   const { favorites, star } = useFavorites();
   const feed = useGameData<Catalog>("/venues", 60000);
   const { run, error, busy, clearError } = useVenueActions("/venues", feed.refresh);
@@ -72,26 +70,12 @@ export function Directory() {
           <ChevronDown size={16} />
         </button>
       }
-      shortcut={
-        <Link className="games-history" to={cityLink(city)} title="Игровая карта" aria-label="Игровая карта">
-          <Map size={20} />
-        </Link>
-      }
-      action={
-        admin
-          ? {
-              label: "Добавить объект",
-              onClick: () => {
-                clearError();
-                setPanel("add");
-              },
-            }
-          : undefined
-      }
+      shortcut={null}
     >
       <section className="games-board" aria-label="Каталог площадок">
         <header className="games-heading">
           <h1>Площадки</h1>
+          {admin && <button onClick={() => { clearError(); setPanel("add"); }}>Добавить объект</button>}
           <button
             className="games-adjust"
             data-active={filtered}
@@ -101,14 +85,7 @@ export function Directory() {
           >
             <SlidersHorizontal size={20} />
           </button>
-          <button
-            onClick={() => {
-              setMapFailed(false);
-              setPanel("map");
-            }}
-            disabled={!mapped.length}
-            aria-haspopup="dialog"
-          >
+          <button disabled={!mapped.length} onClick={() => navigate(venueView(params, city, true), { state: { mapSteps: 1 } })}>
             <MapPinned size={18} />
             Карта
           </button>
@@ -269,24 +246,6 @@ export function Directory() {
               <button className="games-action">Показать</button>
             </div>
           </form>
-        </ModalSheet>
-      )}</Presence>
-      <Presence>{panel === "map" && (
-        <ModalSheet open className="games-sheet" title="Площадки на карте" onClose={close}>
-          <div className="fb cm vn board-form">
-            {mapFailed && <p role="status">Карта недоступна. Выберите объект в списке под картой.</p>}
-            <VenueMap
-              onUnavailable={() => setMapFailed(true)}
-              key={mapped.map((row) => row.item.id).join("-")}
-              items={mapped.map((row) => row.item)}
-              renderSelection={(item) => (
-                <button className="fb-action" onClick={() => change({ pick: item.id })}>
-                  {item.venue.name} · {item.venue.address} →
-                </button>
-              )}
-            />
-            {!mapped.length && <p>Нет подходящих площадок.</p>}
-          </div>
         </ModalSheet>
       )}</Presence>
       <Presence>{panel === "add" && admin && (

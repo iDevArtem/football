@@ -5,23 +5,22 @@ import { Link, useLocation, useNavigate, useSearchParams } from "react-router-do
 import {
   ChevronDown,
   ContactRound,
+  Shield,
   MapPin,
   Megaphone,
-  Shield,
-  Users,
-  UsersRound,
 } from "lucide-react";
 import { useGameData } from "../../hooks/useGameData";
 import { useCompactBoard } from "../../hooks/useCompactBoard";
 import { useAuth } from "../../hooks/useAuth";
 import { ALL_CITIES, useCityFilter } from "../../hooks/useCityFilter";
 import type { Call, Me } from "../../types/community";
-import { GameDock } from "../home/GameBottomNavigation";
-import { playersPath } from "../home/navigation";
-import { GameTopNavigation } from "../home/GameTopNavigation";
 import { ModalSheet } from "../ui/ModalSheet";
+import { PitchIcon } from "../home/SceneLink";
+import { GameDock } from "../home/GameBottomNavigation";
+import { destinationPath } from "../home/navigation";
+import { GameTopNavigation } from "../home/GameTopNavigation";
 import { base, useActions } from "./shared";
-import { feedQuery, filters, pageSize, tabs } from "./feed";
+import { feedQuery, filters, pageSize } from "./feed";
 import { CallDetailSheet, FeedPreview, FeedRow, type Details } from "./FeedCard";
 import { FeedFilters, FeedFilterSheet, type FilterPanel } from "./FeedFilters";
 import "../../styles/overhead.css";
@@ -30,7 +29,7 @@ import "../field/playground.css";
 import "./feed.css";
 
 const community = "/cabinet/community";
-type Panel = FilterPanel | Details | "menu";
+type Panel = FilterPanel | Details;
 
 export function CallFeed({ me }: { me: ReturnType<typeof useGameData<Me>> }) {
   const { user } = useAuth();
@@ -114,7 +113,12 @@ export function CallFeed({ me }: { me: ReturnType<typeof useGameData<Me>> }) {
   return (
     <main className="overhead games-page calls-page">
       <div className="games-park" aria-hidden="true" />
-      <GameTopNavigation user={user} city={city} />
+      <GameTopNavigation user={user} city={city} switchView={
+        <button type="button" className="view-toggle" title="Поле" aria-label="Поле"
+          onClick={() => navigate(destinationPath("field", city))}>
+          <PitchIcon /><span>Поле</span>
+        </button>
+      } />
       <button
         className="call-location"
         disabled={!enabled}
@@ -126,16 +130,7 @@ export function CallFeed({ me }: { me: ReturnType<typeof useGameData<Me>> }) {
         <span>{city || ALL_CITIES}</span>
         <ChevronDown size={16} />
       </button>
-      <GameDock city={city} action={{ label: "Дать клич", disabled: !enabled, onClick: create }} />
-      <button
-        className="games-history"
-        onClick={() => setPanel("menu")}
-        aria-label="Сообщество"
-        title="Сообщество"
-        aria-haspopup="dialog"
-      >
-        <UsersRound size={21} />
-      </button>
+      <GameDock city={city} call={{ label: "Дать клич", disabled: !enabled, onClick: create }} />
       <section className="games-board" aria-label="Лента кличей">
         {enabled ? (
           <FeedFilters
@@ -174,7 +169,7 @@ export function CallFeed({ me }: { me: ReturnType<typeof useGameData<Me>> }) {
               <Shield />
               <b>Доступ временно ограничен</b>
               <Link className="games-action" to={community + "?tab=safety"}>
-                Безопасность
+                Блокировки и жалобы
               </Link>
             </div>
           )}
@@ -192,7 +187,7 @@ export function CallFeed({ me }: { me: ReturnType<typeof useGameData<Me>> }) {
             <div className="games-warning" role="status">
               Клича уже нет на этой странице
               <button onClick={() => change({ tab: "mine" }, true)}>
-                {mine ? "К заявкам" : "Мои заявки"}
+                {mine ? "К заявкам" : "Мои кличи и отклики"}
               </button>
             </div>
           )}
@@ -284,28 +279,6 @@ export function CallFeed({ me }: { me: ReturnType<typeof useGameData<Me>> }) {
       )}</Presence>
       <Presence>{item && (panel === "members" || panel === "options" || panel === "offer") && (
         <CallDetailSheet {...item} panel={panel} close={close} />
-      )}</Presence>
-      <Presence>{panel === "menu" && (
-        <ModalSheet open title="Сообщество" className="games-sheet calls-sheet" onClose={close}>
-          <nav>
-            {(
-              [
-                ["players", Users],
-                ["contacts", UsersRound],
-                ["settings", ContactRound],
-                ["safety", Shield],
-              ] as const
-            ).map(
-              ([key, Icon]) =>
-                (!profile?.limited || key === "safety" || key === "settings") && (
-                  <Link to={key === "players" ? playersPath(city) : community + "?tab=" + key} key={key}>
-                    <Icon size={20} />
-                    {tabs[key]}
-                  </Link>
-                ),
-            )}
-          </nav>
-        </ModalSheet>
       )}</Presence>
     </main>
   );

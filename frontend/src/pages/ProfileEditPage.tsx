@@ -3,6 +3,15 @@ import { useLocation, useNavigate } from "react-router-dom";
 import { Camera, Trash2, Check } from "lucide-react";
 import { apiRequest, uploadMedia } from "../api/client";
 import { Identity, ProfileFrame } from "../components/football/ProfileFrame";
+import { FootballSettings } from "../components/football/Settings";
+import { Settings as DirectorySettings } from "../components/community/People";
+import { useActions } from "../components/community/shared";
+import { ModalSheet } from "../components/ui/ModalSheet";
+import { LoadingState, ErrorState } from "../components/ui/Feedback";
+import { useGameData } from "../hooks/useGameData";
+import type { Football } from "../types/football";
+import type { Me } from "../types/community";
+import "../components/community/directory.css";
 import { Positions } from "../components/football/PlayerOverview";
 import { POSITION_LABELS } from "../components/ui/Badges";
 import { ALLOWED_MIME_TYPES, resizeAndCompressImage } from "../components/ui/ImageUploadField";
@@ -37,6 +46,11 @@ export function ProfileEditPage() {
   const { registerCities } = useCityFilter();
   const navigate = useNavigate();
   const location = useLocation();
+  const [panel, setPanel] = useState<"sport" | "directory">();
+  const close = () => setPanel(undefined);
+  const sport = useGameData<Football>(panel === "sport" ? "/football/me" : null, 60000);
+  const directory = useGameData<Me>(panel === "directory" ? "/community/me" : null, 60000);
+  const { run, busy } = useActions(directory.refresh);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const positionSectionRef = useRef<HTMLDivElement>(null);
@@ -246,6 +260,14 @@ export function ProfileEditPage() {
               aria-label="Загрузить фото профиля"
               onChange={handlePhotoSelect}
             />
+            <div className="pf-links">
+              <button type="button" disabled={saving} onClick={() => setPanel("sport")}>
+                Футбольные настройки и доступ клубов
+              </button>
+              <button type="button" disabled={saving} onClick={() => setPanel("directory")}>
+                Игровое имя, видимость и свободное время
+              </button>
+            </div>
             <div className="games-buttons">
               <button
                 className="games-secondary"
@@ -392,6 +414,23 @@ export function ProfileEditPage() {
           </form>
         </section>
       </div>
+      {panel === "sport" && sport.data?.settings ? (
+        <FootballSettings settings={sport.data.settings} clubs={sport.data.clubs} refresh={sport.refresh} close={close} />
+      ) : (
+        <ModalSheet open={!!panel} onClose={() => { if (!busy) close(); }}
+          className="games-sheet calls-sheet directory-sheet"
+          title={panel === "sport" ? "Футбольные настройки" : "Карточка для кличей и поиска"}>
+          {panel === "directory" && directory.data ? (
+            <fieldset disabled={busy}>
+              <DirectorySettings me={directory.data} run={run} done={close} embedded />
+            </fieldset>
+          ) : sport.loading || directory.loading ? <LoadingState /> : (
+            <ErrorState retry={panel === "sport" ? sport.refresh : directory.refresh}>
+              {sport.error || directory.error || "Настройки недоступны"}
+            </ErrorState>
+          )}
+        </ModalSheet>
+      )}
     </ProfileFrame>
   );
 }

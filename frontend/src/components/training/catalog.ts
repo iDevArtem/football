@@ -1,6 +1,6 @@
 import type { Dashboard, Lesson, Offer, Order } from "../../types/training";
 
-export const sections = { coaches: "Тренеры", services: "Услуги", lessons: "Занятия", mine: "Мои" };
+export const sections = { coaches: "Тренеры", services: "Специалисты", lessons: "Занятия", mine: "Мои" };
 export type Section = keyof typeof sections;
 export const coachCategories = ["coach", "keeper_coach"];
 export function sectionOf(p: URLSearchParams): Section {

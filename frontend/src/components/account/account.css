@@ -10,7 +10,7 @@
 .ac-verify,.ac-exit,.ac-actions,.ac-delete,.ac-switch,.ac-card div,.ac-info {
  display:flex; align-items:center; gap:10px;
 }
-.ac-layout .ac-quick { padding:6px; gap:0; }
+.ac-layout .ac-quick { background:var(--mist); border-radius:18px; padding:4px; gap:0; }
 .ac-quick > * { padding:7px; font-size:16px; min-height:42px; color:var(--pine); justify-content:center; flex:1; border-radius:16px; }
 .ac-quick > *:hover { background:var(--paper); }
 .ac-back { min-height:40px; }
@@ -107,10 +107,7 @@
  .ac-tools button:hover,.ac-list > button:hover,.ac-list .fb-panel > button:hover { background:#d8efd6; }
  .ac-exit:hover,.ac-tools .ac-unlink:hover,.ac-delete:hover { background:#ffede6; color:#922a19; }
 }
-@media (orientation:portrait), (orientation:landscape) and (max-width:719px) {
- .ac-layout .pf-identity .ac-quick { display:none; }
-}
-@media (orientation:landscape) and (max-width:950px) {
+@media (max-width:950px) {
  .ac-quick > * { font-size:14px; gap:5px; }
 }
 @media (max-width:365px),(orientation:landscape) and (max-width:650px) {
@@ -148,3 +145,6 @@
  .ac-layout .ac-method .ac-tools button { font-size:13px; }
  .ac-actions .ac-delete { margin-inline:auto; }
 }
+
+.ac-layout .pf-panel .games-tabs { display:grid; grid-template-columns:1fr 1fr; border-radius:22px; }
+.ac-layout .pf-panel .games-tabs button { white-space:normal; line-height:1.12; }

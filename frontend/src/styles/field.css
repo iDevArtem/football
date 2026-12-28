@@ -6,47 +6,24 @@
 .field-page .hub {
  position:absolute; inset:calc(var(--top) + var(--tap) + var(--edge)) var(--right) var(--bottom) var(--left);
  display:grid; grid-template-columns:minmax(0,1fr) minmax(350px,min(36vw,535px));
- grid-template-areas:"board event" "board player" "board progress"; grid-template-rows:auto auto 1fr;
+ grid-template-areas:"board event";
  gap:var(--edge); align-items:start; overflow:auto; overscroll-behavior:contain; scrollbar-width:thin;
  overflow-wrap:anywhere; color:white;
 }
 .hub :is(h1,h2,p) { margin:0; }
-.hub .field-player,.hub .field-event,.hub .field-progress {
+.hub .field-event {
  display:grid; grid-template-columns:minmax(0,1fr); gap:12px; padding:var(--pad); color:var(--ink);
  background:var(--paper); border-radius:var(--radius); box-shadow:var(--shade);
 }
 .hub .field-event { grid-area:event; }
-.hub .field-player { grid-area:player; }
-.hub .field-progress { grid-area:progress; }
-.hub :is(.field-event,.field-player,.field-progress) p { color:var(--muted); font-size:15px; font-weight:550; }
+.hub .field-event p { color:var(--muted); font-size:15px; font-weight:550; }
 .hub .field-event h2 { font-size:clamp(24px,3.6vmin,35px); }
-.hub .field-player h1 { font-size:clamp(23px,3.1vmin,33px); letter-spacing:-.05em; }
-.hub :is(.field-card,.field-numbers,.field-results,.field-awards,.field-vote,.field-status,.field-event p,.field-heading,.field-score,.field-reserve a,.field-help) {
- display:flex; align-items:center; gap:8px;
-}
-.hub .field-card { gap:13px; }
-.hub .field-card svg:last-child,.hub .field-heading svg { margin-left:auto; }
-.hub .field-card p { margin-top:3px; }
-.field-numbers { background:var(--mist); border-radius:19px; padding:12px; }
-.field-numbers span { flex:1; text-align:center; font-size:13px; color:var(--muted); }
-.field-numbers b { display:block; font-size:24px; line-height:1.15; color:var(--pine); }
-.field-status,.field-vote { color:var(--pine); justify-content:space-between; font-size:15px; }
+.hub :is(.field-status,.field-event p,.field-score,.field-reserve a,.field-help) { display:flex; align-items:center; gap:8px; }
+.field-status { color:var(--pine); justify-content:space-between; font-size:15px; }
 .field-clock { font-size:18px; font-variant-numeric:tabular-nums; letter-spacing:-.035em; }
 .hub .field-score { text-align:center; }
 .field-score strong { color:var(--pine); white-space:nowrap; font-size:clamp(29px,4.8vmin,45px); }
 .field-score span { flex:1; font-size:18px; }
-.field-heading { font-size:20px; letter-spacing:-.04em; }
-.field-awards { flex-wrap:wrap; }
-.field-awards a,.field-vote,.field-results a {
- display:flex; align-items:center; justify-content:center; gap:6px;
- background:var(--mist); padding:10px; border-radius:20px; letter-spacing:-.03em; font-size:14px;
-}
-.field-vote { background:#fff1cb; color:#755001; }
-.field-awards svg { color:var(--pine); }
-.hub .field-results { gap:5px; }
-.field-results a { flex:1; font-size:16px; padding:11px 2px; border-radius:14px; font-variant-numeric:tabular-nums; }
-.field-results a[data-outcome="won"] { color:var(--pine); background:#d9f3d7; }
-.field-results a[data-outcome="lost"] { color:#942e19; background:#ffe6d9; }
 .field-board {
  grid-area:board; container-type:inline-size; align-self:start; width:100%; max-width:1050px;
  justify-self:center; text-align:center; color:white; padding:0 4px 4px;
@@ -135,8 +112,8 @@
 }
 @media (orientation:portrait) {
  .field-page .hub {
-  grid-template-columns:minmax(0,1fr); grid-template-rows:auto auto auto auto;
-  grid-template-areas:"event" "board" "player" "progress";
+  grid-template-columns:minmax(0,1fr); grid-template-rows:auto auto;
+  grid-template-areas:"event" "board";
   bottom:calc(var(--bottom) + var(--dock) + 9px);
   max-width:680px; margin:auto; padding-bottom:4px;
  }
@@ -184,4 +161,12 @@
  .field-line b { font-size:9px; }
  .field-card > div { min-width:0; }
  .field-card p { white-space:nowrap; text-overflow:ellipsis; overflow:hidden; }
+}
+
+.lineup-dialog .field-page .hub { bottom:var(--bottom); }
+.lineup-dialog .field-page .call-location { left:var(--left); }
+
+dialog.lineup-dialog {
+  margin:0; padding:0; width:100%; max-width:none; max-height:none; height:var(--gm-viewport);
+  border:0; inset:0; overflow:hidden;
 }

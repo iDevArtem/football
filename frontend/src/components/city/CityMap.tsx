@@ -1,6 +1,7 @@
 import { Presence } from "../ui/Presence";
 import { LoadingState } from "../ui/Feedback";
-import {useFavorites} from "./useFavorites";
+import { venueList, venueView } from "../venues/catalog";
+import { useFavorites } from "./useFavorites";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import {
@@ -35,10 +36,11 @@ export default function CityMap() {
   const [params] = useSearchParams();
   const { user } = useAuth();
   const { selectedCity, availableCities } = useCityFilter();
-  const city =
+  const allCities = params.get("layer") === "fields" && params.get("city") === "";
+  const city = allCities ? ALL_CITIES :
     params.get("city")?.trim() || (selectedCity === ALL_CITIES ? defaultFieldCity : selectedCity);
   const venues = useGameData<Catalog>("/venues", 60000);
-  const games = usePublicGames();
+  const games = usePublicGames(!allCities);
   const [pages, setPages] = useState({ city, count: 1 });
   const count = pages.city === city ? pages.count : 1;
   const path = "/community/calls?" + new URLSearchParams({ city });
@@ -59,12 +61,15 @@ export default function CityMap() {
     },
     [path, count],
   );
-  const calls = useGameData(user ? path : null, 15000, load);
+  const calls = useGameData(user && !allCities ? path : null, 15000, load);
   const data = useMemo(
-    () => cityData(
+    () => allCities ? {
+      spots: (venues.data?.items ?? []).flatMap(item => cityData(item.venue.city, [item], [], [], Date.now(), user?.id).spots),
+      unplaced: [],
+    } : cityData(
       city, venues.data?.items ?? [], games.data ?? [], calls.data?.items ?? [], Date.now(), user?.id,
     ),
-    [city, venues.data, games.data, calls.data, user?.id],
+    [city, venues.data, games.data, calls.data, user?.id, allCities],
   );
   const choices = [
     city,
@@ -157,8 +162,14 @@ function CityScene({ city, cities, data, loading, error, retry, more, hasMore, d
   const selected = data.spots.find(
     (s) => s.id === selection && (!requested || Object.keys(s.venue?.spaces ?? {}).includes(requested)),
   );
+  const { favorites, star } = useFavorites(!!demo);
   const shown = filterMap(data, layer);
-  const {favorites,star}=useFavorites(!!demo);
+  if (!demo && layer === "fields") {
+    const items = shown.spots.flatMap(spot => spot.venue ? [spot.venue] : []);
+    const matches = new Set(venueList(items, params, "", favorites).map(row => row.item.id));
+    shown.spots = shown.spots.filter(spot => matches.has(spot.id));
+  }
+  const directory = venueView(params, city === ALL_CITIES ? "" : city, false);
   function change(values: Record<string, string>, replace = false) {
     const next = new URLSearchParams(params);
     next.delete("field");
@@ -264,10 +275,6 @@ function CityScene({ city, cities, data, loading, error, retry, more, hasMore, d
             compact
             user={user}
             city={city}
-            demoCalls={demo ? () => {
-              change({ layer: "calls" }, true);
-              browse("list");
-            } : undefined}
           />
         </div>
         {demo && <span className="city-demo">Демо</span>}
@@ -334,7 +341,8 @@ function CityScene({ city, cities, data, loading, error, retry, more, hasMore, d
               </button>
             ))}
           </nav>
-          <button className="city-circle" onClick={() => browse("list")} aria-label="Открыть список">
+          <button className="city-circle" onClick={() => !demo && layer === "fields" ? navigate(directory) : browse("list")}
+            aria-label={layer === "fields" && !demo ? "Список площадок" : "Открыть список"}>
             <List />
           </button>
         </div>
@@ -345,7 +353,7 @@ function CityScene({ city, cities, data, loading, error, retry, more, hasMore, d
           spot={selected}
           loading={loading}
           demo={demo}
-          city={city}
+          city={selected.venue?.venue.city || city}
           change={change}
           refreshGames={refreshGames}
           gamesStale={gamesStale}
@@ -452,7 +460,7 @@ function CityScene({ city, cities, data, loading, error, retry, more, hasMore, d
                   {error && <button onClick={retry}>{error} · Повторить</button>}
                   {more}
                   {!demo && (
-                    <Link to={"/venues?city=" + encodeURIComponent(city)}>
+                    <Link to={directory}>
                       Каталог и бронирование
                       <ChevronRight />
                     </Link>

@@ -205,7 +205,7 @@ export function Place({
       )}
       <small>
         {d.rental
-          ? "Данные из брони. Сверьте ставку и свяжите игру с бронью после создания."
+          ? "Данные из брони. Проверьте ставку и время."
           : call
             ? "Укажите поле для клича. Бронь оформляется отдельно."
             : "Выбор поля не создаёт бронь. Можно вписать название вручную."}
@@ -417,6 +417,8 @@ export function Terms({ draft: d, update, limits, call, review }: Props & { revi
         </span>
       </label>
       <MatchPreviewTicket draft={d} review={review} />
+      <details>
+        <summary>Запись друзей · {Number(d.friendsOpenAfterHours) ? "через " + d.friendsOpenAfterHours + " ч" : "сразу"}</summary>
       <label className="cg-step-row">
         Запись друзей
         {call ? (
@@ -424,7 +426,6 @@ export function Terms({ draft: d, update, limits, call, review }: Props & { revi
         ) : custom ? (
           <span className="cg-control">
             <input
-              autoFocus
               type="number"
               inputMode="numeric"
               name="friends_open_after_hours"
@@ -458,13 +459,7 @@ export function Terms({ draft: d, update, limits, call, review }: Props & { revi
           </span>
         )}
       </label>
-      <button type="button" className="cg-line" onClick={review}>
-        <MapPin />
-        <span>
-          {d.venue || d.city || "Игра"} · {d.time}–{endLabel(d)}
-        </span>
-        <ChevronRight />
-      </button>
+      </details>
     </>
   );
 }

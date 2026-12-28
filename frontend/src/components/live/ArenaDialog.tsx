@@ -3,10 +3,12 @@ import { useLeaving } from "../ui/Presence";
 
 export function ArenaDialog({
   label,
+  className = "arena-dialog lv",
   back,
   children,
 }: {
   label: string;
+  className?: string;
   back: () => void;
   children: ReactNode;
 }) {
@@ -22,7 +24,7 @@ export function ArenaDialog({
       ref={dialog}
       data-leaving={leaving || undefined}
       {...(leaving ? { inert: "" } : {})}
-      className="arena-dialog lv"
+      className={className}
       aria-label={label}
       onClose={(e) => {
         const el = e.currentTarget;

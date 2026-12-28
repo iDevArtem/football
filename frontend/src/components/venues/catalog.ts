@@ -40,6 +40,19 @@ export function venueLink(id: string, space?: string, bookings = false) {
   if (bookings) params.set("tab", "bookings");
   return "/venues/" + encodeURIComponent(id) + (params.size ? "?" + params : "");
 }
+export function venueView(params: URLSearchParams, city: string, map: boolean) {
+  const next = new URLSearchParams({ city });
+  for (const key of ["q", "lights", "players", "rate", "list"]) {
+    const value = params.get(key);
+    if (value) next.set(key, value);
+  }
+  if (map) {
+    next.set("map", "1");
+    next.set("layer", "fields");
+  }
+  return "/venues?" + next;
+}
+
 export function cityLink(city: string, item?: Summary, space?: string) {
   const params = new URLSearchParams({ map: "1" });
   if (city) params.set("city", city);

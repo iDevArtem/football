@@ -66,7 +66,7 @@ export function PlayerDirectory({ me, tab }: { me: ReturnType<typeof useGameData
   const filtered = !!city || !!name || dates.day !== "all" || activeFilters.length > 0;
   const contacts = useGameData<Contact[]>(enabled ? base + "/contacts" : null);
   const lists = contactLists(contacts.data ?? [], now);
-  const section = directorySection(tab, params.get("view"), lists);
+  const section = directorySection(tab, params.get("view") || "friends", lists);
   const search = section === "players";
   const players = useGameData<Person[]>(enabled && search ? base + "/players?" + query : null);
   const people = players.data?.slice(0, pageSize) ?? [];
@@ -123,6 +123,10 @@ export function PlayerDirectory({ me, tab }: { me: ReturnType<typeof useGameData
     list.current?.scrollTo(0, 0);
   }
   function switchTo(next: Section) {
+    if (next === "requests") {
+      navigate("/cabinet/notifications?topic=people");
+      return;
+    }
     change(next === "players" ? { tab: "players", view: "" } : { tab: "contacts", view: next });
   }
   function open(next: PlayerPanel) {
@@ -201,7 +205,7 @@ export function PlayerDirectory({ me, tab }: { me: ReturnType<typeof useGameData
       </button>
       <GameDock
         city={city}
-        action={{
+        call={{
           label: "Дать клич",
           disabled: !enabled,
           onClick: () =>
@@ -290,7 +294,7 @@ export function PlayerDirectory({ me, tab }: { me: ReturnType<typeof useGameData
               <Shield />
               <b>Доступ временно ограничен</b>
               <Link className="games-action" to={community + "?tab=safety"}>
-                Безопасность
+                Блокировки и жалобы
               </Link>
             </div>
           )}

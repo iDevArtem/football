@@ -32,7 +32,7 @@ body:has(.overhead) .pwa-status-scrim { background: transparent; backdrop-filter
 }
 .overhead .game-menu { pointer-events: auto; }
 .overhead .game-menu > button, .field-motion, .call-location, .field-demo, .field-dock > nav,
-.field-plus, .field-actions nav > *, .field-more {
+.field-more {
   display: flex;
   align-items: center;
   justify-content: center;
@@ -55,7 +55,6 @@ body:has(.overhead) .pwa-status-scrim { background: transparent; backdrop-filter
   overflow: hidden;
   border-radius: 50%;
 }
-.field-actions nav > :hover { background: #edf6ed; }
 .field-motion, .call-location, .field-demo {
   position: absolute;
   top: var(--top);
@@ -105,22 +104,6 @@ body:has(.overhead) .pwa-status-scrim { background: transparent; backdrop-filter
 }
 .field-dock > nav > :hover, .call-location:hover, .field-motion:hover,
 .overhead .game-menu > button:is(:hover,[aria-expanded="true"]) { background: #ebf4e6; color: #035d25; box-shadow: none; }
-.field-actions { position: relative; }
-.field-plus { width: var(--dock); height: var(--dock); background: #005226; color: white; }
-.field-plus[aria-expanded="true"] { background: #142517; }
-.field-plus[aria-expanded="true"] svg { transform: rotate(45deg); }
-.field-actions nav {
-  position: absolute;
-  bottom: calc(100% + 10px);
-  right: 0;
-  width: max-content;
-  display: grid;
-  justify-items: end;
-  gap: 8px;
-}
-.field-actions nav > * { padding: 0 20px; min-height: 48px; gap: 10px; }
-.field-actions nav > button { background: var(--accent); }
-.field-actions nav > a:last-child svg { color: #cc311c; }
 .field-more {
   position: absolute;
   z-index: 3;
@@ -170,32 +153,3 @@ body:has(.overhead) .pwa-status-scrim { background: transparent; backdrop-filter
   .call-location { padding-inline: 6px; font-size: 12px; gap: 3px; }
   .call-location svg { width: 15px; }
 }
-@media (prefers-reduced-motion: no-preference) {
-  .field-plus svg { transition: transform .18s; }
-  .field-actions nav {
-    transform-origin: 95% 100%;
-    transition: opacity var(--ui-in), transform var(--ui-in) var(--ui-ease), visibility 0s;
-  }
-  .field-actions nav[aria-hidden=true] {
-    transition-duration: var(--ui-out), var(--ui-out), 0s;
-    transition-delay: 0s, 0s, var(--ui-out);
-  }
-  .call-field .field-park::after { transition: opacity var(--ui-in); }
-}
-.field-actions nav[aria-hidden=true] {
-  visibility: hidden;
-  opacity: 0;
-  transform: translateY(8px) scale(.95);
-  pointer-events: none;
-}
-.call-field:has(.field-plus[aria-expanded=true]) .field-park::after { opacity: 1; }
-.call-field .field-park::after {
-  opacity: 0;
-  pointer-events: none;
-  content: "";
-  position: absolute;
-  inset: 0;
-  z-index: 4;
-  background: linear-gradient(transparent 12%, #0b1a0866);
-}
-.call-field:has(.field-plus[aria-expanded=true]) .field-more { visibility: hidden; }

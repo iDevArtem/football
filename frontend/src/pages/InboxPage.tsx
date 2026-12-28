@@ -25,6 +25,8 @@ import {
   description,
   heading,
   inTab,
+  matchesTopic,
+  topics,
   tabFor,
   tabs,
   type Decision,
@@ -62,10 +64,20 @@ function Messages() {
   const items =
     data?.items.map((item) => (!item.read && seen.has(item.id) ? { ...item, read: true } : item)) ?? [];
   const fresh = items.filter((row) => !row.read);
-  const visible = items.filter((row) => inTab(row, tab, unread, search ?? ""));
+  const topic = params.get("topic");
+  const club = params.get("club");
+  const visible = items.filter((row) => matchesTopic(row, topic, club) && inTab(row, tab, unread, search ?? ""));
+  function filter(topic: string) {
+    const next = new URLSearchParams(params);
+    next.delete("club");
+    if (topic) next.set("topic", topic);
+    else next.delete("topic");
+    show(next, { replace: true });
+  }
   function change(value: Tab, only = false) {
     setSearch(undefined);
     const next = new URLSearchParams({ tab: value });
+    if (topic && value !== tab && !only) next.set("topic", topic);
     if (only) next.set("unread", "1");
     show(next, { replace: true });
   }
@@ -198,7 +210,14 @@ function Messages() {
                 />
               </label>
             )}
-            <div className="games-list ib-list" tabIndex={0} key={tab + unread}>
+            <div className="games-list ib-list" tabIndex={0} key={tab + unread + topic}>
+              <div className="ib-filter">
+                <select aria-label="Тип события" value={topic || ""} onChange={(e) => filter(e.target.value)}>
+                  <option value="">Все события</option>
+                  {Object.entries(topics).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+                </select>
+                {club && <button className="ib-reset" onClick={() => filter("clubs")}>Все клубы ×</button>}
+              </div>
               {feed.stale && <ErrorState retry={feed.refresh}>{feed.stale}</ErrorState>}
               {unread && (
                 <button className="ib-reset" onClick={() => change(tab)}>
@@ -312,7 +331,6 @@ function Messages() {
 
 export default function InboxPage() {
   const { user } = useAuth();
-  const navigate = useNavigate();
   return (
     <BoardFrame
       className="ib-page"
@@ -333,7 +351,6 @@ export default function InboxPage() {
           <Settings size={21} />
         </Link>
       }
-      action={{ label: "Создать игру", onClick: () => navigate("/games/new") }}
     >
       <Messages />
     </BoardFrame>

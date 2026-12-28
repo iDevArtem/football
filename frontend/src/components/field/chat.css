@@ -287,7 +287,6 @@
 }
 @media (orientation: landscape) and (max-width: 1020px), (orientation: landscape) and (max-height: 540px) {
   .call-field { --chat-w: clamp(274px, 35vw, 342px); }
-  .field-dock .field-actions { margin-left: auto; }
   .call-field[data-chat] :is(.field-motion,.field-demo,.game-menu:last-child) { visibility: hidden; }
   .field-sideline { bottom: max(13%, calc(var(--dock) + 16px)); }
   .field-park:has(.field-sideline) .playground { bottom: max(30%, calc(var(--dock) + 95px)); }

@@ -46,7 +46,7 @@ import "../styles/boardForms.css";
 import "../components/training/training.css";
 import "../components/training/arena.css";
 
-const titles = { lessons: "Тренировки", mine: "Мои дела", services: "Услуги", coaches: "Тренеры" };
+const titles = { lessons: "Тренировки", mine: "Мои дела", services: "Специалисты", coaches: "Специалисты" };
 const sheets = {
   new: "Новая тренировка",
   studio: "Я исполнитель",
@@ -88,7 +88,7 @@ function TrainingBoard() {
   const past = p.get("past") === "1";
   const filtered =
     ["q", "rate", "role", "club", "day", "format", "available", "verified"].some((k) => p.get(k)) ||
-    (section === "services" && !!p.get("category"));
+    (service && !!p.get("category"));
   const now = Date.now();
   const items: Entry[] = service
     ? offersFor(feed.data?.offers ?? [], p, city, now).map((row) => ({ kind: "offer", row }))
@@ -263,7 +263,7 @@ function TrainingBoard() {
       }
       shortcut={
         mine ? (
-          <Link className="games-history" to="/my-field" aria-label="Моё поле" title="Моё поле">
+          <Link className="games-history" to="/cabinet/profile" aria-label="Профиль" title="Профиль">
             <Goal size={20} />
           </Link>
         ) : (
@@ -277,15 +277,12 @@ function TrainingBoard() {
           </button>
         )
       }
-      action={
-        service
-          ? { label: "Предложить услугу", onClick: studio }
-          : { label: "Создать тренировку", onClick: create }
-      }
     >
       <section className="games-board" aria-label={titles[section]}>
         <header className="games-heading">
           <h1>{titles[section]}</h1>
+          <button aria-label={service ? "Предложить услугу" : "Создать тренировку"}
+            onClick={service ? studio : create}>Создать</button>
           {!mine && (
             <button
               className="games-adjust"
@@ -307,12 +304,16 @@ function TrainingBoard() {
           </button>
         </header>
         <nav className="games-tabs" aria-label="Тренировки и услуги">
-          {(Object.keys(sections) as Section[]).map((k) => (
-            <button key={k} aria-pressed={section === k} onClick={() => tab(k)}>
+          {(Object.keys(sections) as Section[]).filter(k => k !== "coaches").map((k) => (
+            <button key={k} aria-pressed={section === k || (k === "services" && service)} onClick={() => tab(k)}>
               {sections[k]}
             </button>
           ))}
         </nav>
+        {service && <div className="tr-period">
+          <button aria-pressed={section === "services"} onClick={() => tab("services")}>Все услуги</button>
+          <button aria-pressed={section === "coaches"} onClick={() => tab("coaches")}>Тренеры</button>
+        </div>}
         {mine && user && (
           <div className="tr-period">
             {["Текущие", "История"].map((v, i) => (

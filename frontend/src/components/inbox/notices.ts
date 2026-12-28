@@ -1,6 +1,6 @@
 import type { Notice } from "../../types/inbox";
 
-export const tabs = { all: "Все", invites: "Приглашения", requests: "Заявки", sent: "Мои" };
+export const tabs = { all: "Все", invites: "Приглашения", requests: "Заявки", sent: "Отправленные" };
 export type Tab = keyof typeof tabs;
 export const tabFor = (key: string | null): Tab =>
   (Object.keys(tabs) as Tab[]).find((k) => k === key) ?? "all";
@@ -69,6 +69,20 @@ export function description(row: Notice) {
   }
 }
 
+export const topics = { people: "Игроки", clubs: "Клубы", calls: "Кличи", games: "Игры", services: "Брони и услуги" };
+
+export function matchesTopic(row: Notice, topic: string | null, club?: string | null) {
+  if (club && (row.kind !== "membership" || row.club !== club)) return false;
+  switch (topic) {
+    case "people": return ["friend", "club", "game"].includes(row.kind);
+    case "clubs": return row.kind === "membership" || row.kind === "club";
+    case "calls": return row.kind === "reply" || row.kind === "call";
+    case "games": return row.kind === "match" || row.kind === "game";
+    case "services": return ["order", "lesson", "booking"].includes(row.kind);
+    default: return true;
+  }
+}
+
 export function inTab(row: Notice, tab: Tab, unread: boolean, search: string) {
   if (tab === "all" ? row.group === "sent" : row.group !== tab) return false;
   if (unread && row.read) return false;
@@ -101,7 +115,7 @@ export function destination(row: Notice): [string, string] | null {
       return row.state === "rejected"
         ? null
         : row.group === "sent"
-          ? ["Мои заявки", "/cabinet/clubs?tab=requests"]
+          ? ["К клубам", "/clubs"]
           : ["К клубу", "/cabinet/clubs/" + encodeURIComponent(row.club)];
     case "friend":
       return row.group === "updates" ? ["Мои друзья", "/cabinet/community?tab=contacts&view=friends"] : null;

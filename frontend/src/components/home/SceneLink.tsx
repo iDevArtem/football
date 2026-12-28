@@ -1,11 +1,11 @@
 import type { ReactNode } from "react";
 import { Link, useLocation } from "react-router-dom";
-import { CalendarDays, Map, Megaphone } from "lucide-react";
+import { CalendarDays, Map, CircleUserRound } from "lucide-react";
 import { entryLink, isEntryPath } from "../entry/entry";
 import { ALL_CITIES, useCityFilter } from "../../hooks/useCityFilter";
 import { destinationPath, destinationState, destinations, scenePath, type Destination } from "./navigation";
 
-function PitchIcon() {
+export function PitchIcon() {
   return (
     <svg
       width="24"
@@ -23,7 +23,7 @@ function PitchIcon() {
   );
 }
 
-export const primaryIcons = { field: PitchIcon, map: Map, calls: Megaphone, games: CalendarDays };
+export const primaryIcons = { field: PitchIcon, map: Map, profile: CircleUserRound, games: CalendarDays };
 
 export function SceneLink({
   id,
@@ -50,6 +50,10 @@ export function SceneLink({
       ? entryLink(destinations[id][0], params.get("next"))
       : destinationPath(id, currentCity, demo);
   const current = scenePath(pathname, search) === destinationPath(id, undefined, demo);
+  const parent = (id === "field" && ["/cabinet/community", "/cabinet/community?tab=mine"].includes(scenePath(pathname, search)))
+    || (id === "games" && /^\/cabinet\/(games|live)(\/|$)/.test(pathname))
+    || (id === "map" && pathname.startsWith("/venues"))
+    || (id === "profile" && pathname.startsWith("/cabinet/profile"));
   return (
     <Link
       to={to}
@@ -57,7 +61,7 @@ export function SceneLink({
       className={className}
       aria-label={destinations[id][1]}
       title={destinations[id][1]}
-      aria-current={current ? "page" : undefined}
+      aria-current={current ? "page" : parent ? "location" : undefined}
       onClick={(event) => {
         if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
         if (current) event.preventDefault();

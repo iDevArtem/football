@@ -199,7 +199,7 @@ function Ticket({ data, run, b, move, games }: DeskProps & { b: Booking; games: 
           <Link className="fb-action" to="/games/new" state={{ rental }}>
             Создать игру
           </Link>
-          <small>Подставим поле и время. После создания вернитесь сюда, чтобы связать игру с бронью.</small>
+          <small>Подставим поле и время. Связь с бронью можно подтвердить в форме игры.</small>
         </div>
       )}
       {s && b.mine && state === "confirmed" && !b.game && b.start > Date.now() && (

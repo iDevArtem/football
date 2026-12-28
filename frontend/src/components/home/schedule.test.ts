@@ -1,6 +1,6 @@
 import { it } from "node:test";
 import assert from "node:assert/strict";
-import type { GameSummary, GameParticipant } from "../../types/domain";
+import type { ClubSummary, GameSummary, GameParticipant } from "../../types/domain";
 import type { Live } from "../../types/live";
 import {
   personalList,
@@ -183,4 +183,10 @@ it("retains cancelled games and filters archive in reverse chronological order",
     archive.map((g) => g.id),
     ["a", "archive"],
   );
+});
+
+it("only lists active club memberships under my clubs, even when invited to another club", () => {
+  const clubs = [{ id: "one", my_status: "active" }, { id: "two", my_status: "pending" }] as ClubSummary[];
+  const list = personalList([{ ...base, club_id: "one" }, { ...b, club_id: "two" }], "u", "clubs", filter, now, clubs);
+  assert.deepEqual(list.map(game => game.id), ["a"]);
 });

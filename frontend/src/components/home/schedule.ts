@@ -1,10 +1,10 @@
-import type { GameSummary } from "../../types/domain";
+import type { ClubSummary, GameSummary } from "../../types/domain";
 import type { Live } from "../../types/live";
 import { parseUtcDate } from "../../utils/dates.ts";
 import { getKyivDayDiff, isKyivWeekend, sortGamesByStartAt, type HomeDateFilter } from "./homeUtils.ts";
 import { canRegister, gameRoster, registrationStatuses } from "../game/lobby.ts";
 
-export const scopes = { upcoming: "Сборы", my: "Мои", live: "LIVE", results: "Итоги" };
+export const scopes = { upcoming: "Ближайшие", my: "Мои", live: "LIVE", results: "История" };
 export type Scope = keyof typeof scopes;
 export type Filters = { scope: Scope; city: string; day: HomeDateFilter; free: boolean; search: string };
 export const completed = (game: GameSummary) =>
@@ -35,7 +35,7 @@ export function matchBoard(
   return { rows, selected };
 }
 
-export function personalList(games: GameSummary[], uid: string, tab: string, filters: Filters, now: number) {
+export function personalList(games: GameSummary[], uid: string, tab: string, filters: Filters, now: number, clubs: ClubSummary[] = []) {
   if (tab === "history") {
     const search = normalize(filters.search).split(/\s+/);
     return games
@@ -48,8 +48,9 @@ export function personalList(games: GameSummary[], uid: string, tab: string, fil
         (a, b) => (parseUtcDate(b.start_at)?.getTime() ?? 0) - (parseUtcDate(a.start_at)?.getTime() ?? 0),
       );
   }
+  const active = new Set(clubs.filter(c => c.my_status === "active" && c.is_active !== false).map(c => c.id));
   return schedule([], games, [], { ...filters, scope: "my" }, now).filter((g) =>
-    tab === "player" ? !!gameRoster(g, uid).mine : tab === "manager" ? g.can_manage : true,
+    tab === "player" ? !!gameRoster(g, uid).mine : tab === "manager" ? g.can_manage : tab === "clubs" ? active.has(g.club_id) : true,
   );
 }
 function searchable(game: GameSummary) {
