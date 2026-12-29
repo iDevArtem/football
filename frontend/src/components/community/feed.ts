@@ -1,9 +1,9 @@
-import type { Call } from "../../types/community";
+import type { FieldEntry } from "../../types/community";
 
 export const tabs = {
   calls: "Кличи",
   players: "Игроки",
-  mine: "Мои кличи и отклики",
+  mine: "Мои игры и поиск",
   contacts: "Друзья и подписки",
   settings: "Карточка",
   safety: "Блокировки и жалобы",
@@ -77,7 +77,7 @@ export function feedQuery(params: URLSearchParams, now: number) {
   return { ...result, mine, following };
 }
 
-export function callStatus(row: Call, now: number) {
+export function callStatus(row: FieldEntry, now: number) {
   const current = ["open", "filled"].includes(row.state);
   const state = current && row.expires <= now ? "expired" : row.state;
   const active = state === "open" || state === "filled";

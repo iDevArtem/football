@@ -84,7 +84,7 @@ class TestKeyboards(unittest.TestCase):
                 # Ensure it's well under the limit (e.g. <= 35 bytes)
                 self.assertLessEqual(cb_bytes, 35)
 
-    def test_game_keyboard_includes_manage_button_for_active_and_finished_not_closed(self):
+    def test_private_game_keyboard_includes_manage_button_for_active_and_finished_not_closed(self):
         gid = "64a8b79f2e3d4c5b6a7b8c9d"
         for st in (
             "registration_open",
@@ -95,7 +95,7 @@ class TestKeyboards(unittest.TestCase):
             "finished",
             "payment_collection",
         ):
-            kb = game_keyboard(gid, friends_allowed=False, status=st)
+            kb = game_keyboard(gid, friends_allowed=False, status=st, private=True)
             self.assertIsNotNone(kb, f"Expected keyboard for status {st}")
             buttons = [btn for row in kb.inline_keyboard for btn in row]
             manage_btns = [b for b in buttons if b.callback_data == f"admin:{gid}:settings"]
@@ -104,13 +104,13 @@ class TestKeyboards(unittest.TestCase):
             self.assertLessEqual(len(manage_btns[0].callback_data.encode("utf-8")), 64)
 
         for st in ("registration_closed", "game_started", "finished"):
-            kb = game_keyboard(gid, friends_allowed=True, status=st)
+            kb = game_keyboard(gid, friends_allowed=True, status=st, private=True)
             buttons = [btn for row in kb.inline_keyboard for btn in row]
             self.assertEqual(len(buttons), 1)
             self.assertEqual(buttons[0].callback_data, f"admin:{gid}:settings")
 
         for st in ("cancelled", "closed"):
-            self.assertIsNone(game_keyboard(gid, friends_allowed=False, status=st))
+            self.assertIsNone(game_keyboard(gid, friends_allowed=False, status=st, private=True))
 
     def test_admin_game_keyboard_includes_share_visibility_and_owner_only_orgs(self):
         gid = "64a8b79f2e3d4c5b6a7b8c9d"

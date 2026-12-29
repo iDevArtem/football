@@ -6,10 +6,38 @@ from app.footbolink import profiles
 from app.repositories.club_memberships import ClubMembershipRepository
 from app.repositories.clubs import ClubRepository
 from app.repositories.users import UserRepository
-from app.services.community import Audience, adult, paired
+from app.services.community import adult, restricted
+from app.shared.contracts import safe_text
 
 VALID_POSITIONS: tuple[str, ...] = ("GK", "DEF", "MID", "FWD")
 VALID_FEET: tuple[str, ...] = ("right", "left", "both")
+
+
+def inline_identity(user: dict) -> tuple[str, bool] | None:
+    """Public Telegram text must never fall back to the stored roster or a Telegram handle."""
+    visibility = (user.get("football") or {}).get("inline_visibility")
+    if (visibility not in ("name", "profile") or not user.get("is_active", True)
+            or not adult(user) or restricted(user)):
+        return None
+    name = " ".join((user.get("display_name") or "").split())
+    if not name:
+        return None
+    try:
+        safe_text(name)
+    except ValueError:
+        return None
+    return name, visibility == "profile"
+
+
+async def inline_identities(db, participants: list[dict]) -> dict:
+    ids = {p["user_id"] for p in participants if p.get("type") == "player" and p.get("user_id")
+           and p["status"] in ("confirmed", "reserve")}
+    if not ids:
+        return {}
+    projection = {"display_name": 1, "is_active": 1, "community_until": 1,
+                  "football.inline_visibility": 1, "football.age_group": 1}
+    return {u["_id"]: identity async for u in db.users.find({"_id": {"$in": list(ids)}}, projection)
+            if (identity := inline_identity(u))}
 
 
 def _to_object_id(value: ObjectId | str | None) -> ObjectId | None:
@@ -156,65 +184,11 @@ def _masked_participant(
     }
 
 
-async def _call_names(db, games, participants, viewer, visible_ids):
-    """Only the author still managing the converted game may recognise a joined reply."""
-    actor = _extract_viewer_oid(viewer)
-    if not actor:
-        return {}
-    sources = {}
-    for game in games:
-        source = game.get("source_key") or ""
-        if source.startswith("call:") and _to_object_id(game.get("created_by")) == actor:
-            call_id = _to_object_id(source[5:])
-            if call_id:
-                sources[call_id] = game["_id"]
-    if not sources:
-        return {}
-    wanted = {
-        (p["game_id"], p["user_id"]) for p in participants
-        if p.get("type") == "player" and p.get("user_id") and p["user_id"] not in visible_ids
-        and p.get("status") in ("confirmed", "reserve")
-    }
-    if not wanted:
-        return {}
-    # Replies close before kickoff, but a joined player's name is needed through settlement.
-    query = {
-        "_id": {"$in": list(sources)},
-        "owner": actor,
-        "hidden": {"$ne": True},
-        "cancelled": {"$ne": True},
-    }
-    joined = {}
-    async for call in db.calls.find(query, {"game": 1, "responses": 1, "owner": 1, "club": 1}):
-        gid = sources[call["_id"]]
-        if call.get("game") != gid:
-            continue
-        for uid, reply in call["responses"].items():
-            key = (gid, _to_object_id(uid))
-            if reply["state"] == "joined" and key in wanted:
-                joined[key] = call
-    if not joined:
-        return {}
-    audience = Audience(db)
-    await audience.load({actor} | {uid for _, uid in joined})
-    owner = audience.users[actor]
-    names = {}
-    for key, call in joined.items():
-        person = audience.users[key[1]]
-        if paired(owner, person) and adult(person) and audience.visible(person, call):
-            alias = (person.get("community") or {}).get("alias")
-            if alias:
-                names[key] = alias
-    return names
-
-
 async def serialize_roster_for_viewer(
     db,
     participants: list[dict],
     viewer: dict | None,
     users_by_id: dict[ObjectId, dict] | None = None,
-    *,
-    games=(),
 ) -> list[dict]:
     """Serialize game participants for ``viewer``, masking hidden players and their friends."""
     if not participants:
@@ -259,7 +233,6 @@ async def serialize_roster_for_viewer(
             users_map = {doc["_id"]: doc for doc in docs if "_id" in doc}
 
     result: list[dict] = []
-    aliases = await _call_names(db, games, participants, viewer, visible_ids)
     # Keep pseudonym numbers local to each game when serializing a whole page.
     positions = {}
     for p in participants:
@@ -293,10 +266,7 @@ async def serialize_roster_for_viewer(
         else:
             player_oid = _to_object_id(p.get("user_id"))
             if player_oid is None or player_oid not in visible_ids:
-                masked = _masked_participant(pid, ptype, idx, p_status, p_position)
-                if ptype == "player" and (alias := aliases.get((game_id, player_oid))):
-                    masked["display_name"] = alias
-                result.append(masked)
+                result.append(_masked_participant(pid, ptype, idx, p_status, p_position))
             else:
                 user_doc = users_map.get(player_oid) or {}
                 raw_player = (

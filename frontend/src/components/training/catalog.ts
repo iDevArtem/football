@@ -58,8 +58,7 @@ export function trainingLink(p: URLSearchParams) {
   const tab = p.get("tab");
   if (tab === "new") {
     const next = new URLSearchParams({ kind: "training" });
-    if (p.get("call")) next.set("call", p.get("call"));
-    else if (p.get("club")) next.set("club_id", p.get("club"));
+    if (p.get("club")) next.set("club_id", p.get("club"));
     if (p.get("city")) next.set("city", p.get("city"));
     return "/games/new?" + next;
   }

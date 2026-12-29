@@ -11,7 +11,7 @@ from app.db import mongo
 from app.repositories import games as game_store, participants as participant_store
 from app.repositories.participants import RegistrationClosed
 from app.services import activity_notifications
-from app.services.game_registration import join_terms, join_version
+from app.services.game_registration import REGISTRATION_CLOSED, join_terms, join_version
 from app.services.activity_notifications import find_promoted_participants
 
 
@@ -41,7 +41,7 @@ async def game_callback(callback: CallbackQuery, state: FSMContext) -> None:
     if game.get("status") == "cancelled":
         await callback.answer("Игра отменена", show_alert=True)
         return
-    if game.get("status") == "registration_closed":
+    if game.get("status") in REGISTRATION_CLOSED:
         await callback.answer("Запись закрыта", show_alert=True)
         return
     if game.get("status") in {"game_started", "finished", "payment_collection", "closed"} and action in {"join", "decline", "add_friend", "cancel_friend"}:
@@ -210,7 +210,7 @@ async def friend_callback(callback: CallbackQuery) -> None:
     if not game:
         await callback.answer("Игра не найдена", show_alert=True)
         return
-    if game.get("status") in {"cancelled", "payment_collection", "game_started", "finished", "closed", "registration_closed"}:
+    if game.get("status") in {"cancelled", "payment_collection", "game_started", "finished", "closed", *REGISTRATION_CLOSED}:
         await callback.answer("Отменить друга уже нельзя", show_alert=True)
         return
 
@@ -270,7 +270,7 @@ async def process_friend_name(message: Message, state: FSMContext | None, data: 
         dialogs.PENDING_FRIEND_INPUTS.pop(message.from_user.id, None)
         return
 
-    if game.get("status") in {"cancelled", "registration_closed", "game_started", "finished", "closed", "payment_collection"}:
+    if game.get("status") in {"cancelled", *REGISTRATION_CLOSED, "game_started", "finished", "closed", "payment_collection"}:
         await dialogs.cleanup_friend_input(message, data)
         await dialogs.temporary_reply(message, "❌ Сейчас нельзя добавлять друзей.")
         if state:

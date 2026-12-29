@@ -48,7 +48,6 @@ class Lesson(Command):
     count: int = Field(ge=1, le=52, default=1)
     weeks: int = Field(ge=1, le=12, default=1)
     exercises: list[Exercise] = Field(default_factory=list, max_length=30)
-    call: Id | None = None
 
     @model_validator(mode="after")
     def validate_plan(self):
@@ -62,8 +61,6 @@ class Lesson(Command):
             ZoneInfo(self.zone)
         except (ZoneInfoNotFoundError, ValueError) as exc:
             raise ValueError("Неизвестный часовой пояс") from exc
-        if self.call and self.count != 1:
-            raise ValueError("Один клич соответствует одной тренировке")
         return self
 
 

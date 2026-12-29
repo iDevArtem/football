@@ -59,6 +59,8 @@ export const GAME_STATE_MAP: Record<
   string,
   { label: string; color: BadgeColor; index: number }
 > = {
+  gathering: { label: "Сбор игроков", color: "green", index: 0 },
+  gathering_closed: { label: "Сбор приостановлен", color: "gray", index: 3 },
   registration_open: { label: "Запись открыта", color: "green", index: 0 },
   friends_allowed: { label: "Можно с друзьями", color: "lime", index: 1 },
   full: { label: "Состав набран", color: "gold", index: 2 },

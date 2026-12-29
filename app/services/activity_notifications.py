@@ -97,7 +97,6 @@ def format_activity_notification(
     actor_name: str,
     confirmed_count: int,
     max_players: int,
-    reserve_count: int = 0,
     friend_name: str | None = None,
     result_status: str | None = None,
     promoted_names: list[str] | None = None,
@@ -106,10 +105,6 @@ def format_activity_notification(
     """Форматирует короткое HTML-уведомление об изменении состава игры."""
     actor = html.escape(str(actor_name or ""))
     friend = html.escape(str(friend_name)) if friend_name else ""
-
-    counts = f"<b>{confirmed_count}/{max_players}</b>"
-    if reserve_count > 0 and (result_status == "reserve" or confirmed_count >= max_players):
-        counts += f" (резерв: {reserve_count})"
 
     milestone = ""
     if event in {"join", "add_friend"} and result_status == "confirmed":
@@ -126,21 +121,21 @@ def format_activity_notification(
 
     if event == "join":
         if result_status == "reserve":
-            text = f"🟡 <b>{actor}</b> в резерве — {counts}"
+            text = f"🟡 <b>{actor}</b> в резерве"
         else:
-            text = f"✅ <b>{actor}</b> записался — {counts}{milestone}"
+            text = f"✅ <b>{actor}</b> записался{milestone}"
     elif event == "add_friend":
         if result_status == "reserve":
-            text = f"🟡 <b>{actor}</b> добавил друга <b>{friend}</b> в резерв — {counts}"
+            text = f"🟡 <b>{actor}</b> добавил друга <b>{friend}</b> в резерв"
         else:
-            text = f"👥 <b>{actor}</b> добавил друга <b>{friend}</b> — {counts}{milestone}"
+            text = f"👥 <b>{actor}</b> добавил друга <b>{friend}</b>{milestone}"
     elif event == "decline":
-        text = f"❌ <b>{actor}</b> не сможет — {counts}"
+        text = f"❌ <b>{actor}</b> не сможет"
     elif event == "cancel_friend":
         if friend:
-            text = f"❌ <b>{actor}</b> отменил друга <b>{friend}</b> — {counts}"
+            text = f"❌ <b>{actor}</b> отменил друга <b>{friend}</b>"
         else:
-            text = f"❌ <b>{actor}</b> отменил друга — {counts}"
+            text = f"❌ <b>{actor}</b> отменил друга"
     else:
         raise ValueError(f"Unknown activity event: {event}")
 
@@ -187,7 +182,6 @@ async def notify_roster_activity(
             return
 
         confirmed_count = sum(1 for p in participants if p.get("status") == "confirmed")
-        reserve_count = sum(1 for p in participants if p.get("status") == "reserve")
         max_players = game.get("max_players", 15)
 
         text = format_activity_notification(
@@ -195,7 +189,6 @@ async def notify_roster_activity(
             actor_name=actor_name,
             confirmed_count=confirmed_count,
             max_players=max_players,
-            reserve_count=reserve_count,
             friend_name=friend_name,
             result_status=result_status,
             promoted_names=promoted_names,

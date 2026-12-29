@@ -6,6 +6,8 @@ from pydantic import BaseModel, Field, field_validator, model_validator
 
 from app.api.dependencies import get_current_user
 from app.api.routers.auth import serialize_user
+from app.api.sync import refresh_inline_rosters
+from app.services.community import paired
 from app.config.limits import limits
 from app.config.settings import Settings, get_settings
 from app.db import mongo as _mongo_mod
@@ -16,6 +18,7 @@ from app.repositories.users import UserRepository
 from app.services.privacy import (
     VALID_POSITIONS,
     can_view_user_profile,
+    inline_identity,
     serialize_public_profile,
 )
 from app.utils.location import validate_coordinates
@@ -278,12 +281,16 @@ async def update_my_profile(
                 "longitude": req.default_location.longitude,
             }
 
-    updated = await UserRepository(_get_db()).update_profile(user["_id"], updates)
+    db = _get_db()
+    updated = await UserRepository(db).update_profile(user["_id"], updates)
     if updated is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="User not found",
         )
+    if (updated.get("display_name") != user.get("display_name")
+            and (updated.get("football") or {}).get("inline_visibility") in ("name", "profile")):
+        await refresh_inline_rosters(db, user["_id"])
     return _serialize_my_profile(updated, settings)
 
 
@@ -301,13 +308,17 @@ async def get_user_profile(
     target_oid = ObjectId(user_id)
     db = _get_db()
     allowed, shared_club_ids = await can_view_user_profile(db, viewer, target_oid)
-    if not allowed:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Profile is visible only to club mates",
-        )
-
     target_user = await UserRepository(db).get_by_id(target_oid)
+    if not allowed:
+        identity = inline_identity(target_user) if target_user else None
+        current_viewer = await UserRepository(db).get_by_id(viewer["_id"]) if identity and identity[1] else None
+        if not paired(current_viewer, target_user):
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Profile is private")
+        # Permission to follow the inline link grants no access to club or contact data.
+        position = (target_user.get("player_profile") or {}).get("primary_position")
+        return {"limited": True, **serialize_public_profile({
+            "_id": target_oid, "display_name": identity[0], "player_profile": {"primary_position": position}
+        }, [])}
     if target_user is None or not bool(target_user.get("is_active", True)):
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,

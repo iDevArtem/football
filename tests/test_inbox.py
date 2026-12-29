@@ -4,7 +4,7 @@ import asyncio
 from datetime import timedelta
 
 import pytest
-from test_community import BASE, env, example, group, local_mongo
+from test_community import BASE, SEARCH, env, example, group, local_mongo
 from test_training import desk, instance, pilot
 
 from app.services.community import now
@@ -58,34 +58,36 @@ async def test_game_terms_and_call_decisions_follow_current_visibility(group):
     assert (await client.post(BASE + "/contacts", json={
         "kind": "game", "target": str(users[1]["_id"]), "subject": game,
     })).is_success
-    call = (await client.post(BASE + "/calls", json=example(club=club, game=game))).json()["id"]
-    action = BASE + "/calls/" + call + "/action/"
+    login(1)
+    call = (await client.put(SEARCH, json=example(club=club))).json()["id"]
+    action = BASE + "/field/" + call + "/action/"
     login(1)
     invitation, = await view(client, "game")
     assert invitation["game"]["id"] == game and invitation["group"] == "invites"
     assert invitation["expires"] == invitation["game"]["start"]
     assert "payment_details" not in str(invitation) and "invite_token" not in str(invitation)
-    assert (await client.post(action + "reply", json={})).is_success
-    outgoing, = await view(client, "call")
-    assert outgoing["group"] == "sent" and not outgoing["game"]
+    login(0)
+    assert (await client.post(action + "reply", json={"suggestion": game})).is_success
+    outgoing, = await view(client, "suggestion")
+    assert outgoing["group"] == "sent" and "game" not in outgoing
     assert (await client.post(action + "withdraw", json={"key": "old"})).status_code == 409
     login(2)
     assert not await view(client, "reply")
-    login(0)
-    request, = await view(client, "reply")
-    assert request["available"] and str(users[1]["_id"]) not in str(request)
-    assert (await client.post(action + "accept", json={"key": request["key"]})).is_success
-    assert not await view(client, "reply")
     login(1)
-    accepted, = await view(client, "call")
-    assert accepted["key"] == outgoing["key"]
-    assert (await client.post(action + "join", json={"key": "old"})).status_code == 409
-    assert accepted["state"] == "accepted" and accepted["game"]["version"] == invitation["game"]["version"]
+    request, = await view(client, "reply")
+    assert str(users[0]["_id"]) not in str(request)
+    assert (await client.post(action + "reject", json={"key": request["key"]})).is_success
+    assert not await view(client, "reply")
+    login(0)
+    rejected, = await view(client, "suggestion")
+    assert rejected["key"] == outgoing["key"] and rejected["state"] == "rejected"
+    login(1)
     await db.games.update_one({}, {"$set": {"hourly_rate": 110}})
     assert (await view(client, "game"))[0]["id"] != invitation["id"]
     await db.club_memberships.update_one({"user_id": users[1]["_id"]}, {"$set": {"status": "left"}})
     assert not await view(client, "game")
-    assert not await view(client, "call")
+    login(0)
+    assert not await view(client, "suggestion")
 
 
 async def test_club_applications_and_concurrent_read_receipts(group, monkeypatch):
@@ -189,11 +191,15 @@ async def test_current_place_reminder_and_expired_call(group):
     await db.games.update_one({}, {"$set": {"status": "cancelled"}})
     assert not await view(client, "match")
     login(0)
-    ident = (await client.post(BASE + "/calls", json=example(club=club))).json()["id"]
+    await db.games.update_one({}, {"$set": {"status": "registration_open"}})
     login(1)
-    await client.post(BASE + "/calls/" + ident + "/action/reply", json={})
-    await db.calls.update_one({}, {"$set": {"expires": 0}})
-    assert not await view(client, "call")
+    ident = (await client.put(SEARCH, json=example(club=club))).json()["id"]
+    login(0)
+    assert (await client.post(BASE + "/field/" + ident + "/action/reply",
+                              json={"suggestion": str((await db.games.find_one({}))["_id"])})).is_success
+    assert await view(client, "suggestion")
+    await db.users.update_one({"_id": users[1]["_id"]}, {"$set": {"looking_for_game.expires": 0}})
+    assert not await view(client, "suggestion")
 
 
 async def test_inbox_booking_service_and_training_scopes(desk):

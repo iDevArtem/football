@@ -13,7 +13,7 @@ import { useGameData } from "../../hooks/useGameData";
 import { useCompactBoard } from "../../hooks/useCompactBoard";
 import { useAuth } from "../../hooks/useAuth";
 import { ALL_CITIES, useCityFilter } from "../../hooks/useCityFilter";
-import type { Call, Me } from "../../types/community";
+import type { FieldEntry, Me } from "../../types/community";
 import { ModalSheet } from "../ui/ModalSheet";
 import { PitchIcon } from "../home/SceneLink";
 import { GameDock } from "../home/GameBottomNavigation";
@@ -45,11 +45,11 @@ export function CallFeed({ me }: { me: ReturnType<typeof useGameData<Me>> }) {
   const { city, query, offset, mine, following } = value;
   const profile = me.data;
   const enabled = profile && !profile.limited;
-  const feed = useGameData<Call[]>(enabled ? base + "/calls?" + query : null, 15000);
+  const feed = useGameData<FieldEntry[]>(enabled ? base + "/field?" + query : null, 15000);
   const loading = me.loading || feed.loading;
   const error = me.error || feed.error;
   const rows = feed.data?.slice(0, pageSize) ?? [];
-  const picked = params.get("call");
+  const picked = params.get("entry");
   const row = picked ? rows.find((r) => r.id === picked) : !narrow ? rows[0] : undefined;
   const applied = filters.filter((key) => query.has(key));
   const filtered = !!city || value.dates.day !== "all" || applied.length > 0;
@@ -72,7 +72,7 @@ export function CallFeed({ me }: { me: ReturnType<typeof useGameData<Me>> }) {
     if (feed.data) registerCities(feed.data.map((c) => c.city));
   }, [feed.data, registerCities]);
   useEffect(() => {
-    if (!row && (panel === "offer" || panel === "members" || panel === "options")) setPanel(undefined);
+    if (!row && (panel === "members" || panel === "options")) setPanel(undefined);
     if (picked && !row && !loading) list.current?.scrollTo(0, 0);
   }, [panel, row, picked, loading]);
   function close() {
@@ -85,12 +85,12 @@ export function CallFeed({ me }: { me: ReturnType<typeof useGameData<Me>> }) {
   }
   function change(patch: Record<string, string>, reset = false) {
     close();
-    update({ call: "", page: "", ...patch }, false, reset);
+    update({ entry: "", page: "", ...patch }, false, reset);
     list.current?.scrollTo(0, 0);
   }
   function closePreview() {
     if (state?.fromCallFeed) navigate(-1);
-    else update({ call: "" });
+    else update({ entry: "" });
   }
   function create() {
     const suffix = cityLink ? "&" + cityLink : "";
@@ -105,7 +105,7 @@ export function CallFeed({ me }: { me: ReturnType<typeof useGameData<Me>> }) {
       {...item}
       key={row.id}
       open={(next) => {
-        if (!picked) update({ call: row.id });
+        if (!picked) update({ entry: row.id });
         setPanel(next);
       }}
     />
@@ -130,7 +130,7 @@ export function CallFeed({ me }: { me: ReturnType<typeof useGameData<Me>> }) {
         <span>{city || ALL_CITIES}</span>
         <ChevronDown size={16} />
       </button>
-      <GameDock city={city} call={{ label: "Ищу игру", disabled: !enabled, onClick: create }} />
+      <GameDock city={city} call={{ label: profile?.looking_for_game ? "Мой поиск" : "Ищу игру", disabled: !enabled, onClick: create }} />
       <section className="games-board" aria-label="Лента кличей">
         {enabled ? (
           <FeedFilters
@@ -180,14 +180,14 @@ export function CallFeed({ me }: { me: ReturnType<typeof useGameData<Me>> }) {
               state={{ returnToFeed: true }}
             >
               <ContactRound size={21} />
-              Заполните карточку для откликов
+              Заполните карточку игрока
             </Link>
           )}
           {picked && !row && enabled && !loading && !error && (
             <div className="games-warning" role="status">
               Клича уже нет на этой странице
               <button onClick={() => change({ tab: "mine" }, true)}>
-                {mine ? "К заявкам" : "Мои кличи и отклики"}
+                {mine ? "К заявкам" : "Мои игры и поиск"}
               </button>
             </div>
           )}
@@ -200,7 +200,7 @@ export function CallFeed({ me }: { me: ReturnType<typeof useGameData<Me>> }) {
                     {filtered
                       ? "Нет подходящих кличей"
                       : mine
-                        ? "Здесь будут ваши кличи и отклики"
+                        ? "Здесь будут ваши игры и предложения"
                         : following
                           ? "У подписок пока нет кличей"
                           : "Первый клич за вами"}
@@ -236,7 +236,7 @@ export function CallFeed({ me }: { me: ReturnType<typeof useGameData<Me>> }) {
                   now={now}
                   chosen={row?.id === r.id}
                   city={city}
-                  select={() => update({ call: r.id }, narrow)}
+                  select={() => update({ entry: r.id }, narrow)}
                 />
               ))}
               {(offset > 0 || feed.data.length > pageSize) && (
@@ -277,7 +277,7 @@ export function CallFeed({ me }: { me: ReturnType<typeof useGameData<Me>> }) {
       <Presence>{enabled && (panel === "city" || panel === "dates" || panel === "filters") && (
         <FeedFilterSheet value={value} panel={panel} me={profile} change={change} close={close} />
       )}</Presence>
-      <Presence>{item && (panel === "members" || panel === "options" || panel === "offer") && (
+      <Presence>{item && (panel === "members" || panel === "options") && (
         <CallDetailSheet {...item} panel={panel} close={close} />
       )}</Presence>
     </main>

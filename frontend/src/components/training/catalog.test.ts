@@ -68,7 +68,7 @@ it("routes training creation, club and search links to games while preserving ex
   assert.equal(trainingLink(params()), "/games?kind=training");
   assert.equal(trainingLink(params("available=1&q=coach")), "/games?kind=training&q=coach&free=1");
   assert.equal(trainingLink(params("tab=new&club=c")), "/games/new?kind=training&club_id=c");
-  assert.equal(trainingLink(params("tab=new&club=c&call=k")), "/games/new?kind=training&call=k");
+  assert.equal(trainingLink(params("tab=new&club=c&call=k")), "/games/new?kind=training&club_id=c");
   assert.equal(trainingLink(params("club=c")), "/cabinet/clubs/c?tab=training");
   for (const target of ["club=c&lesson=abc", "tab=mine", "tab=services", "tab=studio", "order=o"])
     assert.equal(trainingLink(params(target)), null);

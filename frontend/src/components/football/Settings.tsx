@@ -15,6 +15,9 @@ interface Props {
 export function FootballSettings({ settings, clubs, refresh, close }: Props) {
   const { toast } = useToast();
   const [self, setSelf] = useState(!!settings.self_scores);
+  const [age, setAge] = useState(settings.age_group ?? "");
+  const [visibility, setVisibility] = useState(settings.inline_visibility ?? "hidden");
+  const adult = !!age && age !== "<18";
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const keys = Object.keys(sections) as Section[];
@@ -36,7 +39,8 @@ export function FootballSettings({ settings, clubs, refresh, close }: Props) {
           const values = {
             formats: form.getAll("format").map(Number),
             level: form.get("level") || null,
-            age_group: form.get("age") || null,
+            age_group: age || null,
+            inline_visibility: adult ? visibility : "hidden",
             height_cm: Number(form.get("height")) || null,
             weight_kg: Number(form.get("weight")) || null,
             self_scores: self ? readScores(form) : null,
@@ -96,7 +100,11 @@ export function FootballSettings({ settings, clubs, refresh, close }: Props) {
           <small>Заполняются по желанию. Видны только вам.</small>
           <label>
             Возрастная группа
-            <select name="age" defaultValue={settings.age_group ?? ""}>
+            <select name="age" value={age} onChange={(e) => {
+              const next = e.target.value;
+              setAge(next);
+              if (!next || next === "<18") setVisibility("hidden");
+            }}>
               <option value="">Не указана</option>
               {ageGroups.map((v) => (
                 <option key={v} value={v}>
@@ -115,6 +123,30 @@ export function FootballSettings({ settings, clubs, refresh, close }: Props) {
               <input name="weight" type="number" min={15} max={350} defaultValue={settings.weight_kg ?? ""} />
             </label>
           </div>
+        </fieldset>
+        <fieldset disabled={busy}>
+          <legend>Кличи через Telegram</legend>
+          <small>
+            Когда игрок делится карточкой через inline, её могут увидеть в любом чате.
+            По умолчанию в составе и резерве вы указаны как «Игрок».
+          </small>
+          <label className="fb-check">
+            <input type="checkbox" checked={adult && visibility !== "hidden"} disabled={!adult}
+              onChange={(e) => setVisibility(e.target.checked ? "name" : "hidden")} />
+            Показывать моё имя из профиля
+          </label>
+          <label className="fb-check">
+            <input type="checkbox" checked={adult && visibility === "profile"}
+              disabled={!adult || visibility === "hidden"}
+              onChange={(e) => setVisibility(e.target.checked ? "profile" : "name")} />
+            Добавлять ссылку на мой профиль footbo.link
+          </label>
+          <small>
+            {adult
+              ? "По ссылке после входа игроки вне ваших клубов увидят имя и основную позицию."
+              : "Чтобы открыть имя, выберите выше возрастную группу от 18 лет."}
+          </small>
+          <small>В группах, куда бот сам отправил карточку, состав остаётся именным.</small>
         </fieldset>
         <fieldset disabled={busy}>
           <legend>Доступ для клубов</legend>

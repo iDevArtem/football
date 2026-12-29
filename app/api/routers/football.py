@@ -8,11 +8,13 @@ from fastapi import APIRouter, Depends, HTTPException, Response
 from pymongo.errors import DuplicateKeyError
 
 from app.api.dependencies import get_current_user
+from app.api.sync import refresh_inline_rosters
 from app.db import mongo
 from app.footbolink import SPORT
 from app.repositories.club_memberships import ClubMembershipRepository
 from app.repositories.clubs import ClubRepository
 from app.repositories.participants import ParticipantRepository
+from app.services.community import adult
 from app.services.football import (
     WINDOW_MS,
     Ballot,
@@ -132,7 +134,13 @@ async def save_profile(body: Preferences, user: Account):
         raise HTTPException(403, "Обновите список клубов")
     body.visibility = {k: sorted(set(ids)) for k, ids in body.visibility.items()}
     body.formats = sorted(set(body.formats))
-    await db.users.update_one({"_id": uid}, {"$set": {"football": body.model_dump()}})
+    if body.inline_visibility != "hidden" and not adult({"football": body.model_dump()}):
+        raise HTTPException(422, "Для показа имени в кличах выберите возрастную группу от 18 лет")
+    previous = await db.users.find_one_and_update(
+        {"_id": uid}, {"$set": {"football": body.model_dump()}}, projection={"football.inline_visibility": 1}
+    )
+    if ((previous or {}).get("football") or {}).get("inline_visibility", "hidden") != body.inline_visibility:
+        await refresh_inline_rosters(db, uid)
     return body.model_dump()
 
 
@@ -200,7 +208,7 @@ async def get_votes(game_id: str, user: Account):
     db = mongo.get_db()
     game, people, eligible = await electorate(db, game_id, user)
     live = game["live"]
-    masked = await serialize_roster_for_viewer(db, people, user, games=[game])
+    masked = await serialize_roster_for_viewer(db, people, user)
     targets = [
         {
             "id": p["id"],

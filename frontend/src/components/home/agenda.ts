@@ -3,6 +3,7 @@ import type { Category, Rental } from "../../types/training";
 import { isTraining } from "../../utils/createGame.ts";
 import { parseUtcDate } from "../../utils/dates.ts";
 import { coachCategories } from "../training/catalog.ts";
+import { beforeStartStatuses, gathering } from "../game/lobby.ts";
 import { myEntry } from "./field.ts";
 import { getMatchVenue } from "./homeUtils.ts";
 
@@ -27,12 +28,12 @@ export function agenda(games: GameSummary[], dates: Appointment[], uid: string, 
     if (start == null) continue;
     const end = start + game.duration_minutes * 60000;
     const running = game.status === "game_started";
-    if (!running && (end <= now || !["registration_open", "friends_allowed", "full", "registration_closed"].includes(game.status))) continue;
+    if (!running && (end <= now || !beforeStartStatuses.includes(game.status))) continue;
     const role = !entry ? "Организую" : entry.status === "reserve" ? "Резерв" : "В составе";
     events.set("game:" + game.id, {
       id: game.id, start, end, title: game.title, bookings: [],
       label: isTraining(game.kind) ? "Тренировка" : "Игра",
-      detail: (running ? "Идёт" : role) + " · " + getMatchVenue(game),
+      detail: (gathering(game) ? "Сбор игроков · " : "") + (running ? "Идёт" : role) + " · " + getMatchVenue(game),
       to: "/cabinet/games/" + encodeURIComponent(game.id),
     });
   }

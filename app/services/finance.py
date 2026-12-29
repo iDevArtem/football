@@ -2,7 +2,7 @@
 
 from collections import defaultdict
 
-from app.repositories.games import EDITABLE_REGISTRATION_STATUSES
+from app.services.game_registration import CONFIRMED_STATUSES
 
 from app.repositories.club_memberships import ClubMembershipRepository
 from app.footbolink import CALENDAR, PRODUCT
@@ -33,7 +33,7 @@ def collects(ctx, game):
 
 def taking_advances(game):
     return game.get("payment_timing") == "before" and game["status"] in (
-        *EDITABLE_REGISTRATION_STATUSES, "game_started", "finished"
+        *CONFIRMED_STATUSES, "game_started", "finished"
     )
 
 
@@ -156,7 +156,7 @@ async def collections_for(ctx, games, *, summary):
     visible = [p for gid, people in participants.items() for p in people
                if gid in managed or belongs(ctx.uid, p)]
     names = {p["id"]: p["display_name"] for p in await serialize_roster_for_viewer(
-        ctx.db, visible, ctx.account, games=games
+        ctx.db, visible, ctx.account
     )}
     result = []
     for game in games:

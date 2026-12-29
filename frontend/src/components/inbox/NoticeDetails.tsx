@@ -23,7 +23,7 @@ const icons = {
   club: Shield,
   friend: UserPlus,
   reply: MessageCircle,
-  call: Megaphone,
+  suggestion: Megaphone,
   match: CalendarDays,
   lesson: Dumbbell,
   order: Handshake,
@@ -64,18 +64,9 @@ function context(row: Notice) {
             ? "Теперь вы в составе клуба."
             : "Клуб отклонил заявку на вступление.";
     case "reply":
-      if (row.searching) return "Откройте клич, чтобы посмотреть предложение и условия записи.";
-      return row.available
-        ? "Принятый отклик займёт место в группе. Запись на игру игрок подтверждает отдельно."
-        : "Свободных мест в группе пока нет.";
-    case "call":
-      return row.state === "pending"
-        ? "Ждём ответа автора клича."
-        : row.state === "rejected"
-          ? "Автор клича отклонил ваш отклик."
-          : row.game || row.public_game || row.training
-            ? "Автор принял ваш отклик. Проверьте условия перед записью."
-            : "Автор принял ваш отклик. Следите за группой на поле.";
+      return "Откройте предложения и проверьте условия игры перед записью.";
+    case "suggestion":
+      return row.state === "pending" ? "Игрок может записаться в предложенную игру." : "Игрок отклонил предложение.";
     case "match":
       if (row.state === "cancelled") return "Организатор отменил матч. Приезжать на игру не нужно.";
       return [
@@ -120,7 +111,7 @@ export function NoticeDetails({ row, close, run, busy, error }: Props) {
   const next = destination(row);
   const join = gameDecision(row);
   const { yes, no } = decisions(row);
-  const call = row.kind === "call" || row.kind === "reply";
+  const call = row.kind === "suggestion" || row.kind === "reply";
   const title = row.kind === "club" ? row.club_name : row.kind === "game" ? row.game.title : row.title;
   const start = row.kind === "game" ? row.game.start : row.start;
   const name = row.kind === "membership" && row.group !== "requests" ? undefined : row.name;

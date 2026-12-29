@@ -7,7 +7,7 @@ from app.config.settings import get_settings
 from app.db import mongo
 from app.services.community import Audience, matches, now, permitted, restricted
 from app.services.delivery import deliver
-from app.services.game_calls import refresh_recruitment
+from app.services.field import active_search, entries, player_entry
 from app.services.dm_notifications import MiniAppLink, notify_user_dm
 from app.shared.contracts import oid
 
@@ -16,7 +16,6 @@ async def has_news(ctx, user, since):
     uid = user["_id"]
     card = user["community"]
     db = ctx.db
-    stamp = int(now().timestamp() * 1000)
     if card.get("alerts"):
         async for row in db.contacts.find(
             {"recipient": uid, "state": "pending", "expires": {"$gt": now()}, "at": {"$gt": since}}
@@ -24,14 +23,12 @@ async def has_news(ctx, user, since):
             await ctx.load([row["sender"]])
             if await permitted(ctx, row) is not None:
                 return True
-        async for row in db.calls.find(
-            {
-                "expires": {"$gt": stamp},
-                "updated": {"$gt": since},
-                "cancelled": {"$ne": True},
-                "hidden": {"$ne": True},
-            }
+        async for account in db.users.find(
+            {**active_search(), "looking_for_game.updated": {"$gt": since},
+             "$or": [{"_id": uid}, {f"looking_for_game.suggestions.{uid}.state": "rejected"}]},
+            {"looking_for_game": 1},
         ):
+            row = player_entry(account)
             if row["owner"] == uid:
                 for other, item in row["responses"].items():
                     if item["at"] > since and item["state"] == "pending":
@@ -39,38 +36,19 @@ async def has_news(ctx, user, since):
                         person = ctx.users[oid(other)]
                         if person and ctx.visible(person, row):
                             return True
-            else:
-                item = row["responses"].get(str(uid))
-                if item and item["state"] in ("accepted", "rejected") and item["at"] > since:
-                    await ctx.load([row["owner"]])
-                    if ctx.visible(user, row):
-                        return True
+            elif row["responses"][str(uid)]["at"] > since:
+                await ctx.load([row["owner"]])
+                if ctx.visible(user, row):
+                    return True
     if card.get("call_alerts"):
-        async for row in db.calls.find(
-            {
-                "expires": {"$gt": stamp},
-                "at": {"$gt": since},
-                "cancelled": {"$ne": True},
-                "hidden": {"$ne": True},
-                "owner": {"$ne": uid},
-            }
-        ):
-            if not matches(row, city=card["city"]) or (
-                row["position"] and row["position"] != card["position"]
-            ):
+        async for row in entries(ctx, uid, city=card["city"], since=since):
+            if row["owner"] == uid or (row["position"] and row["position"] != card["position"]):
                 continue
-            if row.get("direct"):
-                await refresh_recruitment(ctx, [row], uid)
-                if row.get("unavailable") or row["confirmed"] >= row["places"]:
-                    continue
+            if row.get("direct") and row["confirmed"] >= row["places"]:
+                continue
             if card.get("available") and not matches(card, start=row["start"], end=row["end"]):
                 continue
-            await ctx.load([row["owner"]])
-            if (
-                ctx.visible(user, row)
-                and sum(r["state"] in ("joined", "accepted", "joining") for r in row["responses"].values())
-                < row["places"]
-            ):
+            if ctx.visible(user, row):
                 return True
     return False
 
@@ -79,10 +57,6 @@ async def community_job(bot):
     db = mongo.get_db()
     settings = get_settings()
     stamp = now()
-    await db.calls.update_many(
-        {"expires": {"$lte": int(stamp.timestamp() * 1000)}, "expired": {"$ne": True}},
-        {"$set": {"expired": True}},
-    )
     if not 9 <= stamp.astimezone(ZoneInfo(settings.default_timezone)).hour < 21:
         return
     query = {

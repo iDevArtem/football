@@ -1,7 +1,7 @@
 import { Link } from "react-router-dom";
 import type { ScheduledLesson } from "../../types/training";
 import { ChevronRight, LockKeyhole } from "lucide-react";
-import { countLabel, hasTeams, isLive, turnout } from "../game/lobby";
+import { canRegister, gathering, countLabel, hasTeams, isLive, turnout } from "../game/lobby";
 import { isTraining } from "../../utils/createGame";
 import type { GameSummary } from "../../types/domain";
 import { getHomeMatchCta, getMatchVenue, formatHomeMatchWhen } from "./homeUtils";
@@ -75,12 +75,12 @@ export function MatchEventCard({
           {!game.is_public && <LockKeyhole size={13} aria-label="Закрытая игра" />}
           {title}
         </b>
-        <small>{[isTraining(game.kind) && "Любительская тренировка", game.club_name !== title && game.club_name, venue, game.coach && "Тренер " + game.coach].filter(Boolean).join(" · ")}</small>
+        <small>{[gathering(game) && "Сбор игроков", isTraining(game.kind) && "Любительская тренировка", game.club_name !== title && game.club_name, venue, game.coach && "Тренер " + game.coach].filter(Boolean).join(" · ")}</small>
       </span>
       <span className="games-count" data-tone={tone}>
         <strong>{label}</strong>
         <small>
-          {game.target_players && (game.status === "registration_open" || game.status === "friends_allowed") ? turnout(game) : countLabel(game)}
+          {game.target_players && canRegister(game, now) ? turnout(game) : countLabel(game)}
         </small>
       </span>
       <ChevronRight size={18} aria-hidden="true" />

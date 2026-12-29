@@ -89,7 +89,7 @@ export default function DemoField() {
       <Presence>{panel === "new" && rows.length < 6 && (
         <CallForm
           demo
-          me={{ wide: true, clubs: [], games: [] }}
+          me={{ wide: true, clubs: [] }}
           city={rows[0].city}
           area="Центр"
           close={() => open(undefined)}

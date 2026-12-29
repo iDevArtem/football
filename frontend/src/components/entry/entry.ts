@@ -27,7 +27,7 @@ export function resumeText(target: string) {
   if (pathname.startsWith("/cabinet/live")) return "После входа откроется табло LIVE.";
   if (/^\/cabinet\/games\/(?!history\/?$|pitch\/?$).+/.test(pathname))
     return "После входа откроется ваш матч.";
-  if (pathname === "/" && searchParams.has("call")) return "После входа откроется выбранный клич.";
+  if (pathname === "/" && searchParams.has("entry")) return "После входа откроется карточка на поле.";
   if (pathname === "/cabinet/community" && searchParams.get("tab") === "new")
     return "После входа вы сможете дать клич.";
   if (pathname === "/training") return "После входа вы вернётесь к тренировкам.";

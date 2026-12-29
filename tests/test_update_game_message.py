@@ -1,4 +1,5 @@
 import unittest
+from datetime import UTC, datetime
 from unittest.mock import AsyncMock, MagicMock, patch
 from bson import ObjectId
 from app.bot.cards import update_game_message
@@ -31,7 +32,7 @@ class TestUpdateGameMessage(unittest.IsolatedAsyncioTestCase):
         game = {
             "_id": ObjectId(game_id),
             "title": "Футбол",
-            "start_at": MagicMock(strftime=lambda fmt: "20:00" if "%H" in fmt else "01.11.2026"),
+            "start_at": datetime(2026, 11, 1, 18, tzinfo=UTC),
             "teams_count": 3,
             "players_per_team": 6,
             "max_players": 18,
@@ -51,6 +52,9 @@ class TestUpdateGameMessage(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(bot.edit_message_text.call_count, 3)
         called_chat_ids = {call.kwargs["chat_id"] for call in bot.edit_message_text.call_args_list}
         self.assertEqual(called_chat_ids, {-1001, -1002, -1003})
+        for call in bot.edit_message_text.await_args_list:
+            self.assertIn("Футбол", call.kwargs["text"])
+            self.assertIn("📅", call.kwargs["text"])
 
     @patch("app.db.mongo.get_db")
     async def test_update_game_message_updates_private_chat_and_group(self, mock_get_db):
@@ -65,7 +69,7 @@ class TestUpdateGameMessage(unittest.IsolatedAsyncioTestCase):
         game = {
             "_id": ObjectId(game_id),
             "title": "Футбол",
-            "start_at": MagicMock(strftime=lambda fmt: "17:00" if "%H" in fmt else "06.11.2026"),
+            "start_at": datetime(2026, 11, 6, 15, tzinfo=UTC),
             "teams_count": 3,
             "players_per_team": 5,
             "max_players": 15,

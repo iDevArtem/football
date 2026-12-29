@@ -262,7 +262,7 @@ export function ProfileEditPage() {
             />
             <div className="pf-links">
               <button type="button" disabled={saving} onClick={() => setPanel("sport")}>
-                Футбольные настройки и доступ клубов
+                Футбольные настройки, Telegram и доступ клубов
               </button>
               <button type="button" disabled={saving} onClick={() => setPanel("directory")}>
                 Игровое имя, видимость и свободное время

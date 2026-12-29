@@ -1,4 +1,4 @@
-import type { Call } from "../../types/community";
+import type { FieldEntry } from "../../types/community";
 import { callInfo, type City, type EventInfo, type Spot, type Size } from "./map.ts";
 
 // Positions are fractions of the illustrated demo, never geographic coordinates.
@@ -36,7 +36,7 @@ export function demoPin(spot: Spot, size: Size) {
   };
 }
 
-export function demoCity(calls: Call[], joined: string[], now: number): City {
+export function demoCity(calls: FieldEntry[], joined: string[], now: number): City {
   const places = [
     ["park", "Парк Победы", "Центр", 0.548, 0.492],
     ["bank", "Набережная", "Ковалёвка", 0.166, 0.248],

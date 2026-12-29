@@ -58,7 +58,7 @@ export default function CreateCall({ me, city, area, pitch, demo = false, close,
   const update: Patch = (changes) => {
     setDraft((prev) => {
       const next = { ...prev, ...changes };
-      if (next.game || next.pitch?.city.trim().toLowerCase() !== next.city.trim().toLowerCase())
+      if (next.pitch?.city.trim().toLowerCase() !== next.city.trim().toLowerCase())
         next.pitch = undefined;
       return next;
     });
@@ -94,7 +94,7 @@ export default function CreateCall({ me, city, area, pitch, demo = false, close,
     lock.current = true;
     setSaving(true);
     try {
-      if (await publish({ ...callPayload(draft), ...(!demo && { searching: true }) })) {
+      if (await publish(callPayload(draft))) {
         hapticNotification("success");
         return;
       }
@@ -109,7 +109,7 @@ export default function CreateCall({ me, city, area, pitch, demo = false, close,
     <ArenaDialog label={demo ? "Новый клич" : "Ищу игру"} back={back}>
       <div className="arena-stage prep-stage cg-stage cc-stage" data-step={step}>
         <CallArt d={draft} step={step} />
-        <nav aria-label="Создание клича">
+        <nav aria-label={demo ? "Создание клича" : "Поиск игры"}>
           <button type="button" aria-label="Назад" disabled={saving} onClick={back}>
             <ChevronLeft />
           </button>
@@ -118,8 +118,8 @@ export default function CreateCall({ me, city, area, pitch, demo = false, close,
           <section className="arena-card prep-card cg-card">
             <h2>Ищу игру</h2>
             <div className="cc-requirements">
-              <p>Городские кличи могут давать игроки от 18 лет с подтверждённым аккаунтом.</p>
-              <p>До 18 лет и без указания возраста можно давать кличи в своих клубах и откликаться на городские.</p>
+              <p>Поиск по городу доступен с 18 лет с подтверждённым аккаунтом.</p>
+              <p>До 18 лет и без указания возраста можно искать игру в своём клубе.</p>
               {me.age_missing && !verified && (
                 <Link to="/cabinet/profile?tab=account">Подтвердить почту или привязать Telegram</Link>
               )}
@@ -152,11 +152,11 @@ export default function CreateCall({ me, city, area, pitch, demo = false, close,
             >
               {step === "terms" ? (
                 saving ? (
-                  "Публикуем…"
+                  demo ? "Публикуем…" : "Включаем поиск…"
                 ) : demo ? (
                   "Выйти на поле"
                 ) : (
-                  "Опубликовать"
+                  "Включить поиск"
                 )
               ) : (
                 <>

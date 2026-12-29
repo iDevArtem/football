@@ -1,4 +1,4 @@
-"""Opt-in discovery, invitations and football calls."""
+"""Opt-in discovery, invitations and the city field."""
 
 from datetime import UTC, datetime, timedelta
 from typing import Annotated, Literal
@@ -158,6 +158,7 @@ async def me(ctx: Session):
     counts = await ParticipantRepository(ctx.db).confirmed_counts([g["_id"] for g in games])
     return {
         "card": ctx.me.get("community"),
+        "looking_for_game": ctx.search_key(ctx.me, ctx.me),
         "city": ctx.account.get("city"),
         "wide": adult(ctx.me),
         "age_missing": not (ctx.me.get("football") or {}).get("age_group"),

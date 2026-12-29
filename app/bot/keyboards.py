@@ -5,7 +5,7 @@ from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup, SwitchInli
 
 from app.config.limits import limits
 from app.config.settings import get_settings
-from app.services.game_registration import join_version
+from app.services.game_registration import GATHERING, REGISTRATION_CLOSED, join_version
 
 
 def _share_inline_button(game_id: str) -> InlineKeyboardButton:
@@ -54,6 +54,7 @@ def game_keyboard(
     *,
     participants: list[dict] | None = None,
     game: dict | None = None,
+    private: bool = False,
 ) -> InlineKeyboardMarkup | None:
     if status in {"cancelled", "closed"}:
         return None
@@ -68,22 +69,16 @@ def game_keyboard(
         rows.append([
             InlineKeyboardButton(text="👥 Оплата друзей", callback_data=f"pay:{game_id}:friends"),
         ])
-    elif status not in {"cancelled", "registration_closed", "closed", "game_started", "finished"}:
+    elif status not in {"cancelled", *REGISTRATION_CLOSED, "closed", "game_started", "finished"}:
         label, action = "✅ Буду", "join"
-        paid = game and (game.get("hourly_rate") or game.get("price"))
         if game:
             count = sum(p.get("status") == "confirmed" for p in participants or [])
             reserve = count >= game.get("max_players", 15)
             label = "🟡 В резерв" if reserve else label
-            if paid:
-                label += " · согласен с оплатой"
             action = ("reserve:" if reserve else "join:") + join_version(game)[:24]
         join = InlineKeyboardButton(text=label, callback_data=f"game:{game_id}:{action}")
         decline = InlineKeyboardButton(text="❌ Не буду", callback_data=f"game:{game_id}:decline")
-        if paid:
-            rows.extend([[join], [decline]])
-        else:
-            rows.append([join, decline])
+        rows.append([join, decline])
         allow_add = friends_allowed and get_settings().max_friends_per_game > 0
         if allow_add or any(
             p.get("type") == "friend" and p.get("status") in {"confirmed", "reserve"}
@@ -95,8 +90,9 @@ def game_keyboard(
             friends_row.append(InlineKeyboardButton(text="➖ Отменить друга", callback_data=f"game:{game_id}:cancel_friend"))
             rows.append(friends_row)
 
-    rows.append([InlineKeyboardButton(text="⚙️ Управление", callback_data=f"admin:{game_id}:settings")])
-    return InlineKeyboardMarkup(inline_keyboard=rows)
+    if private:
+        rows.append([InlineKeyboardButton(text="⚙️ Управление", callback_data=f"admin:{game_id}:settings")])
+    return InlineKeyboardMarkup(inline_keyboard=rows) if rows else None
 
 
 def admin_game_keyboard(
@@ -138,8 +134,8 @@ def admin_game_keyboard(
             rows.append([orgs_btn])
         return InlineKeyboardMarkup(inline_keyboard=rows)
 
-    close_text = "🔓 Открыть запись" if status == "registration_closed" else "🔒 Закрыть запись"
-    close_action = "confirm_open_registration" if status == "registration_closed" else "confirm_close_registration"
+    close_text = "🔓 Открыть запись" if status in REGISTRATION_CLOSED else "🔒 Закрыть запись"
+    close_action = "confirm_open_registration" if status in REGISTRATION_CLOSED else "confirm_close_registration"
     friends_text = "👥 Закрыть друзей" if friends_allowed else "👥 Открыть друзей"
     friends_action = "close_friends" if friends_allowed else "open_friends"
 
@@ -153,7 +149,7 @@ def admin_game_keyboard(
         ],
         [
             InlineKeyboardButton(text="📍 Локация", callback_data=f"admin:{game_id}:edit_location"),
-            InlineKeyboardButton(text="📢 Публикация в группах", callback_data=f"admin:{game_id}:broadcast_menu"),
+            InlineKeyboardButton(text="📢 Клич в группах", callback_data=f"admin:{game_id}:broadcast_menu"),
         ],
         [share_btn],
         [visibility_btn, orgs_btn] if can_manage_orgs else [visibility_btn],
@@ -166,12 +162,17 @@ def admin_game_keyboard(
                 InlineKeyboardButton(text="👥 Команды", callback_data=f"admin:{game_id}:edit_teams"),
                 InlineKeyboardButton(text="🏃 Игроки", callback_data=f"admin:{game_id}:edit_players"),
             ])
-        if status != "registration_closed" or friends_allowed:
+        if status not in REGISTRATION_CLOSED or friends_allowed:
             rows.append([InlineKeyboardButton(text=friends_text, callback_data=f"admin:{game_id}:{friends_action}")])
         rows.append([InlineKeyboardButton(text=close_text, callback_data=f"admin:{game_id}:{close_action}")])
-        rows.append([InlineKeyboardButton(text="▶️ Начать игру", callback_data=f"admin:{game_id}:start_game")])
+        if status in GATHERING:
+            label = "✅ Подтвердить тренировку" if training else "✅ Подтвердить игру"
+            rows.insert(0, [InlineKeyboardButton(text=label, callback_data=f"admin:{game_id}:confirm_game")])
+        else:
+            rows.append([InlineKeyboardButton(text="▶️ Начать игру", callback_data=f"admin:{game_id}:start_game")])
 
-    rows.append([InlineKeyboardButton(text="🏁 Завершить игру", callback_data=f"admin:{game_id}:finish_game")])
+    if status not in GATHERING:
+        rows.append([InlineKeyboardButton(text="🏁 Завершить игру", callback_data=f"admin:{game_id}:finish_game")])
     rows.append([InlineKeyboardButton(text="❌ Отменить игру", callback_data=f"admin:{game_id}:confirm_cancel")])
 
     return InlineKeyboardMarkup(inline_keyboard=rows)

@@ -53,15 +53,14 @@ async def rentals(ctx, now):
     return result
 
 
-async def lesson_view(ctx, doc, item, now, accepted, *, summary=False):
+async def lesson_view(ctx, doc, item, now, *, summary=False):
     owner, viewer = doc["_id"], str(ctx.uid)
     mine = owner == viewer
     player = item["players"].get(viewer)
     access = rules.lesson_access(ctx, doc, item, viewer)
     invited = False
     if not mine and access and item["state"] == "open":
-        invited = rules.permit_invite(ctx, owner, viewer, item["club"]) and (
-            viewer in item["invited"] or bool(item["call"] and await accepted(ctx, item, owner)))
+        invited = rules.permit_invite(ctx, owner, viewer, item["club"]) and viewer in item["invited"]
     valid = rules.approved(doc, item["coach"], now)
     can_join = bool(access and valid and item["state"] == "open" and item["start"] > now
                     and not mine and (not item["private"] or invited))
@@ -123,7 +122,7 @@ def order_view(ctx, doc, order, now):
     return result
 
 
-async def workspace(ctx, now, accepted, *, player=False, work=False):
+async def workspace(ctx, now, *, player=False, work=False):
     actor = str(ctx.uid)
     admin = not player and bool(ctx.account.get("is_super_admin"))
     clubs = [{"id": str(cid), "name": ctx.clubs[cid]["name"], "manage": ctx.manages(ctx.me, cid),
@@ -171,7 +170,7 @@ async def workspace(ctx, now, accepted, *, player=False, work=False):
                         result["orders"].append(outcome)
             continue
         for item in doc["lessons"].values():
-            row = await lesson_view(ctx, doc, item, now, accepted)
+            row = await lesson_view(ctx, doc, item, now)
             if row:
                 result["lessons"].append(row)
         for offer in doc["offers"].values():

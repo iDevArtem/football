@@ -121,7 +121,7 @@ export function sceneTitle(scene: string) {
   if (scene === "/?mode=demo") return "Поле · Демо";
   if (scene === "/?mode=demo&map=1") return "Карта · Демо";
   if (scene === "/cabinet/community?tab=new") return "Ищу игру";
-  if (scene === "/cabinet/community?tab=mine") return "Мои кличи и отклики";
+  if (scene === "/cabinet/community?tab=mine") return "Мои игры и поиск";
   if (scene === "/cabinet/community?tab=settings") return "Карточка игрока";
   if (scene === "/training?tab=mine") return "Мои записи и заказы";
   return [...Object.values(destinations), ...Object.values(workDestinations)].find(([path]) => path === scene)?.[1];

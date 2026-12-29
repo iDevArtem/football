@@ -1,3 +1,4 @@
+import { beforeStartStatuses } from "./game/lobby";
 // frontend/src/components/MemberRow.tsx
 import { Link } from "react-router-dom";
 import {
@@ -24,10 +25,7 @@ export interface MemberRowProps {
 }
 
 const MANAGEABLE_STATUSES = new Set([
-  "registration_open",
-  "friends_allowed",
-  "full",
-  "registration_closed",
+  ...beforeStartStatuses,
   "finished",
   "payment_collection",
 ]);

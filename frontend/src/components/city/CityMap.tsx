@@ -19,7 +19,7 @@ import { useAuth } from "../../hooks/useAuth";
 import { useGameData, usePublicGames } from "../../hooks/useGameData";
 import { ALL_CITIES, useCityFilter } from "../../hooks/useCityFilter";
 import type { Catalog } from "../../types/venues";
-import type { Call } from "../../types/community";
+import type { FieldEntry } from "../../types/community";
 import { defaultFieldCity, callTime } from "../field/players";
 import { GameTopNavigation } from "../home/GameTopNavigation";
 import { ModalSheet } from "../ui/ModalSheet";
@@ -43,13 +43,13 @@ export default function CityMap() {
   const games = usePublicGames(!allCities);
   const [pages, setPages] = useState({ city, count: 1 });
   const count = pages.city === city ? pages.count : 1;
-  const path = "/community/calls?" + new URLSearchParams({ city });
+  const path = "/community/field?" + new URLSearchParams({ city });
   const load = useCallback(
     async (signal: AbortSignal) => {
-      const result = new Map<string, Call>();
+      const result = new Map<string, FieldEntry>();
       let more = false;
       for (let page = 0; page < count; page++) {
-        const items = await apiRequest<Call[]>(path + "&offset=" + page * 30, {
+        const items = await apiRequest<FieldEntry[]>(path + "&offset=" + page * 30, {
           signal,
           cache: "no-store",
         });
@@ -114,7 +114,7 @@ export default function CityMap() {
   );
 }
 
-export function DemoMap({ rows, close }: { rows: Call[]; close: (call?: string) => void }) {
+export function DemoMap({ rows, close }: { rows: FieldEntry[]; close: (call?: string) => void }) {
   const [joined, setJoined] = useState<string[]>([]);
   const [now] = useState(Date.now);
   return (
@@ -192,7 +192,7 @@ function CityScene({ city, cities, data, loading, error, retry, more, hasMore, d
       demo.close(a.id);
       return;
     }
-    navigate(a.kind === "call" ? "/?call=" + encodeURIComponent(a.id) : "/cabinet/games/" + a.id);
+    navigate(a.kind === "call" ? "/?entry=" + encodeURIComponent(a.id) : "/cabinet/games/" + a.id);
   }
   function back() {
     if (selection && depth) navigate(-depth);

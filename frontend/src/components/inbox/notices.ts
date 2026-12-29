@@ -23,15 +23,12 @@ export function heading(row: Notice) {
           ? "Вас приняли в клуб"
           : "Заявка отклонена";
     case "reply":
-      return row.searching ? "Вам предложили игру" : "Отклик на клич";
-    case "call":
-      return row.state === "accepted"
-        ? "Ваш отклик принят"
-        : row.state === "rejected"
-          ? "Отклик отклонён"
-          : "Вы откликнулись";
+      return "Вам предложили игру";
+    case "suggestion":
+      return row.state === "rejected" ? "Предложение отклонено" : "Вы предложили игру";
     case "match":
       if (row.state === "cancelled") return "Игра отменена";
+      if (row.game_confirmed) return row.state === "reserve" ? "Встреча подтверждена · вы в резерве" : "Встреча подтверждена";
       if (row.place_changed) return row.state === "reserve" ? "Вы в резерве" : "Вы в основном составе";
       if (row.previous_start) return "Игра перенесена";
       return row.state === "reserve" ? "Вы в резерве" : "Скоро игра";
@@ -60,7 +57,7 @@ export function description(row: Notice) {
       return row.group === "requests" ? row.name + " · " + row.title : row.title;
     case "lesson":
     case "reply":
-    case "call":
+    case "suggestion":
       return row.name + " · " + row.title;
     case "match":
     case "booking":
@@ -76,7 +73,7 @@ export function matchesTopic(row: Notice, topic: string | null, club?: string | 
   switch (topic) {
     case "people": return ["friend", "club", "game"].includes(row.kind);
     case "clubs": return row.kind === "membership" || row.kind === "club";
-    case "calls": return row.kind === "reply" || row.kind === "call";
+    case "calls": return row.kind === "reply" || row.kind === "suggestion";
     case "games": return row.kind === "match" || row.kind === "game";
     case "services": return ["order", "lesson", "booking"].includes(row.kind);
     default: return true;
@@ -119,15 +116,11 @@ export function destination(row: Notice): [string, string] | null {
           : ["К клубу", "/cabinet/clubs/" + encodeURIComponent(row.club)];
     case "friend":
       return row.group === "updates" ? ["Мои друзья", "/cabinet/community?tab=contacts&view=friends"] : null;
-    case "call":
-      if (row.state === "accepted" && row.training)
-        return ["К тренировке", "/training?tab=mine&lesson=" + encodeURIComponent(row.training)];
-      if (row.state === "accepted" && row.public_game && !row.game)
-        return ["К игре", "/cabinet/games/" + encodeURIComponent(row.public_game)];
-      if (row.state === "rejected") return ["Найти другой клич", "/cabinet/community"];
-      return ["Открыть клич", "/?call=" + id];
+    case "suggestion":
+      if (row.state === "rejected") return ["К игрокам", "/cabinet/community?tab=players"];
+      return ["К поиску игрока", "/?entry=" + id];
     case "reply":
-      return ["Открыть клич", "/?call=" + id];
+      return ["Посмотреть предложения", "/?entry=" + id];
     default:
       return null;
   }
@@ -160,22 +153,19 @@ export function decisions(row: Notice): { yes?: Decision; no?: Decision } {
     };
   }
   if (row.kind === "reply" && row.group === "requests") {
-    const path = "/community/calls/" + id + "/action/",
+    const path = "/community/field/" + id + "/action/",
       body = { key: row.key };
     return {
-      yes: row.available
-        ? { path: path + "accept", label: "Принять отклик", message: "Отклик принят", body }
-        : undefined,
-      no: { path: path + "reject", label: withdraw, message: "Отклик отклонён", body },
+      no: { path: path + "reject", label: withdraw, message: "Предложение отклонено", body },
     };
   }
-  if (row.kind === "call" && row.state === "pending" && sent) {
+  if (row.kind === "suggestion" && row.state === "pending" && sent) {
     return {
       no: {
-        path: "/community/calls/" + id + "/action/withdraw",
+        path: "/community/field/" + id + "/action/withdraw",
         body: { key: row.key },
-        label: "Отозвать отклик",
-        message: "Отклик отозван",
+        label: "Отозвать предложение",
+        message: "Предложение отозвано",
       },
     };
   }
@@ -216,12 +206,6 @@ export function gameDecision(row: Notice) {
       offer: row.game,
       path: "/community/contacts/" + encodeURIComponent(row.target) + "/accept",
       body: { pending_at: row.at },
-    };
-  if (row.kind === "call" && row.state === "accepted" && row.game)
-    return {
-      offer: row.game,
-      path: "/community/calls/" + encodeURIComponent(row.target) + "/action/join",
-      body: { key: row.key },
     };
   return null;
 }

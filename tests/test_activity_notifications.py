@@ -70,7 +70,7 @@ def test_format_activity_notification_join_regular_and_milestones():
         max_players=15,
         result_status="confirmed",
     )
-    assert regular == "✅ <b>Иван</b> записался — <b>5/15</b>"
+    assert regular == "✅ <b>Иван</b> записался"
 
     five_v_five = format_activity_notification(
         "join",
@@ -80,7 +80,7 @@ def test_format_activity_notification_join_regular_and_milestones():
         result_status="confirmed",
         players_per_team=5,
     )
-    assert five_v_five == "✅ <b>Иван</b> записался — <b>10/15</b> — ⚽ <b>Уже есть 5×5!</b>"
+    assert five_v_five == "✅ <b>Иван</b> записался — ⚽ <b>Уже есть 5×5!</b>"
 
     # Without players_per_team or when 2*players_per_team >= max_players, no mid-milestone
     custom_10_of_12 = format_activity_notification(
@@ -90,7 +90,7 @@ def test_format_activity_notification_join_regular_and_milestones():
         max_players=12,
         result_status="confirmed",
     )
-    assert custom_10_of_12 == "✅ <b>Иван</b> записался — <b>10/12</b>"
+    assert custom_10_of_12 == "✅ <b>Иван</b> записался"
 
     eight_v_eight_with_subs = format_activity_notification(
         "join",
@@ -100,7 +100,7 @@ def test_format_activity_notification_join_regular_and_milestones():
         result_status="confirmed",
         players_per_team=8,
     )
-    assert eight_v_eight_with_subs == "✅ <b>Иван</b> записался — <b>16/18</b> — ⚽ <b>Уже есть 8×8!</b>"
+    assert eight_v_eight_with_subs == "✅ <b>Иван</b> записался — ⚽ <b>Уже есть 8×8!</b>"
 
     full_8x8 = format_activity_notification(
         "join",
@@ -110,7 +110,7 @@ def test_format_activity_notification_join_regular_and_milestones():
         result_status="confirmed",
         players_per_team=8,
     )
-    assert full_8x8 == "✅ <b>Иван</b> записался — <b>16/16</b> — 🔥 <b>Состав собран!</b>"
+    assert full_8x8 == "✅ <b>Иван</b> записался — 🔥 <b>Состав собран!</b>"
 
     full_15 = format_activity_notification(
         "join",
@@ -119,7 +119,7 @@ def test_format_activity_notification_join_regular_and_milestones():
         max_players=15,
         result_status="confirmed",
     )
-    assert full_15 == "✅ <b>Иван</b> записался — <b>15/15</b> — 🔥 <b>Состав собран!</b>"
+    assert full_15 == "✅ <b>Иван</b> записался — 🔥 <b>Состав собран!</b>"
 
     full_custom = format_activity_notification(
         "join",
@@ -128,7 +128,7 @@ def test_format_activity_notification_join_regular_and_milestones():
         max_players=10,
         result_status="confirmed",
     )
-    assert full_custom == "✅ <b>Иван</b> записался — <b>10/10</b> — 🔥 <b>Состав собран!</b>"
+    assert full_custom == "✅ <b>Иван</b> записался — 🔥 <b>Состав собран!</b>"
 
 
 def test_format_activity_notification_reserve_and_friends():
@@ -137,10 +137,9 @@ def test_format_activity_notification_reserve_and_friends():
         actor_name="Иван",
         confirmed_count=15,
         max_players=15,
-        reserve_count=1,
         result_status="reserve",
     )
-    assert reserve_join == "🟡 <b>Иван</b> в резерве — <b>15/15</b> (резерв: 1)"
+    assert reserve_join == "🟡 <b>Иван</b> в резерве"
 
     friend_confirmed = format_activity_notification(
         "add_friend",
@@ -151,7 +150,7 @@ def test_format_activity_notification_reserve_and_friends():
         result_status="confirmed",
         players_per_team=5,
     )
-    assert friend_confirmed == "👥 <b>Иван</b> добавил друга <b>Саша</b> — <b>10/15</b> — ⚽ <b>Уже есть 5×5!</b>"
+    assert friend_confirmed == "👥 <b>Иван</b> добавил друга <b>Саша</b> — ⚽ <b>Уже есть 5×5!</b>"
 
     friend_full = format_activity_notification(
         "add_friend",
@@ -161,7 +160,7 @@ def test_format_activity_notification_reserve_and_friends():
         max_players=15,
         result_status="confirmed",
     )
-    assert friend_full == "👥 <b>Иван</b> добавил друга <b>Саша</b> — <b>15/15</b> — 🔥 <b>Состав собран!</b>"
+    assert friend_full == "👥 <b>Иван</b> добавил друга <b>Саша</b> — 🔥 <b>Состав собран!</b>"
 
     friend_reserve = format_activity_notification(
         "add_friend",
@@ -169,10 +168,9 @@ def test_format_activity_notification_reserve_and_friends():
         friend_name="Саша",
         confirmed_count=15,
         max_players=15,
-        reserve_count=2,
         result_status="reserve",
     )
-    assert friend_reserve == "🟡 <b>Иван</b> добавил друга <b>Саша</b> в резерв — <b>15/15</b> (резерв: 2)"
+    assert friend_reserve == "🟡 <b>Иван</b> добавил друга <b>Саша</b> в резерв"
 
 
 def test_format_activity_notification_decline_cancel_and_promotions():
@@ -182,18 +180,17 @@ def test_format_activity_notification_decline_cancel_and_promotions():
         confirmed_count=4,
         max_players=15,
     )
-    assert decline_plain == "❌ <b>Иван</b> не сможет — <b>4/15</b>"
+    assert decline_plain == "❌ <b>Иван</b> не сможет"
 
     decline_promo = format_activity_notification(
         "decline",
         actor_name="Иван",
         confirmed_count=15,
         max_players=15,
-        reserve_count=1,
         promoted_names=["Петя"],
     )
     assert decline_promo == (
-        "❌ <b>Иван</b> не сможет — <b>15/15</b> (резерв: 1)\n"
+        "❌ <b>Иван</b> не сможет\n"
         "⬆️ <b>Петя</b> перешёл из резерва в основу!"
     )
 
@@ -206,7 +203,7 @@ def test_format_activity_notification_decline_cancel_and_promotions():
         promoted_names=["Петя", "Олег"],
     )
     assert cancel_friend_promo == (
-        "❌ <b>Иван</b> отменил друга <b>Саша</b> — <b>15/15</b>\n"
+        "❌ <b>Иван</b> отменил друга <b>Саша</b>\n"
         "⬆️ Из резерва в основу: <b>Петя, Олег</b>!"
     )
 
@@ -216,7 +213,7 @@ def test_format_activity_notification_decline_cancel_and_promotions():
         confirmed_count=5,
         max_players=15,
     )
-    assert cancel_friend_no_name == "❌ <b>Иван</b> отменил друга — <b>5/15</b>"
+    assert cancel_friend_no_name == "❌ <b>Иван</b> отменил друга"
 
 
 def test_format_activity_notification_escapes_html():
@@ -376,7 +373,7 @@ async def test_notify_roster_activity_replies_saves_and_deletes_previous():
     for cid, expected_card_id in [(-1001, 101), (-1002, 202)]:
         kwargs = sent_by_chat[cid]
         assert kwargs["parse_mode"] == "HTML"
-        assert kwargs["text"] == "✅ <b>Иван</b> записался — <b>1/15</b>"
+        assert kwargs["text"] == "✅ <b>Иван</b> записался"
         assert isinstance(kwargs["reply_parameters"], ReplyParameters)
         assert kwargs["reply_parameters"].message_id == expected_card_id
         assert kwargs["reply_parameters"].allow_sending_without_reply is True

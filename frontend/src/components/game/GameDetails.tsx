@@ -10,7 +10,7 @@ import { RosterList } from "../RosterList";
 import { GAME_STATE_MAP } from "../ui/Badges";
 import { LoadingState } from "../ui/Feedback";
 import { MatchProgress } from "../ui/MatchMeter";
-import { countLabel, hasTeams, isFreeGame, type gameRoster, placeLabel, registrationStatuses } from "./lobby";
+import { countLabel, hasTeams, isFreeGame, type gameRoster, placeLabel, closedRegistration, registrationStatuses } from "./lobby";
 
 const AdminControls = lazy(() =>
   import("../AdminControls").then(({ AdminControls }) => ({ default: AdminControls })),
@@ -55,7 +55,7 @@ function Participation({
             <h3 className="red">Причина отмены</h3>
             <p>{game.cancel_reason || "Игра отменена организатором."}</p>
           </>
-        ) : game.status === "registration_closed" ? (
+        ) : closedRegistration.includes(game.status) ? (
           <p>Организатор остановил запись. Состав зафиксирован.</p>
         ) : registrationStatuses.includes(game.status) ? (
           <p>Время начала игры наступило. Запись и отмена закрыты.</p>

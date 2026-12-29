@@ -9,7 +9,6 @@ import test_live_api
 from bson import ObjectId
 
 from app.api.dependencies import get_current_user
-from app.api.routers.calls import Call
 from app.api.routers.community import terms
 from app.main import app
 from app.repositories.club_memberships import ClubMembershipRepository
@@ -21,6 +20,7 @@ local_mongo = test_live_api.local_mongo
 env = test_live_api.env
 
 BASE = "/community"
+SEARCH = BASE + "/me/looking-for-game"
 CARD = {"alias": "Форвард", "city": "Киев", "position": "GK", "invites": True, "scope": "clubs"}
 
 
@@ -54,8 +54,7 @@ async def group(env):
 
 def example(**kw):
     return {
-        "direction": "seek",
-        "intent": "keeper",
+        "intent": "play",
         "description": "Ищем вратаря",
         "city": "Киев",
         "area": "Центр",
@@ -127,7 +126,7 @@ async def test_audience_and_direct_invite(group):
         assert str(users[i]["_id"]) not in str(outside)
         login(i)
         assert (await c.put(BASE + "/me", json={**CARD, "scope": "city"})).status_code == 403
-        assert (await c.post(BASE + "/calls", json=example())).status_code == 403
+        assert (await c.put(SEARCH, json=example())).status_code == 403
     login(2)
     invite = {"target": str(users[1]["_id"]), "kind": "game", "subject": game}
     assert (await c.post(BASE + "/contacts", json=invite)).status_code == 403
@@ -145,140 +144,84 @@ async def test_audience_and_direct_invite(group):
 
 
 @pytest.mark.asyncio
-async def test_publish_call_for_private_game_and_open_on_field(group, monkeypatch):
-    db, client, path, _, login, cid = group
-    await db.games.update_one({}, {"$set": {"is_public": False}})
-    game = (await client.get(BASE + "/me")).json()["games"][0]
-    assert game["id"] == path.split("/")[-1] and game["club"] == cid and not game["public"]
-    body = example(
-        game=game["id"],
-        club=cid,
-        start=game["start"],
-        end=game["start"] + game["duration"] * 60000,
-        expires=game["start"] - 30 * 60000,
-        position="GK",
-        level="amateur",
-        price=100,
-        payer="organizer",
-    )
-    url = BASE + "/calls"
-    assert (await client.post(url, json={**body, "club": None})).status_code == 403
-    assert (await client.post(url, json={**body, "expires": game["start"] + 60000})).status_code == 422
-    response = await client.post(url, json=body)
-    assert response.is_success, response.text
-    assert (await client.post(url, json=body)).status_code == 429
-    # After the posting cooldown, the duplicate check still prevents a second call.
-    later = datetime.now(UTC) + timedelta(seconds=61)
-    monkeypatch.setattr("app.services.community.now", lambda: later)
-    assert (await client.post(url, json=body)).status_code == 409
-    field = url + "?field=true&focus=" + response.json()["id"]
-    row = (await client.get(field)).json()[0]
-    assert row["mine"] and row["linked"] and row["game_id"] == game["id"] and row["club_id"] == cid
-    for key in ("description", "position", "level", "start", "end", "expires", "price", "payer"):
-        assert row[key] == body[key]
-    login(5)
-    assert (await client.get(field)).status_code == 404
-
-
-@pytest.mark.asyncio
-async def test_call_last_place_conversion_and_reserve(group):
-    db, c, _path, users, login, cid = group
-    result = await c.post(BASE + "/calls", json=example(club=cid))
-    assert result.is_success, result.text
-    url = BASE + "/calls/" + result.json()["id"]
-    login(5)
-    assert not (await c.get(BASE + "/calls")).json()
-    for i in (1, 2):
-        login(i)
-        assert (await c.post(url + "/action/reply", json={})).is_success
-        assert (await c.post(url + "/action/reply", json={})).status_code == 409
+async def test_search_belongs_to_player_and_restarts_without_reusing_an_old_link(group):
+    db, c, _, users, login, cid = group
     login(0)
-    replies = (await c.get(BASE + "/calls?mine=true")).json()[0]["replies"]
-    responses = await asyncio.gather(
-        *(c.post(url + "/action/accept", json={"key": r["key"]}) for r in replies)
-    )
-    assert sorted(r.status_code for r in responses) == [200, 409]
-    body = {"title": "Игра", "capacity": 2, "hourly_rate": 300, "field": "Арена"}
-    game = (await c.post(url + "/game", json=body)).json()
-    assert "game" in game, game
-    assert (await c.post(url + "/game", json=body)).json() == game
-    assert await db.games.count_documents({"source_key": {"$exists": True}}) == 1
-    gid = ObjectId(game["game"])
-    assert not await db.participants.count_documents({"game_id": gid})
-    login(1 if responses[0].is_success else 2)
-    offer = (await c.get(BASE + "/calls?mine=true")).json()[0]["offer"]
-    for player in users[7:9]:
-        await ParticipantRepository(db).join_player(
-            await db.games.find_one({"_id": gid}), player, keep_active=True
-        )
-    assert (await c.post(url + "/action/join", json={"version": offer["version"]})).status_code == 409
-    offer = (await c.get(BASE + "/calls?mine=true")).json()[0]["offer"]
-    assert offer["reserve"]
-    confirmation = await c.post(url + "/action/join", json={"version": offer["version"], "reserve": True})
-    assert confirmation.json()["status"] == "reserve"
-    assert not await db.payments.count_documents({})
+    assert (await c.post(BASE + "/calls", json=example())).status_code == 404
+    assert (await c.put(SEARCH, json=example(intent="players"))).status_code == 422
+    assert (await c.put(SEARCH, json=example(game=str(ObjectId())))).status_code == 422
+    assert (await c.put(SEARCH, json=example(expires=stamp(6)))).status_code == 422
+    before = await db.games.count_documents({})
+    attempts = await asyncio.gather(*(c.put(SEARCH, json=example(club=cid)) for _ in range(2)))
+    assert sorted(r.status_code for r in attempts) == [200, 429]
+    key = next(r.json()["id"] for r in attempts if r.is_success)
+    player = await db.users.find_one({"_id": users[0]["_id"]})
+    assert str(player["looking_for_game"]["key"]) == key != str(player["_id"])
+    assert (await c.get(BASE + "/me")).json()["looking_for_game"] == key
+    await db.users.update_one({"_id": player["_id"]}, {"$unset": {"community_rate.field": ""}})
+    assert (await c.put(SEARCH, json=example())).status_code == 409
+    assert (await c.put(BASE + "/me", json=CARD)).is_success
+    field = BASE + "/field?field=true&focus=" + key
+    cancel = BASE + "/field/" + key + "/action/cancel"
+    login(5)
+    assert (await c.get(field)).status_code == 404
+    login(1)
+    assert (await c.post(cancel, json={})).status_code == 403
+    assert (await c.get(field)).json()[0]["searching"]
+    person = (await c.get(BASE + "/players", params={"player_id": str(player["_id"])})).json()[0]
+    assert person["looking_for_game"] == key
+    await db.club_memberships.update_one({"user_id": users[1]["_id"]}, {"$set": {"status": "left"}})
+    assert (await c.get(field)).status_code == 404
+    login(0)
+    assert (await c.post(cancel, json={})).is_success
+    assert not (await c.get(BASE + "/me")).json()["looking_for_game"]
+    await db.users.update_one({"_id": player["_id"]}, {"$unset": {"community_rate.field": ""}})
+    assert (await c.put(SEARCH, json=example())).json()["id"] != key
+    assert (await c.post(cancel, json={})).status_code == 404
+    assert await db.games.count_documents({}) == before
+    assert "calls" not in await db.list_collection_names()
 
 
 @pytest.mark.asyncio
-async def test_call_settings_and_joined_alias_stay_private(group):
+async def test_search_settings_and_masked_roster_stay_private(group):
     db, c, _, users, login, _ = group
-    created = await c.post(BASE + "/calls", json=example(places=2))
-    key = created.json()["id"]
-    action = BASE + "/calls/" + key + "/action/"
     me = BASE + "/me"
-    mine = BASE + "/calls?mine=true"
+    res = await c.post("/games", json=dict(start_at=stamp(3), city="Киев", max_players=10, is_public=True))
+    path = "/games/" + res.json()["id"]
     target = users[16]["_id"]
     await db.users.update_one({"_id": target}, {"$set": {
         "community": {**CARD, "alias": "Капитан", "scope": "hidden", "invites": False},
         "football.formats": [5], "avatar_url": "private-photo",
     }})
-    for i in (16, 1):
-        login(i)
-        assert (await c.post(action + "reply", json={})).is_success
-    login(0)
-    for reply in (await c.get(mine)).json()[0]["replies"]:
-        assert (await c.post(action + "accept", json={"key": reply["key"]})).is_success
-    res = await c.post(BASE + "/calls/" + key + "/game", json={
-        "title": "Игра", "capacity": 10, "hourly_rate": 600, "field": "Манеж",
-    })
-    path = "/games/" + res.json()["game"]
     login(1)
-    assert (await c.get(mine)).json()[0]["join_blocker"] == "club"
     assert (await c.patch(me, json={"age_group": "25–34"})).status_code == 409
-    assert (await c.post(action + "join", json={})).status_code == 403
     login(16)
     assert (await c.get(me)).json()["age_missing"]
-    assert (await c.get(mine)).json()[0]["join_blocker"] == "age"
     assert (await c.patch(me, json={"age_group": "18"})).status_code == 422
     assert (await c.patch(me, json={"age_group": "25–34", "invites": True})).status_code == 422
     assert (await c.patch(me, json={"age_group": "25–34"})).is_success
-    assert (await c.get(mine)).json()[0]["join_blocker"] == "invites"
-    assert (await c.post(action + "join", json={})).status_code == 403
     assert (await c.patch(me, json={"invites": "true"})).status_code == 422
     assert (await c.patch(me, json={"invites": True})).is_success
     profile = (await c.get(me)).json()
     assert profile["wide"] and profile["card"]["scope"] == "hidden"
     assert (await c.get("/football/me")).json()["settings"]["formats"] == [5]
-    row = (await c.get(mine)).json()[0]
-    assert "join_blocker" not in row
-    assert (await c.post(action + "join", json={"version": row["offer"]["version"]})).is_success
+    assert (await c.post(path + "/join")).is_success
     login(0)
-    game = await db.games.find_one({"_id": ObjectId(res.json()["game"])})
+    game = await db.games.find_one({"_id": ObjectId(res.json()["id"])})
     await ParticipantRepository(db).join_player(game, users[5], keep_active=True)
     detail = (await c.get(path)).json()
     entry = detail["participants"][0]
-    assert entry["display_name"] == "Капитан" and entry["is_masked"]
+    assert entry["display_name"] == "Игрок 1" and entry["is_masked"]
     assert not entry["user_id"] and not entry["avatar_url"] and not entry["primary_position"]
     assert str(target) not in str(entry) and "Player 16" not in str(entry)
-    assert "join_blocker" not in (await c.get(mine)).json()[0]
     session = await c.post(path + "/live", json={
         "command_id": "check_names", "expected_roster_key": detail["live_summary"]["roster_key"],
     })
     assert session.is_success, session.text
     live = session.json()["snapshot"]
-    assert live["people"][0]["display_name"] == "Капитан"
+    assert live["people"][0]["display_name"] == "Игрок 1"
     assert live["people"][0]["is_masked"] and "private-photo" not in str(live)
-    assert live["people"][1]["display_name"] == "Игрок 2"  # Joined outside the call.
+    assert live["people"][1]["display_name"] == "Игрок 2"
     login(5)
     spectator = (await c.get(path + "/live")).json()
     assert spectator["people"][0]["display_name"] == "Игрок 1"
@@ -286,7 +229,7 @@ async def test_call_settings_and_joined_alias_stay_private(group):
     login(0)
     await db.users.update_one({"_id": target}, {"$set": {"community_blocks": [users[0]["_id"]]}})
     blocked = (await c.get(path + "/live")).json()
-    assert blocked["view_revision"] != live["view_revision"]
+    assert "Капитан" not in str(blocked)
     assert blocked["people"][0]["display_name"] == "Игрок 1"
     await db.users.update_one({"_id": target}, {"$set": {"community_blocks": [], "football.age_group": "<18"}})
     assert (await c.get(path)).json()["participants"][0]["display_name"] == "Игрок 1"
@@ -297,54 +240,11 @@ async def test_field_keeper_uses_visible_players_not_the_vacancy(group):
     db, client, _, users, login, club = group
     users[0]["player_profile"] = {"primary_position": "GK"}
     await db.users.update_one({"_id": users[0]["_id"]}, {"$set": {"community.position": "DEF"}})
-    call = (await client.post(BASE + "/calls", json=example(club=club, position="GK"))).json()
-    field = BASE + "/calls?field=true&focus=" + call["id"]
-    path = BASE + "/calls/" + call["id"] + "/action/"
+    status = (await client.put(SEARCH, json=example(club=club, position="GK"))).json()
+    field = BASE + "/field?field=true&focus=" + status["id"]
     assert (await client.get(field)).json()[0]["keeper"]
     login(1)
     assert not (await client.get(field)).json()[0].get("keeper")
-    assert (await client.post(path + "reply", json={})).is_success
-    login(0)
-    reply = (await client.get(field)).json()[0]["replies"][0]
-    assert (await client.post(path + "accept", json={"key": reply["key"]})).is_success
-    assert (await client.get(field)).json()[0]["replies"][0]["keeper"]
-    await db.users.update_one({"_id": users[1]["_id"]}, {"$set": {"community.scope": "hidden"}})
-    assert not (await client.get(field)).json()[0]["replies"][0].get("keeper")
-    login(1)
-    member = (await client.get(field)).json()[0]
-    assert member["my_keeper"] and "replies" not in member
-
-
-@pytest.mark.asyncio
-async def test_field_call_uses_current_audience_and_only_author_sees_replies(group):
-    db, client, _, users, login, club = group
-    call = (await client.post(BASE + "/calls", json=example(club=club))).json()
-    path = BASE + "/calls/" + call["id"]
-    field = BASE + "/calls?field=true&focus=" + call["id"]
-    login(5)
-    assert (await client.get(field)).status_code == 404
-    login(1)
-    assert (await client.get(BASE + "/calls?field=true&city=Одесса")).json() == []
-    assert (await client.get(BASE + "/calls?field=true&city=киев")).json()[0]["id"] == call["id"]
-    assert (await client.get(field)).json()[0]["left"] == 1
-    assert (await client.post(path + "/action/reply", json={})).is_success
-    login(0)
-    owner = (await client.get(field)).json()[0]
-    assert owner == (await client.get(BASE + "/calls?mine=true")).json()[0]
-    reply = owner["replies"][0]
-    assert (await client.post(path + "/action/accept", json={"key": reply["key"]})).is_success
-    login(2)
-    assert (await client.get(field)).status_code == 404
-    login(1)
-    member = (await client.get(field)).json()[0]
-    assert member["response"] == "accepted" and member["left"] == 0
-    assert "replies" not in member and reply["key"] not in str(member)
-    await db.club_memberships.update_one({"user_id": users[1]["_id"]}, {"$set": {"status": "left"}})
-    assert (await client.get(field)).status_code == 404
-    login(0)
-    assert not (await client.get(field)).json()[0]["replies"]
-    await db.calls.update_one({}, {"$set": {"expires": 0}})
-    assert (await client.get(field)).status_code == 404
 
 
 @pytest.mark.asyncio
@@ -373,23 +273,27 @@ async def test_managed_games_share_counts_and_keep_join_terms(group, monkeypatch
 
 
 @pytest.mark.asyncio
-async def test_city_pages_mix_legacy_and_indexed_calls_after_visibility_checks(group, monkeypatch):
-    db, client, _, users, login, _ = group
-    url = BASE + "/calls"
-    created = (await client.post(url, json=example(city="  КиЕв  ", price=100))).json()["id"]
-    original = await db.calls.find_one({"_id": ObjectId(created)})
-    assert original.pop("city_key") == "киев"
-    original.pop("_id")
-    rows = [
-        {**original, "_id": ObjectId(), "price": 0, **({"city_key": "киев"} if i % 2 else {})}
-        for i in range(36)
-    ]
-    await db.calls.insert_many([
-        *rows,
-        *[{**original, "owner": users[1]["_id"]} for _ in range(33)],
-        {**original, "owner": users[6]["_id"], "city": "Одесса"},
-        {**original, "owner": users[6]["_id"], "city": "Одесса", "city_key": "одесса"},
-    ])
+async def test_city_pages_mix_searches_and_games_after_visibility_checks(group, monkeypatch):
+    db, client, path, users, login, _ = group
+    url = BASE + "/field"
+    created = (await client.put(SEARCH, json=example(city="  КиЕв  ", price=100))).json()["id"]
+    source = await db.users.find_one({"_id": users[0]["_id"]})
+    original = source["looking_for_game"]
+    assert original["city_key"] == "киев"
+    rows = []
+    for i in range(69):
+        uid, key = ObjectId(), ObjectId()
+        status = {**original, "key": key, "price": 0, "at": original["at"] + timedelta(seconds=i + 1)}
+        await db.users.insert_one({"_id": uid, "community": CARD, "looking_for_game": status,
+                                   "football": {"age_group": "25–34" if i < 36 else "<18"}})
+        if i < 36:
+            rows.append({"_id": key})
+    await db.users.update_one({"_id": users[6]["_id"]}, {"$set": {"looking_for_game": {
+        **original, "key": ObjectId(), "city": "Одесса", "city_key": "одесса"}}})
+    game = await db.games.find_one({})
+    await db.games.update_one({}, {"$set": {"city": "Киев", "max_players": 20, "recruitment": {
+        "at": original["at"] + timedelta(seconds=40), "owner": users[0]["_id"], "club": None,
+        "city_key": "киев", "area": "Центр", "description": "Игра", "level": None, "position": None}}})
     login(5)
     loaded = set()
     load = Audience.load
@@ -399,7 +303,7 @@ async def test_city_pages_mix_legacy_and_indexed_calls_after_visibility_checks(g
         await load(self, ids)
 
     monkeypatch.setattr(Audience, "load", track)
-    expected = [str(row["_id"]) for row in reversed(rows)] + [created]
+    expected = [str(game["_id"])] + [str(row["_id"]) for row in reversed(rows)] + [created]
     first = (await client.get(url, params={"city": " КИЕВ "})).json()
     second = (await client.get(url, params={"city": "киев", "offset": 30})).json()
     assert [r["id"] for r in first] == expected[:31]
@@ -407,34 +311,32 @@ async def test_city_pages_mix_legacy_and_indexed_calls_after_visibility_checks(g
     assert all("city_key" not in row for row in first + second)
     assert users[6]["_id"] not in loaded
     params = {"field": True, "focus": created, "city": "Одесса", "budget": 0, "offset": 6}
-    assert [r["id"] for r in (await client.get(url, params=params)).json()] == expected[6:13]
+    assert [r["id"] for r in (await client.get(url, params=params)).json()] == expected[7:14]
 
 
 @pytest.mark.asyncio
 async def test_city_field_pages_keep_focus_without_changing_regular_feed(group):
     db, client, _, users, login, _ = group
     ids = []
+    game = await db.games.find_one({})
     for i in range(8):
-        row = {
-            **Call(**example(description=f"Нужна команда {i}")).model_dump(),
-            "owner": users[0]["_id"],
-            "at": datetime.now(UTC),
-            "club": None,
-            "game": None,
-            "responses": {},
-        }
-        ids.append(str((await db.calls.insert_one(row)).inserted_id))
+        gid = ObjectId()
+        await db.games.insert_one({**game, "_id": gid, "city": "Киев", "recruitment": {
+            "owner": users[0]["_id"], "at": datetime.now(UTC) + timedelta(seconds=i), "club": None,
+            "city_key": "киев", "description": f"Нужна команда {i}", "area": "Центр", "position": None,
+            "level": None}})
+        ids.append(str(gid))
     login(4)
-    path = BASE + "/calls?field=true&focus=" + ids[0]
+    path = BASE + "/field?field=true&focus=" + ids[0]
     first = (await client.get(path)).json()
     second = (await client.get(path + "&offset=6")).json()
     assert len(first) == 7 and first[0]["id"] == ids[0]
     assert [c["id"] for c in first[:6] + second] == [ids[0], *reversed(ids[1:])]
-    assert len((await client.get(BASE + "/calls")).json()) == 8
-    assert (await client.get(BASE + "/calls?field=true")).status_code == 422
+    assert len((await client.get(BASE + "/field")).json()) == 8
+    assert (await client.get(BASE + "/field?field=true")).status_code == 422
     await db.users.update_one({"_id": users[0]["_id"]}, {"$set": {"community_blocks": [users[4]["_id"]]}})
     assert (await client.get(path)).status_code == 404
-    assert (await client.get(BASE + "/calls?field=true&city=Киев")).json() == []
+    assert (await client.get(BASE + "/field?field=true&city=Киев")).json() == []
 
 
 @pytest.mark.asyncio
@@ -530,16 +432,17 @@ async def test_report_block_conflict_appeal_and_ttl(group):
 
 @pytest.mark.asyncio
 async def test_optional_city_calls_expiry_dm_and_masked_reply(group, monkeypatch):
-    db, c, _path, users, login, _cid = group
-    assert (await c.post(BASE + "/calls", json=example(description="@contact"))).status_code == 422
-    call = (await c.post(BASE + "/calls", json=example())).json()["id"]
+    db, c, path, users, login, _cid = group
+    assert (await c.put(SEARCH, json=example(description="@contact"))).status_code == 422
+    call = (await c.put(SEARCH, json=example())).json()["id"]
+    await db.games.update_one({}, {"$set": {"created_by": users[16]["_id"]}})
     login(16)
-    assert (await c.post(BASE + "/calls/" + call + "/action/reply", json={})).is_success
+    assert (await c.post(BASE + "/field/" + call + "/action/reply", json={"suggestion": path.split("/")[-1]})).is_success
     login(0)
-    view = (await c.get(BASE + "/calls?mine=true")).json()[0]
+    view = (await c.get(BASE + "/field?mine=true")).json()[0]
     assert view["replies"][0]["name"] == "Участник" and str(users[16]["_id"]) not in str(view)
     assert (
-        await c.post(BASE + "/safety", json={"call": call, "reply": view["replies"][0]["key"]})
+        await c.post(BASE + "/safety", json={"entry": call, "reply": view["replies"][0]["key"]})
     ).is_success
     tokens = (await c.get(BASE + "/me")).json()["blocked"]
     assert len(tokens) == 1 and str(users[16]["_id"]) not in str(tokens)
@@ -552,12 +455,12 @@ async def test_optional_city_calls_expiry_dm_and_masked_reply(group, monkeypatch
     monkeypatch.setattr(reminders, "now", lambda: daytime)
     mock = AsyncMock()
     monkeypatch.setattr(reminders, "notify_user_dm", mock)
-    await db.calls.update_one(
-        {},
+    await db.users.update_one(
+        {"_id": users[0]["_id"]},
         {
             "$set": {
-                "expires": int(daytime.timestamp() * 1000) + 3600000,
-                "at": daytime - timedelta(minutes=3),
+                "looking_for_game.expires": max(stamp(1), int(daytime.timestamp() * 1000) + 3600000),
+                "looking_for_game.at": daytime - timedelta(minutes=3),
             }
         },
     )
@@ -569,11 +472,11 @@ async def test_optional_city_calls_expiry_dm_and_masked_reply(group, monkeypatch
     assert mock.await_count == 1
     link = mock.await_args.kwargs["link"]
     assert (link.start_param, link.path) == ("community", "/cabinet/community")
-    await db.calls.update_one({}, {"$set": {"expires": 0}})
-    assert not (await c.get(BASE + "/calls")).json()
+    await db.users.update_one({"_id": users[0]["_id"]}, {"$set": {"looking_for_game.expires": 0}})
+    assert not (await c.get(BASE + "/field")).json()
     assert (
-        await c.post(BASE + "/calls/" + call + "/action/accept", json={"key": view["replies"][0]["key"]})
-    ).status_code == 409
+        await c.post(BASE + "/field/" + call + "/action/reject", json={"key": view["replies"][0]["key"]})
+    ).status_code == 404
 
 
 @pytest.mark.asyncio
@@ -707,19 +610,18 @@ async def test_field_chat_history_limits_speech_not_messages(group, monkeypatch)
 
 @pytest.mark.asyncio
 async def test_field_chat_links_only_known_characters(group):
-    _, c, _, users, login, cid = group
-    call = (await c.post(BASE + "/calls", json=example(club=cid, places=3))).json()["id"]
-    params = {"city": "Киев", "calls": [call]}
+    _, c, game_path, users, login, cid = group
+    call = (await c.put(SEARCH, json=example(club=cid, places=3))).json()["id"]
+    params = {"city": "Киев", "keys": [call]}
     assert (await c.post(CHAT, json={"city": "Киев", "text": "На поле"})).is_success
     login(4)
-    path = BASE + "/calls/" + call + "/action/"
-    assert (await c.post(path + "reply", json={})).is_success
+    path = BASE + "/field/" + call + "/action/"
+    assert (await c.post(path + "reply", json={"suggestion": game_path.split("/")[-1]})).is_success
     assert (await c.post(CHAT, json={"city": "Киев", "reaction": "❤️"})).is_success
     login(0)
-    key = (await c.get(BASE + "/calls?mine=true")).json()[0]["replies"][0]["key"]
-    assert (await c.post(path + "accept", json={"key": key})).is_success
+    key = (await c.get(BASE + "/field?mine=true")).json()[0]["replies"][0]["key"]
     items = (await c.get(CHAT, params=params)).json()["items"]
-    assert [m["anchors"] for m in items] == [[call], [call + "-" + key]]
+    assert [m["anchors"] for m in items] == [[call], []]
     login(1)
     team = await c.get(CHAT, params=params)
     assert team.json()["items"][0]["anchors"] == [call] and key not in team.text
@@ -727,7 +629,7 @@ async def test_field_chat_links_only_known_characters(group):
     outside = await c.get(CHAT, params=params)
     assert len(outside.json()["items"]) == 2 and call not in outside.text and key not in outside.text
     assert str(users[4]["_id"]) not in outside.text
-    assert (await c.get(CHAT, params={**params, "calls": [call] * 7})).status_code == 422
+    assert (await c.get(CHAT, params={**params, "keys": [call] * 7})).status_code == 422
 
 
 @pytest.mark.asyncio
@@ -747,7 +649,7 @@ async def test_field_chat_block_and_moderator_review(group):
     users[7]["is_super_admin"] = True
     login(7)
     report = (await c.get(BASE + "/reports")).json()[0]
-    assert report["message"] and report["snapshot"]["message"] == "Спам" and not report["call"]
+    assert report["message"] and report["snapshot"]["message"] == "Спам" and not report["entry"]
     link = BASE + "/reports/" + report["id"]
     for action in ("take", "hide"):
         assert (await c.post(link, json={"action": action, "note": "Причина"})).is_success
@@ -773,16 +675,16 @@ async def test_map_call_binds_only_a_published_football_pitch_in_the_same_city(g
     doc["channels"][CALENDAR.product]["listing"] = {sid: True, hidden: False, other: True}
     vid = str((await db.venues.insert_one(doc)).inserted_id)
     pitch = {"venue": vid, "space": sid}
-    url = BASE + "/calls"
+    url = BASE + "/field"
     for invalid in [hidden, other, str(ObjectId())]:
-        res = await client.post(url, json=example(pitch={**pitch, "space": invalid}))
+        res = await client.put(SEARCH, json=example(pitch={**pitch, "space": invalid}))
         assert res.status_code == 404
-    assert (await client.post(url, json=example(pitch=pitch, city="Львов"))).status_code == 422
-    assert (await client.post(url, json=example(pitch={**pitch, "lat": 48}))).status_code == 422
+    assert (await client.put(SEARCH, json=example(pitch=pitch, city="Львов"))).status_code == 422
+    assert (await client.put(SEARCH, json=example(pitch={**pitch, "lat": 48}))).status_code == 422
     await db.venues.update_one({}, {"$set": {CALENDAR.channel + ".published": False}})
-    assert (await client.post(url, json=example(pitch=pitch))).status_code == 404
+    assert (await client.put(SEARCH, json=example(pitch=pitch))).status_code == 404
     await db.venues.update_one({}, {"$set": {CALENDAR.channel + ".published": True}})
-    created = await client.post(url, json=example(pitch=pitch))
+    created = await client.put(SEARCH, json=example(pitch=pitch))
     assert created.is_success, created.text
     login(4)
     data = (await client.get(url, params={"city": "Киев"})).json()
@@ -833,15 +735,17 @@ async def test_recruitment_tracks_the_game_and_only_the_game_owns_seats(group):
         duration_minutes=60, is_public=True,
     ))).json()
     path = "/games/" + game["id"]
-    calls = BASE + "/calls"
-    url = calls + "/recruit/" + game["id"]
+    calls = BASE + "/field"
+    url = BASE + "/games/" + game["id"] + "/recruitment"
     payload = {"position": "GK", "description": "Нужен вратарь", "area": "Центр"}
-    assert (await c.post(url, json={"description": "https://example.org"})).status_code == 422
-    key = (await c.post(url, json=payload)).json()["id"]
-    assert (await c.post(url, json=payload)).json()["id"] == key
-    assert await db.calls.count_documents({"game": ObjectId(game["id"])}) == 1
+    assert (await c.put(url, json={"description": "https://example.org"})).status_code == 422
+    key = (await c.put(url, json=payload)).json()["id"]
+    assert (await c.put(url, json=payload)).json()["id"] == key
+    assert key == game["id"]
+    settings = (await db.games.find_one({"_id": ObjectId(key)}))["recruitment"]
+    assert "start" not in settings and "price" not in settings and "places" not in settings
     login(5)
-    assert (await c.post(url, json={})).status_code == 409
+    assert (await c.put(url, json={})).status_code == 409
     field = calls + "?field=true&city=Киев"
     row, = (await c.get(field)).json()
     assert row["game_id"] == game["id"] and row["kind"] == "practice"
@@ -850,7 +754,7 @@ async def test_recruitment_tracks_the_game_and_only_the_game_owns_seats(group):
     assert (await c.post(path + "/join", params={"version": game["join_version"]})).status_code == 200
     row, = (await c.get(field)).json()
     assert row["playing"] and row["left"] == 1 and not row.get("replies")
-    assert (await db.calls.find_one({"_id": ObjectId(key)}))["responses"] == {}
+    assert "calls" not in await db.list_collection_names()
     login(0)
     new_time = stamp(2)
     assert (await c.patch("/admin" + path, json={"start_at": new_time, "hourly_rate": 500})).status_code == 200
@@ -862,6 +766,9 @@ async def test_recruitment_tracks_the_game_and_only_the_game_owns_seats(group):
     assert (await c.post(path + "/join")).status_code == 200
     login(4)
     assert (await c.get(field)).json() == []
+    await db.contacts.insert_one({"sender": users[4]["_id"], "recipient": users[0]["_id"],
+                                  "kind": "follow", "state": "active"})
+    assert (await c.get(calls + "?mine=true&following=true")).json() == []
     login(5)
     assert (await c.get(field)).json()[0]["state"] == "filled"
     assert (await c.post(path + "/leave")).status_code == 200
@@ -877,19 +784,19 @@ async def test_recruitment_tracks_the_game_and_only_the_game_owns_seats(group):
 async def test_recruitment_cannot_open_private_games_or_leak_club_posts(group):
     db, c, path, users, login, cid = group
     login(0)
-    url = BASE + "/calls/recruit/" + path.split("/")[-1]
+    url = BASE + "/games/" + path.split("/")[-1] + "/recruitment"
     await db.games.update_one({}, {"$set": {"city": "Киев", "is_public": False, "club_id": None}})
-    assert (await c.post(url, json={})).status_code == 409
+    assert (await c.put(url, json={})).status_code == 409
     await db.games.update_one({}, {"$set": {"club_id": ObjectId(cid), "max_players": 20}})
-    key = (await c.post(url, json={})).json()["id"]
-    field = BASE + "/calls?field=true&focus=" + key
+    key = (await c.put(url, json={})).json()["id"]
+    field = BASE + "/field?field=true&focus=" + key
     login(5)
     assert (await c.get(field)).status_code == 404
     login(1)
     row, = (await c.get(field)).json()
     assert row["club"] == "Факел" and row["left"] == 5 and row["playing"]
     login(0)
-    assert (await c.post(BASE + "/calls/" + key + "/action/cancel", json={})).status_code == 200
+    assert (await c.post(BASE + "/field/" + key + "/action/cancel", json={})).status_code == 200
     assert (await db.games.find_one({}))["status"] == "registration_open"
     assert await db.participants.count_documents({"status": "confirmed"}) == 15
 
@@ -898,10 +805,10 @@ async def test_recruitment_cannot_open_private_games_or_leak_club_posts(group):
 async def test_search_accepts_public_game_suggestions_without_booking(group):
     db, c, path, users, login, _ = group
     login(5)
-    url = BASE + "/calls"
-    key = (await c.post(url, json=example(intent="play", searching=True))).json()["id"]
+    url = BASE + "/field"
+    key = (await c.put(SEARCH, json=example())).json()["id"]
     base = url + "/" + key
-    assert (await c.post(base + "/game", json=dict(title="Игра", capacity=10, hourly_rate=0, field="Парк"))).status_code == 409
+    assert (await c.post(base + "/game", json=dict(title="Игра", capacity=10, hourly_rate=0, field="Парк"))).status_code == 404
     login(0)
     reply = base + "/action/reply"
     assert (await c.post(reply, json={})).status_code == 422
@@ -910,7 +817,7 @@ async def test_search_accepts_public_game_suggestions_without_booking(group):
     row, = (await c.get(url + "?mine=true")).json()
     offer, = row["replies"]
     assert offer["game"] == path.split("/")[-1]
-    assert (await c.post(base + "/action/accept", json={"key": offer["key"]})).status_code == 409
+    assert (await c.post(base + "/action/accept", json={"key": offer["key"]})).status_code == 422
     await db.games.update_one({}, {"$set": {"is_public": False}})
     assert "game" not in (await c.get(url + "?mine=true")).json()[0]["replies"][0]
 
@@ -951,3 +858,238 @@ async def test_simple_game_coach_optional_score_and_target(group):
     assert (await c.post("/admin" + path + "/finish", json={"score": [2, 3]})).status_code == 422
     assert (await c.post("/admin" + path + "/finish", json={})).status_code == 200
     assert "score" not in (await c.get(path)).json()
+
+
+@pytest.mark.asyncio
+async def test_gathering_uses_one_roster_until_manager_confirms(group):
+    from app.repositories.games import GameRepository
+    from app.services.scheduler import check_and_start_due_games_job
+
+    db, c, _, users, login, _ = group
+    login(0)
+    body = dict(start_at=stamp(3), city="Киев", max_players=10, target_players=8, hourly_rate=200,
+                status="gathering", payment_timing="before", location_pending=True, is_public=True, creation_key="gathering-game-1")
+    game = (await c.post("/games", json=body)).json()
+    assert game["status"] == "gathering" and "preliminary" not in game
+    gid = game["id"]
+    path = "/games/" + gid
+    confirm = "/admin" + path + "/confirm"
+    assert (await c.put(BASE + "/games/" + gid + "/recruitment", json={})).is_success
+    field = BASE + "/field?field=true&city=Киев"
+    assert (await c.get(field)).json()[0]["game_status"] == "gathering"
+    assert (await c.post("/games", json={**body, "status": "registration_open"})).status_code == 409
+    assert "live_summary" not in (await c.get(path)).json()
+    assert (await c.post("/admin" + path + "/start")).status_code == 409
+    assert (await c.post("/admin" + path + "/finish", json={})).status_code == 409
+    login(5)
+    joined = await c.post(path + "/join", params={"version": game["join_version"]})
+    assert joined.is_success
+    assert (await c.post(confirm)).status_code == 403
+    inbox = BASE + "/inbox"
+    assert not any(n["target"] == gid for n in (await c.get(inbox)).json()["items"])
+    login(0)
+    repo = GameRepository(db)
+    assert not await repo.finish_game(gid)
+    assert await repo.open_friends(gid)
+    assert (await repo.get(gid))["status"] == "gathering"
+    assert await repo.close_registration(gid)
+    assert (await repo.get(gid))["status"] == "gathering_closed"
+    assert await repo.open_registration(gid, confirmed_count=1)
+    assert (await repo.get(gid))["status"] == "gathering"
+    assert await repo.close_friends(gid)
+    advance = "/finance" + path + "/" + joined.json()["id"]
+    payment = dict(key="gathering-advance", action="advance", version=0, method="cash", amount=1000)
+    assert (await c.post(advance, json=payment)).status_code == 409
+    login(6)
+    extra = (await c.post(path + "/join")).json()
+    login(0)
+    assert await ParticipantRepository(db).move_to_reserve(gid, extra["id"])
+    await db.games.update_one({"_id": ObjectId(gid)}, {"$set": {"start_at": datetime.now(UTC) - timedelta(minutes=1)}})
+    await check_and_start_due_games_job(None)
+    assert (await repo.get(gid))["status"] == "gathering"
+    assert (await c.post(confirm)).status_code == 409
+    assert (await c.patch("/admin" + path, json={"start_at": stamp(2)})).is_success
+    before = (await c.get(path)).json()
+    assert before["status"] == "gathering" and before["confirmed_count"] == 1 and not before.get("can_collect_advance")
+    assert (await c.post(confirm)).is_success
+    assert (await c.post(confirm)).status_code == 409
+    after = (await c.get(path)).json()
+    assert after["status"] == "registration_open"
+    assert before["join_version"] != after["join_version"]
+    assert after["participants"] == before["participants"]
+    row, = (await c.get(field)).json()
+    assert row["game_status"] == "registration_open" and row["left"] == 9
+    assert after["can_collect_advance"]
+    assert after["reserve_count"] == 1
+    assert (await c.post(advance, json=payment)).is_success
+    login(5)
+    notice, = [n for n in (await c.get(inbox)).json()["items"] if n["target"] == gid]
+    assert notice["game_confirmed"]
+    login(0)
+    assert (await c.post("/admin" + path + "/start")).is_success
+
+
+@pytest.mark.asyncio
+async def test_inline_profile_visibility_and_revocation(group, monkeypatch):
+    from app.bot import cards
+    from app.config.settings import get_settings
+
+    db, c, path, users, login, _ = group
+    gid = path.split("/")[-1]
+    uid = users[5]["_id"]
+    profile = "/users/" + str(uid)
+    link = get_settings().webapp_url.rstrip("/") + "/cabinet/players/" + str(uid)
+    await db.games.update_one({}, {"$set": {"inline_messages": [{"inline_message_id": "A"}]}})
+    await db.users.update_one({"_id": uid}, {"$set": {
+        "display_name": "Артём & Дима", "telegram_username": "secret", "bio": "Private bio",
+        "player_profile.primary_position": "GK", "avatar_url": "/private-photo", "city": "Private city",
+    }})
+    game = await db.games.find_one({})
+    syncs = []
+    monkeypatch.setattr("app.api.sync.trigger_sync", syncs.append)
+
+    async def article():
+        return (await cards._build_inline_game_article(db, game)).input_message_content.message_text
+
+    async def save(mode):
+        login(5)
+        result = await c.put("/football/me", json={"age_group": "25–34", "inline_visibility": mode})
+        assert result.is_success, result.text
+        assert (await c.get("/football/me")).json()["settings"]["inline_visibility"] == mode
+        login(6)
+
+    login(5)
+    assert (await c.get("/football/me")).json()["settings"]["inline_visibility"] == "hidden"
+    for age in (None, "<18"):
+        assert (await c.put("/football/me", json={"age_group": age, "inline_visibility": "profile"})).status_code == 422
+    anonymous = await article()
+    assert "1. Игрок" in anonymous and "Player" not in anonymous and "Артём" not in anonymous
+    assert str(uid) not in anonymous and "secret" not in anonymous
+    await save("name")
+    named = await article()
+    assert "Артём &amp; Дима" in named and str(uid) not in named and "secret" not in named
+    assert (await c.get(profile)).status_code == 403
+    await save("profile")
+    linked = await article()
+    assert f'<a href="{link}">Артём &amp; Дима</a>' in linked and "secret" not in linked
+    limited = await c.get(profile)
+    assert limited.json()["limited"] and limited.json()["player_profile"]["primary_position"] == "GK"
+    assert "Private" not in limited.text and "private-photo" not in limited.text and "football" not in limited.text
+    assert (await c.get("/football/" + str(uid))).status_code == 403
+    await db.users.update_one({"_id": uid}, {"$set": {"community_blocks": [users[6]["_id"]]}})
+    assert (await c.get(profile)).status_code == 403
+    await db.users.update_one({"_id": uid}, {"$unset": {"community_blocks": ""}})
+    await db.users.update_one({"_id": users[6]["_id"]}, {"$set": {"community_blocks": [uid]}})
+    assert (await c.get(profile)).status_code == 403
+    await db.users.update_one({"_id": users[6]["_id"]}, {"$unset": {"community_blocks": ""}})
+    await save("hidden")
+    assert syncs == [gid, gid, gid]
+    assert (await c.get(profile)).status_code == 403
+    bot = AsyncMock()
+    await cards.deliver_game_message(bot, db, game)
+    assert bot.edit_message_text.await_args.kwargs["text"] == anonymous
+    assert "Player 5" in (await cards.render_game_card_payload(db, game))[2]
+
+    await save("name")
+    await db.participants.update_one({"user_id": uid}, {"$set": {"status": "reserve"}})
+    login(5)
+    assert (await c.patch("/users/me/profile", json={"display_name": "Новое имя"})).is_success
+    assert syncs[-2:] == [gid, gid] and len(syncs) == 5
+    reserve = (await article()).split("<b>Резерв</b>")[-1]
+    assert reserve == "\n1. Новое имя"
+    await db.users.update_one({"_id": uid}, {"$set": {"display_name": "@secret"}})
+    assert (await article()).endswith("1. Игрок")
+
+
+@pytest.mark.asyncio
+async def test_gathering_inline_cards_share_roster_and_confirmation(group):
+    from aiogram.types import User
+    from app.bot import cards, dialogs
+    from app.bot.admin import admin_callback
+    from app.bot.roster import game_callback
+    from app.repositories.games import GameRepository
+
+    db, c, _, users, login, _ = group
+    login(0)
+    owner = User(id=81000, first_name="Артём", is_bot=False)
+    await db.users.update_one({"_id": users[0]["_id"]}, {"$set": {
+        "telegram_id": owner.id, "bot_started": True, "notify_dm_games": True,
+    }})
+    game = (await c.post("/games", json=dict(kind="training", start_at=stamp(2), city="Киев",
+        status="gathering", max_players=2, target_players=2, location_pending=True, hourly_rate=0))).json()
+    gid = game["id"]
+    repo = GameRepository(db)
+    query = SimpleNamespace(query="game_" + gid, from_user=owner, answer=AsyncMock())
+    await cards.handle_inline_query(query)
+    article, = query.answer.await_args.args[0]
+    assert "Ждём подтверждения организатора" in article.input_message_content.message_text
+    assert "Состав · 0 из 2" in article.input_message_content.message_text
+    assert [[b.text for b in row] for row in article.reply_markup.inline_keyboard] == [["✅ Буду", "❌ Не буду"]]
+    join = article.reply_markup.inline_keyboard[0][0].callback_data
+    bot = AsyncMock()
+    bot.send_message.side_effect = [SimpleNamespace(message_id=i) for i in range(51, 58)]
+    for group_id, player in [("A", 1), ("B", 1), ("B", 2)]:
+        cb = SimpleNamespace(data=join, message=None, inline_message_id=group_id, bot=bot, answer=AsyncMock(),
+                             from_user=User(id=81000 + player, first_name=f"Имя{player}", is_bot=False))
+        await game_callback(cb, AsyncMock())
+    places = await ParticipantRepository(db).list_by_game(gid)
+    assert len(places) == 2 and all(p["status"] == "confirmed" for p in places)
+    bot.send_message.assert_not_awaited()
+    bot.delete_message.assert_not_awaited()
+    edits = {entry.kwargs["inline_message_id"]: entry.kwargs["text"] for entry in bot.edit_message_text.await_args_list}
+    assert set(edits) == {"A", "B"}
+    assert all("Состав · 2 из 2" in text and "Имя" not in text for text in edits.values())
+    menu = dialogs.admin_markup(await repo.get(gid), True)
+    confirm = next(b for row in menu.inline_keyboard for b in row if b.text.endswith("Подтвердить тренировку"))
+    cb = SimpleNamespace(data=confirm.callback_data, message=None, inline_message_id=None, bot=bot,
+                         answer=AsyncMock(), from_user=owner)
+    bot.edit_message_text.reset_mock()
+    await admin_callback(cb, AsyncMock())
+    assert (await repo.get(gid))["status"] == "registration_open"
+    assert bot.edit_message_text.await_count == 2
+    for edit in bot.edit_message_text.await_args_list:
+        assert "Тренировка подтверждена" in edit.kwargs["text"] and "Имя" not in edit.kwargs["text"]
+
+
+@pytest.mark.asyncio
+async def test_group_call_replies_follow_the_reposted_game_card(group, monkeypatch):
+    from aiogram.types import User
+    from app.bot.roster import game_callback
+
+    db, client, _, _, login, cid = group
+    login(0)
+    game = (await client.post("/games", json=dict(
+        title="Вечерняя игра", start_at=stamp(4), status="gathering", club_id=cid, hourly_rate=0,
+    ))).json()
+    gid = game["id"]
+    path = f"/admin/games/{gid}/publish"
+    bot = AsyncMock()
+    bot.send_message.side_effect = [SimpleNamespace(message_id=i) for i in range(11, 25)]
+    monkeypatch.setattr("app.api.routers.admin.get_bot", lambda: bot)
+    monkeypatch.setattr("app.api.routers.admin.verify_user_can_publish_to_chat", AsyncMock(return_value=True))
+    broadcasts = []
+    monkeypatch.setattr("app.api.routers.admin.trigger_dm_broadcast", broadcasts.append)
+    assert (await client.post(path, json={"chat_ids": [-101, -102]})).is_success
+    assert broadcasts == [gid]
+    assert "recruitment" not in await db.games.find_one({"_id": ObjectId(gid)})
+    for publication in bot.send_message.await_args_list:
+        markup = publication.kwargs["reply_markup"]
+        assert [[b.text for b in row] for row in markup.inline_keyboard] == [["✅ Буду", "❌ Не буду"]]
+        assert "Состав · 0 из" in publication.kwargs["text"] and "Резерв" not in publication.kwargs["text"]
+    join = bot.send_message.await_args_list[0].kwargs["reply_markup"].inline_keyboard[0][0].callback_data
+    cb = SimpleNamespace(data=join, message=None, inline_message_id=None, bot=bot, answer=AsyncMock(),
+                         from_user=User(id=85001, first_name="Дима", is_bot=False))
+    await game_callback(cb, AsyncMock())
+    replies = [entry.kwargs for entry in bot.send_message.await_args_list[2:]]
+    assert {(r["chat_id"], r["reply_parameters"].message_id) for r in replies} == {(-101, 11), (-102, 12)}
+    assert all(r["text"] == "✅ <b>Дима</b> записался" for r in replies)
+    assert (await client.post(path, json={"chat_ids": [-101]})).is_success
+    assert broadcasts == [gid]
+    deleted = {(e.kwargs["chat_id"], e.kwargs["message_id"]) for e in bot.delete_message.await_args_list}
+    assert (-101, 11) in deleted and len(deleted) == 2
+    cb.data = f"game:{gid}:decline"
+    await game_callback(cb, AsyncMock())
+    replies = [entry.kwargs for entry in bot.send_message.await_args_list[-2:]]
+    assert {(r["chat_id"], r["reply_parameters"].message_id) for r in replies} == {(-101, 15), (-102, 12)}
+    assert all("Дима" in r["text"] and "не сможет" in r["text"] for r in replies)
+    assert bot.delete_message.await_count == 3

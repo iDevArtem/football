@@ -1,6 +1,6 @@
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ChevronRight } from "lucide-react";
-import type { Call } from "../../types/community";
+import type { FieldEntry } from "../../types/community";
 import { getTelegramWebApp } from "../../utils/pwa";
 import { Presence, useExitProps } from "../ui/Presence";
 import { prefersReducedMotion } from "../home/homeUtils";
@@ -16,7 +16,7 @@ import { headerLift } from "./headers";
 import { fieldPage, group, keeperSlots, waiting } from "./players";
 
 interface Props {
-  rows: Call[];
+  rows: FieldEntry[];
   selected?: string;
   select: (key: string) => void;
   paused: boolean;
@@ -415,7 +415,7 @@ export function Playground({ rows, paused, selected, select, closeTeam, speech =
                     ? "Ищу игру"
                     : p.name +
                       (i ? " · Клич группы" : " · " + p.description + " · " + p.time) +
-                      (p.pending ? " · Откликов без ответа " + p.pending : "")
+                      (p.pending ? " · Без ответа " + p.pending : "")
                 }
                 aria-haspopup="dialog"
                 aria-expanded={selected === p.call}

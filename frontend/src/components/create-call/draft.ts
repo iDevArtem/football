@@ -1,10 +1,9 @@
-import type { Call, Me, Offer } from "../../types/community";
+import type { FieldEntry, Me } from "../../types/community";
 import { local } from "../../utils/localTime.ts";
 
-export type Audience = Pick<Me, "wide" | "age_missing" | "clubs" | "games">;
+export type Audience = Pick<Me, "wide" | "age_missing" | "clubs">;
 export type CallPayload = Pick<
-  Call,
-  | "searching"
+  FieldEntry,
   | "pitch"
   | "city"
   | "area"
@@ -21,16 +20,14 @@ export type CallPayload = Pick<
   position: string | null;
   level: string | null;
   club: string | null;
-  game: string | null;
 };
 export interface Draft {
-  pitch?: NonNullable<Call["pitch"]> & { name: string; city: string };
+  pitch?: NonNullable<FieldEntry["pitch"]> & { name: string; city: string };
   direction: "seek" | "offer";
   intent: string;
   position: string;
   places: string;
   description: string;
-  game?: Offer;
   city: string;
   area: string;
   day: string;
@@ -73,21 +70,8 @@ export function newCall(city: string, area: string, now = Date.now(), demo = fal
   };
 }
 
-export function linkGame(game?: Offer): Partial<Draft> {
-  if (!game) return { game: undefined };
-  const [day, time] = local(game.start).split("T");
-  return {
-    game,
-    day,
-    time,
-    end: local(game.start + game.duration * minute),
-    expires: local(game.start),
-    club: game.club || "",
-  };
-}
-
 export function startTime(d: Draft) {
-  return d.game?.start ?? new Date(d.day + "T" + d.time).getTime();
+  return new Date(d.day + "T" + d.time).getTime();
 }
 
 // Move the end and deadline with the start. Preserve the chosen offsets even across midnight.
@@ -105,10 +89,6 @@ export function reschedule(d: Draft, day: string, time: string): Partial<Draft> 
     end: local(Date.parse(d.end) + diff),
     expires: local(Date.parse(d.expires) + diff),
   };
-}
-
-export function privateClub(game?: Offer) {
-  return game?.club && !game.public ? game.club : "";
 }
 
 function safeText(text: string) {
@@ -129,7 +109,7 @@ function integer(value: string, min: number, max: number) {
 export function callPayload(d: Draft): CallPayload {
   const start = startTime(d);
   return {
-    ...(d.pitch && !d.game && d.pitch.city.trim().toLowerCase() === d.city.trim().toLowerCase()
+    ...(d.pitch && d.pitch.city.trim().toLowerCase() === d.city.trim().toLowerCase()
       ? { pitch: { venue: d.pitch.venue, space: d.pitch.space } }
       : {}),
     direction: d.direction,
@@ -138,16 +118,19 @@ export function callPayload(d: Draft): CallPayload {
     city: d.city.trim(),
     area: d.area.trim(),
     start,
-    end: d.game ? start + d.game.duration * minute : Date.parse(d.end),
-    expires: d.game && d.expires === local(start) ? start : Date.parse(d.expires),
+    end: Date.parse(d.end),
+    expires: Date.parse(d.expires),
     places: Number(d.places),
     position: d.position || null,
     level: d.level || null,
     price: Number(d.price),
     payer: d.payer,
     club: d.club || null,
-    game: d.game?.id || null,
   };
+}
+
+export function searchPayload({ direction, ...status }: CallPayload) {
+  return status;
 }
 
 export function momentError(field: "end" | "expires", d: Draft, now = Date.now()) {
@@ -158,9 +141,8 @@ export function momentError(field: "end" | "expires", d: Draft, now = Date.now()
     if (end > now + 90 * 86400000) return "Выберите окончание в пределах 90 дней";
   } else {
     if (!Number.isFinite(expires) || local(expires) !== d.expires || expires <= now)
-      return "Выберите будущий срок приёма откликов";
-    if (d.game && expires > start) return "Закройте приём откликов не позже начала игры";
-    if (expires > end) return "Закройте приём откликов не позже окончания встречи";
+      return "Укажите, до какого времени вы ищете игру";
+    if (expires > end) return "Поиск должен завершиться до конца выбранного интервала";
   }
 }
 
@@ -168,23 +150,8 @@ export function callError(step: Step, d: Draft, me: Audience, now = Date.now()):
   if (step === "target") {
     if (!integer(d.places, 1, 60)) return "Укажите от 1 до 60 мест";
     const text = d.description.trim();
-    if (text.length < 2 || text.length > 280) return "Опишите условия клича в 2–280 символах";
+    if (text.length < 2 || text.length > 280) return "Опишите условия в 2–280 символах";
     if (!safeText(text)) return "Уберите контакты, ссылки и координаты";
-    if (d.game) {
-      const club = privateClub(d.game);
-      if (club && !me.clubs.some((c) => c.id === club))
-        return "Клуб игры недоступен. Выберите другую игру или уберите привязку";
-      const current = me.games.find((g) => g.id === d.game.id);
-      if (!current || current.start <= now)
-        return "Игра недоступна. Выберите другую или уберите привязку";
-      if (
-        current.start !== d.game.start ||
-        current.duration !== d.game.duration ||
-        current.club !== d.game.club ||
-        current.public !== d.game.public
-      )
-        return "Условия игры изменились. Выберите её заново";
-    }
   }
   if (step === "schedule") {
     const where = areaError(d.city, d.area);
@@ -197,7 +164,6 @@ export function callError(step: Step, d: Draft, me: Audience, now = Date.now()):
   if (step === "terms") {
     if (!me.wide && !d.club) return "Выберите клуб для публикации";
     if (d.club && !me.clubs.some((c) => c.id === d.club)) return "Выбранный клуб недоступен";
-    if (privateClub(d.game) && d.club !== d.game.club) return "Для закрытой игры выберите её клуб";
     if (!integer(d.price, 0, 100000)) return "Укажите целую сумму от 0 до 100 000 ₴ за игрока";
   }
 }

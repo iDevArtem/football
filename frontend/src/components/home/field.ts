@@ -1,6 +1,6 @@
 import type { GameParticipant, GameSummary, PositionCode } from "../../types/domain";
 import type { Live, Team } from "../../types/live";
-import { hasTeams } from "../game/lobby.ts";
+import { beforeStartStatuses, hasTeams } from "../game/lobby.ts";
 import { parseUtcDate } from "../../utils/dates.ts";
 
 export function myEntry(game: GameSummary, userId: string) {
@@ -16,7 +16,7 @@ export function fieldGame(games: GameSummary[], userId: string, now: number, mat
     if (!myEntry(game, userId) && !game.can_manage) return false;
     if (game.status === "game_started") return true;
     const start = parseUtcDate(game.start_at)?.getTime();
-    return ["registration_open", "friends_allowed", "full", "registration_closed"].includes(game.status)
+    return beforeStartStatuses.includes(game.status)
       && start != null && start + game.duration_minutes * 60000 > now;
   });
   const rank = (g: GameSummary) => (g.status === "game_started" ? 0 : 2) + (myEntry(g, userId) ? 0 : 1);

@@ -69,7 +69,7 @@ async def test_pub_and_repub_sends_actual_payments():
         chat_repo.list_active_chats = AsyncMock(return_value=chats)
         mock_chat_cls.return_value = chat_repo
 
-        mock_send_msg.return_value = MagicMock(message_id=777)
+        mock_send_msg.return_value = MagicMock(message_id=777, photo=None)
 
         # 1. Test pub to second chat (not yet linked)
         cb1 = MagicMock()

@@ -6,9 +6,9 @@ from fastapi import APIRouter, Query
 from pydantic import Field, field_validator, model_validator
 
 from app.api.dependencies import require_verified_user
-from app.api.routers.calls import on_field
+from app.api.routers.field import on_field
 from app.api.routers.community import Session, active, millis
-from app.services.game_calls import refresh_recruitment
+from app.services.field import entries
 from app.services.community import adult, matches, paired, rate, restricted
 from app.shared.contracts import Id, Input, Short, check, oid, safe_text
 
@@ -71,35 +71,19 @@ async def read_message(ctx, key):
     return row
 
 
-async def characters(ctx, city, calls, speakers):
-    """The viewer knows call authors and, for their own calls, accepted reply keys."""
-    if not calls or not speakers:
+async def characters(ctx, city, keys, speakers):
+    if not keys or not speakers:
         return
-    rows = await ctx.db.calls.find({"_id": {"$in": [oid(key) for key in calls]}}).to_list()
-    await ctx.load([r["owner"] for r in rows])
-    await refresh_recruitment(ctx, rows, ctx.uid)
-    for row in rows:
-        if not matches(row, city) or not ctx.visible(ctx.me, row) or not on_field(ctx, row):
-            continue
-        key = str(row["_id"])
-        if row["owner"] in speakers:
-            speakers[row["owner"]].append(key)
-        if row["owner"] == ctx.uid:
-            for uid, targets in speakers.items():
-                reply = row["responses"].get(str(uid))
-                if (
-                    reply
-                    and reply["state"] in ("accepted", "joining", "joined")
-                    and ctx.visible(ctx.users[uid], row)
-                ):
-                    targets.append(key + "-" + reply["key"])
+    async for row in entries(ctx, ctx.uid, city=city, keys=[oid(key) for key in keys]):
+        if row["owner"] in speakers and ctx.visible(ctx.me, row) and on_field(ctx, row):
+            speakers[row["owner"]].append(str(row["_id"]))
 
 
 @router.get("")
 async def messages(
     ctx: Session,
     city: Short,
-    calls: Annotated[list[Id] | None, Query(max_length=6)] = None,
+    keys: Annotated[list[Id] | None, Query(max_length=6)] = None,
     before: Id | None = None,
     preview: bool = False,
 ):
@@ -147,7 +131,7 @@ async def messages(
         elif preview:
             continue
         items.append(item)
-    await characters(ctx, city, calls, speakers)
+    await characters(ctx, city, keys, speakers)
     return {
         "items": items[::-1],
         "before": str(rows[PAGE - 1]["_id"]) if len(rows) > PAGE and not preview else None,

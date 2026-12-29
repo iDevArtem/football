@@ -19,6 +19,7 @@ export interface Card {
 export interface Person extends Pick<Card, "alias" | "city" | "area" | "level" | "position"> {
   id: string;
   avatar?: string;
+  looking_for_game?: string | null;
   can_invite: boolean;
   invite_games: string[];
   invite_clubs: string[];
@@ -39,6 +40,7 @@ export interface Offer {
   public?: boolean;
 }
 export interface Me {
+  looking_for_game?: string | null;
   card: Card | null;
   wide: boolean;
   age_missing?: boolean;
@@ -48,7 +50,7 @@ export interface Me {
   clubs: { id: string; name: string; manage: boolean }[];
   games: Offer[];
 }
-export interface Call extends Slot {
+export interface FieldEntry extends Slot {
   searching?: boolean;
   direct?: boolean;
   kind?: import("./domain").GameKind;
@@ -56,6 +58,7 @@ export interface Call extends Slot {
   playing?: boolean;
   rate?: number;
   flexible_capacity?: boolean;
+  game_status?: string;
   target_players?: number;
   payment_timing?: "before" | "after";
   pitch?: { venue: string; space: string };
@@ -65,9 +68,6 @@ export interface Call extends Slot {
   state: string;
   club?: string;
   response?: string;
-  linked: boolean;
-  training?: string;
-  club_id?: string;
   city: string;
   area: string;
   description: string;
@@ -81,9 +81,6 @@ export interface Call extends Slot {
   price: number;
   payer: string;
   game_id?: string;
-  offer?: Offer;
-  join_blocker?: "age" | "club" | "invites" | "unavailable";
-  public_game?: string;
   keeper?: boolean;
   my_keeper?: boolean;
   replies?: { game?: string; title?: string; key: string; name: string; state: string; keeper?: boolean }[];
@@ -114,7 +111,7 @@ export interface Report {
   can_take?: boolean;
   appeal?: string;
   can_appeal: boolean;
-  call?: boolean;
+  entry?: boolean;
   message?: boolean;
 }
 export interface Squad {

@@ -5,8 +5,8 @@ from zoneinfo import ZoneInfo
 
 from aiogram.exceptions import TelegramBadRequest, TelegramForbiddenError, TelegramRetryAfter
 from aiogram.types import (
-    CallbackQuery, ChosenInlineResult, InlineKeyboardMarkup, InlineQuery,
-    InlineQueryResultArticle, InputTextMessageContent, LinkPreviewOptions,
+    CallbackQuery, ChosenInlineResult, InlineKeyboardButton, InlineKeyboardMarkup, InlineQuery,
+    InlineQueryResultArticle, InlineQueryResultPhoto, InputMediaPhoto, InputTextMessageContent, LinkPreviewOptions,
 )
 from bson import ObjectId
 
@@ -16,6 +16,7 @@ from app.bot.bot_instance import get_bot
 from app.bot.keyboards import game_keyboard
 from app.config import settings as config
 from app.db import mongo
+from app.services.game_registration import GATHERING
 from app.repositories import (
     chats as chat_store,
     games as game_store,
@@ -25,8 +26,10 @@ from app.repositories import (
 from app.services import activity_notifications
 from app.services.activity_notifications import TERMINAL_ACTIVITY_STATUSES
 from app.services.dm_notifications import update_dm_game_cards
-from app.services.render import format_game_message
-from app.services.rich_message import edit_game_message
+from app.services.privacy import inline_identities
+from app.services.render import format_game_message, game_url, inline_game_text, photo_caption
+from app.services.game_photo import group_photo, inline_photo_url
+from app.services.rich_message import edit_game_message, rejected_photo
 
 
 logger = logging.getLogger(__name__)
@@ -86,6 +89,8 @@ async def _update_single_message(
     game: dict | None = None,
     participants: list[dict] | None = None,
     payments: list[dict] | None = None,
+    photo: bytes | None = None,
+    is_photo: bool = False,
 ) -> float | None:
     try:
         if game is not None:
@@ -96,6 +101,8 @@ async def _update_single_message(
                 game=game,
                 participants=participants or [],
                 payments=payments,
+                photo=photo,
+                is_photo=is_photo,
                 reply_markup=reply_markup,
                 link_preview_options=link_preview_options,
             )
@@ -144,11 +151,23 @@ async def _update_single_inline_message(
     inline_message_id: str,
     *,
     text: str,
+    media: InputMediaPhoto | None = None,
     reply_markup=None,
     link_preview_options: LinkPreviewOptions | None = None,
 ) -> float | None:
     """Edit an inline-shared game card and prune stale inline_message_id entries."""
     try:
+        if media:
+            try:
+                await bot.edit_message_media(inline_message_id=inline_message_id, media=media,
+                                             reply_markup=reply_markup)
+            except TelegramBadRequest as error:
+                if not rejected_photo(error):
+                    raise
+                logger.warning("Updating only the inline caption for game %s", game_id)
+                await bot.edit_message_caption(inline_message_id=inline_message_id, caption=media.caption,
+                                               parse_mode="HTML", reply_markup=reply_markup)
+            return
         res = bot.edit_message_text(
             inline_message_id=inline_message_id,
             text=text,
@@ -258,6 +277,20 @@ async def deliver_game_message(bot, db, game: dict) -> float | None:
 
     game_repo = game_store.GameRepository(db)
     chat_repo = chat_store.ChatRepository(db)
+    photo = await group_photo(db, game, participants) if any(m.get("photo") for m in messages) else None
+    if inline_messages:
+        identities = await inline_identities(db, participants)
+        inline_text = inline_game_text(game, participants, identities)
+        url = inline_photo_url(game, participants)
+        inline_media = InputMediaPhoto(media=url, parse_mode="HTML", caption=photo_caption(
+            game, participants, identities=identities,
+        )) if url else None
+    private_markup = None
+    if dm_messages or any(m["chat_id"] > 0 for m in messages):
+        private_markup = game_keyboard(
+            game_id, game.get("friends_allowed", False), game.get("status", "registration_open"),
+            game=game, participants=participants, private=True,
+        )
     tasks = [
         _update_single_message(
             bot,
@@ -267,11 +300,13 @@ async def deliver_game_message(bot, db, game: dict) -> float | None:
             m["chat_id"],
             m["message_id"],
             text=text,
-            reply_markup=reply_markup,
+            reply_markup=private_markup if m["chat_id"] > 0 else reply_markup,
             link_preview_options=link_preview,
             game=game,
             participants=participants,
             payments=payments,
+            is_photo=bool(m.get("photo")),
+            photo=photo,
         )
         for m in messages
     ]
@@ -288,7 +323,8 @@ async def deliver_game_message(bot, db, game: dict) -> float | None:
                     game_repo,
                     game_id,
                     inline_id,
-                    text=text,
+                    text=inline_text,
+                    media=inline_media,
                     reply_markup=reply_markup,
                     link_preview_options=link_preview,
                 )
@@ -298,7 +334,7 @@ async def deliver_game_message(bot, db, game: dict) -> float | None:
         if isinstance(result, Exception):
             logger.error("Game card sync failed for %s", game_id, exc_info=result)
     if dm_messages:
-        await update_dm_game_cards(bot, db, game, text, reply_markup)
+        await update_dm_game_cards(bot, db, game, text, private_markup)
     if game.get("status") in TERMINAL_ACTIVITY_STATUSES and game.get("activity_messages"):
         await activity_notifications.clear_activity_notifications(bot, game)
     return max((r for r in results if isinstance(r, float)), default=None)
@@ -315,25 +351,40 @@ def format_inline_start_at(start_at) -> str:
     return ""
 
 
-async def _build_inline_game_article(db, game: dict) -> InlineQueryResultArticle:
-    """Build an InlineQueryResultArticle containing the rendered game card and keyboard."""
+async def _build_inline_game_article(db, game: dict) -> InlineQueryResultArticle | InlineQueryResultPhoto:
+    """Inline photos require an HTTPS JPEG. Keep text available for local installations."""
     game_id = str(game["_id"])
-    participants, _, text, reply_markup, link_preview = await render_game_card_payload(db, game)
+    participants, _, reply_markup, link_preview = await load_game_card(db, game)
     confirmed_count = sum(1 for p in participants if p.get("status") == "confirmed")
     max_players = game.get("max_players", 15)
     title_text = game.get("title") or "Матч"
     dt_label = format_inline_start_at(game.get("start_at"))
     article_title = f"⚽ {title_text} ({dt_label})" if dt_label else f"⚽ {title_text}"
     desc_parts = [f"👥 {confirmed_count}/{max_players}"]
+    if game.get("status") in GATHERING:
+        desc_parts.insert(0, "Сбор игроков")
     loc = game.get("location")
     if isinstance(loc, dict) and loc.get("title"):
         desc_parts.append(f"📍 {loc['title']}")
+    identities = await inline_identities(db, participants)
+    url = inline_photo_url(game, participants)
+    if url:
+        # Telegram only returns inline_message_id for results with a keyboard.
+        if not reply_markup:
+            reply_markup = InlineKeyboardMarkup(inline_keyboard=[[
+                InlineKeyboardButton(text="Открыть встречу", url=game_url(game)),
+            ]])
+        return InlineQueryResultPhoto(
+            id=f"game_{game_id}", title=article_title, description=" • ".join(desc_parts),
+            photo_url=url, thumbnail_url=url, parse_mode="HTML",
+            caption=photo_caption(game, participants, identities=identities), reply_markup=reply_markup,
+        )
     return InlineQueryResultArticle(
         id=f"game_{game_id}",
         title=article_title,
         description=" • ".join(desc_parts),
         input_message_content=InputTextMessageContent(
-            message_text=text,
+            message_text=inline_game_text(game, participants, identities),
             parse_mode="HTML",
             link_preview_options=link_preview,
         ),
@@ -349,7 +400,7 @@ async def handle_inline_query(inline_query: InlineQuery) -> None:
     user_oid = db_user["_id"]
     game_repo = game_store.GameRepository(db)
     participants_repo = participant_store.ParticipantRepository(db)
-    results: list[InlineQueryResultArticle] = []
+    results: list[InlineQueryResultArticle | InlineQueryResultPhoto] = []
 
     if query.startswith("game_"):
         game_id = query[len("game_"):].strip()

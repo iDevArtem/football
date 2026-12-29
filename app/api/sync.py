@@ -6,6 +6,7 @@ from weakref import WeakValueDictionary
 from app.bot.bot_instance import get_bot
 from app.db.mongo import get_db
 from app.repositories.games import GameRepository
+from app.services.game_registration import CONFIRMED_STATUSES, GATHERING
 
 logger = logging.getLogger(__name__)
 
@@ -105,6 +106,19 @@ async def sync_game_message(game_id: str, *, bot=None, db=None, retry=True) -> N
 
 def trigger_sync(game_id: str) -> None:
     _spawn_tracked_task(sync_game_message(game_id))
+
+
+async def refresh_inline_rosters(db, uid) -> None:
+    """Refresh already published rosters after the player changes public visibility."""
+    games = await db.participants.distinct("game_id", {
+        "user_id": uid, "type": "player", "status": {"$in": ["confirmed", "reserve"]},
+    })
+    if games:
+        async for game in db.games.find({
+            "_id": {"$in": games}, "inline_messages.0": {"$exists": True},
+            "status": {"$in": [*GATHERING, *CONFIRMED_STATUSES]},
+        }, {"_id": 1}):
+            trigger_sync(str(game["_id"]))
 
 
 async def sync_activity_notification(game_id: str, event: str, **kwargs) -> None:

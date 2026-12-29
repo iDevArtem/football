@@ -6,6 +6,7 @@ from app.bot.dialogs import AdminMenu
 from app.bot.keyboards import admin_confirm_keyboard
 from app.db import mongo
 from app.services.game_money import free_game
+from app.services.game_registration import CONFIRMED_STATUSES, GATHERING
 from app.repositories import games as game_store
 from app.repositories.games import EDITABLE_REGISTRATION_STATUSES, HISTORY_STATUSES
 
@@ -64,9 +65,12 @@ async def admin_callback(callback: CallbackQuery, state: FSMContext) -> None:
         return await editing.begin_edit(menu, action, state)
     if action in {"do_payments", "confirm_payments", "pay_dur_menu"} or action.startswith(("card_keep:", "card_edit:")):
         return await collection.collection_action(menu, action, game, state)
+    if status in GATHERING and action in {"start_game", "finish_game", "do_finish_nocomment"}:
+        await callback.answer("Сначала подтвердите встречу.", show_alert=True)
+        return
     if action in {"finish_game", "do_finish_nocomment"}:
         return await finish.finish_action(menu, action, game, state)
-    if action in {"start_game", "open_friends", "close_friends", "do_open_registration", "do_close_registration"}:
+    if action in {"confirm_game", "start_game", "open_friends", "close_friends", "do_open_registration", "do_close_registration"}:
         return await _change_registration(menu, action, game)
 
     if action in {"confirm_cancel", "do_cancel"} and status == "payment_collection":
@@ -119,11 +123,14 @@ async def admin_callback(callback: CallbackQuery, state: FSMContext) -> None:
 
 async def _change_registration(menu: AdminMenu, action: str, game: dict) -> None:
     callback, game_id, repo = menu.callback, menu.game_id, menu.game_repo
-    if action == "start_game":
-        if game.get("status") not in EDITABLE_REGISTRATION_STATUSES:
+    if action == "confirm_game":
+        changed = await repo.confirm_game(game_id)
+        success, error = "Встреча подтверждена", "Проверьте статус и время начала встречи."
+    elif action == "start_game":
+        if game.get("status") not in CONFIRMED_STATUSES:
             await callback.answer("Нельзя начать игру в текущем статусе", show_alert=True)
             return
-        changed = await repo.set_status(game_id, "game_started", allowed_from=EDITABLE_REGISTRATION_STATUSES)
+        changed = await repo.set_status(game_id, "game_started", allowed_from=CONFIRMED_STATUSES)
         success, error = "Игра началась ⚽", "Статус игры изменился. Откройте меню заново."
     elif action == "open_friends":
         changed = await repo.open_friends(game_id)

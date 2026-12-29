@@ -47,7 +47,7 @@ export function CabinetPage({
   initialGameId,
   inviteToken,
 }: CabinetPageProps) {
-  const { limits, loaded: configLoaded, retry: retryConfig } = useAppConfig();
+  const { limits, bot_username, providers, loaded: configLoaded, retry: retryConfig } = useAppConfig();
   const { user, loading: authLoading } = useAuth();
   const { hapticImpact, hapticNotification } = useTelegram();
   const { toast } = useToast();
@@ -79,7 +79,7 @@ export function CabinetPage({
     );
   const errorMsg = detailError || actionError || stale;
   const registrationOpen = Boolean(game && canRegister(game));
-  const share = useGameShare(game);
+  const share = useGameShare(game, configLoaded && providers.telegram ? bot_username : "");
 
   useEffect(() => {
     setShowLive(null);
@@ -190,7 +190,7 @@ export function CabinetPage({
     join: handleJoin,
     leave: () => setDialog("leave"),
     friends: openFriends,
-    share: () => setDialog("share"),
+    share: () => setDialog(game?.can_manage ? "publish" : "share"),
     refresh: refreshCurrentGame,
   };
 

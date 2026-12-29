@@ -15,7 +15,7 @@ from app.api.sync import trigger_sync
 from app.bot.bot_instance import get_bot
 from app.config.settings import Settings, get_settings
 from app.db import mongo
-from app.repositories.games import EDITABLE_REGISTRATION_STATUSES
+from app.services.game_registration import CONFIRMED_STATUSES
 from app.repositories.live import commit, receipt_key
 from app.repositories.participants import ParticipantRepository, roster_lock
 from app.repositories.users import UserRepository
@@ -26,7 +26,7 @@ from app.services.privacy import serialize_roster_for_viewer
 
 router = APIRouter(tags=["live"])
 logger = logging.getLogger(__name__)
-ELIGIBLE = {*EDITABLE_REGISTRATION_STATUSES, "game_started"}
+ELIGIBLE = {*CONFIRMED_STATUSES, "game_started"}
 Account = Annotated[dict, Depends(get_current_user)]
 Config = Annotated[Settings, Depends(get_settings)]
 ROSTER_ACTIONS = {
@@ -122,7 +122,7 @@ async def view(db, game, people, user, manager, settings, after=None, revision=N
     live = game["live"]
     actor = str(user["_id"])
     allowed = sorted(actions(live, actor, manager, settings))
-    masked = await serialize_roster_for_viewer(db, people, user, games=[game])
+    masked = await serialize_roster_for_viewer(db, people, user)
     if manager:
         for participant, raw in zip(masked, people):
             if raw.get("type") == "guest":

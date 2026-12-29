@@ -4,7 +4,7 @@ import type { Live } from "../../types/live";
 import { gameKinds, isTraining } from "../../utils/createGame.ts";
 import { parseUtcDate } from "../../utils/dates.ts";
 import { getKyivDayDiff, isKyivWeekend, sortGamesByStartAt, type HomeDateFilter } from "./homeUtils.ts";
-import { isLive, canRegister, gameRoster, registrationStatuses } from "../game/lobby.ts";
+import { isLive, canRegister, gameRoster, beforeStartStatuses } from "../game/lobby.ts";
 
 export const scopes = { upcoming: "Ближайшие", my: "Мои", live: "LIVE", results: "История" };
 export type Scope = keyof typeof scopes;
@@ -99,7 +99,7 @@ export function schedule(
     const start = parseUtcDate(game.start_at);
     if (
       scope === "upcoming" &&
-      (!(registrationStatuses.includes(game.status) || game.status === "registration_closed") ||
+      (!beforeStartStatuses.includes(game.status) ||
         !(start?.getTime() > now))
     )
       return false;

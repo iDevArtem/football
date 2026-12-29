@@ -94,7 +94,7 @@ async def test_update_game_message_updates_group_and_inline_and_prunes_dead_inli
     game_id = str(ObjectId())
     game = _sample_game(
         game_id,
-        messages=[{"chat_id": -1001, "message_id": 10}],
+        messages=[{"chat_id": -1001, "message_id": 10}, {"chat_id": 1001, "message_id": 11}],
         inline_messages=[
             {"inline_message_id": "inl_ok", "shared_by": 1001},
             {"inline_message_id": "inl_dead", "shared_by": 1001},
@@ -131,8 +131,16 @@ async def test_update_game_message_updates_group_and_inline_and_prunes_dead_inli
         with patch("app.api.sync.GameRepository.get", new=AsyncMock(return_value=game)):
             await update_game_message(bot, game)
 
-    assert bot.edit_message_text.call_count == 3
-    group_calls = [c for c in bot.edit_message_text.call_args_list if "chat_id" in c.kwargs]
+    assert bot.edit_message_text.call_count == 4
+    for call in bot.edit_message_text.call_args_list:
+        if call.kwargs.get("chat_id") == 1001:
+            assert call.kwargs["reply_markup"].inline_keyboard[-1][0].text == "⚙️ Управление"
+            continue
+        assert "Состав · 0 из 15" in call.kwargs["text"]
+        assert all("Управление" not in b.text for row in call.kwargs["reply_markup"].inline_keyboard for b in row)
+    private, = [c for c in bot.edit_message_text.call_args_list if c.kwargs.get("chat_id") == 1001]
+    assert private.kwargs["message_id"] == 11
+    group_calls = [c for c in bot.edit_message_text.call_args_list if c.kwargs.get("chat_id") == -1001]
     inline_calls = [c for c in bot.edit_message_text.call_args_list if "inline_message_id" in c.kwargs]
 
     assert len(group_calls) == 1
@@ -1068,7 +1076,7 @@ async def test_broadcast_menu_and_publish_isolation():
         patch("app.repositories.participants.ParticipantRepository", return_value=part_repo),
         patch("app.services.chat_access.list_accessible_chats", new_callable=AsyncMock, return_value=accessible_chats) as mock_list_chats,
         patch("app.services.chat_access.verify_user_can_publish_to_chat", new_callable=AsyncMock, side_effect=[False, True]) as mock_verify,
-        patch("app.services.rich_message.send_game_message", new_callable=AsyncMock, return_value=MagicMock(message_id=555)) as mock_send_game,
+        patch("app.services.rich_message.send_game_message", new_callable=AsyncMock, return_value=MagicMock(message_id=555, photo=[object()])) as mock_send_game,
     ):
         # 1. broadcast_menu lists only accessible chats
         cb_menu = make_cb(f"admin:{game_id}:broadcast_menu")
@@ -1088,7 +1096,8 @@ async def test_broadcast_menu_and_publish_isolation():
         cb_ok = make_cb(f"admin:{game_id}:pub:-1001")
         await admin_callback(cb_ok, AsyncMock())
         mock_send_game.assert_awaited_once()
-        game_repo.add_linked_message.assert_awaited_once_with(game_id, -1001, 555, "Моя группа")
+        assert mock_send_game.await_args.kwargs["photo"].startswith(b"\xff\xd8")
+        game_repo.add_linked_message.assert_awaited_once_with(game_id, -1001, 555, "Моя группа", photo=True)
         assert mock_verify.await_count == 2
 
 

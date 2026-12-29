@@ -1,14 +1,12 @@
 import assert from "node:assert/strict";
 import { it } from "node:test";
-import type { Offer } from "../../types/community";
 import { local } from "../../utils/localTime.ts";
 import { publishDemoCall, replyInDemo } from "../field/demo.ts";
 import {
   callError,
   callPayload,
-  linkGame,
+  searchPayload,
   newCall,
-  privateClub,
   reschedule,
   type Audience,
   type Draft,
@@ -16,11 +14,9 @@ import {
 
 const now = +new Date(2030, 5, 1, 15);
 const start = +new Date(2030, 5, 1, 19);
-const game = { id: "game", club: "club", start: start + 9500, duration: 90, public: false } as Offer;
 const me: Audience = {
   wide: true,
   clubs: [{ id: "club", name: "Факел", manage: false }],
-  games: [game],
 };
 const draft: Draft = {
   ...newCall("Киев", "Центр", now),
@@ -43,7 +39,6 @@ it("prepares a city call with trimmed text and explicit nulls for optional field
     end: start + 60 * min,
     expires: start,
     club: null,
-    game: null,
     price: 0,
     payer: "player",
     level: null,
@@ -103,34 +98,13 @@ it("requires valid future dates, an ordered interval and a deadline within 90 da
   assert.ok(callError("schedule", draft, me, start));
 });
 
-it("keeps exact game timestamps, the private club and cutoff, even with seconds at kickoff", () => {
-  const d = { ...draft, ...linkGame(game) };
-  const payload = callPayload(d);
-  assert.equal(payload.start, game.start);
-  assert.equal(payload.end, game.start + 90 * min);
-  assert.equal(payload.expires, game.start);
-  assert.equal(payload.game, "game");
-  assert.equal(payload.club, "club");
-  assert.equal(privateClub(game), "club");
-  assert.ok(callError("target", d, { ...me, clubs: [] }, now));
-  assert.equal(privateClub({ ...game, public: true }), "");
-  assert.ok(callError("terms", { ...d, club: "" }, me, now));
-  assert.ok(callError("schedule", { ...d, expires: local(start + min) }, me, now));
-  assert.equal(callError("schedule", d, me, now), undefined);
-  assert.equal(callPayload({ ...d, ...linkGame() }).game, null);
-});
-
-it("requires a new selection if a linked game disappears, changes time or changes visibility", () => {
-  const d = { ...draft, ...linkGame(game) };
-  for (const games of [
-    [],
-    [{ ...game, duration: 60 }],
-    [{ ...game, start: start + min }],
-    [{ ...game, public: true }],
-  ]) {
-    assert.ok(callError("target", d, { ...me, games }, now));
-  }
-  assert.equal(callError("target", d, { ...me, games: [{ ...game, reserve: true }] }, now), undefined);
+it("sends player availability without a game, audience switch or second roster", () => {
+  const body = searchPayload(callPayload({ ...draft, intent: "play", club: "club" }));
+  assert.equal(body.intent, "play");
+  assert.equal(body.club, "club");
+  assert.equal(body.start, start);
+  assert.equal(body.expires, start);
+  for (const field of ["game", "direction", "searching", "responses"]) assert.ok(!(field in body));
 });
 
 it("keeps club-only audiences private and rejects unavailable clubs", () => {
@@ -175,9 +149,8 @@ it("creates an isolated demo group with the selected terms and two pending repli
   assert.equal(replyInDemo(row, "1").state, "filled");
 });
 
-it("keeps only the public pitch reference and drops it for another city or linked game", () => {
+it("keeps only the public pitch reference and drops it for another city", () => {
   const pitch = { city: "КИЕВ", venue: "v", space: "s", name: "Парк" };
   assert.deepEqual(callPayload({ ...draft, pitch }).pitch, { venue: "v", space: "s" });
   assert.equal(callPayload({ ...draft, pitch, city: "Львов" }).pitch, undefined);
-  assert.equal(callPayload({ ...draft, pitch, game }).pitch, undefined);
 });

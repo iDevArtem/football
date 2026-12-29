@@ -1,12 +1,9 @@
 import assert from "node:assert/strict";
 import { it } from "node:test";
-import type { Call, Me } from "../../types/community";
 import type { ClubDetail, FieldLimits, User } from "../../types/domain";
 import type { Booking, Summary } from "../../types/venues";
-import { canCreateFromCall, gameStepError, validateCreateGameForm } from "../../utils/createGame.ts";
+import { gameStepError, validateCreateGameForm } from "../../utils/createGame.ts";
 import {
-  callField,
-  callPayload,
   capacityValues,
   catalogField,
   changeFormat,
@@ -66,14 +63,6 @@ const slot = {
   end: start + 90 * 60000,
   amount: 150001,
 } as Booking;
-const call = {
-  mine: true,
-  state: "filled",
-  city: "Одесса",
-  club_id: club.id,
-  start,
-  end: slot.end,
-} as Call;
 const valid = { ...newDraft(user, limits), date: "2030-06-10", time: "23:30" };
 function payload(d: Draft) {
   const result = validateCreateGameForm(d, limits, now);
@@ -185,52 +174,6 @@ it("offers only future confirmed unlinked personal bookings of supported length"
   assert.equal(gameRental(item, { ...slot, end: start + 480 * 60000, amount: 0 }, now)?.rate, 0);
 });
 
-it("checks author, state, kickoff and club permissions for a conversion", () => {
-  const manager = { clubs: [{ id: club.id, manage: true }] } as Me;
-  assert.ok(canCreateFromCall(call, manager, now));
-  assert.ok(canCreateFromCall({ ...call, state: "open", club_id: undefined }, undefined, now));
-  assert.equal(canCreateFromCall(call, { clubs: [] } as Me, now), false);
-  assert.equal(canCreateFromCall(call, manager, start), false);
-  for (const changes of [
-    { mine: false },
-    { state: "expired" },
-    { linked: true },
-    { club_id: "other" },
-  ]) {
-    assert.equal(canCreateFromCall({ ...call, ...changes }, manager, now), false);
-  }
-});
-
-it("keeps the call private, infers format and only sends conversion fields", () => {
-  const d = newDraft(user, limits, undefined, undefined, call);
-  assert.deepEqual(
-    [
-      d.date,
-      d.time,
-      d.durationMinutes,
-      d.isPublic,
-      d.selectedClubId,
-      d.city,
-      d.maxPlayers,
-      d.hourlyRate,
-    ],
-    [valid.date, "23:30", "90", false, "club", "Одесса", "10", "0"],
-  );
-  const changed = {
-    ...d,
-    ...capacityValues("15", limits),
-    ...chooseField(catalogField(item, item.spaces.a)),
-  };
-  const game = payload(changed);
-  assert.deepEqual([game.teams_count, game.players_per_team], [3, 5]);
-  assert.deepEqual(callPayload(game), {
-    title: "Футбол",
-    capacity: 15,
-    field: "Комплекс · Поле 2",
-    hourly_rate: 750,
-  });
-});
-
 it("updates capacity when the format is valid, leaving a separate cap editable", () => {
   assert.equal(changeFormat("3", "6", limits).maxPlayers, "18");
   assert.equal(changeFormat("10", "11", limits).maxPlayers, "60");
@@ -247,25 +190,6 @@ it("checks only the current step until submit, then rechecks kickoff and invalid
   assert.ok(gameStepError("schedule", { ...valid, time: "24:00" }, limits, now));
   assert.ok(gameStepError("organizer", { ...valid, title: " " }, limits, now));
   assert.equal(validateCreateGameForm(valid, limits, start).ok, false);
-});
-
-it("suggests only the original, still public venue for a game from a map call", () => {
-  const source = { ...call, pitch: { venue: item.id, space: "a" } };
-  const published = {
-    ...item,
-    venue: { ...item.venue, published: true },
-    spaces: { a: { ...item.spaces.a, published: true } },
-  };
-  const field = callField(source, published);
-  const draft = { ...newDraft(user, limits, undefined, undefined, source), ...chooseField(field) };
-  assert.equal(draft.venue, "Комплекс · Поле 2");
-  assert.equal(draft.isPublic, false);
-  assert.equal(draft.rental, undefined);
-  assert.equal(draft.hourlyRate, "750");
-  assert.equal(callField(source, item), undefined);
-  assert.equal(callField(source, { ...published, id: "other" }), undefined);
-  assert.equal(callField({ ...source, city: "Киев" }, published), undefined);
-  assert.equal(callField(source, { ...published, spaces: {} }), undefined);
 });
 
 it("restores valid personal settings without overriding access, rate or a rental interval", () => {
@@ -288,7 +212,6 @@ it("sends an explicit pending venue and flexible cap without a stale training pr
   assert.equal(body.flexible_capacity, true);
   assert.equal(payload({ ...quick, kind: "pickup" }).program, undefined);
   assert.equal(payload({ ...quick, flexible: false }).max_players, Number(valid.maxPlayers));
-  assert.equal(canCreateFromCall({ ...call, club_id: "", searching: true }, undefined, now), false);
 });
 
 it("keeps play simple, separates minimum from capacity and only sends relevant options", () => {

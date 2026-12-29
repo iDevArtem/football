@@ -1,14 +1,14 @@
 import { it } from "node:test";
 import assert from "node:assert/strict";
-import type { Call } from "../../types/community";
+import type { FieldEntry } from "../../types/community";
 import { callStatus, communityTab, feedQuery, isFeed, pageSize } from "./feed.ts";
 import { callDescription } from "./callLabel.ts";
 
 const now = new Date(2026, 2, 28, 22, 15).getTime();
 const query = (search = "") => feedQuery(new URLSearchParams(search), now);
-const status = (patch: Partial<Call>) =>
+const status = (patch: Partial<FieldEntry>) =>
   callStatus(
-    { state: "open", places: 2, left: 1, mine: false, expires: now + 1000, ...patch } as Call,
+    { state: "open", places: 2, left: 1, mine: false, expires: now + 1000, ...patch } as FieldEntry,
     now,
   );
 
@@ -21,7 +21,7 @@ it("only puts the main feed and personal requests into the game view", () => {
 
 it("forwards all supported filters before paging, including a zero budget and no field arguments", () => {
   const { query: q } = query(
-    "city=+Киев+&area=Центр&following=true&club=abc&position=GK&level=pro&budget=0&page=3&call=secret&focus=target&field=true&offset=-4&mine=true",
+    "city=+Киев+&area=Центр&following=true&club=abc&position=GK&level=pro&budget=0&page=3&entry=secret&focus=target&field=true&offset=-4&mine=true",
   );
   assert.deepEqual(Object.fromEntries(q), {
     city: "Киев",
@@ -37,7 +37,7 @@ it("forwards all supported filters before paging, including a zero budget and no
 });
 
 it("never restricts personal requests to followed accounts and defaults to all dates and cities", () => {
-  assert.deepEqual(Object.fromEntries(query("tab=mine&following=true&call=key").query), {
+  assert.deepEqual(Object.fromEntries(query("tab=mine&following=true&entry=key").query), {
     offset: "0",
     mine: "true",
   });

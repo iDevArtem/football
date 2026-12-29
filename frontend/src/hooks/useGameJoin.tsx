@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { ApiError } from "../api/client";
 import { joinGame } from "../api/gameRoster";
-import { gameTerms } from "../components/game/lobby";
+import { gameTerms, gathering } from "../components/game/lobby";
 import { ModalSheet } from "../components/ui/ModalSheet";
 import { useToast } from "../components/ui/ToastContext";
 import type { GameSummary } from "../types/domain";
@@ -73,6 +73,7 @@ export function useGameJoin(
       <ModalSheet open onClose={() => setPaid(undefined)} title="Подтвердите условия">
         <div className="stack">
           <b>{game.title} · {gameTerms(game).cost}</b>
+          {gathering(game) && <p>Сбор игроков. После подтверждения встречи ваша запись сохранится.</p>}
           {game.hourly_rate > 0 && <p>Аренда {game.hourly_rate} ₴/ч, {game.duration_minutes} мин.
             Итоговую сумму делят между сыгравшими.</p>}
           {paid.version !== game.join_version

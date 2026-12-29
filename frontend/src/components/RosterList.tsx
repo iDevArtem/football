@@ -13,24 +13,15 @@ import { changeParticipant } from "../api/gameRoster";
 import { apiRequest } from "../api/client";
 import { useTelegram } from "../hooks/useTelegram";
 import type { GameParticipant, GameSummary } from "../types/domain";
+import { beforeStartStatuses, registrationStatuses } from "./game/lobby";
 import { MemberRow } from "./MemberRow";
 import { ModalSheet } from "./ui/ModalSheet";
 import { useToast } from "./ui/ToastContext";
 
 export type Participant = GameParticipant;
 
-const OPEN_REGISTRATION_STATUSES = new Set([
-  "registration_open",
-  "friends_allowed",
-  "full",
-]);
-
-const ROSTER_EDITABLE_STATUSES = new Set([
-  "registration_open",
-  "friends_allowed",
-  "full",
-  "registration_closed",
-]);
+const OPEN_REGISTRATION_STATUSES = new Set(registrationStatuses);
+const ROSTER_EDITABLE_STATUSES = new Set(beforeStartStatuses);
 
 export interface RosterListProps {
   game: GameSummary;

@@ -7,6 +7,7 @@ from aiogram import Bot
 from aiogram.exceptions import TelegramBadRequest, TelegramForbiddenError, TelegramRetryAfter
 from aiogram.methods.base import TelegramMethod
 from aiogram.types import (
+    BufferedInputFile,
     InlineKeyboardMarkup,
     InputMediaPhoto,
     InputMediaVideo,
@@ -20,6 +21,7 @@ from app.services.render import (
     format_game_message,
     format_game_rich_blocks,
     format_game_rich_html,
+    photo_caption,
 )
 
 logger = logging.getLogger(__name__)
@@ -79,6 +81,14 @@ def build_game_rich_message(
     return {"blocks": blocks}
 
 
+def rejected_photo(error: TelegramBadRequest) -> bool:
+    reason = error.message.lower()
+    return any(marker in reason for marker in (
+        "photo", "media_empty", "send media", "caption is too long", "image_process",
+        "failed to get http url content", "wrong type of the web page content", "webpage_curl_failed",
+    ))
+
+
 async def send_game_message(
     bot: Bot,
     chat_id: int | str,
@@ -88,9 +98,22 @@ async def send_game_message(
     reply_markup: InlineKeyboardMarkup | None = None,
     link_preview_options: LinkPreviewOptions | None = None,
     message: Message | None = None,
+    photo: bytes | None = None,
 ) -> Message:
-    """Отправляет карточку игры с форматированным HTML-описанием и кнопками."""
-    text = format_game_message(game, participants, payments)
+    """Send one group photo, or text for private chats and groups restricting media."""
+    if photo and str(chat_id).startswith("-"):
+        kwargs = dict(photo=BufferedInputFile(photo, filename="game.jpg"),
+                      caption=photo_caption(game, participants, payments),
+                      reply_markup=reply_markup, parse_mode="HTML")
+        try:
+            if message is not None:
+                return await message.answer_photo(**kwargs)
+            return await bot.send_photo(chat_id=chat_id, **kwargs)
+        except TelegramBadRequest as error:
+            if not rejected_photo(error):
+                raise
+            logger.warning("Group %s rejected game image, sending text", chat_id)
+    text = format_game_message(game, participants, payments, group=str(chat_id).startswith("-"))
     if message and hasattr(message, "answer"):
         res = message.answer(
             text=text,
@@ -123,10 +146,27 @@ async def edit_game_message(
     payments: list[dict] | None = None,
     reply_markup: InlineKeyboardMarkup | None = None,
     link_preview_options: LinkPreviewOptions | None = None,
+    photo: bytes | None = None,
+    is_photo: bool = False,
 ) -> Message | bool:
-    """Редактирует карточку игры через стандартный edit_message_text."""
-    text = format_game_message(game, participants, payments)
+    """Preserve the format of existing publications and their original message IDs."""
     try:
+        if is_photo:
+            caption = photo_caption(game, participants, payments)
+            if photo:
+                media = InputMediaPhoto(media=BufferedInputFile(photo, filename="game.jpg"),
+                                        caption=caption, parse_mode="HTML")
+                try:
+                    return await bot.edit_message_media(chat_id=chat_id, message_id=message_id,
+                                                        media=media, reply_markup=reply_markup)
+                except TelegramBadRequest as error:
+                    if not rejected_photo(error):
+                        raise
+                    logger.warning("Updating only the caption for group %s", chat_id)
+            return await bot.edit_message_caption(chat_id=chat_id, message_id=message_id,
+                                                  caption=caption,
+                                                  parse_mode="HTML", reply_markup=reply_markup)
+        text = format_game_message(game, participants, payments, group=str(chat_id).startswith("-"))
         res = bot.edit_message_text(
             chat_id=chat_id,
             message_id=message_id,

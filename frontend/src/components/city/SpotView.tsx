@@ -1,3 +1,4 @@
+import { searchPayload } from "../create-call/draft";
 import { Presence, useExitProps } from "../ui/Presence";
 import { ErrorState, LoadingState } from "../ui/Feedback";
 import { useEffect, useRef, useState } from "react";
@@ -163,7 +164,7 @@ export function SpotView({
   const [creating, setCreating] = useState(false);
   const me = useGameData<Me>(creating ? "/community/me" : null);
   const { run } = useActions(me.refresh, (_, result) => {
-    if (result.id) navigate("/?call=" + result.id);
+    if (result.id) navigate("/?entry=" + result.id);
   });
   const card = useRef<HTMLElement>(null);
   const site = spot.venue;
@@ -428,7 +429,11 @@ export function SpotView({
         </ModalSheet>
       )}</Presence>
       <Presence>{creating &&
-        (me.data?.card && !me.data.limited && space ? (
+        (me.data?.looking_for_game && !me.data.limited ? (
+          <ModalSheet open className="city-sheet" title="Поиск уже включён" onClose={() => setCreating(false)}>
+            <Link className="btn primary" to={"/?entry=" + me.data.looking_for_game}>Мой поиск и предложения</Link>
+          </ModalSheet>
+        ) : me.data?.card && !me.data.limited && space ? (
           <CallForm
             key={sid}
             me={me.data}
@@ -437,7 +442,7 @@ export function SpotView({
             pitch={{ city, venue: site.id, space: sid, name: v.name + " · " + space.name }}
             close={() => setCreating(false)}
             run={run}
-            publish={(body) => run("/calls", body)}
+            publish={(body) => run("/me/looking-for-game", searchPayload(body), "PUT")}
           />
         ) : (
           <ModalSheet open className="city-sheet" title="Ищу игру" onClose={() => setCreating(false)}>

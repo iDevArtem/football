@@ -7,7 +7,7 @@ from app.bot.keyboards import (
 
 
 def test_game_keyboard_game_started():
-    kb = game_keyboard("6724123456789abcdef01234", friends_allowed=True, status="game_started")
+    kb = game_keyboard("6724123456789abcdef01234", friends_allowed=True, status="game_started", private=True)
     assert kb is not None
     buttons = [btn for row in kb.inline_keyboard for btn in row]
     assert len(buttons) == 1
@@ -15,11 +15,11 @@ def test_game_keyboard_game_started():
     assert buttons[0].callback_data == "admin:6724123456789abcdef01234:settings"
 
 
-def test_game_keyboard_registration_open_includes_manage_button():
+def test_group_keyboard_registration_open_keeps_player_actions_only():
     kb = game_keyboard("6724123456789abcdef01234", friends_allowed=True, status="registration_open")
     assert kb is not None
     buttons = [btn.text for row in kb.inline_keyboard for btn in row]
-    assert "⚙️ Управление" in buttons
+    assert "⚙️ Управление" not in buttons
     assert "✅ Буду" in buttons
     assert "❌ Не буду" in buttons
     assert "➕ Добавить друга" in buttons

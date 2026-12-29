@@ -2,7 +2,13 @@ import type { GameParticipant, GameSummary } from "../../types/domain";
 import { calculateMatchCost, gameKinds, isTraining, paymentWhen } from "../../utils/createGame.ts";
 import { parseUtcDate } from "../../utils/dates.ts";
 
-export const registrationStatuses = ["registration_open", "friends_allowed", "full"];
+export const registrationStatuses = ["gathering", "registration_open", "friends_allowed", "full"];
+export const closedRegistration = ["gathering_closed", "registration_closed"];
+export const beforeStartStatuses = [...registrationStatuses, ...closedRegistration];
+export function gathering(game: Pick<GameSummary, "status">) {
+  return game.status === "gathering" || game.status === "gathering_closed";
+}
+
 export function canRegister(game: Pick<GameSummary, "status" | "start_at">, now = Date.now()) {
   return registrationStatuses.includes(game.status) && (parseUtcDate(game.start_at)?.getTime() ?? 0) > now;
 }
@@ -34,7 +40,7 @@ export function liveInProgress(game: Pick<GameSummary, "live_summary">) {
 export function beforeKickoff(game?: GameSummary) {
   return (
     !!game &&
-    (registrationStatuses.includes(game.status) || game.status === "registration_closed") &&
+    beforeStartStatuses.includes(game.status) &&
     !game.payment_summary &&
     (!game.live_summary?.state || ["draft", "ready"].includes(game.live_summary.state))
   );
@@ -92,7 +98,7 @@ export function isFreeGame(game: GameSummary) {
   return game.hourly_rate === 0 && !game.price && game.payment_timing !== "before";
 }
 
-export function hasTeams(game: GameSummary) {
+export function hasTeams(game: Pick<GameSummary, "kind" | "team_format">) {
   return !isTraining(game.kind) && (game.team_format ?? game.kind !== "pickup");
 }
 
@@ -104,7 +110,9 @@ export function turnout(game: GameSummary) {
   const target = game.target_players || (!game.flexible_capacity && game.max_players);
   if (!target) return "Открытый набор";
   const missing = target - game.confirmed_count;
-  return missing > 0 ? "Нужно ещё " + missing : isTraining(game.kind) ? "Группа набрана" : "Можно играть";
+  if (missing > 0) return "Нужно ещё " + missing;
+  if (gathering(game)) return "Состав набран";
+  return isTraining(game.kind) ? "Группа набрана" : "Можно играть";
 }
 
 export function countLabel(game: GameSummary) {

@@ -1,7 +1,7 @@
 import { gameKinds } from "../../utils/createGame.ts";
 import { headline } from "../community/callLabel.ts";
 import { local } from "../../utils/localTime.ts";
-import type { Call } from "../../types/community";
+import type { FieldEntry } from "../../types/community";
 
 export const defaultFieldCity = "Кропивницкий";
 
@@ -24,7 +24,7 @@ export interface Runner {
 const onField = (state?: string) => ["accepted", "joining", "joined"].includes(state);
 
 // The public count includes the accepted replies. Only the author receives their aliases.
-export function group(row?: Call): Runner[] {
+export function group(row?: FieldEntry): Runner[] {
   if (!row)
     return [
       {
@@ -81,7 +81,7 @@ export function keeperSlots(groups: Runner[][]) {
 }
 
 // Only the author sees incoming replies. Other viewers can see their own seat.
-export function waiting(row: Call): Runner[] {
+export function waiting(row: FieldEntry): Runner[] {
   if (!row.mine)
     return row.response === "pending"
       ? [{ key: row.id + "-me", call: row.id, self: true, name: "Вы" }]
@@ -96,8 +96,8 @@ export function waiting(row: Call): Runner[] {
     }));
 }
 
-export function callTitle(row: Call) {
-  if (row.direct) return gameKinds[row.kind ?? "match"];
+export function callTitle(row: FieldEntry) {
+  if (row.direct) return gameKinds[row.kind ?? "match"] + (row.game_status === "gathering" ? " · Сбор игроков" : "");
   if (row.searching) return row.intent === "play" ? "Ищу игру" : headline(row);
   const intro = row.description?.trim().match(/^[^.!?\n]{1,16}(?:[!?]|$)/)?.[0];
   if (row.intent === "players" && intro) return intro;
@@ -124,7 +124,7 @@ export function callTime(start: number, end?: number, now = Date.now()): string 
 }
 
 // Keep the selected group in view when the device rotates or the feed changes order.
-export function fieldPage(rows: Call[], compact: boolean, anchor?: string) {
+export function fieldPage(rows: FieldEntry[], compact: boolean, anchor?: string) {
   const split = compact && rows.length > 4;
   const start = split && rows.findIndex((row) => row.id === anchor) >= 4 ? 4 : 0;
   const visible = rows.slice(start, split && !start ? 4 : rows.length);

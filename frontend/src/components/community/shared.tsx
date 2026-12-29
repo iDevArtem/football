@@ -26,7 +26,7 @@ export const states: Record<string, string> = {
   pending: "Ждёт ответа",
   unanswered: "Без ответа",
   accepted: "Отклик принят",
-  rejected: "Отклик отклонён",
+  rejected: "Предложение отклонено",
   joined: "Запись подтверждена",
   joining: "Подтверждаем",
   withdrawn: "Отозван",
@@ -78,7 +78,7 @@ export function useActions(refresh: () => Promise<void>, onSuccess?: (path: stri
       });
       const contact = path === "/contacts" && "kind" in body ? body.kind : undefined;
       toast(
-        r.notice || (path === "/calls" && r.id && "Клич опубликован") ||
+        r.notice || (path === "/me/looking-for-game" && r.id && "Поиск игры включён") ||
           (path === "/me" && (method === "PATCH" ? "Настройки сохранены" : "Карточка сохранена")) ||
           (contact === "friend" && "Запрос в друзья отправлен") ||
           (contact === "follow" && "Вы подписались на игрока") ||
@@ -141,7 +141,7 @@ export function Safety({
   target,
 }: {
   run: Run;
-  target: { user?: string; call?: string; reply?: string; message?: string };
+  target: { user?: string; entry?: string; reply?: string; message?: string };
 }) {
   return (
     <details className="cm-safety" open={target.message ? true : undefined}>

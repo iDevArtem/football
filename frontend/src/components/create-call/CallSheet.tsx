@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { CalendarDays, Clock3, Link2, MapPin, Users } from "lucide-react";
+import { CalendarDays, Clock3, MapPin, Users } from "lucide-react";
 import { levels } from "../../types/football";
 import { local } from "../../utils/localTime";
 import { date, positions } from "../community/shared";
@@ -158,7 +158,7 @@ const titles = {
   filters: "Уровень и позиция",
   place: "Город и район",
   end: "Окончание встречи",
-  expires: "Отклики до",
+  expires: "Поиск до",
   review: "Перед публикацией",
 };
 export function CallSheet({
@@ -192,12 +192,6 @@ export function CallSheet({
             {me.clubs.find((c) => c.id === d.club)?.name ||
               (demo ? "Только в демо" : me.wide ? "Все игроки города" : "Выберите клуб")}
           </p>
-          {d.game && (
-            <div>
-              <Link2 />
-              {d.game.title}
-            </div>
-          )}
           <div>
             <MapPin />
             {[d.city, d.area, d.pitch?.name].filter(Boolean).join(" · ")}
@@ -208,7 +202,7 @@ export function CallSheet({
           </div>
           <div>
             <Clock3 />
-            Отклики до {date(Date.parse(d.expires))}
+            Поиск до {date(Date.parse(d.expires))}
           </div>
           <div>
             <Users />

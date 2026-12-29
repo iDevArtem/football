@@ -280,29 +280,19 @@ async def test_coaching_manual_reserve_attendance_and_private_advice(desk):
     assert "Работай" not in str(await d.view(2))
 
 
-async def test_call_conversion_private_invite_and_withdrawal(desk):
+async def test_private_lesson_requires_explicit_invite_and_respects_withdrawal(desk):
     d = desk
     club = await club_for(d)
     await d.db.users.update_one({"_id": oid(d.ids[2])}, {"$unset": {"football": ""}})
-    cid = oid()
-    await d.db.calls.insert_one({
-        "_id": cid, "owner": oid(d.owner), "expires": d.start, "start": d.start,
-        "end": d.start + 60 * MIN, "game": None, "version": 1, "places": 2, "club": oid(club),
-        "responses": {d.ids[2]: {"state": "accepted"}},
-    })
-    a = (await d.create(call=str(cid), club=club, private=True, price=0))["id"]
-    assert a == str(cid)
-    assert (await d.db.calls.find_one({"_id": cid}))["training"] == a
-    res = await d.p.c.post(f"/community/calls/{cid}/game", headers={"test": "1"},
-                           json={"field": "Поле", "capacity": 8, "title": "Игра", "hourly_rate": 0})
-    assert res.status_code == 409, res.text
+    a = (await d.create(club=club, private=True, price=0))["id"]
     assert not (await d.view(2))["lessons"]
     await d.act(a, "publish")
-    assert (await d.view(2))["lessons"][0]["invited"]
     await d.act(a, "join", 3, 403)
+    await d.act(a, "join", 2, 403)
+    await d.act(a, "invite", player=d.ids[2])
     await d.act(a, "join", 2)
     await d.act(a, "leave", 2)
-    await d.db.calls.update_one({"_id": cid}, {"$set": {f"responses.{d.ids[2]}.state": "withdrawn"}})
+    await d.act(a, "withdraw_invite", player=d.ids[2])
     assert not (await d.view(2))["lessons"]
     await d.act(a, "join", 2, 403)
     await d.act(a, "invite", player=d.ids[2])

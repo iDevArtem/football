@@ -1,3 +1,4 @@
+import { searchPayload } from "../components/create-call/draft";
 import { Navigate, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { ProfileArenaLayout } from "../components/ProfileArenaLayout";
 import { ErrorState, LoadingState } from "../components/ui/Feedback";
@@ -53,11 +54,12 @@ function CommunitySection({
       await Promise.all([me.refresh(), feed.refresh()]);
     },
     (action, result) => {
-      if (action === "/calls" && result.id) navigate("/?call=" + result.id, { replace: true });
+      if (action === "/me/looking-for-game" && result.id) navigate("/?entry=" + result.id, { replace: true });
     },
   );
   const data = me.data;
   if (tab === "new" && data && !data.limited && data.card) {
+    if (data.looking_for_game) return <Navigate replace to={"/?entry=" + data.looking_for_game} />;
     return (
       <CallForm
         me={data}
@@ -65,7 +67,7 @@ function CommunitySection({
         area={!city || city === data.card.city ? data.card.area : ""}
         close={() => (state?.fromCommunity ? navigate(-1) : go("calls"))}
         run={run}
-        publish={(body) => run("/calls", body)}
+        publish={(body) => run("/me/looking-for-game", searchPayload(body), "PUT")}
       />
     );
   }
@@ -101,7 +103,7 @@ function CommunitySection({
         <section className="fb-panel">
           <h2>Заполните игровую карточку</h2>
           <p>
-            Она нужна, чтобы создать клич или откликнуться. Вы сами решаете, показывать ли её в каталоге
+            Она нужна, чтобы включить поиск или предложить игру. Вы сами решаете, показывать ли её в каталоге
             игроков.
           </p>
           <button className="fb-action" onClick={() => go("settings")}>

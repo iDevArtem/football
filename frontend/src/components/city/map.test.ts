@@ -183,7 +183,7 @@ it("links only disclosed public matches and preserves games with coordinates out
     [],
     [game],
     [
-      { ...call, pitch: undefined, public_game: game.id },
+      { ...call, pitch: undefined, game_id: game.id },
       { ...call, pitch: undefined, game_id: "private" },
     ],
     now,
@@ -240,7 +240,7 @@ it("keeps game and call on the same pitch of a multi-pitch facility", () => {
     city,
     [multi],
     [{ ...game, teams_count: 3 }],
-    [{ ...call, pitch: undefined, public_game: game.id }],
+    [{ ...call, pitch: undefined, game_id: game.id }],
     now,
   );
   assert.deepEqual(

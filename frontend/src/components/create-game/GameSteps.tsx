@@ -2,7 +2,6 @@ import { useState } from "react";
 import { CalendarCheck, CalendarDays, ChevronDown, Clock3, MapPin, Search, Star } from "lucide-react";
 import { Link } from "react-router-dom";
 import type { ClubDetail, FieldLimits, User } from "../../types/domain";
-import type { Call } from "../../types/community";
 import {
   FORMAT_PRESETS,
   gameKinds,
@@ -25,7 +24,7 @@ import {
 } from "./draft";
 import type { PickerMode } from "./FieldPicker";
 
-type Props = { draft: Draft; update: Patch; limits: FieldLimits; call?: Call };
+type Props = { draft: Draft; update: Patch; limits: FieldLimits };
 
 export function Kind({ draft: d, update }: Props) {
   const kind = isTraining(d.kind) ? "training" : "match";
@@ -67,7 +66,6 @@ export function Training({ draft: d, update }: Props) {
 export function Organizer({
   draft: d,
   update,
-  call,
   limits,
   user,
   clubs,
@@ -77,7 +75,7 @@ export function Organizer({
   return (
     <>
       <details>
-        <summary>{d.title || "Название"} · {call?.club || selected?.name || "От своего имени"}</summary>
+        <summary>{d.title || "Название"} · {selected?.name || "От своего имени"}</summary>
       <label>
         Название
         <input
@@ -88,78 +86,66 @@ export function Organizer({
           onChange={(e) => update({ title: e.target.value })}
         />
       </label>
-      {(!!clubs.length || loading || !!call) && <label>
+      {(!!clubs.length || loading) && <label>
         Организатор
         <span className="cg-control">
           <PlayerAvatar
-            name={call?.club || selected?.name || user.display_name}
-            avatarUrl={call?.club ? undefined : selected ? selected.logo_url : user.avatar_url}
+            name={selected?.name || user.display_name}
+            avatarUrl={selected ? selected.logo_url : user.avatar_url}
             size={34}
           />
-          {call ? (
-            <span>{call.club || "От своего имени"}</span>
-          ) : (
-            <>
-              <select
-                name="club_id"
-                disabled={loading}
-                value={d.selectedClubId}
-                onChange={(e) => {
-                  const club = clubs.find((c) => c.id === e.target.value);
-                  const rental = d.rental;
-                  const compatible =
-                    !club ||
-                    !club.city ||
-                    club.city.trim().toLowerCase() === rental?.city.trim().toLowerCase();
-                  update(organizerDefaults(user, limits, club, compatible ? rental : undefined));
-                }}
-              >
-                <option value="">От своего имени</option>
-                {clubs.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name}
-                  </option>
-                ))}
-              </select>
-              <ChevronDown />
-            </>
-          )}
+          <select
+            name="club_id"
+            disabled={loading}
+            value={d.selectedClubId}
+            onChange={(e) => {
+              const club = clubs.find((c) => c.id === e.target.value);
+              const rental = d.rental;
+              const compatible =
+                !club ||
+                !club.city ||
+                club.city.trim().toLowerCase() === rental?.city.trim().toLowerCase();
+              update(organizerDefaults(user, limits, club, compatible ? rental : undefined));
+            }}
+          >
+            <option value="">От своего имени</option>
+            {clubs.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.name}
+              </option>
+            ))}
+          </select>
+          <ChevronDown />
         </span>
       </label>}
       </details>
       <div className="cg-block">
-        {call ? (
-          <p>Доступ по приглашению. Каждый участник подтверждает запись сам.</p>
-        ) : (
-          <>
-            <div className="prep-row cg-switch" role="group" aria-label="Доступ">
-              {[true, false].map((value) => (
-                <button
-                  type="button"
-                  key={String(value)}
-                  aria-pressed={d.isPublic === value}
-                  onClick={() => update({ isPublic: value })}
-                >
-                  {value ? "Открытая" : "Закрытая"}
-                </button>
-              ))}
-            </div>
-            <small>
-              {d.isPublic ? (
-                user.is_verified ? (
-                  "Видно в общей афише"
-                ) : (
-                  <>
-                    Для публикации привяжите Telegram или подтвердите email в{" "}
-                    <Link to="/cabinet/profile?tab=account">профиле</Link>.
-                  </>
-                )
-              ) : (
-                "По приглашению, без публикации в афише"
-              )}
-            </small>
-          </>
-        )}
+        <div className="prep-row cg-switch" role="group" aria-label="Доступ">
+          {[true, false].map((value) => (
+            <button
+              type="button"
+              key={String(value)}
+              aria-pressed={d.isPublic === value}
+              onClick={() => update({ isPublic: value })}
+            >
+              {value ? "Открытая" : "Закрытая"}
+            </button>
+          ))}
+        </div>
+        <small>
+          {d.isPublic ? (
+            user.is_verified ? (
+              "Видно в общей афише"
+            ) : (
+              <>
+                Для публикации привяжите Telegram или подтвердите email в{" "}
+                <Link to="/cabinet/profile?tab=account">профиле</Link>.
+              </>
+            )
+          ) : (
+            "По приглашению, без публикации в афише"
+          )}
+        </small>
       </div>
     </>
   );
@@ -169,10 +155,9 @@ export function Place({
   draft: d,
   update,
   limits,
-  call,
   pick,
 }: Props & { pick: (mode: PickerMode) => void }) {
-  const fixed = !!(call || d.selectedClubId);
+  const fixed = !!d.selectedClubId;
   const custom = !d.field;
   return (
     <>
@@ -188,6 +173,7 @@ export function Place({
           onChange={(e) =>
             update({
               city: e.target.value,
+              venueHint: "", venueSetting: "", venueAddress: "",
               field: undefined,
               rental: undefined,
               baseDefaultLocation: null,
@@ -202,12 +188,12 @@ export function Place({
             aria-label="Название поля"
             name="venue"
             value={d.venue}
-            placeholder={call ? "Название поля" : "Поле или адрес"}
-            required={!!call}
+            placeholder="Поле или адрес"
             maxLength={limits.max_location_title_length}
             onChange={(e) =>
               update({
                 venue: e.target.value,
+                ...(!e.target.value.trim() && { venueHint: "", venueSetting: "", venueAddress: "" }),
                 field: undefined,
                 rental: undefined,
                 baseDefaultLocation: null,
@@ -220,9 +206,9 @@ export function Place({
           <button type="button" onClick={() => pick("catalog")} aria-label="Поиск по каталогу" title="Каталог полей">
             <Search />
           </button>
-          {!call && <button type="button" onClick={() => pick("bookings")} aria-label="Мои брони" title="Мои брони">
+          <button type="button" onClick={() => pick("bookings")} aria-label="Мои брони" title="Мои брони">
             <CalendarCheck />
-          </button>}
+          </button>
         </div>
         {d.field && (
           <small>
@@ -235,13 +221,33 @@ export function Place({
           <small>{d.baseDefaultLocation.address}</small>
         )}
       </div>
+      {d.venue.trim() && (
+        <details className="cg-block">
+          <summary>{[d.venueSetting, d.venueAddress, d.venueHint].filter(Boolean).join(" · ") || "Зал или улица, адрес и уточнение"}</summary>
+          <label className="cg-control">
+            <select aria-label="Тип площадки" value={d.venueSetting || ""} onChange={e =>
+              update({ venueSetting: e.target.value === "Зал" ? "Зал" : e.target.value === "Улица" ? "Улица" : "" })}>
+              <option value="">Тип площадки не указан</option>
+              <option>Зал</option><option>Улица</option>
+            </select>
+          </label>
+          {!d.baseDefaultLocation && <label className="cg-control">
+            <input aria-label="Адрес площадки" placeholder="Улица и дом" maxLength={limits.max_address_length}
+              value={d.venueAddress || ""} onChange={e => update({ venueAddress: e.target.value })}/>
+          </label>}
+          <label className="cg-control">
+            <input aria-label="Уточнение к площадке" placeholder="Например, вход со двора" maxLength={60}
+              value={d.venueHint || ""} onChange={e => update({ venueHint: e.target.value })}/>
+          </label>
+        </details>
+      )}
       {d.rental && <small>Данные из брони. Проверьте ставку и время.</small>}
       {d.field && !d.rental && <small>Выбор поля не создаёт бронь.</small>}
     </>
   );
 }
 
-export function Schedule({ draft: d, update, limits, call }: Props) {
+export function Schedule({ draft: d, update, limits }: Props) {
   const today = new Date().toLocaleDateString("sv-SE");
   const label =
     d.date === today
@@ -255,20 +261,16 @@ export function Schedule({ draft: d, update, limits, call }: Props) {
       <label className="cg-control cg-date">
         <CalendarDays />
         <span>{label}</span>
-        {!call && (
-          <>
-            <ChevronDown />
-            <input
-              aria-label="Дата игры"
-              name="date"
-              type="date"
-              value={d.date}
-              min={today}
-              required
-              onChange={(e) => update({ date: e.target.value })}
-            />
-          </>
-        )}
+        <ChevronDown />
+        <input
+          aria-label="Дата игры"
+          name="date"
+          type="date"
+          value={d.date}
+          min={today}
+          required
+          onChange={(e) => update({ date: e.target.value })}
+        />
       </label>
       <div className="cg-pair">
         <label>
@@ -278,7 +280,6 @@ export function Schedule({ draft: d, update, limits, call }: Props) {
             type="time"
             value={d.time}
             required
-            readOnly={!!call}
             onChange={(e) => update({ time: e.target.value })}
           />
         </label>
@@ -293,7 +294,6 @@ export function Schedule({ draft: d, update, limits, call }: Props) {
               required
               min={limits.min_duration_minutes}
               max={limits.max_duration_minutes}
-              readOnly={!!call}
               onChange={(e) => update({ durationMinutes: e.target.value })}
             />
             <span>мин</span>
@@ -306,7 +306,6 @@ export function Schedule({ draft: d, update, limits, call }: Props) {
           {isTraining(d.kind) ? "Тренировка" : "Игра"} до {end}
         </div>
       )}
-      {call && <small>Начало и длительность заданы в кличе.</small>}
       {d.rental && (
         <small>
           {matchesRental(d.rental, d.date + "T" + d.time, Number(d.durationMinutes))
@@ -318,8 +317,8 @@ export function Schedule({ draft: d, update, limits, call }: Props) {
   );
 }
 
-export function Format({ draft: d, update, limits, call }: Props) {
-  const match = !isTraining(d.kind) && !call;
+export function Format({ draft: d, update, limits }: Props) {
+  const match = !isTraining(d.kind);
   const n = Number(d.playersPerTeam),
     teams = Number(d.teamsCount);
   const small = FORMAT_PRESETS.filter(
@@ -348,10 +347,10 @@ export function Format({ draft: d, update, limits, call }: Props) {
           {match && d.teamFormat ? " · " + teams + " " + pluralizeRu(teams, "команда", "команды", "команд") + " по " + n : ""}
         </summary>
         <div className="cg-block">
-          {!call && <label className="cg-link">
+          <label className="cg-link">
             <input type="checkbox" checked={!!d.flexible} onChange={(e) => update({ flexible: e.target.checked })} />
             Принимать сверх минимума
-          </label>}
+          </label>
           {d.flexible
             ? <small>Продолжим запись до {limits.max_players} человек.</small>
             : <label className="cg-step-row">Минимум
@@ -410,7 +409,7 @@ export function Format({ draft: d, update, limits, call }: Props) {
   );
 }
 
-export function Terms({ draft: d, update, limits, call, review }: Props & { review: () => void }) {
+export function Terms({ draft: d, update, limits, review }: Props & { review: () => void }) {
   const choices = [0, 1, 2, 3, 6, 12, 24, 48].filter(
     (h) => limits.min_friends_hours <= h && h <= limits.max_friends_hours,
   );
@@ -451,9 +450,7 @@ export function Terms({ draft: d, update, limits, call, review }: Props & { revi
         <summary>Запись друзей · {Number(d.friendsOpenAfterHours) ? "через " + d.friendsOpenAfterHours + " ч" : "сразу"}</summary>
       <label className="cg-step-row">
         Запись друзей
-        {call ? (
-          <span>Через 6 ч</span>
-        ) : custom ? (
+        {custom ? (
           <span className="cg-control">
             <input
               type="number"

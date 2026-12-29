@@ -114,7 +114,7 @@ def create_lessons(doc, body, now):
         d = first.date() + timedelta(weeks=i * body.weeks)
         start = instant(d, first.strftime("%H:%M"), zone, first.fold)
         check(now < start, "Выберите будущее время", 422)
-        key = body.call or uid()
+        key = uid()
         item = body.model_dump(exclude={"key", "count", "weeks"})
         item.update(id=key, series=series, state="draft", start=start, end=start + body.duration * MIN,
                     invited=[], players={}, queue=[], reviews={}, revision=1, history=[], rental=None)
@@ -179,7 +179,7 @@ def permit_invite(ctx, owner, target, club):
                 and (adult(person) or club))
 
 
-async def lesson_action(ctx, doc, item, body, now, bind, *, from_call=False):
+async def lesson_action(ctx, doc, item, body, now, bind):
     owner, actor = doc["_id"], str(ctx.uid)
     action, state, target = body.action, item["state"], body.player
     mine = owner == actor
@@ -242,7 +242,7 @@ async def lesson_action(ctx, doc, item, body, now, bind, *, from_call=False):
             check(state == "open" and row["start"] > now, "Запись закрыта", 409)
             if action == "join":
                 check(not mine and (not row["private"] or (
-                    (from_call or actor in row["invited"]) and permit_invite(ctx, owner, actor, row["club"])
+                    actor in row["invited"] and permit_invite(ctx, owner, actor, row["club"])
                 )))
                 old = players.get(actor)
                 check(not old or old["state"] == "left", "Вы уже записаны", 409)

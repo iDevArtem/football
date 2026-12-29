@@ -25,7 +25,7 @@ import { useAuth } from "../hooks/useAuth";
 import { useGameData } from "../hooks/useGameData";
 import { useCityFilter } from "../hooks/useCityFilter";
 import { ProfileFrame, Identity } from "../components/football/ProfileFrame";
-import { PlayerOverview } from "../components/football/PlayerOverview";
+import { PlayerOverview, Positions } from "../components/football/PlayerOverview";
 import { Achievements, Statistics } from "../components/football/FootballProfile";
 import { Rating } from "../components/football/Rating";
 import { availableTabs, currentTab, tabs, type ProfileTab } from "../components/football/profile";
@@ -65,8 +65,9 @@ function Profile({ id, own }: { id: string; own: boolean }) {
     : person && "shared_clubs" in person
       ? person.shared_clubs
       : [];
+  const limited = person && "limited" in person && person.limited;
   const sport = useGameData<Football>(
-    own ? "/football/me" : person ? "/football/" + encodeURIComponent(id) : null,
+    own ? "/football/me" : person && !limited ? "/football/" + encodeURIComponent(id) : null,
     60000,
   );
   const data = sport.data;
@@ -188,7 +189,7 @@ function Profile({ id, own }: { id: string; own: boolean }) {
                           </Link>}
                           <nav className="pf-links pf-personal" aria-label="Мои разделы">
                             <Link to="/cabinet/schedule"><CalendarDays />Моё расписание</Link>
-                            <Link to="/cabinet/community?tab=mine"><Megaphone />Мои кличи и отклики</Link>
+                            <Link to="/cabinet/community?tab=mine"><Megaphone />Мои игры и поиск</Link>
                           </nav>
                           <details className="pf-more">
                             <summary>Ещё <ChevronDown size={15} /></summary>
@@ -202,7 +203,14 @@ function Profile({ id, own }: { id: string; own: boolean }) {
                           </details>
                         </>
                       )}
-                      <PlayerOverview person={person} data={data} clubs={clubs} own={own} />
+                      {limited ? (
+                        <>
+                          <Positions player={person.player_profile} limited />
+                          <p>Игрок открыл для вас только имя и основную позицию.</p>
+                        </>
+                      ) : (
+                        <PlayerOverview person={person} data={data} clubs={clubs} own={own} />
+                      )}
                       {group.error && (
                         <ErrorState retry={group.refresh}>{group.error}</ErrorState>
                       )}

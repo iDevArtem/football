@@ -1,15 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { apiRequest } from "../../api/client";
 import { useGameData } from "../../hooks/useGameData";
-import type { Call } from "../../types/community";
+import type { FieldEntry } from "../../types/community";
 import { base } from "../community/shared";
 import { chatInterval, demoChat, speechFor, type ChatPage, type Content, type Message } from "./chat";
 
 export const chatPath = base + "/field-chat";
 
-export function useFieldChat(city: string, rows: Call[], open: boolean, mode: "city" | "demo" | "off") {
+export function useFieldChat(city: string, rows: FieldEntry[], open: boolean, mode: "city" | "demo" | "off") {
   const query = new URLSearchParams({ city });
-  rows.forEach((row) => query.append("calls", row.id));
+  rows.forEach((row) => query.append("keys", row.id));
   if (!open) query.set("preview", "true");
   const path = mode === "city" ? chatPath + "?" + query : null;
   const load = useCallback(

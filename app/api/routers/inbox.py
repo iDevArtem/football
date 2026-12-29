@@ -6,13 +6,15 @@ from typing import Annotated, Literal
 from fastapi import APIRouter
 from pydantic import Field
 
-from app.api.routers import calls
+from app.services.field import active_search, player_entry
 from app.api.routers.community import Session, dt, millis, terms
 from app.footbolink import CALENDAR
 from app.repositories.club_memberships import request_stamp
 from app.services import training
 from app.services.club_permissions import can_manage_requests
-from app.services.community import OPEN, now, paired, permitted, restricted
+from app.repositories.games import EDITABLE_REGISTRATION_STATUSES
+from app.services.game_registration import GATHERING
+from app.services.community import now, paired, permitted, restricted
 from app.shared.contracts import Input, digest, oid
 
 router = APIRouter(prefix="/community/inbox", tags=["community"])
@@ -61,42 +63,38 @@ async def contacts(ctx, since, summary=False):
                      expires=expires, **info)
 
 
-async def responses(ctx, ts, summary=False):
+async def suggestions(ctx, summary=False):
     actor = str(ctx.uid)
-    states = ["accepted", "rejected"] if summary else ["pending", "accepted", "rejected"]
-    rows = await ctx.db.calls.find({
-        "hidden": {"$ne": True}, "cancelled": {"$ne": True}, "expires": {"$gt": ts},
-        "$or": [{"owner": ctx.uid}, {"responses." + actor + ".state": {"$in": states}}],
-    }).to_list()
+    states = ["rejected"] if summary else ["pending", "rejected"]
+    rows = [player_entry(u) async for u in ctx.db.users.find({
+        **active_search(),
+        "$or": [{"_id": ctx.uid}, {f"looking_for_game.suggestions.{actor}.state": {"$in": states}}],
+    }, {"looking_for_game": 1})]
     await ctx.load([r["owner"] for r in rows] + [
         oid(key) for r in rows if r["owner"] == ctx.uid for key, x in r["responses"].items()
         if x["state"] == "pending"
     ])
     for row in rows:
-        if not ctx.visible(ctx.me, row) or calls.state(row) not in ("open", "filled"):
+        if not ctx.visible(ctx.me, row):
             continue
         target = str(row["_id"])
         info = dict(title=row["description"], start=row["start"], area=row["area"],
                     city=row["city"], expires=row["expires"], price=row["price"], payer=row["payer"])
         if row["owner"] == ctx.uid:
-            left = not row.get("searching") and calls.state(row) == "open"
             for key, reply in row["responses"].items():
                 if reply["state"] != "pending":
                     continue
                 other = ctx.users.get(oid(key))
                 if paired(ctx.me, other) and ctx.visible(other, row):
                     yield notice("reply", "requests", target, stamp(reply["at"]), revision=reply["key"],
-                                 key=reply["key"], available=left, searching=bool(row.get("searching")),
-                                 name=ctx.response_name(ctx.me, other), **info)
+                                 key=reply["key"], name=ctx.response_name(ctx.me, other), **info)
         else:
             reply = row["responses"][actor]
-            view = await calls.render_call(ctx, row)
             state = reply["state"]
-            offer = view.get("offer")
-            yield notice("call", "sent" if state == "pending" else "updates", target, stamp(reply["at"]),
-                         revision=[reply["key"], state, offer and offer["version"], view.get("training")],
-                         state=state, key=reply["key"], name=view["name"], game=offer, training=view.get("training"),
-                         public_game=view.get("public_game"), **info)
+            owner = ctx.users[row["owner"]]
+            yield notice("suggestion", "sent" if state == "pending" else "updates", target, stamp(reply["at"]),
+                         revision=[reply["key"], state], state=state, key=reply["key"],
+                         name=(owner.get("community") or {}).get("alias", "Игрок"), **info)
 
 
 async def memberships(ctx, since, summary=False):
@@ -141,11 +139,11 @@ async def matches(ctx, ts, since):
     async for game in ctx.db.games.find({
         "_id": {"$in": list(places)},
         "$or": [
-            {"status": {"$in": [*OPEN, "registration_closed"]}, "start_at": {"$gt": dt(ts)}},
+            {"status": {"$in": EDITABLE_REGISTRATION_STATUSES}, "start_at": {"$gt": dt(ts)}},
             {"status": "cancelled", "cancelled_at": {"$gte": since}},
         ],
     }, {"title": 1, "start_at": 1, "status": 1, "cancelled_at": 1,
-        "previous_start_at": 1, "rescheduled_at": 1}):
+        "previous_start_at": 1, "rescheduled_at": 1, "confirmed_at": 1}):
         place = places[game["_id"]]
         start = stamp(game["start_at"])
         if game["status"] == "cancelled":
@@ -154,7 +152,7 @@ async def matches(ctx, ts, since):
             continue
         # One current notice per match. A later change or the 24h reminder
         # replaces the previous version, including a return from reserve.
-        reminder = start - DAY if start - DAY <= ts else 0
+        reminder = start - DAY if game["status"] not in GATHERING and start - DAY <= ts else 0
         at = reminder
         changes = {}
         moved = game.get("rescheduled_at")
@@ -166,8 +164,14 @@ async def matches(ctx, ts, since):
         if changed and stamp(changed) > reminder:
             changes["place_changed"] = True
             at = max(at, stamp(changed))
+        confirmed = game.get("confirmed_at")
+        if confirmed and (not joined or confirmed >= joined) and stamp(confirmed) >= at:
+            at = stamp(confirmed)
+            changes["game_confirmed"] = True
         if at:
             revision = [str(place["_id"]), place["status"]]
+            if changes.get("game_confirmed"):
+                revision.append("game_confirmed")
             if changes:
                 revision.append(start)
             yield notice("match", "updates", str(game["_id"]), at, title=game["title"],
@@ -239,7 +243,7 @@ async def inbox(ctx: Session, summary: bool = False, field: bool = False, scope:
     if scope != "work":
         sources.extend([memberships(ctx, since, summary), matches(ctx, ts, since)])
         if not restricted(ctx.me):
-            sources.extend([contacts(ctx, since, summary), responses(ctx, ts, summary)])
+            sources.extend([contacts(ctx, since, summary), suggestions(ctx, summary)])
     if scope != "player":
         sources.append(bookings(ctx, ts))
     if not restricted(ctx.me):

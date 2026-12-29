@@ -8,35 +8,29 @@ from bson import ObjectId
 from app.repositories.live import publication_guard, terminate_game
 from app.repositories.participants import ParticipantRepository, roster_lock
 from app.config.limits import limits
-from app.services.game_registration import minimum_players
+from app.services.game_registration import CONFIRMED_STATUSES, GATHERING, REGISTRATION_OPEN, minimum_players
 from app.config.settings import get_settings
 from app.utils.dates import to_utc
 from app.utils.location import validate_coordinates
 
 
+EDITABLE_REGISTRATION_STATUSES = [*CONFIRMED_STATUSES, *GATHERING]
 ACTIVE_STATUSES = [
-    "registration_open",
-    "registration_closed",
-    "friends_allowed",
-    "full",
+    *EDITABLE_REGISTRATION_STATUSES,
     "game_started",
     "finished",
     "payment_collection",
 ]
 
-EDITABLE_REGISTRATION_STATUSES = [
-    "registration_open",
-    "friends_allowed",
-    "full",
-    "registration_closed",
-]
-
 HISTORY_STATUSES = ["closed", "cancelled"]
+
+
+INITIAL_STATUSES = ["registration_open", "gathering"]
 
 
 def _friends_due(now: datetime) -> dict:
     return {
-        "status": "registration_open",
+        "status": {"$in": INITIAL_STATUSES},
         "friends_allowed": False,
         "friends_auto_open_suppressed": {"$ne": True},
         "friends_allowed_after": {"$lte": now},
@@ -59,20 +53,21 @@ def _sanitize_location(location: dict | None) -> dict | None:
         raise ValueError("Invalid location object")
     lat = location.get("latitude")
     lng = location.get("longitude")
+    place = {
+        "title": str(location.get("title") or "").strip()[:limits.max_location_title_length],
+        "address": str(location.get("address") or "").strip()[:limits.max_address_length],
+    }
+    if location.get("setting") in ("Зал", "Улица"):
+        place["setting"] = location["setting"]
+    hint = str(location.get("hint") or "").strip()[:60]
+    if hint:
+        place["hint"] = hint
     if lat is not None or lng is not None:
         coords = validate_coordinates(lat, lng)
         if coords is None:
             raise ValueError("Invalid location coordinates")
-        return {
-            "title": str(location.get("title") or "").strip()[:limits.max_location_title_length],
-            "address": str(location.get("address") or "").strip()[:limits.max_address_length],
-            "latitude": coords[0],
-            "longitude": coords[1],
-        }
-    return {
-        "title": str(location.get("title") or "").strip()[:limits.max_location_title_length],
-        "address": str(location.get("address") or "").strip()[:limits.max_address_length],
-    }
+        place.update(latitude=coords[0], longitude=coords[1])
+    return place
 
 
 def _to_object_id(value: ObjectId | str | None) -> ObjectId | None:
@@ -154,6 +149,7 @@ class GameRepository:
         team_id: ObjectId | None = None,
         creation_signature: str | None = None,
         kind: str = "match",
+        status: str = "registration_open",
         program: str = "",
         coach: str = "",
         payment_timing: str = "after",
@@ -161,6 +157,8 @@ class GameRepository:
         team_format: bool | None = None,
         flexible_capacity: bool = False,
     ) -> dict:
+        if status not in INITIAL_STATUSES:
+            raise ValueError("Недопустимый начальный этап игры")
         created_by_oid = _to_object_id(created_by)
         if created_by_oid is None:
             raise ValueError("Invalid created_by user_id")
@@ -201,7 +199,7 @@ class GameRepository:
             "duration_minutes": duration_minutes,
             "friends_open_after_hours": friends_open_after_hours,
             "last_position": 0,
-            "status": "registration_open",
+            "status": status,
             "friends_allowed": False,
             "friends_allowed_after": friends_after,
             "friends_auto_open_suppressed": False,
@@ -239,6 +237,8 @@ class GameRepository:
         message_id: int,
         chat_title: str,
         venue_message_id: int | None = None,
+        *,
+        photo: bool = False,
     ) -> None:
         now = datetime.now(timezone.utc)
         msg_entry = {
@@ -249,6 +249,8 @@ class GameRepository:
         }
         if venue_message_id is not None:
             msg_entry["venue_message_id"] = venue_message_id
+        if photo:
+            msg_entry["photo"] = True
 
         await self.db.games.update_one(
             {"_id": ObjectId(game_id), "messages.chat_id": {"$ne": chat_id}, **publication_guard(msg_entry)},
@@ -567,16 +569,20 @@ class GameRepository:
         if not ObjectId.is_valid(game_id):
             return False
         now = datetime.now(timezone.utc)
-        conditions = _friends_due(now) if automatic else {
-            "status": {"$in": ["registration_open", "friends_allowed", "full"]}
-        }
+        game = await self.get(game_id)
+        if not game or game.get("status") not in REGISTRATION_OPEN:
+            return False
+        conditions = _friends_due(now) if automatic else {}
+        if automatic and game["status"] not in INITIAL_STATUSES:
+            return False
+        conditions["status"] = game["status"]
         res = await self.db.games.update_one(
             {"_id": ObjectId(game_id), **conditions},
             {"$set": {
                 "friends_allowed": True,
                 "friends_allowed_after": now,
                 "friends_auto_open_suppressed": False,
-                "status": "friends_allowed",
+                "status": "gathering" if game["status"] == "gathering" else "friends_allowed",
                 "updated_at": now,
             }},
         )
@@ -586,14 +592,14 @@ class GameRepository:
         if not ObjectId.is_valid(game_id):
             return False
         game = await self.get(game_id)
-        if not game or game.get("status") not in {"registration_open", "friends_allowed", "full", "registration_closed"}:
+        if not game or game.get("status") not in EDITABLE_REGISTRATION_STATUSES:
             return False
         now = datetime.now(timezone.utc)
         status = "registration_open" if game.get("status") == "friends_allowed" else game.get("status", "registration_open")
         res = await self.db.games.update_one(
             {
                 "_id": ObjectId(game_id),
-                "status": {"$in": ["registration_open", "friends_allowed", "full", "registration_closed"]},
+                "status": game["status"],
             },
             {"$set": {
                 "friends_allowed": False,
@@ -603,6 +609,21 @@ class GameRepository:
             }},
         )
         return bool(getattr(res, "matched_count", 1) > 0)
+
+    async def confirm_game(self, game_id: str) -> str | None:
+        game = await self.get(game_id)
+        if not game or game["status"] not in GATHERING:
+            return None
+        now = datetime.now(timezone.utc)
+        status = "friends_allowed" if game.get("friends_allowed") else "registration_open"
+        if game["status"] == "gathering_closed":
+            status = "registration_closed"
+        result = await self.db.games.update_one(
+            {"_id": game["_id"], "status": game["status"], "friends_allowed": game.get("friends_allowed"),
+             "start_at": {"$eq": game["start_at"], "$gt": now}},
+            {"$set": {"status": status, "confirmed_at": now, "updated_at": now}},
+        )
+        return status if result.modified_count else None
 
     async def set_status(self, game_id: str, status: str, *, allowed_from: list[str] | None = None,
                          due_start: datetime | None = None) -> bool:
@@ -617,6 +638,8 @@ class GameRepository:
         query: dict = {"_id": ObjectId(game_id)}
         if allowed_from is not None:
             query["status"] = {"$in": allowed_from}
+        if status in {"game_started", "finished", "payment_collection"}:
+            query.setdefault("status", {})["$nin"] = list(GATHERING)
         if due_start is not None:
             query["start_at"] = {"$eq": due_start, "$lte": datetime.now(timezone.utc)}
         res = await self.db.games.update_one(
@@ -691,13 +714,13 @@ class GameRepository:
     async def close_registration(self, game_id: str) -> bool:
         if not ObjectId.is_valid(game_id):
             return False
+        game = await self.get(game_id)
+        if not game or game["status"] not in REGISTRATION_OPEN:
+            return False
         res = await self.db.games.update_one(
-            {
-                "_id": ObjectId(game_id),
-                "status": {"$nin": ["cancelled", "payment_collection", "finished", "closed", "game_started"]},
-            },
+            {"_id": game["_id"], "status": game["status"]},
             {"$set": {
-                "status": "registration_closed",
+                "status": "gathering_closed" if game["status"] == "gathering" else "registration_closed",
                 "closed_at": datetime.now(timezone.utc),
                 "updated_at": datetime.now(timezone.utc),
             }},
@@ -729,7 +752,7 @@ class GameRepository:
         elif media_type and media_file_id:
             update_data["media_items"] = [{"type": media_type, "file_id": media_file_id}]
         return await terminate_game(
-            self.db, ObjectId(game_id), {"$nin": ["cancelled", "closed", "payment_collection"]}, update_data
+            self.db, ObjectId(game_id), {"$nin": ["cancelled", "closed", "payment_collection", *GATHERING]}, update_data
         )
 
     async def open_registration(self, game_id: str, *, confirmed_count: int | None = None) -> bool:
@@ -740,7 +763,9 @@ class GameRepository:
             return False
         raw_max_players = game.get("max_players")
         max_players = int(raw_max_players) if raw_max_players is not None else 15
-        if confirmed_count is not None and confirmed_count >= max_players:
+        if game["status"] in GATHERING:
+            status = "gathering"
+        elif confirmed_count is not None and confirmed_count >= max_players:
             status = "full"
         else:
             status = "friends_allowed" if game.get("friends_allowed") else "registration_open"
@@ -1072,7 +1097,7 @@ class GameRepository:
     async def games_to_auto_start(self) -> list[dict]:
         now = datetime.now(timezone.utc)
         cursor = self._list({
-            "status": {"$in": ["registration_open", "friends_allowed", "full", "registration_closed"]},
+            "status": {"$in": CONFIRMED_STATUSES},
             "start_at": {"$lte": now},
         })
         return [doc async for doc in cursor]

@@ -15,7 +15,7 @@ it("keeps club and match invitations, filters and fragments when switching entry
     "/invite/share",
     "/cabinet/games/g1?invite=example%2Bvalue&day=1",
     "/venues/arena?day=2026-01-10&space=1#slots",
-    "/?city=Кропивницкий&call=example",
+    "/?city=Кропивницкий&entry=example",
     "/training?tab=services&category=coaches",
     "/games/new",
   ]) {
@@ -56,7 +56,7 @@ it("keeps navigation internal and does not redirect between entry forms", () => 
 it("only offers the automatic tour on a plain field visit by an unrestricted player without a card", () => {
   const newPlayer = { limited: false, card: null };
   assert.equal(canIntroduce(newPlayer, ""), true);
-  for (const search of ["call=abc", "mode=demo", "city=Town", "game_id=g&invite=test"]) {
+  for (const search of ["entry=abc", "mode=demo", "city=Town", "game_id=g&invite=test"]) {
     assert.equal(canIntroduce(newPlayer, search), false);
   }
   assert.equal(canIntroduce(undefined, ""), false);

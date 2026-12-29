@@ -10,12 +10,15 @@ import { ErrorState, LoadingState } from "../ui/Feedback";
 import { ModalSheet } from "../ui/ModalSheet";
 import { useToast } from "../ui/ToastContext";
 import { RecruitGame } from "./Recruitment";
-import { canRegister, canManageActiveGame, invitationPath, publicationTargets } from "./lobby";
+import { canRegister, canManageActiveGame, gathering, invitationPath, publicationTargets } from "./lobby";
 
-export function useGameShare(game?: GameSummary) {
+export function useGameShare(game: GameSummary | undefined, botUsername: string) {
   const { isTma, switchInlineQuery, hapticNotification } = useTelegram();
   const { toast } = useToast();
   const shareUrl = game && typeof window !== "undefined" ? window.location.origin + invitationPath(game) : "";
+
+  const [manualQuery, setManualQuery] = useState(false);
+  const query = game && botUsername ? "@" + botUsername.replace(/^@+/, "") + " game_" + game.id : "";
 
   async function copy() {
     if (!shareUrl) return false;
@@ -29,6 +32,12 @@ export function useGameShare(game?: GameSummary) {
   async function invite() {
     if (!game) return;
     if (isTma && switchInlineQuery(`game_${game.id}`, ["groups", "users"])) {
+      return;
+    }
+    if (canManageActiveGame(game) && query) {
+      const ok = await copyToClipboard(query);
+      setManualQuery(!ok);
+      if (ok) toast("Вставьте в группу Telegram и выберите карточку игры");
       return;
     }
     const text = game.title || "Приглашение на игру";
@@ -49,7 +58,7 @@ export function useGameShare(game?: GameSummary) {
     }
   }
 
-  return { copy, invite, shareUrl };
+  return { copy, invite, shareUrl, isTma, query, manualQuery };
 }
 
 export function ShareGame({
@@ -74,6 +83,9 @@ export function ShareGame({
   const { toast } = useToast();
   const when = formatMatchWhen(game.start_at, game.duration_minutes);
   const publish = canManageActiveGame(game) && expanded;
+  const linked = game.linked_chats;
+  const published = new Set(linked.map(c => c.chat_id));
+  const inline = canManageActiveGame(game) && share.query;
   const [manual, setManual] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [loading, setLoading] = useState(false);
@@ -93,7 +105,10 @@ export function ShareGame({
         if (cancelled) return;
         const list = Array.isArray(data) ? data : [];
         setChats(list);
-        setSelectedChats(publicationTargets(list.map((c) => c.chat_id), limits.max_publish_chats));
+        setSelectedChats(publicationTargets(
+          list.map(c => c.chat_id).filter(id => !linked.some(chat => chat.chat_id === id)),
+          limits.max_publish_chats,
+        ));
       })
       .catch((err: unknown) => {
         if (cancelled) return;
@@ -103,7 +118,7 @@ export function ShareGame({
     return () => {
       cancelled = true;
     };
-  }, [publish, limits, attempt, chats]);
+  }, [publish, limits, attempt, chats, linked]);
 
   const handleTogglePublic = async () => {
     if (!publish || loading) return;
@@ -125,15 +140,16 @@ export function ShareGame({
     }
   };
 
-  const handlePublishChats = async () => {
+  const handlePublishChats = async (moveChatId?: number) => {
+    const targets = moveChatId === undefined ? selectedChats : [moveChatId];
     if (!publish || loading) return;
-    if (!limits || !selectedChats.length || selectedChats.length > limits.max_publish_chats) return;
+    if (!limits || !targets.length || targets.length > limits.max_publish_chats) return;
     setLoading(true);
     setModalError(null);
     try {
       const result = await apiRequest<{ failed_chat_ids: number[] }>(`/admin/games/${gameId}/publish`, {
         method: "POST",
-        body: JSON.stringify({ chat_ids: selectedChats }),
+        body: JSON.stringify({ chat_ids: targets }),
       });
       if (result.failed_chat_ids.length) {
         setSelectedChats(publicationTargets(selectedChats, limits.max_publish_chats, result.failed_chat_ids));
@@ -141,7 +157,7 @@ export function ShareGame({
         hapticNotification("error");
       } else {
         hapticNotification("success");
-        toast("Карточка отправлена в Telegram");
+        toast(moveChatId === undefined ? "Карточка отправлена в Telegram" : "Карточка перенесена вниз");
         onClose();
       }
       await onRefresh();
@@ -155,34 +171,13 @@ export function ShareGame({
 
   const Arrow = publish ? ChevronUp : ChevronDown;
   return (
-    <ModalSheet open title="Поделиться игрой" onClose={() => !loading && onClose()}>
+    <ModalSheet open title={gathering(game) ? "Поделиться кличем" : "Поделиться игрой"} onClose={() => !loading && onClose()}>
       <p className="muted">
         {game.title} · {when.dayLabel} · {when.time}
       </p>
-      <button
-        className="btn secondary"
-        disabled={loading}
-        onClick={async () => setManual(!(await share.copy()))}
-      >
-        <Copy size={18} aria-hidden="true" /> Скопировать ссылку
-      </button>
-      {manual && (
-        <input
-          readOnly
-          aria-label="Ссылка на игру"
-          value={share.shareUrl}
-          onFocus={(e) => e.target.select()}
-        />
-      )}
-      <button className="btn primary" disabled={loading} onClick={share.invite}>
-        <Send size={18} aria-hidden="true" /> Отправить в Telegram
-      </button>
-      {game.can_manage && canRegister(game) && (isPublic || game.club_id
-        ? <RecruitGame key={String(isPublic)} id={gameId} city={isPublic} disabled={loading} />
-        : <small>Чтобы дать клич на поле города, откройте игру в разделе «Группы и афиша».</small>)}
       {canManageActiveGame(game) && (
         <button
-          className="btn secondary"
+          className="btn primary"
           aria-expanded={publish}
           disabled={loading}
           onClick={() => onExpand(!publish)}
@@ -198,7 +193,7 @@ export function ShareGame({
           </button>
           {modalError && <ErrorState>{modalError}</ErrorState>}
           <div className="stack">
-            <h3>Группы с ботом</h3>
+            <h3>Клич в группах с ботом</h3>
             {!limits ? (
               <p>Для публикации нужны настройки игры.</p>
             ) : chatsError ? (
@@ -211,11 +206,24 @@ export function ShareGame({
               </div>
             ) : (
               <>
+                <small>Бот пишет под карточкой, кто записался или вышел, и удаляет прошлый ответ.</small>
                 {chats.length > limits.max_publish_chats && (
                   <p className="quiet">Можно выбрать до {limits.max_publish_chats} чатов за раз.</p>
                 )}
-                <div className="brief stack">
+                <div className="brief stack share-groups">
                   {chats.map((chat) => {
+                    if (published.has(chat.chat_id)) {
+                      return (
+                        <div key={chat.chat_id} className="row">
+                          <span>{chat.title}</span>
+                          <button className="btn secondary" disabled={loading}
+                            aria-label={"Переместить карточку вниз · " + chat.title}
+                            onClick={() => handlePublishChats(chat.chat_id)}>
+                            ↓ Вниз
+                          </button>
+                        </div>
+                      );
+                    }
                     const checked = selectedChats.includes(chat.chat_id);
                     return (
                       <label key={chat.chat_id} className="row">
@@ -235,22 +243,52 @@ export function ShareGame({
                   })}
                 </div>
 
-                <button
+                {chats.some(chat => !published.has(chat.chat_id)) && <button
                   type="button"
                   className="btn primary"
                   disabled={
                     loading || selectedChats.length === 0 || selectedChats.length > limits.max_publish_chats
                   }
-                  onClick={handlePublishChats}
+                  onClick={() => handlePublishChats()}
                 >
                   <Send size={18} aria-hidden="true" />
                   {loading ? "Подождите…" : "Опубликовать · " + selectedChats.length}
-                </button>
+                </button>}
               </>
             )}
           </div>
         </>
       )}
+      <button
+        className="btn secondary"
+        disabled={loading}
+        onClick={async () => setManual(!(await share.copy()))}
+      >
+        <Copy size={18} aria-hidden="true" /> Скопировать ссылку
+      </button>
+      {manual && (
+        <input
+          readOnly
+          aria-label="Ссылка на игру"
+          value={share.shareUrl}
+          onFocus={(e) => e.target.select()}
+        />
+      )}
+      <button className="btn secondary" disabled={loading} onClick={share.invite}>
+        <Send size={18} aria-hidden="true" />
+        {inline
+          ? (share.isTma ? "Выбрать другой чат Telegram" : "Клич в другой чат Telegram")
+          : "Отправить в Telegram"}
+      </button>
+      {inline && <>
+        {share.manualQuery && <input readOnly aria-label="Клич для Telegram" value={share.query}
+          onFocus={(e) => e.target.select()} />}
+        <small>{share.isTma && !share.manualQuery ? "Выберите группу и карточку встречи." :
+          "Скопируйте команду кнопкой выше, вставьте в чат и выберите карточку."} Состав обновляется. Имена видны с разрешения игроков. Для ответов и переноса вниз выберите группу с ботом.</small>
+      </>}
+      {game.can_manage && canRegister(game) && (isPublic || game.club_id
+        ? <RecruitGame key={String(isPublic)} id={gameId} city={isPublic} disabled={loading} />
+        : <small>Чтобы дать клич на поле города, откройте игру в разделе «Группы и афиша».</small>)}
     </ModalSheet>
   );
 }

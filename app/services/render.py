@@ -1,6 +1,9 @@
+from datetime import timedelta, timezone
 from decimal import Decimal
-from html import escape
+from html import escape, unescape
+import re
 
+from app.services.game_registration import GATHERING, CONFIRMED_STATUSES, REGISTRATION_CLOSED
 from app.services.game_money import estimated_share, free_game, parts as payment_parts
 
 from app.footbolink import SPORT
@@ -27,6 +30,8 @@ def game_id(game: dict) -> str:
 
 def status_text(status: str) -> str:
     return {
+        "gathering": "Сбор игроков",
+        "gathering_closed": "Сбор игроков · запись закрыта",
         "registration_open": "запись открыта",
         "friends_allowed": "друзья открыты",
         "registration_closed": "запись закрыта",
@@ -150,6 +155,10 @@ def format_game_header(game: dict, confirmed_count: int) -> str:
         "",
         f"📌 Статус: <b>{escape(status_text(status))}</b>",
     ]
+    if status in GATHERING:
+        lines.append("Ждём подтверждения организатора")
+    elif game.get("confirmed_at") and status in CONFIRMED_STATUSES:
+        lines.insert(1, "✅ " + GAME_KINDS[game.get("kind", "match")] + " подтверждена")
     if status == "cancelled" and game.get("cancel_reason"):
         lines.append(f"⚠️ Причина: <b>{escape(game['cancel_reason'])}</b>")
 
@@ -171,9 +180,11 @@ def format_game_header(game: dict, confirmed_count: int) -> str:
     if game.get("coach"):
         lines.append("Тренер · " + escape(game["coach"]))
     target = game.get("target_players")
-    if target and status in ("registration_open", "friends_allowed", "full", "registration_closed"):
+    if target and status in (*GATHERING, *CONFIRMED_STATUSES):
         left = target - confirmed_count
         ready = "Группа набрана" if game.get("kind") in ("training", "practice") else "Можно играть"
+        if status in GATHERING:
+            ready = "Состав набран"
         lines.append(f"Нужно ещё {left} · записались {confirmed_count}" if left > 0 else f"{ready} · собрались {confirmed_count}")
     if game.get("program"):
         lines.append("📋 " + escape(game["program"]))
@@ -285,12 +296,16 @@ def _show_live_card(game: dict) -> bool:
     return bool(game.get("live_card")) and (game.get("live") or {}).get("sport_code", SPORT) == SPORT
 
 
-def _game_link(game: dict) -> str:
+def game_url(game: dict) -> str:
     settings = get_settings()
     bot = settings.bot_username.lstrip("@")
-    url = (f"https://t.me/{bot}?startapp=game_{game['_id']}" if bot else
-           f"{settings.webapp_url.rstrip('/')}/app?game_id={game['_id']}")
-    return f'<a href="{escape(url)}">Открыть встречу</a>'
+    if bot:
+        return f"https://t.me/{bot}?startapp=game_{game['_id']}"
+    return f"{settings.webapp_url.rstrip('/')}/app?game_id={game['_id']}"
+
+
+def _game_link(game: dict, label: str = "Открыть встречу") -> str:
+    return f'<a href="{escape(game_url(game))}">{escape(label)}</a>'
 
 
 def _live_card(game: dict) -> str:
@@ -435,7 +450,7 @@ def format_game_roster(game: dict, participants: list[dict], payments: list[dict
         lines.append("✅ Сбор оплат завершён. Всем спасибо за игру!" if show_payments else "✅ Игра завершена.")
     elif status == "cancelled":
         lines.append("Игра отменена. Кнопки записи отключены.")
-    elif status == "registration_closed":
+    elif status in REGISTRATION_CLOSED:
         lines.append("Запись закрыта админом.")
 
     return "\n".join(lines).strip()
@@ -482,7 +497,178 @@ def format_game_caption(game: dict, participants: list[dict], payments: list[dic
     return _fit_telegram_html(compact_text, max_length=max_length)
 
 
-def format_game_message(game: dict, participants: list[dict], payments: list[dict] | None = None) -> str:
+_WEEKDAYS = ("Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс")
+_MONTHS = ("января", "февраля", "марта", "апреля", "мая", "июня",
+           "июля", "августа", "сентября", "октября", "ноября", "декабря")
+
+
+def _signup_time(game: dict) -> str:
+    start = to_local(game["start_at"], get_settings().default_timezone)
+    duration = timedelta(minutes=game.get("duration_minutes", 90))
+    end = (start.astimezone(timezone.utc) + duration).astimezone(start.tzinfo)
+    date = f"{_WEEKDAYS[start.weekday()]}, {start.day} {_MONTHS[start.month - 1]}"
+    until = end.strftime("%H:%M" if start.date() == end.date() else "%d.%m %H:%M")
+    return f"📅 {date} · {start:%H:%M}–{until}"
+
+
+def _signup_location(game: dict, *, inline: bool) -> str:
+    location = game.get("location") or {}
+    title = location.get("title") or ("Площадка" if location else "Площадка уточняется")
+    place = " · ".join(filter(None, (game.get("city"), title)))
+    lat, lng = location.get("latitude"), location.get("longitude")
+    # Never add private coordinates or a street address to a forwarded inline card.
+    if lat is not None and lng is not None and (not inline or game.get("is_public")):
+        return f'📍 <a href="https://maps.google.com/?q={lat},{lng}">{escape(place)}</a>'
+    if location.get("address") or lat is not None:
+        return "📍 " + _game_link(game, place)
+    return "📍 " + escape(place)
+
+
+def _signup_cost(game: dict) -> str:
+    rate = game.get("hourly_rate", 600)
+    if not rate and not game.get("price"):
+        return "💰 Бесплатно"
+    event = "тренировки" if game.get("kind") in ("training", "practice") else "игры"
+    timing = "до" if game.get("payment_timing") == "before" else "после"
+    price = f"{rate} грн/час" if rate else f"{game['price']} грн с игрока"
+    if rate and game.get("target_players"):
+        basis = "при полном составе" if game["target_players"] == game["max_players"] else "при целевом составе"
+        price += f" · ≈ {estimated_share(game)} грн с игрока {basis}"
+    return f"💰 {price} · оплата {timing} {event}"
+
+
+def _signup_name(person, identities):
+    if identities is None:
+        return _format_participant_name(person)
+    uid = person.get("user_id") if person.get("type") == "player" else None
+    raw_name, linked = identities.get(uid, ("Игрок", False))
+    name = escape(raw_name)
+    if linked:
+        url = f"{get_settings().webapp_url.rstrip('/')}/cabinet/players/{uid}"
+        return f'<a href="{escape(url)}">{name}</a>'
+    return name
+
+
+def _caption_units(html):
+    return len(unescape(re.sub(r"<[^>]*>", "", html)).encode("utf-16-le")) // 2
+
+
+def photo_caption(game, participants, payments=None, *, identities=None):
+    """Keep both queues in order, budgeting visible characters, never splitting an entity."""
+    if identities is None and _show_live_card(game):
+        live = _live_card(game)
+        return live if _caption_units(live) <= 1024 else _game_link(game, "Открыть LIVE")
+    if game["status"] not in (*GATHERING, *CONFIRMED_STATUSES) or _show_live_card(game):
+        body = (inline_game_text(game, participants, identities) if identities is not None
+                else format_game_message(game, participants, payments, group=True))
+        if _caption_units(body) <= 1024:
+            return body
+        return _fit_telegram_html(body, 465) + "\n" + _game_link(game)
+    main, bench = [], []
+    for person in participants:
+        status = person.get("status")
+        if status in ("confirmed", "reserve"):
+            queue = main if status == "confirmed" else bench
+            queue.append(f"{len(queue)+1}. {_signup_name(person, identities)}")
+    title = "<b>Состав</b>" if main else "Пока никто не записался"
+    headers = [title, "<b>Резерв</b>" if bench else ""]
+    # A link also keeps long training programmes and map directions accessible.
+    more = len(game.get("program") or "") > 36 or len(game.get("title") or "") > 22
+    loc = game.get("location") or {}
+    more |= len(loc.get("title") or "") > 30 or len(loc.get("address") or "") > 45
+    total = sum(_caption_units(row)+1 for row in [*main, *bench])
+    budget = 1024 - sum(_caption_units(h)+1 for h in headers)
+    if more or total > budget:
+        more = True
+        budget -= 54
+    lines = []
+    for heading, rows in zip(headers, (main, bench)):
+        if not heading:
+            continue
+        lines.append(heading)
+        available = budget
+        if rows is main and bench and total > budget:
+            available -= min(260, sum(_caption_units(row)+1 for row in bench))
+        for i, row in enumerate(rows):
+            length = _caption_units(row) + 1
+            if length > available - (18 if total > budget else 0):
+                lines.append(f"… ещё {len(rows)-i}")
+                budget -= 18
+                more = True
+                break
+            lines.append(row)
+            available -= length
+            budget -= length
+            total -= length
+    if more:
+        lines.append(_game_link(game, "Весь состав и детали ↗"))
+    return "\n".join(lines)
+
+
+def _signup_card(game: dict, participants: list[dict], *, identities: dict | None = None) -> str:
+    """Direct groups use the roster. Inline publications receive only opted-in identities."""
+    status = game["status"]
+    kind = game.get("kind", "match")
+    title = game["title"].strip()
+    size = game.get("players_per_team")
+    if kind in ("practice", "training"):
+        if "трениров" not in title.casefold():
+            title += " · Тренировка"
+    elif size and game.get("team_format", kind == "match"):
+        normalized = title.lower().replace(" ", "").replace("х", "×").replace("x", "×")
+        if f"{size}×{size}" not in normalized:
+            title += f" · {size}×{size}"
+    lines = [f"⚽ <b>{escape(title)}</b>"]
+    if status in GATHERING:
+        lines.append("⏳ Ждём подтверждения организатора")
+    elif game.get("confirmed_at"):
+        lines.append(f"✅ {GAME_KINDS[kind]} подтверждена")
+    if status in REGISTRATION_CLOSED:
+        lines.append("🔒 Запись закрыта")
+    lines.extend((_signup_time(game), _signup_location(game, inline=identities is not None), _signup_cost(game)))
+    if game.get("coach"):
+        lines.append("Тренер · " + escape(game["coach"]))
+    if game.get("program"):
+        lines.append("📋 " + escape(game["program"]))
+
+    confirmed = [p for p in participants if p["status"] == "confirmed"]
+    reserve = [p for p in participants if p["status"] == "reserve"]
+    capacity = game.get("max_players", 15)
+    target = game.get("target_players")
+    heading = f"Состав · {len(confirmed)}"
+    if not game.get("flexible_capacity"):
+        heading += f" из {capacity}"
+    if target and (target != capacity or game.get("flexible_capacity")):
+        heading += f" · цель {target}"
+    sections = [(heading, confirmed)]
+    if reserve:
+        sections.append(("Резерв", reserve))
+    for label, players in sections:
+        lines.extend(("", f"<b>{label}</b>"))
+        for index, person in enumerate(players, 1):
+            lines.append(f"{index}. {_signup_name(person, identities)}")
+    return _fit_telegram_html("\n".join(lines))
+
+
+def inline_game_text(game: dict, participants: list[dict], identities: dict) -> str:
+    if game["status"] in (*GATHERING, *CONFIRMED_STATUSES):
+        return _signup_card(game, participants, identities=identities or {})
+    count = sum(p["status"] == "confirmed" for p in participants)
+    reserve = sum(p["status"] == "reserve" for p in participants)
+    venue = (game.get("location") or {}).get("title") or "Площадка уточняется"
+    place = " · ".join(filter(None, (game.get("city"), venue)))
+    lines = [format_game_header(game, count), "📍 " + escape(place),
+             f"👥 <b>{count} / {game['max_players']}</b> · Резерв: {reserve}"]
+    if game["status"] in ("game_started", "finished", "payment_collection", "closed"):
+        lines.append(_game_link(game))
+    return _fit_telegram_html("\n".join(lines))
+
+
+def format_game_message(
+    game: dict, participants: list[dict], payments: list[dict] | None = None, *, group: bool = False
+) -> str:
+    if group and game.get("status") in (*GATHERING, *CONFIRMED_STATUSES) and not _show_live_card(game):
+        return _signup_card(game, participants)
     confirmed = [p for p in participants if p["status"] == "confirmed"]
     header = format_game_header(game, len(confirmed))
     loc_part = format_game_location_fallback(game)

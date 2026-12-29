@@ -18,7 +18,7 @@ import { positions, type Run } from "../community/shared";
 import { CallAccess } from "../community/CallAccess";
 import { NumberStepper } from "../create-game/NumberStepper";
 import { CreationArt } from "../create-game/CreationArt";
-import { privateClub, reschedule, searchExamples, type Step, type Audience, type Draft, type Patch } from "./draft";
+import { reschedule, searchExamples, type Step, type Audience, type Draft, type Patch } from "./draft";
 import { goals, headline } from "../community/callLabel";
 
 export function dayLabel(day: string) {
@@ -81,7 +81,7 @@ export function Target({ d, update, demo }: Props) {
         <Icon />
         <select
           name="intent"
-          aria-label="Цель клича"
+          aria-label="Цель поиска"
           value={d.intent}
           onChange={(e) => {
             const intent = e.target.value;
@@ -110,7 +110,7 @@ export function Target({ d, update, demo }: Props) {
       <div className="cc-description">
         <textarea
           name="description"
-          aria-label="Текст клича"
+          aria-label="Комментарий"
           aria-describedby="cc-hint"
           rows={2}
           required
@@ -160,19 +160,15 @@ export function Schedule({ d, update, open }: Props) {
       <label className="cg-control cg-date">
         <CalendarDays />
         <span>{dayLabel(d.day)}</span>
-        {!d.game && (
-          <>
-            <ChevronDown />
-            <input
-              name="day"
-              aria-label="Дата встречи"
-              type="date"
-              value={d.day}
-              min={local(Date.now()).slice(0, 10)}
-              onChange={(e) => update(reschedule(d, e.target.value, d.time))}
-            />
-          </>
-        )}
+        <ChevronDown />
+        <input
+          name="day"
+          aria-label="Дата встречи"
+          type="date"
+          value={d.day}
+          min={local(Date.now()).slice(0, 10)}
+          onChange={(e) => update(reschedule(d, e.target.value, d.time))}
+        />
       </label>
       <div className="cg-pair">
         <label>
@@ -181,7 +177,6 @@ export function Schedule({ d, update, open }: Props) {
             name="start"
             type="time"
             required
-            readOnly={!!d.game}
             value={d.time}
             onChange={(e) => update(reschedule(d, d.day, e.target.value))}
           />
@@ -191,31 +186,29 @@ export function Schedule({ d, update, open }: Props) {
           <button
             className="cc-choice"
             type="button"
-            disabled={!!d.game}
             aria-label="Окончание встречи"
             onClick={() => open("end")}
           >
             {clock(d.end, d.day)}
-            {!d.game && <ChevronDown />}
+            <ChevronDown />
           </button>
         </div>
       </div>
       <div className="cg-step-row">
         <span className="cg-note">
           <Clock3 />
-          Отклики до
+          Поиск до
         </span>
         <button
           className="cc-choice"
           type="button"
-          aria-label="Срок приёма откликов"
+          aria-label="Срок поиска"
           onClick={() => open("expires")}
         >
           {clock(d.expires, d.day)}
           <ChevronDown />
         </button>
       </div>
-      {d.game && <small>Время из игры «{d.game.title}». Приём откликов до начала.</small>}
     </>
   );
 }
@@ -229,7 +222,6 @@ export function Terms({
   run,
   demo,
 }: Props & { me: Audience; verified: boolean; run?: Run }) {
-  const fixed = privateClub(d.game);
   return (
     <>
       <label className="cg-control cc-choice">
@@ -237,38 +229,34 @@ export function Terms({
         <select
           name="club"
           value={d.club}
-          aria-label="Кто увидит клич"
-          disabled={demo || !!fixed}
+          aria-label="Кто увидит статус"
+          disabled={demo}
           onChange={(e) => update({ club: e.target.value })}
         >
-          {!fixed && (
-            <option disabled={!me.wide} value="">
-              {demo ? "Только в демо" : me.wide ? "Все игроки города" : "Выберите клуб"}
-            </option>
-          )}
+          <option disabled={!me.wide} value="">
+            {demo ? "Только в демо" : me.wide ? "Все игроки города" : "Выберите клуб"}
+          </option>
           {me.clubs
-            .filter((c) => !fixed || fixed === c.id)
             .map((c) => (
               <option key={c.id} value={c.id}>
                 {c.name}
               </option>
             ))}
         </select>
-        {!fixed && !demo && <ChevronDown />}
+        {!demo && <ChevronDown />}
       </label>
-      {!fixed && !me.wide && (
+      {!me.wide && (
         <>
-          <small>Кличи для всего города доступны с 18 лет. Вы можете выбрать свой клуб.</small>
+          <small>Поиск по всему городу доступен с 18 лет. Вы можете выбрать свой клуб.</small>
           {me.age_missing && run && <CallAccess reason="age" run={run} className="cc-choice" />}
         </>
       )}
       {!d.club && !verified && me.wide && (
         <small>
-          Для городского клича подтвердите email или привяжите Telegram в{" "}
+          Для поиска по городу подтвердите email или привяжите Telegram в{" "}
           <Link to="/cabinet/profile?tab=account">профиле</Link>.
         </small>
       )}
-      {fixed && <small>Клич увидят только участники клуба.</small>}
       <button
         type="button"
         className="cc-choice cc-filters"
@@ -316,7 +304,7 @@ export function Terms({
       <button
         className="cg-line"
         type="button"
-        aria-label="Проверить клич"
+        aria-label="Проверить условия"
         onClick={() => open("review")}
       >
         <MapPin />

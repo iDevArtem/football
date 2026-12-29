@@ -31,6 +31,7 @@ class Preferences(Input):
     level: Literal["beginner", "amateur", "advanced", "pro"] | None = None
     self_scores: Skills | None = None
     age_group: AgeGroup | None = None
+    inline_visibility: Literal["hidden", "name", "profile"] = "hidden"
     height_cm: int | None = Field(default=None, ge=50, le=260)
     weight_kg: int | None = Field(default=None, ge=15, le=350)
     visibility: dict[Section, list[str]] = Field(default_factory=dict)

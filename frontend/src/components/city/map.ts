@@ -1,9 +1,9 @@
-import type { Call } from "../../types/community";
+import type { FieldEntry } from "../../types/community";
 import type { GameSummary } from "../../types/domain";
 import type { Summary } from "../../types/venues";
 import { availability, callCost } from "../community/callLabel.ts";
 import { callTitle } from "../field/players.ts";
-import { turnout, isLive, gameTerms, registrationStatuses } from "../game/lobby.ts";
+import { beforeStartStatuses, closedRegistration, gathering, turnout, isLive, gameTerms, registrationStatuses } from "../game/lobby.ts";
 import { isTraining } from "../../utils/createGame.ts";
 import { getHomeMatchCta } from "../home/homeUtils.ts";
 
@@ -59,7 +59,7 @@ function coordinates(lat?: number | null, lng?: number | null) {
   return project(lat, lng);
 }
 
-export function callInfo(c: Call): EventInfo {
+export function callInfo(c: FieldEntry): EventInfo {
   return {
     id: c.id,
     kind: "call",
@@ -86,7 +86,7 @@ function gameEntry(game: GameSummary, userId?: string): EventInfo["entry"] {
       entry.leave = player.isReserve ? "reserve" : "confirmed";
     return entry;
   }
-  if (game.status === "registration_closed")
+  if (closedRegistration.includes(game.status))
     return { note: "Запись закрыта", action: userId ? "Открыть игру" : "Войти и открыть игру" };
   const note = player.isFull ? "Набор в резерв" : game.target_players ? turnout(game) : "Свободно " + (game.max_players - game.confirmed_count);
   if (game.can_manage) return { note, action: "Открыть игру" };
@@ -98,7 +98,7 @@ export function cityData(
   city: string,
   venues: Summary[],
   games: GameSummary[],
-  calls: Call[],
+  calls: FieldEntry[],
   now = Date.now(),
   userId?: string,
 ): City {
@@ -132,7 +132,7 @@ export function cityData(
     if (
       !live &&
       (start <= now ||
-        (!registrationStatuses.includes(game.status) && game.status !== "registration_closed"))
+        !beforeStartStatuses.includes(game.status))
     )
       continue;
     const location = game.location;
@@ -141,7 +141,7 @@ export function cityData(
       id: game.id,
       kind: "game",
       game,
-      title: game.title,
+      title: gathering(game) ? "Сбор игроков · " + game.title : game.title,
       start,
       live: isLive(game),
       count: game.confirmed_count,
@@ -191,7 +191,7 @@ export function cityData(
   for (const c of calls) {
     if (normalize(c.city) !== key || c.expires <= now || c.state !== "open") continue;
     if (c.direct && games.some(g => g.id === c.game_id && g.is_public)) continue;
-    const linked = c.public_game || c.game_id || c.offer?.id;
+    const linked = c.game_id;
     const spot = c.pitch
       ? spots.find((s) => s.id === c.pitch.venue && s.venue?.spaces[c.pitch.space])
       : linked && spots.find((s) => s.activities.some((a) => a.kind === "game" && a.id === linked));

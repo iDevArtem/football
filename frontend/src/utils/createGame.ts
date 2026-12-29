@@ -1,6 +1,5 @@
 // frontend/src/utils/createGame.ts
 import type { ClubLocation, FieldLimits, GameKind } from "../types/domain";
-import type { Call, Me } from "../types/community";
 
 export const gameKinds = {
   match: "Игра", training: "Тренировка", practice: "Тренировка", pickup: "Игра",
@@ -20,11 +19,6 @@ export function minimumPlayers(kind: GameKind | undefined, limits: FieldLimits) 
 }
 
 export const FORMAT_PRESETS = [5, 6, 7, 8, 11] as const;
-
-export function canCreateFromCall(row: Call | undefined, me?: Me, now = Date.now()): boolean {
-  return !!(row?.mine && !row.searching && !row.linked && ["open", "filled"].includes(row.state) &&
-    row.start > now && (!row.club_id || me?.clubs.some(c => c.id === row.club_id && c.manage)));
-}
 
 const RU_MONTHS_GENITIVE = [
   "января",
@@ -143,6 +137,10 @@ export function pluralizeRu(
 }
 
 export interface CreateGameFormValues {
+  venueSetting?: ClubLocation["setting"] | "";
+  venueHint?: string;
+  venueAddress?: string;
+  status?: "registration_open" | "gathering";
   kind?: GameKind;
   program?: string;
   flexible?: boolean;
@@ -167,6 +165,7 @@ export interface CreateGameFormValues {
 }
 
 export interface CreateGamePayload {
+  status?: "registration_open" | "gathering";
   kind?: GameKind;
   program?: string;
   flexible_capacity?: boolean;
@@ -311,6 +310,7 @@ export function validateCreateGameForm(
   const format = teams ? values : inferFormatFromMaxPlayers(Number(values.maxPlayers), limits);
   const payload: CreateGamePayload = {
     kind: values.kind ?? "match",
+    ...(values.status === "gathering" && { status: values.status }),
     team_format: teams,
     target_players: Number((!values.flexible && values.targetPlayers) || values.maxPlayers),
     ...(Number(values.hourlyRate) > 0 && values.paymentTiming === "before" && { payment_timing: "before" as const }),
@@ -344,6 +344,11 @@ export function validateCreateGameForm(
     } else {
       payload.location = { title: trimmedVenue, address: "" };
     }
+    const { venueSetting, venueHint, venueAddress } = values;
+    payload.location = { ...payload.location };
+    if (venueSetting) payload.location.setting = venueSetting;
+    if (venueHint?.trim()) payload.location.hint = venueHint.trim();
+    if (venueAddress?.trim() && !values.baseDefaultLocation) payload.location.address = venueAddress.trim();
   }
 
   return { ok: true, payload };

@@ -38,7 +38,9 @@ async def render_broadcast_menu(
     linked_ids = {m["chat_id"] for m in game.get("messages", [])}
     kb = broadcast_groups_keyboard(game_id, chats, linked_ids)
     text = (
-        "📢 <b>Публикация игры в группах</b>\n\n"
+        "📢 <b>Клич в группах</b>\n\n"
+        "Бот отвечает на карточку в каждой группе, когда игрок записывается или выходит. "
+        "Предыдущий ответ бот удаляет, если Telegram разрешает.\n\n"
         "• ➕ — опубликовать карточку в чате\n"
         "• ✅ — отозвать (удалить) карточку из чата\n"
         "• 🔄 Вниз — переотправить свежую карточку вниз чата (старая удаляется)\n"
@@ -79,6 +81,17 @@ async def _remove_cards(bot, game: dict, chat_id: int, *, repost: bool) -> None:
                 if not repost:
                     raise
                 logger.debug("Failed to delete old venue", exc_info=True)
+
+
+async def link_group_card(bot, repo, game, chat_id, message_id, title, *, repost, photo=False):
+    """Only replace a published card once Telegram has accepted its successor."""
+    game_id = str(game["_id"])
+    if repost:
+        await repo.remove_linked_message(game_id, chat_id)
+    await repo.add_linked_message(game_id, chat_id, message_id, title, **({"photo": True} if photo else {}))
+    if repost:
+        await _remove_cards(bot, game, chat_id, repost=True)
+        await activity_notifications.clear_activity_notifications(bot, game, chat_ids=[chat_id])
 
 
 async def publish(menu: AdminMenu, action: str) -> None:
@@ -147,6 +160,7 @@ async def publish(menu: AdminMenu, action: str) -> None:
             return
 
     participants, payments, markup, preview = await cards.load_game_card(db, game)
+    photo = await cards.group_photo(db, game, participants) if chats else None
     failed = 0
     for chat in chats:
         cid = chat["chat_id"]
@@ -154,16 +168,12 @@ async def publish(menu: AdminMenu, action: str) -> None:
         try:
             sent = await rich_message.send_game_message(
                 bot, cid, game, participants, payments=payments, reply_markup=markup, link_preview_options=preview,
+                photo=photo,
             )
-            if repost:
-                # Keep the old card usable until Telegram accepts its replacement.
-                await _remove_cards(bot, game, cid, repost=True)
-                await repo.remove_linked_message(game_id, cid)
-            await repo.add_linked_message(game_id, cid, sent.message_id, title)
+            await link_group_card(bot, repo, game, cid, sent.message_id, title, repost=repost,
+                                  photo=bool(getattr(sent, "photo", None)))
             if not batch:
                 sync_if_changed()
-            if repost:
-                await activity_notifications.clear_activity_notifications(bot, game, chat_ids=[cid])
         except (TelegramBadRequest, TelegramForbiddenError, TelegramRetryAfter) as exc:
             failed += 1
             if cards.is_chat_deactivated_error(exc):

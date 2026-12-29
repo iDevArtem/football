@@ -30,6 +30,7 @@ export interface Preferences {
   formats: number[];
   self_scores: Scores | null;
   age_group: string | null;
+  inline_visibility: "hidden" | "name" | "profile";
   height_cm: number | null;
   weight_kg: number | null;
   visibility: Partial<Record<Section, string[]>>;

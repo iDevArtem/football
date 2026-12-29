@@ -1,18 +1,10 @@
 import { useState } from "react";
 import { createPortal } from "react-dom";
 import { ageGroups } from "../../types/football";
-import type { Call } from "../../types/community";
 import { ModalSheet } from "../ui/ModalSheet";
 import type { Run } from "./shared";
 
-type Reason = NonNullable<Call["join_blocker"]>;
-
-export const accessHelp: Record<Reason, string> = {
-  age: "Чтобы узнать, доступно ли вам приглашение, укажите свою возрастную группу.",
-  club: "До 18 лет можно принять приглашение на игру от организатора общего клуба. Эта встреча недоступна.",
-  invites: "В вашей карточке выключены приглашения. Разрешите их, чтобы увидеть условия игры.",
-  unavailable: "Запись на эту встречу уже недоступна.",
-};
+type Reason = "age" | "invites";
 
 export function CallAccess({ reason, run, className }: {
   reason: Reason;
@@ -23,7 +15,6 @@ export function CallAccess({ reason, run, className }: {
   const [age, setAge] = useState("");
   const [saving, setSaving] = useState(false);
   const [failed, setFailed] = useState(false);
-  if (reason !== "age" && reason !== "invites") return null;
   const chooseAge = reason === "age";
   async function apply() {
     if (saving || (chooseAge && !age)) return;
@@ -56,7 +47,7 @@ export function CallAccess({ reason, run, className }: {
                     {ageGroups.map((v) => <option key={v} value={v}>{v === "<18" ? "До 18" : v}</option>)}
                   </select>
                 </label>
-                {age === "<18" && <small>Для вас доступны кличи в своих клубах и отклики на городские кличи.</small>}
+                {age === "<18" && <small>Вы можете искать игру в своих клубах.</small>}
               </>
             ) : (
               <p>Включить приглашения и запросы в друзья для вашей игровой карточки? Видимость в каталоге останется прежней. Запись в игру вы подтвердите отдельно.</p>

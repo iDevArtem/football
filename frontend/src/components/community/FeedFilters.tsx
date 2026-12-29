@@ -49,7 +49,7 @@ export function FeedFilters({
           Подписки
         </button>
         <button aria-pressed={mine} onClick={() => tab("mine")}>
-          Мои кличи и отклики
+          Мои игры и поиск
         </button>
       </nav>
     </>

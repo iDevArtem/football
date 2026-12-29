@@ -1,32 +1,30 @@
 import { PreviewCard } from "../ui/Presence";
 import { Link } from "react-router-dom";
 import { ChevronRight, Ellipsis, Goal, MapPin, Users } from "lucide-react";
-import type { Call, Me } from "../../types/community";
+import type { FieldEntry, Me } from "../../types/community";
 import { levels } from "../../types/football";
-import { canCreateFromCall } from "../../utils/createGame";
 import { callTime, callTitle, group } from "../field/players";
 import { Portrait } from "../field/Footballer";
 import { ModalSheet } from "../ui/ModalSheet";
 import { availability, callCost, callDescription } from "./callLabel";
 import { callStatus } from "./feed";
-import { accessHelp, CallAccess } from "./CallAccess";
 import { CallOptions, CallReplies, SuggestGame } from "./Calls";
-import { date, GameOffer, positions, states, type Run } from "./shared";
+import { date, positions, states, type Run } from "./shared";
 
-type Item = { row: Call; now: number; team: number };
-export type Details = "members" | "options" | "offer";
+type Item = { row: FieldEntry; now: number; team: number };
+export type Details = "members" | "options";
 type Props = Item & { me: Me; run: Run; busy: boolean };
 
-function statusLabel(row: Call, { active, state, pending }: ReturnType<typeof callStatus>) {
+function statusLabel(row: FieldEntry, { active, state, pending }: ReturnType<typeof callStatus>) {
   if (!active) return states[state];
-  if (row.mine) return pending ? "Отклики · " + pending : "Ваш клич";
+  if (row.mine) return pending ? "Предложения · " + pending : row.searching ? "Мой поиск" : "Ваш клич";
   if (row.response && row.response !== "withdrawn")
     return (
       {
         pending: "Жду ответа",
         accepted: "Принят",
         joined: "Записан",
-        rejected: "Отклонён",
+        rejected: "Отклонено",
         joining: "Запись…",
       }[row.response] || states[row.response]
     );
@@ -96,10 +94,9 @@ export function FeedPreview({
   const area = [row.city, row.area, row.club].filter(Boolean).join(" · ");
   const role = [positions[row.position], levels[row.level]].filter(Boolean).join(" · ");
   const price = callCost(row);
-  const path = "/calls/" + row.id + "/action/";
-  const game = row.game_id || row.public_game || (row.response === "joined" && row.offer?.id);
-  const offer = active && row.response === "accepted" && row.offer;
-  const field = "/?call=" + row.id;
+  const path = "/field/" + row.id + "/action/";
+  const game = row.game_id;
+  const field = "/?entry=" + row.id;
   const deadline = callTime(row.expires, undefined, now)
     .replace("Сегодня, ", "")
     .replace("Завтра, ", "завтра в ");
@@ -114,7 +111,6 @@ export function FeedPreview({
         space: row.pitch.space,
         event: row.id,
       });
-  const canCreate = active && canCreateFromCall(row, me, now);
   function mainAction() {
     if (game)
       return (
@@ -122,31 +118,9 @@ export function FeedPreview({
           Открыть игру
         </Link>
       );
-    if (row.training)
-      return (
-        <Link className="games-action" to={"/training?lesson=" + row.training}>
-          Тренировка
-        </Link>
-      );
-    if (canCreate)
-      return (
-        <Link className="games-action" to={"/games/new?call=" + row.id}>
-          Создать игру
-        </Link>
-      );
-    if (offer)
-      return (
-        <button className="games-action" aria-haspopup="dialog" onClick={() => open("offer")}>
-          Условия записи
-        </button>
-      );
     if (canReply && row.searching && me.card) return <SuggestGame row={row} me={me} run={run} />;
     if (canReply)
-      return me.card ? (
-        <button className="games-action" disabled={busy} onClick={() => void run(path + "reply")}>
-          Откликнуться
-        </button>
-      ) : (
+      return (
         <Link
           className="games-action"
           to="/cabinet/community?tab=settings"
@@ -158,7 +132,7 @@ export function FeedPreview({
     if (withdraw)
       return (
         <button className="games-secondary" disabled={busy} onClick={() => void run(path + "withdraw")}>
-          Отозвать отклик
+          Отозвать предложение
         </button>
       );
     return null;
@@ -185,12 +159,12 @@ export function FeedPreview({
         <button
           aria-haspopup="dialog"
           onClick={() => open("members")}
-          aria-label={row.mine ? "Участники и отклики" : "Участники клича"}
+          aria-label={row.mine ? "Участники и предложения" : "Участники клича"}
         >
           <Portrait team={team} index={0} />
-          <span>{row.mine ? "Ваш клич" : row.name}</span>
+          <span>{row.mine ? (row.searching ? "Мой поиск" : "Ваш клич") : row.name}</span>
           {row.mine && !row.direct ? (
-            <b>{pending ? "Ждут · " + pending : "Отклики · " + (row.replies?.length ?? 0)}</b>
+            <b>{pending ? "Ждут · " + pending : "Предложения · " + (row.replies?.length ?? 0)}</b>
           ) : (
             <b>
               <Users size={16} />
@@ -209,16 +183,7 @@ export function FeedPreview({
           {states[response]}
         </div>
       )}
-      {active && row.join_blocker && (
-        <>
-          <p>{accessHelp[row.join_blocker]}</p>
-          <CallAccess reason={row.join_blocker} run={run} className="games-action" />
-        </>
-      )}
-      {active && row.response === "accepted" && !row.linked && (
-        <p>Ждём, когда организатор добавит игру. Запись нужно будет подтвердить отдельно.</p>
-      )}
-      {canReply && !me.card && <p>Для отклика нужна игровая карточка.</p>}
+      {canReply && !me.card && <p>Чтобы предложить игру, заполните игровую карточку.</p>}
       {(primary || active) && (
         <div className="games-buttons">
           {primary}
@@ -243,16 +208,10 @@ export function CallDetailSheet({
   panel,
   close,
 }: Omit<Props, "me"> & { panel: Details; close: () => void }) {
-  const { active, withdraw } = callStatus(row, now);
+  const { withdraw } = callStatus(row, now);
   const members = group(row);
-  const label =
-    panel === "options"
-      ? "Действия с кличем"
-      : panel === "offer"
-        ? "Запись на игру"
-        : row.mine
-          ? "Группа и отклики"
-          : "Группа";
+  const label = panel === "options" ? (row.searching ? "Поиск игры" : "Действия с кличем")
+    : row.searching && row.mine ? "Предложения" : "Группа";
   return (
     <ModalSheet open onClose={close} title={label} className="games-sheet calls-sheet">
       <fieldset disabled={busy}>
@@ -270,34 +229,25 @@ export function CallDetailSheet({
             </div>
             {row.mine && !row.direct && (
               <>
-                <h3>Отклики · {row.replies?.length || 0}</h3>
-                {!row.replies?.length && <p>Откликов пока нет.</p>}
+                <h3>Предложения · {row.replies?.length || 0}</h3>
+                {!row.replies?.length && <p>Предложений пока нет.</p>}
                 <CallReplies row={row} run={run} />
               </>
             )}
           </>
-        ) : panel === "offer" ? (
-          active && row.response === "accepted" && row.offer ? (
-            <>
-              <p>Отклик принят. Чтобы попасть в состав или резерв, подтвердите условия игры.</p>
-              <GameOffer game={row.offer} path={"/calls/" + row.id + "/action/join"} run={run} />
-            </>
-          ) : (
-            <p>{row.response === "joined" ? states.joined : "Условия клича изменились"}</p>
-          )
         ) : (
           <>
             <b>{callTitle(row)}</b>
             <p>
               {date(row.start)} — {date(row.end)}
             </p>
-            <small>Срок клича · {date(row.expires)}</small>
+            <small>До {date(row.expires)}</small>
             {withdraw && (
               <button
                 className="games-secondary"
-                onClick={() => void run("/calls/" + row.id + "/action/withdraw")}
+                onClick={() => void run("/field/" + row.id + "/action/withdraw")}
               >
-                Отозвать отклик
+                Отозвать предложение
               </button>
             )}
             <CallOptions row={row} run={run} />

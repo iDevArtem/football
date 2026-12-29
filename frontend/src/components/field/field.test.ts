@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
 import { it } from "node:test";
-import type { Call } from "../../types/community";
+import type { FieldEntry } from "../../types/community";
 import { runToGroup } from "./arrivals.ts";
 import { actionFrame, arrange, ballGroups, occupied, placePreview, rollBall, stepTeam, walk } from "./movement.ts";
 import { callTime, callTitle, fieldPage, group, waiting } from "./players.ts";
 
-function call(props: Partial<Call>) {
-  return { id: "a", name: "Автор", places: 4, left: 4, ...props } as Call;
+function call(props: Partial<FieldEntry>) {
+  return { id: "a", name: "Автор", places: 4, left: 4, ...props } as FieldEntry;
 }
 
 it("starts with the author and grows only when replies take a place", () => {

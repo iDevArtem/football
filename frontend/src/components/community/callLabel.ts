@@ -1,5 +1,5 @@
 import { paymentWhen } from "../../utils/createGame.ts";
-import type { Call } from "../../types/community";
+import type { FieldEntry } from "../../types/community";
 
 export const goals = {
   players: ["Игроков", "Игроков"],
@@ -33,7 +33,7 @@ export function callDescription(row: { description: string }, title: string) {
     : text;
 }
 
-export function callCost(row: Call) {
+export function callCost(row: FieldEntry) {
   if (row.direct && row.rate && row.target_players)
     return "≈ " + row.price + " ₴ с игрока · " + paymentWhen(row.kind, row.payment_timing);
   if (row.direct && row.rate) return row.rate + " ₴/ч на всех";
@@ -42,7 +42,7 @@ export function callCost(row: Call) {
   return row.price + " ₴ " + (row.payer === "organizer" ? "от организатора" : "с игрока");
 }
 
-export function availability(row: Call) {
+export function availability(row: FieldEntry) {
   if (row.searching) return "Ищут мест · " + row.places;
   if (row.direct && row.target_players) {
     const count = row.places - row.left;

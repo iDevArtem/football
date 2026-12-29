@@ -8,10 +8,11 @@ from pydantic import Field, field_validator, model_validator
 from app.repositories.club_memberships import ClubMembershipRepository
 from app.repositories.clubs import ClubRepository
 from app.services.club_permissions import can_manage_club_games
+from app.services.game_registration import REGISTRATION_OPEN
 from app.services.permissions import can_manage_game
 from app.shared.contracts import Input, Short, check, safe_text
 
-OPEN = ["registration_open", "friends_allowed", "full"]
+OPEN = REGISTRATION_OPEN
 Position = Literal["GK", "DEF", "MID", "FWD"]
 Level = Literal["beginner", "amateur", "advanced", "pro"]
 Scope = Literal["hidden", "clubs", "city"]
@@ -104,6 +105,10 @@ class Audience:
             key: 1
             for key in (
                 "community",
+                "looking_for_game.key",
+                "looking_for_game.club",
+                "looking_for_game.expires",
+                "looking_for_game.hidden",
                 "community_until",
                 "community_blocks",
                 "block_tokens",
@@ -160,6 +165,7 @@ class Audience:
             data["avatar"] = target.get("avatar_url")
         data.update(
             id=str(target["_id"]),
+            looking_for_game=self.search_key(viewer, target),
             can_invite=self.invite(viewer, target),
             invite_games=[
                 str(game["_id"])
@@ -176,15 +182,22 @@ class Audience:
         )
         return data
 
-    def visible(self, viewer, call):
-        if viewer["_id"] == call["owner"]:
+    def search_key(self, viewer, target):
+        search = target.get("looking_for_game")
+        if (search and not search.get("hidden") and search["expires"] > int(now().timestamp() * 1000)
+                and self.visible(viewer, {"owner": target["_id"], "club": search["club"]})):
+            return str(search["key"])
+        return None
+
+    def visible(self, viewer, entry):
+        if viewer["_id"] == entry["owner"]:
             return True
-        owner = self.users.get(call["owner"])
-        if not paired(viewer, owner) or call.get("hidden"):
+        owner = self.users.get(entry["owner"])
+        if not paired(viewer, owner) or entry.get("hidden"):
             return False
         common = self.shared(viewer, owner)
-        if call["club"]:
-            return call["club"] in common
+        if entry["club"]:
+            return entry["club"] in common
         return adult(owner)
 
     def response_name(self, owner, responder):

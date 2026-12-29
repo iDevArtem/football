@@ -185,10 +185,20 @@ test("Без сбора закрывается только бесплатная
   assert.equal(isFreeGame(game()), false);
 });
 
+test("Сбор доступен до подтверждения даже при закрытой записи", () => {
+  const start_at = "2099-01-01T10:00:00Z";
+  for (const status of ["gathering", "gathering_closed"]) {
+    const meeting = game({ status, start_at });
+    assert.equal(beforeKickoff(meeting), true);
+    assert.equal(canRegister(meeting), status === "gathering");
+  }
+});
+
 test("Набор считается по основе, обычный старт не включает табло", () => {
   const session = game({ team_format: false, confirmed_count: 7, target_players: 8, reserve_count: 2 });
   assert.equal(turnout(session), "Нужно ещё 1");
   assert.equal(turnout({ ...session, confirmed_count: 8 }), "Можно играть");
+  assert.equal(turnout({ ...session, confirmed_count: 8, status: "gathering" }), "Состав набран");
   assert.equal(hasTeams(session), false);
   assert.equal(terms({ ...session, payment_timing: "before" }), "Игра · ≈ 150 ₴ с игрока · до игры");
   assert.equal(isLive({ ...session, status: "game_started" }), false);

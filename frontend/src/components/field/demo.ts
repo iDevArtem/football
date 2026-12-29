@@ -1,9 +1,10 @@
 import type { CallPayload } from "../create-call/draft";
-import type { Call } from "../../types/community";
+import type { FieldEntry } from "../../types/community";
 
 import { defaultFieldCity } from "./players.ts";
 
-export interface DemoCall extends Call {
+export interface DemoCall extends FieldEntry {
+  linked: boolean;
   match?: { title: string; field: string };
 }
 

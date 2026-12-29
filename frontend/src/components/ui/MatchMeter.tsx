@@ -57,6 +57,7 @@ export interface MatchProgressProps {
 }
 
 const ACTIVE_REGISTRATION_STATUSES = new Set([
+  "gathering",
   "registration_open",
   "friends_allowed",
   "full",

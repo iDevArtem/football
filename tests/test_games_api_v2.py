@@ -832,6 +832,25 @@ def test_create_club_game_checks_club_role_and_filters_by_club(api_env):
     assert edit_archived.status_code == 403
 
 
+def test_lime_training_venue_and_gathering_require_confirmation(api_env):
+    client = api_env.client
+    headers = auth_headers_for(seed_user(api_env.db, display_name="Тренер"))
+    location = {"title": "Спорт", "setting": "Зал", "hint": "Вход со двора", "address": "Полевая, 8"}
+    response = client.post("/games", headers=headers, json={
+        "kind": "training", "title": "Пасы в парах", "coach": "Иван", "program": "Разминка и пасы",
+        "start_at": _future_iso(), "location": location, "status": "gathering",
+    })
+    assert response.is_success, response.text
+    game = response.json()
+    assert game["location"] == location
+    assert game["program"] == "Разминка и пасы" and game["coach"] == "Иван"
+    for stage in ("gathering", "gathering_closed"):
+        api_env.db.games.docs[0]["status"] = stage
+        finish = client.post(f"/admin/games/{game['id']}/finish", headers=headers, json={})
+        assert finish.status_code == 409 and "подтвердите" in finish.json()["detail"]
+        assert api_env.db.games.docs[0]["status"] == stage
+
+
 def test_web_only_user_full_game_lifecycle(api_env):
     client = api_env.client
     db = api_env.db
@@ -1437,9 +1456,9 @@ async def test_web_and_telegram_share_roster_and_payments(api_env, monkeypatch):
         assert detail["confirmed_count"] == 1
         pid = detail["participants"][0]["id"]
         assert (await client.post(path + "/join", headers=web)).is_success
-        assert "2 / 4" in await last_group_card()
+        assert "Состав · 2 из 4" in await last_group_card()
         assert (await client.patch(f"{admin}/participants/{pid}", json={"status": "reserve"})).is_success
-        assert "Резерв: <b>1</b>" in await last_group_card()
+        assert "<b>Резерв</b>\n1. Игрок 201" in await last_group_card()
         assert (await client.post(path + "/join", headers=player)).json()["status"] == "reserve"
         await sync.drain_background_tasks()
         await send(f"admin:{gid}:do_finish_nocomment", button=True)

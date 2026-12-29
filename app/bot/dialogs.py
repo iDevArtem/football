@@ -14,6 +14,7 @@ from app.bot import access
 from app.bot.keyboards import admin_game_keyboard, friends_payment_keyboard
 from app.config import settings as config
 from app.services.game_money import free_game
+from app.services.game_registration import REGISTRATION_CLOSED
 from app.db import mongo
 from app.repositories import (
     games as game_store,
@@ -256,7 +257,7 @@ async def process_pending_private_action(message: Message, db_user: dict | None 
     if action.get("type") == "add_friend":
         game_id = action["game_id"]
         game = await game_store.GameRepository(db).get(game_id)
-        if not game or game.get("status") in {"cancelled", "registration_closed", "game_started", "finished", "closed", "payment_collection"}:
+        if not game or game.get("status") in {"cancelled", *REGISTRATION_CLOSED, "game_started", "finished", "closed", "payment_collection"}:
             await message.answer("Эта игра сейчас недоступна для записи друзей.")
             return True
         if not access.can_add_friends_now(game):

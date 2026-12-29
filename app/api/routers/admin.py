@@ -12,7 +12,7 @@ from app.api.dependencies import (
     require_game_owner,
     require_verified_user,
 )
-from app.services.game_registration import minimum_players
+from app.services.game_registration import CONFIRMED_STATUSES, GATHERING, REGISTRATION_CLOSED, REGISTRATION_OPEN, minimum_players
 from app.api.routers.games import (
     CreateGameRequest,
     _attach_payment_fields,
@@ -36,7 +36,6 @@ from app.repositories.participants import ParticipantRepository, roster_lock
 from app.repositories.payments import PaymentRepository
 from app.repositories.settings import SettingsRepository
 from app.repositories.users import UserRepository
-from app.services.activity_notifications import clear_activity_notifications
 from app.services.chat_access import list_accessible_chats, verify_user_can_publish_to_chat
 from app.services.live import LOCKED
 from app.services.payment_collection import CollectionConflict, payment_roster, start_collection
@@ -351,11 +350,7 @@ async def toggle_friends(
 ):
     _, game = auth
     current_status = game.get("status")
-    allowed_statuses = (
-        {"registration_open", "friends_allowed", "full"}
-        if req.allowed
-        else {"registration_open", "friends_allowed", "full", "registration_closed"}
-    )
+    allowed_statuses = REGISTRATION_OPEN if req.allowed else EDITABLE_REGISTRATION_STATUSES
     if current_status not in allowed_statuses:
         raise HTTPException(
             status_code=400,
@@ -386,14 +381,14 @@ async def toggle_registration(
     game_repo = GameRepository(db)
 
     if req.closed:
-        if current_status not in {"registration_open", "friends_allowed", "full"}:
+        if current_status not in REGISTRATION_OPEN:
             raise HTTPException(
                 status_code=400,
                 detail=f"Cannot close registration in status {current_status}",
             )
         ok = await game_repo.close_registration(game_id)
     else:
-        if current_status != "registration_closed":
+        if current_status not in REGISTRATION_CLOSED:
             raise HTTPException(
                 status_code=400,
                 detail=f"Cannot open registration in status {current_status}",
@@ -414,6 +409,18 @@ async def toggle_registration(
     return {"status": updated_game["status"]}
 
 
+@router.post("/games/{game_id}/confirm")
+async def confirm_game(
+    game_id: str,
+    auth: tuple[dict, dict] = Depends(require_game_manager),
+):
+    new_status = await GameRepository(_get_db()).confirm_game(game_id)
+    if not new_status:
+        raise HTTPException(409, "Проверьте статус и время начала встречи.")
+    trigger_sync(game_id)
+    return {"status": new_status}
+
+
 @router.post("/games/{game_id}/start")
 async def start_game(
     game_id: str,
@@ -421,12 +428,9 @@ async def start_game(
 ):
     _, game = auth
     current_status = game.get("status")
-    if current_status not in {
-        "registration_open",
-        "friends_allowed",
-        "full",
-        "registration_closed",
-    }:
+    if game.get("status") in GATHERING:
+        raise HTTPException(409, "Сначала подтвердите встречу.")
+    if current_status not in CONFIRMED_STATUSES:
         raise HTTPException(
             status_code=400,
             detail=f"Cannot start game in status {current_status}",
@@ -438,7 +442,7 @@ async def start_game(
     if not await game_repo.set_status(
         game_id,
         "game_started",
-        allowed_from=["registration_open", "friends_allowed", "full", "registration_closed"],
+        allowed_from=CONFIRMED_STATUSES,
     ):
         raise HTTPException(status_code=409, detail="Статус игры изменился")
     trigger_sync(game_id)
@@ -453,6 +457,8 @@ async def finish_game_endpoint(
     auth: tuple[dict, dict] = Depends(require_game_manager),
 ):
     _, game = auth
+    if game.get("status") in GATHERING:
+        raise HTTPException(409, "Сначала подтвердите встречу.")
     if game.get("status") in {"cancelled", "closed", "payment_collection"}:
         raise HTTPException(
             status_code=400,
@@ -789,9 +795,11 @@ async def publish_game(
 
     game_repo = GameRepository(db)
 
+    from app.bot.publication import link_group_card
     from app.bot.cards import get_game_link_preview_options
     from app.bot.keyboards import game_keyboard
     from app.services.rich_message import send_game_message
+    from app.services.game_photo import group_photo
 
     participants = await ParticipantRepository(db).list_by_game(game_id)
     payments = (
@@ -809,6 +817,8 @@ async def publish_game(
     )
     link_preview = get_game_link_preview_options(game)
 
+    linked_ids = {card["chat_id"] for card in game.get("messages", [])}
+    photo = await group_photo(db, game, participants)
     published_chat_ids: list[int] = []
     failed_chat_ids: list[int] = []
     for chat_id in unique_chat_ids:
@@ -821,13 +831,13 @@ async def publish_game(
                 payments=payments,
                 reply_markup=keyboard,
                 link_preview_options=link_preview,
+                photo=photo,
             )
             chat_doc = await db.chats.find_one({"chat_id": chat_id})
             chat_title = chat_doc.get("title", f"Чат {chat_id}") if chat_doc else f"Чат {chat_id}"
-            await game_repo.remove_linked_message(game_id, chat_id)
-            await game_repo.add_linked_message(game_id, chat_id, sent.message_id, chat_title)
-            if game.get("activity_messages"):
-                await clear_activity_notifications(bot, game, chat_ids=[chat_id])
+            repost = chat_id in linked_ids
+            await link_group_card(bot, game_repo, game, chat_id, sent.message_id, chat_title, repost=repost,
+                                  photo=bool(getattr(sent, "photo", None)))
             published_chat_ids.append(chat_id)
         except Exception as exc:
             logger.warning("Failed to publish game %s to chat %s: %s", game_id, chat_id, exc)
@@ -838,7 +848,7 @@ async def publish_game(
     if not published_chat_ids and failed_chat_ids:
         raise HTTPException(status_code=502, detail="Failed to publish game to selected chats")
 
-    if game.get("club_id") is not None:
+    if game.get("club_id") is not None and any(cid not in linked_ids for cid in published_chat_ids):
         trigger_dm_broadcast(game_id)
 
     return {

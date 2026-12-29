@@ -96,7 +96,7 @@ async def test_game_repo_finish_game():
 
     assert filter_arg == {
         "_id": ObjectId(game_id),
-        "status": {"$nin": ["cancelled", "closed", "payment_collection"]},
+        "status": {"$nin": ["cancelled", "closed", "payment_collection", "gathering", "gathering_closed"]},
         "live": {"$exists": False},
     }
     assert update_arg["status"] == "finished"

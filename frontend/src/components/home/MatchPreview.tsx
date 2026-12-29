@@ -1,3 +1,4 @@
+import { LimeCard } from "../game/LimeCard";
 import { PreviewCard } from "../ui/Presence";
 import { ErrorState, LoadingState } from "../ui/Feedback";
 import { Link } from "react-router-dom";
@@ -10,8 +11,8 @@ import { useLiveSession } from "../../hooks/useLiveSession";
 import { openMapsLocation } from "../../utils/pwa";
 import { MemberRow } from "../MemberRow";
 import { PlayerAvatar } from "../ui/PlayerAvatar";
-import { countLabel, turnout, hasTeams, isLive, gameRoster, gameTerms, placeLabel, directions, canRegister } from "../game/lobby";
-import { formatHomeMatchWhen, getMatchVenue, isPubliclyVisiblePlayer, personalPaymentLabel } from "./homeUtils";
+import { beforeKickoff, countLabel, hasTeams, isLive, gameRoster, gameTerms, placeLabel, directions, canRegister } from "../game/lobby";
+import { KYIV_TIMEZONE, formatHomeMatchWhen, getMatchVenue, isPubliclyVisiblePlayer, personalPaymentLabel } from "./homeUtils";
 import { kits } from "./kitArt";
 import { completed, freePlaces, scoreLine, acceptingReserves } from "./schedule";
 
@@ -64,6 +65,7 @@ export function MatchPreview({
   pin?: () => void;
   stale?: string;
 }) {
+  const signup = beforeKickoff(game);
   const ended = completed(game);
   const live = game.status === "game_started";
   const detail = useGameData<GameSummary>(uid && (live || ended) ? "/games/" + game.id : null, 30000);
@@ -105,33 +107,37 @@ export function MatchPreview({
   return (
     <PreviewCard className="games-preview" aria-label="Выбранная игра">
       {confirmation}
-      <div className="games-meta">
-        {live && (
-          <strong>
-            <i />
-            {isLive(game) ? "LIVE" : "Идёт"}
-          </strong>
-        )}
-        <span>
-          {dayLabel}, {time}
-        </span>
-        <span>{format}</span>
-        <span>{durationLabel}</span>
-      </div>
-      <h2>{game.title}</h2>
-      <p>
-        <MapPin size={17} />
-        {[game.club_name !== game.title && game.club_name, venue, game.city !== venue && game.city]
-          .filter(Boolean)
-          .join(" · ")}
-      </p>
+      {signup ? <LimeCard game={game} now={now} timeZone={KYIV_TIMEZONE} /> : (
+        <>
+          <div className="games-meta">
+            {live && (
+              <strong>
+                <i />
+                {isLive(game) ? "LIVE" : "Идёт"}
+              </strong>
+            )}
+            <span>
+              {dayLabel}, {time}
+            </span>
+            <span>{format}</span>
+            <span>{durationLabel}</span>
+          </div>
+          <h2>{game.title}</h2>
+          <p>
+            <MapPin size={17} />
+            {[game.club_name !== game.title && game.club_name, venue, game.city !== venue && game.city]
+              .filter(Boolean)
+              .join(" · ")}
+          </p>
+        </>
+      )}
       {(detail.error || detail.stale || stale) && (
         <ErrorState retry={() => Promise.all([refresh(), detail.refresh()])}>
           {detail.error || detail.stale || stale}
         </ErrorState>
       )}
-      {game.coach && <p>Тренер · {game.coach}</p>}
-      {game.program && <p>{game.program}</p>}
+      {!signup && game.coach && <p>Тренер · {game.coach}</p>}
+      {!signup && game.program && <p>{game.program}</p>}
       {ended && game.score && <b>Счёт · {game.score.join(":")}</b>}
       {ended && game.finish_note && <p>{game.finish_note}</p>}
       {scoreboard && (
@@ -153,19 +159,16 @@ export function MatchPreview({
             ))}
             {!faces.length && <Users size={18} />}
           </span>
-          {countLabel(game)}
-          {game.reserve_count > 0 && <small title="В резерве">+{game.reserve_count}</small>}
+          {signup ? "Состав" : countLabel(game)}
+          {!signup && game.reserve_count > 0 && <small title="В резерве">+{game.reserve_count}</small>}
           <ChevronRight size={16} />
         </button>
-        {!live && !ended && (
+        {!live && !ended && (!signup || mine || game.can_manage) && (
           <small>
-            {note}{canRegister(game, now) && " · " + turnout(game)}
-            {n > 0 && (game.friends_allowed || game.status === "friends_allowed")
-              ? " · Можно с друзьями"
-              : ""}
+            {note}
           </small>
         )}
-        {!live && <b>{collecting && personal ? (
+        {!live && !signup && <b>{collecting && personal ? (
           <>
             {personalPaymentLabel(personal)}
             {personal.friends > 0 && <small>С учётом друзей</small>}

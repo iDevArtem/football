@@ -22,10 +22,11 @@ class Settings(BaseSettings):
     default_timezone: str = "Europe/Kyiv"
     admin_telegram_ids: str = ""
     webapp_url: str = "https://football.idev.wtf"
+    public_api_url: str = ""
     coach_app_url: str = ""
     venue_app_url: str = ""
 
-    @field_validator("coach_app_url", "venue_app_url")
+    @field_validator("coach_app_url", "venue_app_url", "public_api_url")
     @classmethod
     def workspace_url(cls, value: str) -> str:
         if not value.strip():

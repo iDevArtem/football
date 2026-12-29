@@ -34,7 +34,7 @@ from app.services.activity_notifications import (
     get_group_card_entries,
 )
 from app.services.club_permissions import can_manage_club_games
-from app.services.game_registration import join_terms, join_version, minimum_players
+from app.services.game_registration import GATHERING, REGISTRATION_CLOSED, join_terms, join_version, minimum_players
 from app.services.game_access import can_access_game, ensure_invite_token
 from app.services.live import ACTIVE, TERMINAL
 from app.services.permissions import can_manage_game, can_manage_organizers, is_super_admin
@@ -108,6 +108,7 @@ GameKind = Literal["match", "training", "practice", "pickup"]
 
 class CreateGameRequest(BaseModel):
     kind: GameKind = "match"
+    status: Literal["gathering", "registration_open"] = "registration_open"
     coach: str = Field(default="", max_length=80)
     target_players: int | None = Field(default=None, ge=1, le=limits.max_players, strict=True)
     team_format: bool | None = Field(default=None, strict=True)
@@ -260,6 +261,7 @@ def serialize_game(
     user: dict | None = None,
     club_membership: dict | None = None,
     club_name: str | None = None,
+    club_logo_url: str | None = None,
     club_city: str | None = None,
     participants: list[dict] | None = None,
     visible_organizer_ids: set[ObjectId] | None = None,
@@ -305,6 +307,7 @@ def serialize_game(
         "flexible_capacity": bool(game.get("flexible_capacity")),
         "club_id": str(club_oid) if club_oid is not None else None,
         "club_name": club_name,
+        "club_logo_url": club_logo_url,
         "city": club_city or game.get("city"),
         "title": game.get("title", "Футбол"),
         "start_at": format_iso_utc(game.get("start_at")),
@@ -317,7 +320,7 @@ def serialize_game(
         "reserve_count": reserve_count,
         "format_description": game_format(game, confirmed_count),
         "friends_allowed": bool(game.get("friends_allowed", False)),
-        "friends_allowed_after": format_iso_utc(game.get("friends_allowed_after")),
+        "friends_allowed_after": None if game.get("friends_auto_open_suppressed") else format_iso_utc(game.get("friends_allowed_after")),
         "duration_minutes": game.get("duration_minutes", 90),
         "hourly_rate": game.get("hourly_rate", 600),
         "price": game.get("price", 0),
@@ -414,7 +417,7 @@ async def _serialize_games_for_viewer(
             for g in games if g["status"] == "payment_collection"
         })
     rosters = await serialize_roster_for_viewer(
-        db, [p for g in games for p in groups[g["_id"]]], user, games=games
+        db, [p for g in games for p in groups[g["_id"]]], user
     )
     offset = 0
     result: list[dict] = []
@@ -447,6 +450,7 @@ async def _serialize_games_for_viewer(
                 user=user,
                 club_membership=club_membership,
                 club_name=club_name,
+                club_logo_url=(club_doc or {}).get("logo_url"),
                 club_city=club_city,
                 participants=masked_roster,
                 visible_organizer_ids=visible_organizer_ids,
@@ -616,7 +620,7 @@ async def create_game_for_user(
         source_key = f"game:{uid}:{req.creation_key}"
         data = req.model_dump(mode="json", exclude={"creation_key"})
         # Keep retry keys for older clients valid across the rollout.
-        for key in ("kind", "program", "flexible_capacity", "location_pending",
+        for key in ("kind", "program", "flexible_capacity", "location_pending", "status",
                     "coach", "target_players", "team_format", "payment_timing"):
             if data[key] == CreateGameRequest.model_fields[key].default:
                 del data[key]
@@ -630,6 +634,7 @@ async def create_game_for_user(
                 return existing, club, membership
             game = await game_repo.create_game(
                 title=req.title,
+                **({"status": req.status} if req.status == "gathering" else {}),
                 **({"kind": req.kind} if req.kind != "match" else {}),
                 **({"coach": req.coach.strip()} if req.coach.strip() else {}),
                 **({"payment_timing": "before"} if req.payment_timing == "before" else {}),
@@ -817,6 +822,7 @@ async def create_game(
         user=user,
         club_membership=membership,
         club_name=club.get("name") if club else None,
+        club_logo_url=(club or {}).get("logo_url"),
         club_city=club.get("city") if club else None,
         participants=[],
     )
@@ -876,7 +882,8 @@ async def get_game_detail(
         else None
     )
 
-    advances = game.get("payment_timing") == "before" and game["status"] not in ("payment_collection", "closed")
+    advances = (game["status"] not in GATHERING and game.get("payment_timing") == "before"
+                and game["status"] not in ("payment_collection", "closed"))
     payments = (
         await pay_repo.list_by_game(game_id)
         if advances or game.get("status") in ("finished", "payment_collection", "closed")
@@ -902,7 +909,7 @@ async def get_game_detail(
         else set()
     )
 
-    masked_roster = await serialize_roster_for_viewer(db, active_parts, user, games=[game])
+    masked_roster = await serialize_roster_for_viewer(db, active_parts, user)
     manager = can_manage_game(user, game, club_membership)
     visible_ids = None if manager else {
         str(p["_id"]) for p in active_parts if user and belongs(user["_id"], p)
@@ -917,6 +924,7 @@ async def get_game_detail(
         user=user,
         club_membership=club_membership,
         club_name=club_name,
+        club_logo_url=(club_doc or {}).get("logo_url"),
         club_city=club_city,
         participants=roster_with_payments,
         visible_organizer_ids=visible_organizer_ids,
@@ -1000,7 +1008,7 @@ async def join_game(
     if game.get("status") in {
         "cancelled",
         "closed",
-        "registration_closed",
+        *REGISTRATION_CLOSED,
         "game_started",
         "finished",
         "payment_collection",
@@ -1062,7 +1070,7 @@ async def _decline_game_impl(game_id: str, user: dict) -> dict:
     if game.get("status") in {
         "cancelled",
         "closed",
-        "registration_closed",
+        *REGISTRATION_CLOSED,
         "game_started",
         "finished",
         "payment_collection",
@@ -1160,7 +1168,7 @@ async def add_friend(
     if game.get("status") in {
         "cancelled",
         "closed",
-        "registration_closed",
+        *REGISTRATION_CLOSED,
         "game_started",
         "finished",
         "payment_collection",
@@ -1216,7 +1224,7 @@ async def remove_friend(
     if game.get("status") in {
         "cancelled",
         "closed",
-        "registration_closed",
+        *REGISTRATION_CLOSED,
         "game_started",
         "finished",
         "payment_collection",

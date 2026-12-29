@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import {
   Archive,
   Ban,
+  Check,
   ChevronDown,
   ChevronUp,
   CreditCard,
@@ -15,6 +16,7 @@ import {
   UserPlus,
   Users,
 } from "lucide-react";
+import { local } from "../utils/localTime";
 import { apiRequest } from "../api/client";
 import { addParticipant } from "../api/gameRoster";
 import { useTelegram } from "../hooks/useTelegram";
@@ -22,7 +24,7 @@ import type { FieldLimits, GameSummary, StartPaymentRequest } from "../types/dom
 import { coOrganizerCapacity } from "../utils/organizers";
 import { isTraining, minimumPlayers } from "../utils/createGame";
 import { isPlaying } from "../utils/payment";
-import { canManageActiveGame, isFreeGame, liveInProgress } from "./game/lobby";
+import { closedRegistration, gathering, canManageActiveGame, isFreeGame, liveInProgress } from "./game/lobby";
 import { PaymentStart } from "./game/PaymentStart";
 import { OrganizersModal } from "./OrganizersModal";
 import { ErrorState } from "./ui/Feedback";
@@ -69,7 +71,8 @@ export function AdminControls({ game, limits, onRefresh, onPublish, onLive }: Ad
   const { hapticNotification } = useTelegram();
   const { toast } = useToast();
   const capacity = coOrganizerCapacity(coOrganizers.length, game.max_co_organizers_per_game);
-  const [open, setOpen] = useState(false);
+  const collecting = gathering(game);
+  const [open, setOpen] = useState(collecting);
   const [loading, setLoading] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
   const [dialog, setDialog] = useState<Dialog | null>(null);
@@ -83,8 +86,12 @@ export function AdminControls({ game, limits, onRefresh, onPublish, onLive }: Ad
   const step = resolvePhaseStep(gameStatus);
   const free = isFreeGame(game);
   const archive = step === 3 || (step === 2 && free);
-  const transition = transitions[archive ? 3 : step];
-  const closed = gameStatus === "registration_closed";
+  const overdue = collecting && Date.parse(game.start_at) <= Date.now();
+  const confirmLabel = isTraining(game.kind) ? "Подтвердить тренировку" : "Подтвердить игру";
+  const transition = collecting
+    ? { label: confirmLabel, title: confirmLabel + "?", Icon: Check }
+    : transitions[archive ? 3 : step];
+  const closed = closedRegistration.includes(gameStatus);
   const RegistrationIcon = closed ? LockOpen : LockKeyhole;
   const Arrow = open ? ChevronUp : ChevronDown;
   const liveFinish = step === 1 && liveInProgress(game);
@@ -156,8 +163,10 @@ export function AdminControls({ game, limits, onRefresh, onPublish, onLive }: Ad
     const capacity = Number(form.get("capacity"));
     const target = Number(form.get("target"));
     const teamFormat = form.has("teams");
+    const start = String(form.get("start") || "");
     const body = {
       ...(venue && venue !== game.location?.title && { venue }),
+      ...(start && start !== local(Date.parse(game.start_at)) && { start_at: new Date(start).toISOString() }),
       ...(target && target !== game.target_players && { target_players: target }),
       ...(form.has("teams_count") && teamFormat !== !!game.team_format && { team_format: teamFormat }),
       ...(teamFormat && (Number(form.get("teams_count")) !== game.teams_count ||
@@ -194,7 +203,10 @@ export function AdminControls({ game, limits, onRefresh, onPublish, onLive }: Ad
     setModalError(null);
 
     try {
-      if (step === 0) {
+      if (collecting) {
+        await apiRequest(`/admin/games/${gameId}/confirm`, { method: "POST" });
+        toast("Встреча подтверждена");
+      } else if (step === 0) {
         await apiRequest(`/admin/games/${gameId}/start`, { method: "POST" });
         toast("Игра началась");
       } else if (step === 1) {
@@ -289,27 +301,27 @@ export function AdminControls({ game, limits, onRefresh, onPublish, onLive }: Ad
 
       <Disclosure open={open}>
         {actionError && <ErrorState>{actionError}</ErrorState>}
-        <div className="phase" aria-label="Этапы матча">
+        {!collecting && <div className="phase" aria-label="Этапы матча">
           {PHASE_LABELS.map((label, i) => free && label === "Оплата" ? null : (
             <span key={label} className={gameStatus !== "cancelled" && step >= i ? "lime" : "muted"}>
               {label}
             </span>
           ))}
-        </div>
+        </div>}
         {canManage && (
           <div className="stack">
-            <button
+            {overdue ? <p>Время начала прошло. Перенесите встречу или отмените её.</p> : <button
               className="btn primary"
               disabled={loading}
               onClick={() => (liveFinish && liveSummary?.can_open ? onLive() : openDialog("phase"))}
             >
               <transition.Icon size={18} aria-hidden="true" />
               {liveFinish && liveSummary?.can_open ? "Завершить в LIVE" : transition.label}
-            </button>
+            </button>}
             {step === 0 && (
               <>
                 {limits && <button className="btn secondary" disabled={loading} onClick={() => openDialog("edit")}>
-                  Площадка и число мест
+                  {collecting ? "Время, площадка и места" : "Площадка и число мест"}
                 </button>}
                 <button className="btn secondary" disabled={loading} onClick={() => toggle("registration")}>
                   <RegistrationIcon size={18} aria-hidden="true" />
@@ -349,8 +361,11 @@ export function AdminControls({ game, limits, onRefresh, onPublish, onLive }: Ad
       </Disclosure>
 
       {limits && dialog === "edit" && canManage && step === 0 && (
-        <ModalSheet open onClose={() => !loading && closeDialog()} title="Площадка и число мест">
+        <ModalSheet open onClose={() => !loading && closeDialog()} title={collecting ? "Время, площадка и места" : "Площадка и число мест"}>
           <form className="stack" onSubmit={saveDetails}>
+            {collecting && <label className="field">Дата и время
+              <input type="datetime-local" name="start" required defaultValue={local(Date.parse(game.start_at))} />
+            </label>}
             {!game.club_id && <label className="field">Город
               <input name="city" defaultValue={game.city ?? ""} maxLength={limits.max_city_length} />
             </label>}
@@ -393,9 +408,12 @@ export function AdminControls({ game, limits, onRefresh, onPublish, onLive }: Ad
         {modalError && <ErrorState>{modalError}</ErrorState>}
         {step === 0 ? (
           <>
-            <p className="muted">Состав зафиксируется. Запись и отмена участия станут недоступны.</p>
+            <p className="muted">{collecting
+              ? "Состав и резерв сохранятся. Карточки в Telegram обновятся. Встреча начнётся в назначенное время."
+              : "Состав зафиксируется. Запись и отмена участия станут недоступны."}</p>
             <button className="btn primary" disabled={loading} onClick={() => advance()}>
-              <Play size={18} aria-hidden="true" /> {loading ? "Запускаем…" : "Дать старт"}
+              <transition.Icon size={18} aria-hidden="true" />
+              {collecting ? (loading ? "Подтверждаем…" : confirmLabel) : (loading ? "Запускаем…" : "Дать старт")}
             </button>
           </>
         ) : liveFinish ? (

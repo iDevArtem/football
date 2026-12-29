@@ -1,0 +1,327 @@
+.lime-card {
+  container-type: inline-size;
+  position: relative;
+  isolation: isolate;
+  flex: none;
+  width: 100%;
+  min-width: 0;
+  overflow: hidden;
+  border-radius: 18px;
+  text-align: left;
+  font:
+    700 16px/1.16 Inter,
+    sans-serif;
+  letter-spacing: -0.03em;
+  color: #254720;
+  background:
+    radial-gradient(ellipse at 95% 13%, #e1fb8c, transparent 50%), linear-gradient(135deg, #fffef0, #f7fce2);
+}
+.lime-card .lime-hero {
+  position: relative;
+  min-height: 47.9cqi;
+}
+.lime-hero::before,
+.lime-hero::after {
+  content: "";
+  position: absolute;
+  pointer-events: none;
+  z-index: -1;
+}
+.lime-hero::before {
+  inset: 0;
+  background: radial-gradient(circle, #28793e42 0.23cqi, transparent 0.29cqi) 0 0/1.34cqi 1.34cqi;
+  mask-image: linear-gradient(-40deg, transparent 15%, #000 37%, transparent 60%);
+}
+.lime-hero::after {
+  right: -4cqi;
+  top: -6cqi;
+  width: 51cqi;
+  height: 51cqi;
+  border: 0.6cqi solid #ffffff96;
+  border-radius: 50%;
+  background: linear-gradient(
+    155deg,
+    transparent 45%,
+    #ffffff63 45% 48%,
+    transparent 48% 50%,
+    #fff6 50% 51%,
+    transparent 51%
+  );
+}
+.lime-row,
+.lime-status,
+.lime-hour,
+.lime-club,
+.lime-loc,
+.lime-progress,
+.lime-meter {
+  display: flex;
+  align-items: center;
+  gap: 1.32cqi;
+}
+.lime-row {
+  justify-content: space-between;
+  padding: 3.8cqi 4cqi 0;
+}
+.lime-status {
+  font-size: max(11px, 3.14cqi);
+  padding: 1.48cqi 2.68cqi;
+  border-radius: 9cqi;
+  line-height: 1.1;
+  background: #e2f4b4;
+  color: #095528;
+}
+.lime-status::before,
+.lime-extra::before,
+.lime-reserve::before {
+  content: "";
+  display: inline-block;
+  height: 1.7cqi;
+  width: 1.7cqi;
+  background: currentColor;
+  border-radius: 50%;
+}
+.lime-status[data-tone="full"] {
+  background: #ffead7;
+  color: #874516;
+}
+.lime-status[data-tone="waiting"] {
+  background: #ffefbe;
+  color: #704708;
+}
+.lime-status[data-tone="closed"] {
+  background: #e6ecdc;
+  color: #4c5a3d;
+}
+.lime-format {
+  color: white;
+  background: #254720;
+  font-size: 4.33cqi;
+  padding: 1.28cqi 2.55cqi;
+  border-radius: 2cqi;
+  line-height: 1.05;
+}
+.lime-format[data-wide="true"] {
+  font-size: max(11px, 3.22cqi);
+  padding-block: 1.6cqi;
+}
+.lime-clock {
+  position: absolute;
+  top: 15.18cqi;
+  left: 4cqi;
+}
+.lime-hero:not(:has(.lime-club)) .lime-clock {
+  top: 17.25cqi;
+}
+.lime-date {
+  font-size: 3.55cqi;
+  text-transform: uppercase;
+  white-space: nowrap;
+  color: #4c6137;
+  letter-spacing: 0.015em;
+}
+.lime-hour {
+  align-items: flex-end;
+  gap: 1.85cqi;
+  margin-top: 0.48cqi;
+  line-height: 1;
+  white-space: nowrap;
+}
+.lime-card .lime-hour time {
+  font:
+    700 17.45cqi/1 Oswald,
+    Impact,
+    sans-serif;
+  letter-spacing: -0.045em;
+  margin-left: -0.48cqi;
+}
+.lime-hour > div {
+  padding-bottom: 0.5cqi;
+  font-size: 3.84cqi;
+  letter-spacing: -0.044em;
+}
+.lime-hour > div > div {
+  font-size: 2.9cqi;
+  color: #4c6137;
+  padding-bottom: 0.38cqi;
+}
+.lime-club {
+  position: absolute;
+  bottom: 1.9cqi;
+  left: 4cqi;
+  max-width: 54cqi;
+  font-size: max(10px, 3.1cqi);
+  color: #4c6137;
+}
+.lime-club div {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.lime-card .lime-club :is(svg, img) {
+  flex: none;
+  width: 5.1cqi;
+  height: 5.1cqi;
+  object-fit: contain;
+}
+.lime-pitch {
+  position: absolute;
+  top: 11.6cqi;
+  width: 49.9cqi;
+  right: 0.34cqi;
+}
+.lime-card .lime-pitch svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  overflow: visible;
+  filter: drop-shadow(0 1.65cqi 1.4cqi #11362131);
+}
+.lime-reserve,
+.lime-extra {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  gap: 0.95cqi;
+  padding: 0.77cqi 1.62cqi;
+  font-size: max(9px, 2.78cqi);
+  line-height: 1.1;
+  border-radius: 8cqi;
+}
+.lime-reserve {
+  left: -3.2%;
+  top: 0.75%;
+  background: #405b50;
+  color: white;
+}
+.lime-extra {
+  right: 5%;
+  bottom: -0.6%;
+  background: #fff3c7;
+  color: #644800;
+}
+.lime-extra::before {
+  background: #ffd11e;
+  box-shadow: inset 0 0 0 0.15cqi #d09402;
+}
+.lime-info {
+  display: flow-root;
+  padding: 0 4cqi 3.4cqi;
+  overflow-wrap: anywhere;
+  font-size: max(12px, 3.55cqi);
+}
+.lime-name {
+  font-size: 5.45cqi;
+  line-height: 1.12;
+  letter-spacing: -0.05em;
+}
+.lime-price {
+  float: right;
+  max-width: 36cqi;
+  margin: 0 0 1cqi 2cqi;
+  font-size: max(10px, 3.05cqi);
+  font-weight: 400;
+  text-align: center;
+  color: #4c6137;
+}
+.lime-price div {
+  margin: 0 auto 1.1cqi;
+  padding: 1.74cqi 2.73cqi;
+  border-radius: 8cqi;
+  color: #372e07;
+  background: #ffdb69;
+  font-weight: 700;
+  font-size: 4.32cqi;
+  letter-spacing: -0.04em;
+}
+.lime-loc {
+  align-items: flex-start;
+  margin-top: 2.5cqi;
+  font-size: max(12px, 3.79cqi);
+  letter-spacing: -0.035em;
+}
+.lime-card .lime-loc svg {
+  flex: none;
+  width: 4.3cqi;
+  height: 4.3cqi;
+  color: #4c6137;
+}
+.lime-card .lime-hint {
+  font-size: max(10px, 2.9cqi);
+  font-weight: 400;
+  color: #47654e;
+}
+.lime-address {
+  font-size: max(11px, 3.32cqi);
+  font-weight: 400;
+  margin: 0.8cqi 0 0 5.62cqi;
+  color: #4c6137;
+}
+.lime-note {
+  clear: both;
+  padding-top: 2cqi;
+  font-size: max(11px, 3.32cqi);
+  line-height: 1.25;
+  color: #3b5832;
+}
+details.lime-note {
+  white-space: pre-wrap;
+  font-weight: 400;
+}
+.lime-note summary {
+  cursor: pointer;
+  font-weight: 700;
+}
+.lime-progress {
+  padding: 3.5cqi 4cqi;
+  white-space: nowrap;
+  background: #e5f6b9;
+  color: #33551a;
+  font-size: max(11px, 3.5cqi);
+}
+.lime-card .lime-progress svg {
+  width: 4.5cqi;
+  height: 4.5cqi;
+  flex: none;
+}
+.lime-meter {
+  flex: 1;
+  position: relative;
+  gap: 0.62cqi;
+  margin: 0 0.7cqi;
+  height: 2.1cqi;
+}
+.lime-meter i {
+  flex: 1;
+  height: 100%;
+  background: #c6df93;
+  border-radius: 0.38cqi;
+}
+.lime-meter div,
+.lime-meter i[data-on="true"] {
+  background: #619622;
+  border-radius: 0.38cqi;
+  height: 100%;
+}
+.lime-meter:has(div) {
+  background: #c6df93;
+  border-radius: 0.38cqi;
+}
+.lime-meter em {
+  position: absolute;
+  height: 3.4cqi;
+  width: 0.55cqi;
+  background: #395e18;
+}
+@container (width < 310px) {
+  .lime-extra,
+  .lime-reserve {
+    font-size: 2.95cqi;
+  }
+  .lime-price div {
+    font-size: 4.05cqi;
+  }
+  .lime-progress {
+    font-size: 3.55cqi;
+  }
+}

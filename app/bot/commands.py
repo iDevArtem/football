@@ -18,6 +18,7 @@ from app.repositories import (
 )
 from app.repositories.club_memberships import ClubMembershipRepository
 from app.repositories.clubs import ClubRepository
+from app.services.game_registration import REGISTRATION_OPEN, REGISTRATION_CLOSED
 from app.repositories.games import ActiveGameLimit, active_game_slot
 from app.services import rich_message
 from app.services.club_permissions import can_manage_club_games
@@ -187,7 +188,7 @@ async def new_game(message: Message) -> None:
     sync_if_changed = watch_publication(game_id, message.bot, db)
 
     link_preview = cards.get_game_link_preview_options(game)
-    markup = game_keyboard(game_id, False, game.get("status"), game=game, location=game.get("location"))
+    markup = game_keyboard(game_id, False, game.get("status"), game=game, private=not is_group)
 
     if is_group:
         await chat_repo.upsert_chat(
@@ -205,6 +206,7 @@ async def new_game(message: Message) -> None:
             reply_markup=markup,
             link_preview_options=link_preview,
             message=message,
+            photo=await cards.group_photo(db, game, []),
         )
         await game_repo.set_message_id(game_id, sent.message_id)
         await game_repo.add_linked_message(
@@ -212,6 +214,7 @@ async def new_game(message: Message) -> None:
             message.chat.id,
             sent.message_id,
             message.chat.title or "Группа",
+            photo=bool(getattr(sent, "photo", None)),
         )
         sync_if_changed()
         await dialogs.delete_message_safely(message)
@@ -306,7 +309,7 @@ async def close_registration(message: Message) -> None:
     if not game:
         await message.reply("Активной игры нет.")
         return
-    if game.get("status") not in {"registration_open", "friends_allowed", "full"}:
+    if game.get("status") not in REGISTRATION_OPEN:
         await message.reply("❌ Запись уже недоступна.")
         return
     await dialogs.delete_message_safely(message)
@@ -317,7 +320,7 @@ async def close_registration(message: Message) -> None:
 
 
 async def reopen_registration(game_repo: game_store.GameRepository, game: dict) -> bool:
-    if game.get("status") != "registration_closed":
+    if game.get("status") not in REGISTRATION_CLOSED:
         return False
     game_id = str(game["_id"])
     count = await participant_store.ParticipantRepository(game_repo.db).count_confirmed(game_id)

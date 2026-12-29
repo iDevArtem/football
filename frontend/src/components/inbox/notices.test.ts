@@ -40,7 +40,6 @@ const reply: Notice = {
   kind: "reply",
   group: "requests",
   key: "k",
-  available: true,
   city: "Киев",
   area: "Парк",
   price: 0,
@@ -64,25 +63,17 @@ it("requires a separate game confirmation with the current offer and correct inv
   assert.deepEqual(direct, { offer: game, path: "/community/contacts/g/accept", body: { pending_at: 123 } });
   assert.ok(direct.offer.reserve);
   assert.equal(gameDecision({ ...invite, group: "sent" }), null);
-  const accepted: Notice = { ...reply, kind: "call", group: "updates", state: "accepted", game };
-  assert.deepEqual(gameDecision(accepted)?.body, { key: "k" });
-  assert.equal(gameDecision(accepted)?.path, "/community/calls/g/action/join");
-  assert.equal(gameDecision({ ...accepted, state: "rejected" }), null);
-  assert.equal(
-    destination({ ...accepted, game: undefined, training: "t" })?.[1],
-    "/training?tab=mine&lesson=t",
-  );
+  assert.equal(gameDecision(reply), null);
 });
 
-it("does not offer a place in a full group and passes the private reply key", () => {
-  const full = decisions({ ...reply, available: false });
-  assert.equal(full.yes, undefined);
-  assert.deepEqual(full.no?.body, { key: "k" });
-  assert.equal(decisions(reply).yes?.path, "/community/calls/g/action/accept");
-  assert.equal(destination(reply)?.[1], "/?call=g");
+it("a suggestion is not a booking and rejection requires the private key", () => {
+  assert.equal(decisions(reply).yes, undefined);
+  assert.deepEqual(decisions(reply).no?.body, { key: "k" });
+  assert.equal(decisions(reply).no?.path, "/community/field/g/action/reject");
+  assert.equal(destination(reply)?.[1], "/?entry=g");
   assert.equal(
-    decisions({ ...reply, kind: "call", group: "sent", state: "pending" }).no?.path,
-    "/community/calls/g/action/withdraw",
+    decisions({ ...reply, kind: "suggestion", group: "sent", state: "pending" }).no?.path,
+    "/community/field/g/action/withdraw",
   );
 });
 

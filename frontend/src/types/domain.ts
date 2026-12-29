@@ -117,6 +117,8 @@ export interface AppPublicConfig {
 }
 
 export interface ClubLocation {
+  setting?: "Зал" | "Улица";
+  hint?: string;
   title?: string;
   address?: string;
   latitude?: number | null;
@@ -214,6 +216,7 @@ export interface SharedClubInfo {
 }
 
 export interface PublicPlayerProfile {
+  limited?: boolean;
   id: string;
   display_name: string;
   first_name: string;
@@ -272,6 +275,7 @@ export interface PaymentSummary {
 export type GameKind = "match" | "training" | "practice" | "pickup";
 
 export interface GameSummary {
+  club_logo_url?: string | null;
   coach?: string;
   team_format?: boolean;
   target_players?: number | null;

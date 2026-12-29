@@ -225,7 +225,7 @@ function Messages({ work }: { work: boolean }) {
                   Непрочитанные <X size={16} />
                 </button>
               )}
-              {tab === "sent" && <p>Отправленные приглашения, заявки и отклики, которые ждут ответа.</p>}
+              {tab === "sent" && <p>Отправленные приглашения, заявки и предложения игр, которые ждут ответа.</p>}
               {visible.map((row) => {
                 const label = dateLabel(row.at, data.as_of);
                 const first = label !== previous;

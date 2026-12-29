@@ -7,10 +7,8 @@ import {
   ChevronLeft,
   ChevronRight,
   CircleCheck,
-  Clock3,
   Ellipsis,
   LockKeyhole,
-  MapPin,
   Navigation,
   Plus,
   Share,
@@ -26,11 +24,12 @@ import { ArenaDialog } from "../live/ArenaDialog";
 import { Gathering } from "../live/Scenes";
 import { ModalSheet } from "../ui/ModalSheet";
 import { PlayerAvatar } from "../ui/PlayerAvatar";
-import { countLabel, turnout, canRegister, directions, endTime, type gameRoster, placeLabel, gameTerms } from "./lobby";
+import { gathering, canRegister, directions, endTime, type gameRoster, placeLabel } from "./lobby";
 import { LobbyArt, type LobbyScene } from "./LobbyArt";
 import "../live/live.css";
 import "../live/arena.css";
 import "../live/preparation.css";
+import { LimeCard } from "./LimeCard";
 import "./lobby.css";
 
 type Props = {
@@ -120,7 +119,7 @@ export function GameLobby(props: Props) {
     if (tg?.isVersionAtLeast("6.1")) tg.openLink(route);
     else openMapsLocation(route);
   }
-  const header = (label: ReactNode, title: string) => (
+  const header = (label: ReactNode, title?: string) => (
     <header>
       <div className="lobby-top">
         <span>{label}</span>
@@ -133,42 +132,23 @@ export function GameLobby(props: Props) {
           <Ellipsis />
         </button>
       </div>
-      <h2 title={title}>{title}</h2>
+      {title && <h2 title={title}>{title}</h2>}
     </header>
   );
-  const status = (
-    <span className={"lobby-status" + (open ? " is-open" : "")}>
-      {game.is_public ? <i /> : <LockKeyhole />}
-      {open ? (full ? "Запись в резерв" : "Запись открыта") : "Запись закрыта"}
-    </span>
-  );
-  const { format, cost } = gameTerms(game);
   const info = (
-    <div className="lobby-info">
-      <div>
-        <MapPin />
-        <span>{venue}{!game.location && game.city && " · Поле уточняется"}</span>
-      </div>
-      <div>
-        <Clock3 />
-        {date}
-      </div>
-      <div><Users />{format && format !== game.title && format + " · "}{cost}</div>
-      {game.coach && <div>Тренер · {game.coach}</div>}
+    <>
+      {header(showPersonal && mine ? (
+        <span className="prep-check"><CircleCheck />{mineLabel}</span>
+      ) : (
+        <span className="lobby-status">
+          {!game.is_public && <LockKeyhole />}
+          {game.is_public ? "Открытая афиша" : "По приглашению"}
+        </span>
+      ))}
+      <LimeCard game={game} />
       {game.can_collect_advance && <Link to={"/cabinet/finance?game=" + game.id}>Предоплаты игроков</Link>}
       {!!game.advance_minor && <Link to={"/cabinet/finance?tab=personal&game=" + game.id}>Внесено по вашим записям · {game.advance_minor / 100} ₴</Link>}
-      {game.program && <details><summary>Программа</summary><p>{game.program}</p></details>}
-    </div>
-  );
-  const progress = (
-    <div className="lobby-progress">
-      <div>
-        <span>{turnout(game)}</span>
-        <b>{countLabel(game)}</b>
-      </div>
-      {(game.target_players || !game.flexible_capacity) && <progress aria-label="Сколько игроков собралось"
-        max={game.target_players || game.max_players} value={base.length} />}
-    </div>
+    </>
   );
   const tabs = (
     <div className="prep-row lobby-tabs">
@@ -189,7 +169,7 @@ export function GameLobby(props: Props) {
   const primaryShare = (
     <button className="main-action" onClick={share}>
       <Share />
-      Пригласить игроков
+      {gathering(game) ? "Поделиться кличем" : "Пригласить игроков"}
     </button>
   );
   const personalAction = mine ? (
@@ -307,19 +287,7 @@ export function GameLobby(props: Props) {
     if (showPersonal)
       return (
         <>
-          {header(
-            mine ? (
-              <span className="prep-check">
-                <CircleCheck />
-                {mineLabel}
-              </span>
-            ) : (
-              status
-            ),
-            game.title,
-          )}
           {info}
-          {progress}
           <button className="lobby-open" onClick={openList}>
             <Users />
             Состав · {base.length}
@@ -337,9 +305,7 @@ export function GameLobby(props: Props) {
       );
     return (
       <>
-        {header(status, game.title)}
         {info}
-        {progress}
         {!!(base.length || reserve.length) && (
           <button className="lobby-faces" onClick={openList} aria-label="Показать состав">
             {base.slice(0, 6).map((p) => (
@@ -357,6 +323,11 @@ export function GameLobby(props: Props) {
           </button>
         ) : (
           primaryShare
+        )}
+        {gathering(game) && (
+          <button className="arena-quiet" onClick={() => setPanel("menu")}>
+            {Date.parse(game.start_at) <= Date.now() ? "Изменить время" : "Условия и подтверждение"}
+          </button>
         )}
       </>
     );
@@ -428,7 +399,7 @@ export function GameLobby(props: Props) {
               }}
             >
               <Share />
-              {manager ? "Пригласить игроков" : "Поделиться игрой"}
+              {gathering(game) ? "Поделиться кличем" : manager ? "Пригласить игроков" : "Поделиться игрой"}
             </button>
             {manager && (
               <button onClick={() => setPanel("add")}>

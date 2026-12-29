@@ -3,7 +3,6 @@
 }
 .lobby-top,
 .lobby-status,
-.lobby-info > div,
 .lobby-card .lobby-member,
 .lobby-person,
 .lobby-person a {
@@ -32,27 +31,6 @@
   background: var(--tile);
   padding: 0.5em 0.84em;
 }
-.lobby-status.is-open {
-  background: #dbf3dc;
-  color: var(--accent-field);
-}
-.lobby-status i {
-  width: 0.58em;
-  height: 0.58em;
-  border-radius: 50%;
-  background: currentColor;
-}
-.lobby-info {
-  overflow-wrap:anywhere;
-  min-width:0;
-  display: grid;
-  gap: 0.47em;
-  text-align: left;
-  font-weight: 600;
-  color: #393e3b;
-  font-size: 1.06em;
-}
-.lobby-info svg,
 .lobby-status svg,
 .lobby-member svg,
 .lobby-person svg {
@@ -160,6 +138,21 @@
   display: grid;
   gap: 10px;
 }
+#sheet .share-groups .row {
+  display: flex;
+  justify-content: space-between;
+  min-height: 44px;
+}
+.share-groups .row span {
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+.arena-dialog #sheet .share-groups input[type="checkbox"] {
+  width: 22px;
+  height: 22px;
+  min-height: 22px;
+  padding: 0;
+}
 .lobby-sheet form {
   gap: 18px;
 }
@@ -194,12 +187,6 @@
   (orientation: portrait) and (max-height: 680px) {
   .lobby-stage .lobby-card {
     gap: 5px;
-  }
-  .lobby-card .lobby-info {
-  overflow-wrap:anywhere;
-  min-width:0;
-    font-size: 1em;
-    gap: 0.2em;
   }
   .lobby-card .lobby-top button {
     min-height: 38px;
@@ -275,19 +262,14 @@
   flex-shrink: 0;
 }
 @media (max-height: 680px) {
-  .lobby-card h2,
-  .lobby-info span {
+  .lobby-card h2 {
     display: block;
     overflow: hidden;
     white-space: nowrap;
     text-overflow: ellipsis;
   }
-  .lobby-info > div {
-    min-width: 0;
-  }
 }
 
 .lobby-created { background:#e1f8d7; padding:10px 14px; border-radius:15px; font-weight:700; color:#13522c; }
-.lobby-info details p { max-height: 16dvh; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
 .lobby-created span { display:block; color:#872809; }
 .lobby-created a { display:block; text-decoration:underline; }

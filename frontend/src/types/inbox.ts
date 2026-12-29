@@ -26,6 +26,7 @@ export type Notice = NoticeBase &
         state: "confirmed" | "reserve" | "cancelled";
         previous_start?: number;
         place_changed?: boolean;
+        game_confirmed?: boolean;
       }
     | { kind: "lesson"; title: string; start: number; name: string }
     | { kind: "booking"; title: string; start: number; venue: string; state: "requested" | "cancel" }
@@ -39,15 +40,8 @@ export type Notice = NoticeBase &
         payer: "player" | "organizer";
         start: number;
       } & (
-        | { kind: "reply"; key: string; available: boolean; searching?: boolean }
-        | {
-            kind: "call";
-            key: string;
-            state: "pending" | "accepted" | "rejected";
-            game?: Offer;
-            training?: string;
-            public_game?: string;
-          }
+        | { kind: "reply"; key: string }
+        | { kind: "suggestion"; key: string; state: "pending" | "rejected" }
       ))
   );
 export interface Inbox {

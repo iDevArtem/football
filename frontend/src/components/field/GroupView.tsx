@@ -9,11 +9,10 @@ import {
   Shirt,
   Users,
 } from "lucide-react";
-import type { Call } from "../../types/community";
+import type { FieldEntry } from "../../types/community";
 import { levels } from "../../types/football";
-import { positions, states, type Run } from "../community/shared";
+import { positions, states } from "../community/shared";
 import { availability, callCost } from "../community/callLabel";
-import { accessHelp, CallAccess } from "../community/CallAccess";
 import { ArenaDialog } from "../live/ArenaDialog";
 import { Portrait } from "./Footballer";
 import { Playground } from "./Playground";
@@ -24,7 +23,7 @@ import "../live/arena.css";
 import "./group.css";
 
 interface Props {
-  row: Call;
+  row: FieldEntry;
   team: number;
   paused: boolean;
   busy?: boolean;
@@ -33,22 +32,19 @@ interface Props {
   create?: () => void;
   preview?: () => void;
   respond: (name: "reply" | "withdraw" | "accept" | "reject", key?: string) => void;
-  run?: Run;
   needsCard?: boolean;
   demo?: boolean;
   switching?: boolean;
 }
 
-function Primary({ row, busy, create, preview, respond, details, needsCard, switching, run }: Props) {
+function Primary({ row, busy, create, preview, respond, details, needsCard, switching }: Props) {
   if (preview)
     return (
       <button className="main-action" onClick={preview}>
         Открыть игру
       </button>
     );
-  const game = row.game_id || row.public_game || (row.response === "joined" && row.offer?.id);
-  if (game) return <Link to={"/cabinet/games/" + game}>Открыть игру</Link>;
-  if (row.training) return <Link to={"/training?lesson=" + row.training}>Открыть тренировку</Link>;
+  if (row.game_id) return <Link to={"/cabinet/games/" + row.game_id}>Открыть игру</Link>;
   if (row.searching && row.mine) return <button className="main-action" onClick={details}>Предложения · {row.replies?.length ?? 0}</button>;
   if (row.searching && !needsCard && (!row.response || row.response === "withdrawn"))
     return <button className="main-action" onClick={details}>Предложить игру</button>;
@@ -58,18 +54,10 @@ function Primary({ row, busy, create, preview, respond, details, needsCard, swit
         Создать игру
       </button>
     );
-  if (!row.mine && row.response === "accepted" && row.offer)
-    return (
-      <button className="main-action" onClick={details}>
-        Условия записи в игру
-      </button>
-    );
-  if (run && (row.join_blocker === "age" || row.join_blocker === "invites"))
-    return <CallAccess key={row.join_blocker} reason={row.join_blocker} run={run} className="main-action" />;
   if (!row.mine && ["pending", "accepted"].includes(row.response))
     return (
       <button disabled={busy} onClick={() => respond("withdraw")}>
-        Отозвать отклик
+        {row.searching ? "Отозвать предложение" : "Отозвать отклик"}
       </button>
     );
   if (
@@ -81,7 +69,7 @@ function Primary({ row, busy, create, preview, respond, details, needsCard, swit
     return (
       <button className="main-action" disabled={busy} onClick={() => respond("reply")}>
         {needsCard
-          ? "Заполнить карточку для отклика"
+          ? "Заполнить карточку игрока"
           : switching
             ? "Перейти в эту группу"
             : "Откликнуться"}
@@ -110,7 +98,7 @@ export function GroupView(props: Props) {
         <section
           className="group-panel"
           data-owner={row.mine}
-          aria-label={row.mine ? "Мой клич" : "Клич"}
+          aria-label={row.searching ? "Поиск игры" : row.mine ? "Мой клич" : "Клич"}
         >
           <div className="group-body">
             <header>
@@ -167,7 +155,7 @@ export function GroupView(props: Props) {
                     </div>
                   ))}
                 </details>
-                <h3 aria-live="polite">Отклики · {queue.length}</h3>
+                <h3 aria-live="polite">{row.searching ? "Предложения" : "Отклики"} · {queue.length}</h3>
                 {queue.map(({ name, key }, i) => (
                   <div className="group-request" key={key}>
                     <Portrait team={i % 2 ? 2 : 1} index={i} seated />
@@ -188,7 +176,7 @@ export function GroupView(props: Props) {
                     </button>
                   </div>
                 ))}
-                {!queue.length && <p>Новых откликов пока нет.</p>}
+                {!queue.length && <p>{row.searching ? "Предложений пока нет." : "Новых откликов пока нет."}</p>}
               </>
             ) : (
               <>
@@ -204,10 +192,6 @@ export function GroupView(props: Props) {
                 </div>
                 {demo && !row.response && <p>В демо автор сразу принимает отклик.</p>}
                 {row.response && <strong role="status">{states[row.response]}</strong>}
-                {row.join_blocker && <p>{accessHelp[row.join_blocker]}</p>}
-                {!demo && row.response === "accepted" && !row.linked && (
-                  <p>Ждём, когда организатор добавит игру. Запись нужно будет подтвердить отдельно.</p>
-                )}
               </>
             )}
           </div>

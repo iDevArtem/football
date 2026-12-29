@@ -8,8 +8,8 @@ export const emptyRecruitment = { description: "", area: "", position: "", level
 type Details = typeof emptyRecruitment;
 
 export function recruit(id: string, data: Details) {
-  return apiRequest<{ id: string }>("/community/calls/recruit/" + id, {
-    method: "POST",
+  return apiRequest<{ id: string }>("/community/games/" + id + "/recruitment", {
+    method: "PUT",
     body: JSON.stringify({ ...data, position: data.position || null, level: data.level || null }),
   });
 }
@@ -61,7 +61,7 @@ export function RecruitGame({ id, city, disabled }: { id: string; city: boolean;
       setBusy(false);
     }
   }
-  return post ? <Link className="btn primary" to={"/?call=" + post}>Открыть клич на поле</Link> : (
+  return post ? <Link className="btn primary" to={"/?entry=" + post}>Открыть клич на поле</Link> : (
     <details>
       <summary>Дать клич</summary>
       <fieldset disabled={busy || disabled} className="stack">

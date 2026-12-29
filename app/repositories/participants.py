@@ -4,6 +4,8 @@ from datetime import datetime, timezone
 from bson import ObjectId
 from pymongo.errors import DuplicateKeyError
 
+from app.services.game_registration import REGISTRATION_CLOSED
+
 
 _ROSTER_LOCKS: OrderedDict[str, asyncio.Lock] = OrderedDict()
 _MAX_ROSTER_LOCKS = 512
@@ -77,7 +79,7 @@ class ParticipantRepository:
             return fallback
         closed = {"cancelled", "closed"}
         if not manager:
-            closed.update(("game_started", "finished", "payment_collection", "registration_closed"))
+            closed.update(("game_started", "finished", "payment_collection", *REGISTRATION_CLOSED))
             start = game.get("start_at")
             if isinstance(start, datetime):
                 if start.tzinfo is None:

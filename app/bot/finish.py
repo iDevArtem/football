@@ -9,6 +9,7 @@ from app.bot.dialogs import AdminFinishGameState, AdminMenu
 from app.bot.keyboards import admin_finish_game_keyboard, admin_post_finish_keyboard
 from app.config.limits import limits
 from app.db import mongo
+from app.services.game_registration import GATHERING
 from app.repositories import games as game_store
 from app.services import rich_message
 from app.services.live import LOCKED
@@ -29,6 +30,9 @@ async def finish_game_cmd(message: Message, state: FSMContext) -> None:
     game_id = str(game["_id"])
     if game.get("status") in {"cancelled", "finished", "payment_collection", "closed"}:
         await message.reply(f"❌ Игра уже в статусе «{game.get('status')}».")
+        return
+    if game.get("status") in GATHERING:
+        await message.reply("Сначала подтвердите встречу.")
         return
     if game.get("live", {}).get("state") in LOCKED:
         await message.reply("Подтвердите итог в LIVE в карточке игры.")

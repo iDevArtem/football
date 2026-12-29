@@ -14,9 +14,9 @@ import type {
 } from "../../types/domain";
 import { VoteLinks } from "./FootballProfile";
 
-export function Positions({ player }: { player?: PlayerProfile }) {
+export function Positions({ player, limited = false }: { player?: PlayerProfile; limited?: boolean }) {
   const main = player?.primary_position;
-  const other = (player?.secondary_positions || []).filter((x) => x !== main);
+  const other = limited ? [] : (player?.secondary_positions || []).filter((x) => x !== main);
   return (
     <div className="pf-positions">
       <TacticalPitchSvg stadium primaryPosition={main} secondaryPositions={other} />
@@ -25,14 +25,18 @@ export function Positions({ player }: { player?: PlayerProfile }) {
           <dt>Позиция</dt>
           <dd>{POSITION_LABELS[main] || "Не указана"}</dd>
         </div>
-        <div data-mark={other.length || undefined}>
-          <dt>Другие позиции</dt>
-          <dd>{other.map((x) => POSITION_LABELS[x]).join(", ") || "—"}</dd>
-        </div>
-        <div>
-          <dt>Рабочая нога</dt>
-          <dd>{FOOT_LABELS[player?.preferred_foot] || "Не указана"}</dd>
-        </div>
+        {!limited && (
+          <>
+            <div data-mark={other.length || undefined}>
+              <dt>Другие позиции</dt>
+              <dd>{other.map((x) => POSITION_LABELS[x]).join(", ") || "—"}</dd>
+            </div>
+            <div>
+              <dt>Рабочая нога</dt>
+              <dd>{FOOT_LABELS[player?.preferred_foot] || "Не указана"}</dd>
+            </div>
+          </>
+        )}
       </dl>
     </div>
   );

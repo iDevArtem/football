@@ -1,3 +1,4 @@
+import { searchPayload } from "../create-call/draft";
 import { Presence } from "../ui/Presence";
 import { ErrorState, LoadingState } from "../ui/Feedback";
 import { lazy, Suspense, type ReactNode, useEffect, useState } from "react";
@@ -22,10 +23,9 @@ import {
 import { useAuth } from "../../hooks/useAuth";
 import { ALL_CITIES, useCityFilter } from "../../hooks/useCityFilter";
 import { useGameData } from "../../hooks/useGameData";
-import type { Call, Me } from "../../types/community";
+import type { FieldEntry, Me } from "../../types/community";
 import type { GameSummary } from "../../types/domain";
 import type { Notice } from "../../types/inbox";
-import { canCreateFromCall } from "../../utils/createGame";
 import { GameGuide } from "../entry/GameGuide";
 import { canIntroduce, finishGuide, guideSeen } from "../entry/entry";
 import { CallForm } from "../create-call/CallForm";
@@ -60,9 +60,9 @@ export function FieldPanel({ children }: { children: ReactNode }) {
   );
 }
 
-type Panel = "chat" | "list" | "new" | "card" | "details" | "game";
+type Panel = "chat" | "list" | "new" | "card" | "details";
 const pageSize = 6;
-const callInterval = (calls: Call[]) => calls.length ? 10_000 : 20_000;
+const callInterval = (calls: FieldEntry[]) => calls.length ? 10_000 : 20_000;
 
 export function CallHeader({ frozen, toggle, city, demoCalls, onGuide, unread = 0 }: {
   unread?: number;
@@ -133,6 +133,7 @@ export function CallHeader({ frozen, toggle, city, demoCalls, onGuide, unread = 
 
 export function CallDock({
   demo,
+  searching,
   city,
   count,
   unread,
@@ -141,6 +142,7 @@ export function CallDock({
   busy,
 }: {
   demo?: boolean;
+  searching?: boolean;
   city: string;
   count: string;
   unread: boolean;
@@ -164,7 +166,7 @@ export function CallDock({
       </button>
       <div className="field-dock">
         <DockLinks city={demo ? undefined : city}
-          call={{ label: demo ? "Дать клич" : "Ищу игру", disabled: busy || loading, onClick: () => open("new") }} />
+          call={{ label: demo ? "Дать клич" : searching ? "Мой поиск" : "Ищу игру", disabled: busy || loading, onClick: () => open("new") }} />
         <button
           type="button"
           className="chat-toggle"
@@ -181,12 +183,12 @@ export function CallDock({
   );
 }
 
-export function CallChoices({ rows, choose }: { rows: Call[]; choose: (id: string) => void }) {
+export function CallChoices({ rows, choose }: { rows: FieldEntry[]; choose: (id: string) => void }) {
   return rows.map((c, i) => (
     <button className="call-choice" key={c.id} data-team={i} onClick={() => choose(c.id)}>
       <Portrait team={i} index={0} />
       <small>
-        {c.mine ? "Ваш клич" : c.name} · {c.area} · {states[c.state]}
+        {c.mine ? (c.searching ? "Мой поиск" : "Ваш клич") : c.name} · {c.area} · {states[c.state]}
       </small>
       <b>{c.description}</b>
       <small>
@@ -223,7 +225,7 @@ export default function CallField() {
   const [guide, setGuide] = useState(false);
   const [panel, setPanel] = useState<Panel>();
   const [paused, setPaused] = useState(prefersReducedMotion);
-  const focus = params.get("call");
+  const focus = params.get("entry");
   const [selected, select] = useState<string | undefined>(focus ?? undefined);
   const [offset, setOffset] = useState(0);
   const [afterCard, setAfterCard] = useState<"new" | "details">("new");
@@ -244,7 +246,7 @@ export default function CallField() {
   if (focus) query.set("focus", focus);
   // Both endpoints check access. Wait for the account before exposing any group or action.
   const loadCalls = user && !account?.limited && !me.error && !waitingForCity;
-  const feed = useGameData<Call[]>(loadCalls ? base + "/calls?" + query : null, callInterval);
+  const feed = useGameData<FieldEntry[]>(loadCalls ? base + "/field?" + query : null, callInterval);
   const stale = personal.stale || feed.stale || inbox.stale || me.stale;
   const calls = enabled ? feed.data : undefined;
   const rows = calls?.slice(0, pageSize) ?? [];
@@ -285,8 +287,8 @@ export default function CallField() {
     await Promise.all([me.refresh(), feed.refresh()]);
   };
   const { run, busy } = useActions(refresh, (path, result) => {
-    if (path === "/calls" && result.id) {
-      setParams({ call: result.id }, { replace: true });
+    if (path === "/me/looking-for-game" && result.id) {
+      setParams({ entry: result.id }, { replace: true });
       setOffset(0);
       select(result.id);
       close();
@@ -299,8 +301,10 @@ export default function CallField() {
     if (!user) return navigate(login);
     if (account?.limited) return navigate("/cabinet/community?tab=safety");
     if (next === "chat" && (error || pending)) return setPanel("list");
-    if (next === "game") {
-      if (row && canCreate) navigate("/games/new?call=" + row.id);
+    if (next === "new" && account?.looking_for_game) {
+      setParams({ entry: account.looking_for_game }, { replace: true });
+      setOffset(0);
+      select(account.looking_for_game);
       return;
     }
     if (next === "new" && !account?.card) {
@@ -309,7 +313,6 @@ export default function CallField() {
     } else setPanel(next);
   }
 
-  const canCreate = canCreateFromCall(row, account);
   const more = (calls?.length ?? 0) > pageSize;
 
   return (
@@ -336,7 +339,7 @@ export default function CallField() {
           <Link to={destinationPath("games", currentCity)}><Search size={18} />Афиша игр</Link>
           {user && !account?.limited ? (
             <button type="button" onClick={() => open("new")} disabled={me.loading || !!me.error || busy}>
-              <Megaphone size={18} />Ищу игру
+              <Megaphone size={18} />{account?.looking_for_game ? "Мой поиск" : "Ищу игру"}
             </button>
           ) : user ? (
             <Link to="/cabinet/games">Мои игры</Link>
@@ -385,18 +388,17 @@ export default function CallField() {
           busy={busy}
           back={() => select(undefined)}
           details={() => open("details")}
-          run={run}
           needsCard={!account.card}
-          create={canCreate ? () => open("game") : undefined}
           respond={(name, key) => {
             if (name === "reply" && !account.card) {
               setAfterCard("details");
               setPanel("card");
-            } else void run("/calls/" + row.id + "/action/" + name, { key });
+            } else void run("/field/" + row.id + "/action/" + name, { key });
           }}
         />
       )}</FieldPanel>
       <CallDock
+        searching={!!account?.looking_for_game}
         city={currentCity}
         unread={chat.unread}
         count={pending || error ? "…" : String(offset + rows.length) + (more ? "+" : "")}
@@ -427,7 +429,7 @@ export default function CallField() {
               : ""
           }
           run={run}
-          publish={(body) => run("/calls", body)}
+          publish={(body) => run("/me/looking-for-game", searchPayload(body), "PUT")}
         />
       )}</Presence>
       <ModalSheet
@@ -435,7 +437,7 @@ export default function CallField() {
         onClose={close}
         className="over-info call-sheet"
         title={panel === "list" ? "Поле города" : undefined}
-        ariaLabel="Клич на поле"
+        ariaLabel={row?.searching ? "Поиск игры" : "Клич на поле"}
       >
         <div className="fb cm">
           <fieldset className="cm-body" disabled={busy} key={panel}>
@@ -474,7 +476,7 @@ export default function CallField() {
                     </button>
                   )}
                   <Link to={"/cabinet/community?city=" + encodeURIComponent(currentCity)}>Список кличей</Link>
-                  <Link to="/cabinet/community?tab=mine">Мои кличи и отклики</Link>
+                  <Link to="/cabinet/community?tab=mine">Мои игры и поиск</Link>
                 </div>
               </>
             )}
@@ -498,7 +500,7 @@ export default function CallField() {
                       setPanel("card");
                     }}
                   >
-                    Заполнить карточку для отклика
+                    Заполнить карточку игрока
                   </button>
                 )}
                 <Suspense fallback={<LoadingState />}>

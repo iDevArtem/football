@@ -7,6 +7,7 @@ from app.config.limits import limits
 from app.db import mongo as _mongo_mod
 from app.db.mongo import get_db as _orig_get_db
 from app.repositories.media import MediaRepository
+from app.services.game_photo import inline_photo
 
 router = APIRouter(tags=["media"])
 
@@ -72,6 +73,16 @@ async def upload_media(
         "content_type": content_type,
         "size": doc["size"],
     }
+
+
+@router.get("/game/{token}.jpg")
+async def get_game_photo(token: str):
+    image = await inline_photo(_get_db(), token)
+    if image is None:
+        raise HTTPException(status_code=404, detail="Image not found")
+    return Response(image, media_type="image/jpeg", headers={
+        "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff",
+    })
 
 
 @router.get("/{media_id}")

@@ -259,9 +259,12 @@ class TestGameLocation(unittest.IsolatedAsyncioTestCase):
         map_btns = [b for b in buttons if b.text == "📍 На карте"]
         self.assertEqual(len(map_btns), 0)
         settings_btns = [b for b in buttons if b.callback_data == "admin:64a8b79f2e3d4c5b6a7b8c9d:settings"]
-        self.assertEqual(len(settings_btns), 1)
+        self.assertEqual(len(settings_btns), 0)
+        self.assertEqual([b.text for b in buttons], ["✅ Буду", "❌ Не буду"])
+        private = game_keyboard("64a8b79f2e3d4c5b6a7b8c9d", friends_allowed=False, location=loc, private=True)
+        self.assertEqual(private.inline_keyboard[-1][0].text, "⚙️ Управление")
 
-    async def test_new_game_single_message_with_link_preview(self):
+    async def test_new_game_single_photo_with_roster_and_keyboard(self):
         from app.bot.handlers import new_game
         from unittest.mock import patch
 
@@ -272,7 +275,8 @@ class TestGameLocation(unittest.IsolatedAsyncioTestCase):
         message.bot = MagicMock()
         message.bot.send_venue = AsyncMock()
         message.reply = AsyncMock()
-        message.answer = AsyncMock(return_value=MagicMock(message_id=444))
+        message.answer = AsyncMock()
+        message.answer_photo = AsyncMock(return_value=MagicMock(message_id=444, photo=[object()]))
         message.delete = AsyncMock()
 
         db = MagicMock()
@@ -299,8 +303,10 @@ class TestGameLocation(unittest.IsolatedAsyncioTestCase):
             await new_game(message)
             # Only single message sent, send_venue is NOT called
             message.bot.send_venue.assert_not_called()
-            message.answer.assert_called_once()
-            call_kwargs = message.answer.call_args[1]
-            self.assertIn("link_preview_options", call_kwargs)
-            preview_opt = call_kwargs["link_preview_options"]
-            self.assertTrue(preview_opt.is_disabled)
+            message.answer.assert_not_called()
+            message.answer_photo.assert_awaited_once()
+            call_kwargs = message.answer_photo.await_args.kwargs
+            self.assertTrue(call_kwargs["photo"].data.startswith(b"\xff\xd8"))
+            self.assertEqual(call_kwargs["caption"], "Пока никто не записался")
+            self.assertTrue(call_kwargs["reply_markup"].inline_keyboard)
+            self.assertTrue(db.games.update_one.await_args.args[1]["$push"]["messages"]["photo"])

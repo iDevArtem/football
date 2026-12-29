@@ -540,10 +540,12 @@ async def test_new_card_requires_current_terms_and_explicit_reserve(chat):
     game = db.games.docs[0]
     game.update(kind="practice", max_players=2)
 
-    def button():
+    def button(label="✅ Буду"):
         kb = game_keyboard(str(game["_id"]), False, game=game, participants=db.participants.docs)
-        action = kb.inline_keyboard[0][0]
-        assert "оплатой" in action.text
+        row, = kb.inline_keyboard
+        action, decline = row
+        assert (action.text, decline.text) == (label, "❌ Не буду")
+        assert decline.callback_data == f"game:{game['_id']}:decline"
         assert len(action.callback_data.encode()) <= 64
         return action.callback_data
 
@@ -556,6 +558,7 @@ async def test_new_card_requires_current_terms_and_explicit_reserve(chat):
         await send(current, uid, group=True, button=True)
     assert (await send(current, 203, group=True, button=True)).show_alert
     assert len(db.participants.docs) == 2
-    assert ":reserve:" in button()
-    await send(button(), 203, group=True, button=True)
+    reserve = button("🟡 В резерв")
+    assert ":reserve:" in reserve
+    await send(reserve, 203, group=True, button=True)
     assert db.participants.docs[-1]["status"] == "reserve"

@@ -167,6 +167,16 @@ describe("validateCreateGameForm", () => {
     };
   }
 
+  it("keeps the gathering stage separate from public visibility", () => {
+    const result = validateCreateGameForm(makeValid({ status: "gathering", isPublic: false, venue: "" }), limits, fixedNow);
+    assert.equal(result.ok, true);
+    if (result.ok) {
+      assert.equal(result.payload.status, "gathering");
+      assert.equal(result.payload.is_public, false);
+      assert.equal(result.payload.location_pending, true);
+    }
+  });
+
   it("builds valid payload for personal game with city and custom venue", () => {
     const res = validateCreateGameForm(makeValid(), limits, fixedNow);
     assert.equal(res.ok, true);
@@ -186,6 +196,16 @@ describe("validateCreateGameForm", () => {
         address: "",
       });
     }
+  });
+
+  it("keeps the venue address, setting and short hint separate", () => {
+    const result = validateCreateGameForm(makeValid({
+      venueSetting: "Зал", venueAddress: " Полевая, 8 ", venueHint: " Со двора ",
+    }), limits, fixedNow);
+    assert.equal(result.ok, true);
+    if (result.ok) assert.deepEqual(result.payload.location, {
+      title: "Арена Спорт", address: "Полевая, 8", setting: "Зал", hint: "Со двора",
+    });
   });
 
   it("includes club_id and omits city for club game", () => {

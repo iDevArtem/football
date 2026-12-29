@@ -64,8 +64,8 @@ def test_admin_confirm_keyboard_close_payments():
 
 
 def test_game_keyboard_in_finished_and_closed():
-    # Finished cards retain only the manage button for inline/group organizer actions; closed/cancelled have none
-    kb = game_keyboard("gid", friends_allowed=False, status="finished")
+    assert game_keyboard("gid", friends_allowed=False, status="finished") is None
+    kb = game_keyboard("gid", friends_allowed=False, status="finished", private=True)
     assert kb is not None
     buttons = [b for row in kb.inline_keyboard for b in row]
     assert len(buttons) == 1

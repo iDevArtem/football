@@ -82,7 +82,7 @@ export function PlayerRow({
       <PlayerFace name={p.alias} photo={p.avatar} />
       <span className="games-name">
         <b>{p.alias}</b>
-        <small>{[p.city, p.area].filter(Boolean).join(" · ")}</small>
+        <small>{[p.looking_for_game && "Ищу игру", p.city, p.area].filter(Boolean).join(" · ")}</small>
       </span>
       <span className="games-count">
         <strong>{positions[p.position] || "Без позиции"}</strong>
@@ -157,6 +157,7 @@ export function PlayerPreview({
         <PlayerFace name={p.alias} photo={p.avatar} large />
         <div>
           <h2>{p.alias}</h2>
+          {p.looking_for_game && <Link to={"/?entry=" + p.looking_for_game}>Ищу игру · Предложить игру</Link>}
           <p>
             <MapPin size={16} />
             {[p.city, p.area].filter(Boolean).join(" · ")}

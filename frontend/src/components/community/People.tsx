@@ -53,7 +53,7 @@ function TelegramAlerts({ me, open }: { me: Me; open?: boolean }) {
       <small>После /start в боте. Сводка раз в 15 минут с 9 до 21 по Киеву.</small>
       <label className="fb-check">
         <input name="alerts" type="checkbox" defaultChecked={me.card?.alerts} />
-        Отклики и приглашения
+        Предложения игр и приглашения
       </label>
       <label className="fb-check">
         <input name="call_alerts" type="checkbox" defaultChecked={me.card?.call_alerts} />
@@ -102,7 +102,7 @@ export function Settings({
     >
       {!embedded && <h2>Игровая карточка</h2>}
       {notifications && <TelegramAlerts me={me} open />}
-      <small>Укажите игровое имя для кличей и откликов. Не добавляйте контакты, адрес или ссылки.</small>
+      <small>Укажите игровое имя для поля и приглашений. Не добавляйте контакты, адрес или ссылки.</small>
       <label>
         Игровое имя
         <input required name="alias" maxLength={64} defaultValue={c?.alias} />
@@ -133,7 +133,7 @@ export function Settings({
         <>
           <small>
             Городские кличи могут создавать игроки с указанной возрастной группой от 18 лет.
-            Можно откликаться на кличи и играть в своих клубах без указания возраста.
+            Искать игру в своём клубе можно без указания возраста.
           </small>
           {me.age_missing && <CallAccess reason="age" run={run} className="btn secondary" />}
         </>
@@ -162,7 +162,7 @@ const actions = {
   take: "Взять в работу",
   dismiss: "Отклонить",
   limit: "Ограничить доступ",
-  hide: "Скрыть клич",
+  hide: "Скрыть на поле",
   restore: "Восстановить",
   close: "Закрыть",
   appeal: "Подать апелляцию",
@@ -170,7 +170,7 @@ const actions = {
 const decisions = {
   dismiss: "Жалоба отклонена",
   limit: "Доступ ограничен",
-  hide: "Клич скрыт",
+  hide: "Скрыто на поле",
   restore: "Доступ восстановлен",
 };
 const stages = {
@@ -244,7 +244,7 @@ export function Complaints({ me, run, rows }: Props & { rows: Report[] }) {
                     <label>
                       Решение
                       <select name="action">
-                        {["dismiss", "limit", ...(item.call || item.message ? ["hide"] : []), "restore"].map(
+                        {["dismiss", "limit", ...(item.entry || item.message ? ["hide"] : []), "restore"].map(
                           (a) => (
                             <option value={a} key={a}>
                               {item.message && a === "hide" ? "Скрыть сообщение" : actions[a]}

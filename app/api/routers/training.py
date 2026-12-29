@@ -122,26 +122,9 @@ async def lessons(body: models.Lesson, ctx: Session):
     async def change(doc, now, bind):
         if body.coach:
             check(doc["profile"] and rules.approved(doc, body.coach, now), "Требуется проверенный тренер")
-        if body.call:
-            check(ctx.me.get("community"), "Заполните игровую карточку", 409)
-            check(body.start > now + 60000, "Выберите будущее время", 422)
-            if body.call in doc["lessons"]:
-                return {"id": body.call, "ids": [body.call]}
-        created = rules.create_lessons(doc, body, now)
-        if body.call:
-            source = await ctx.db.calls.find_one_and_update({
-                "_id": oid(body.call), "owner": ctx.uid, "searching": {"$ne": True}, "game": None, "start": {"$gt": now},
-                "club": oid(body.club) if body.club else None, "cancelled": {"$ne": True},
-                "hidden": {"$ne": True}, "expires": {"$gt": now}, "target": {"$in": [None, "training"]},
-            }, {"$set": {"target": "training"}, "$inc": {"version": 1}})
-            check(source, "Проверьте клуб, срок и назначение клича", 409)
-        return created
+        return rules.create_lessons(doc, body, now)
 
-    result = await run(ctx, owner, "new", body, change)
-    if body.call:
-        await ctx.db.calls.update_one({"_id": oid(body.call), "owner": ctx.uid},
-                                      {"$set": {"training": result["id"]}})
-    return result
+    return await run(ctx, owner, "new", body, change)
 
 
 @router.post("/{owner}/lessons/{ident}")
@@ -151,25 +134,15 @@ async def lesson(owner: Id, ident: Id, body: models.LessonAction, ctx: Session):
         check(item, "Тренировка недоступна", 404)
         if body.action == "publish":
             publishable(ctx, item["club"])
-        from_call = bool(body.action == "join" and item["private"] and item["call"]
-                         and str(ctx.uid) not in item["invited"] and await accepted(ctx, item, owner))
         if body.player and body.action not in ("invite", "withdraw_invite"):
             player = next((k for k, p in item["players"].items() if p["entry"] == body.player), None)
             check(player, "Участник недоступен", 404)
             command = body.model_copy(update={"player": player})
         else:
             command = body
-        return await rules.lesson_action(ctx, doc, item, command, now, bind, from_call=from_call)
+        return await rules.lesson_action(ctx, doc, item, command, now, bind)
 
     return await run(ctx, owner, "lesson:" + ident, body, change)
-
-
-async def accepted(ctx, item, owner):
-    return await ctx.db.calls.find_one({
-        "_id": oid(item["call"]), "owner": oid(owner), "training": item["id"],
-        "hidden": {"$ne": True}, "cancelled": {"$ne": True},
-        "expires": {"$gt": millis()}, f"responses.{ctx.uid}.state": "accepted",
-    }, {"_id": 1})
 
 
 @router.post("/{owner}/orders")
@@ -206,7 +179,7 @@ async def payments(body: models.Payment, ctx: Session):
 @router.get("")
 async def dashboard(ctx: Session, player: bool = False, work: bool = False):
     check(not (player and work), "Выберите один раздел", 422)
-    return await workspace(ctx, millis(), accepted, player=player, work=work)
+    return await workspace(ctx, millis(), player=player, work=work)
 
 
 @router.get("/schedule")
@@ -223,7 +196,7 @@ async def schedule(ctx: Session, player: bool = False):
     rows = []
     for doc in docs:
         for item in doc["lessons"].values():
-            row = await lesson_view(ctx, doc, item, now, accepted, summary=True)
+            row = await lesson_view(ctx, doc, item, now, summary=True)
             if row:
                 rows.append(row)
     return rows

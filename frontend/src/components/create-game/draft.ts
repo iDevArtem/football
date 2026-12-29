@@ -1,4 +1,3 @@
-import type { Call } from "../../types/community";
 import type { ClubDetail, ClubLocation, FieldLimits, User } from "../../types/domain";
 import type { Booking, Summary, Space } from "../../types/venues";
 import {
@@ -44,13 +43,6 @@ export function catalogField(item: Summary, space: Space): FieldChoice {
   };
 }
 
-export function callField(call?: Call, item?: Summary): FieldChoice | undefined {
-  if (!call?.pitch || !item?.venue.published || item.id !== call.pitch.venue) return;
-  const space = item.spaces[call.pitch.space];
-  if (!space?.published || item.venue.city.trim().toLowerCase() !== call.city.trim().toLowerCase()) return;
-  return catalogField(item, space);
-}
-
 export function gameRental(item: Summary, booking: Booking, now = Date.now()): Rental | undefined {
   const space = item.spaces[booking.space];
   if (!space || !booking.mine || booking.game || booking.state !== "confirmed" || booking.start <= now)
@@ -82,6 +74,7 @@ export function slotValues(start: number, duration: number) {
 
 export function chooseField(field: FieldChoice, rental?: Rental): Partial<Draft> {
   return {
+    venueHint: "", venueSetting: "", venueAddress: "",
     field,
     rental,
     venue: getLocationLabel(field.location),
@@ -121,6 +114,7 @@ export function changeFormat(teamsCount: string, playersPerTeam: string, limits:
 export function organizerDefaults(user: User, limits: FieldLimits, club?: ClubDetail, rental?: Rental) {
   const baseDefaultLocation = club ? club.default_location : user.default_location;
   return {
+    venueHint: "", venueSetting: "" as const, venueAddress: "",
     teamFormat: false,
     flexible: false,
     targetPlayers: "",
@@ -144,27 +138,15 @@ export function newDraft(
   limits: FieldLimits,
   club?: ClubDetail,
   rental?: Rental,
-  call?: Call,
 ): Draft {
   const initial = {
     title: "Футбол",
     date: getDefaultGameDate(),
     time: "19:00",
     friendsOpenAfterHours: "6",
-    ...organizerDefaults(user, limits, club, call ? undefined : rental),
+    ...organizerDefaults(user, limits, club, rental),
   };
-  if (!call) return initial;
-  return {
-    ...initial,
-    ...slotValues(call.start, Math.floor((call.end - call.start) / 60000)),
-    ...capacityValues("10", limits),
-    city: call.city,
-    selectedClubId: call.club_id || "",
-    isPublic: false,
-    venue: "",
-    baseDefaultLocation: null,
-    hourlyRate: "0",
-  };
+  return initial;
 }
 
 export function creationRequest(payload: CreateGamePayload, keys: Map<string, string>) {
@@ -175,20 +157,6 @@ export function creationRequest(payload: CreateGamePayload, keys: Map<string, st
     keys.set(body, key);
   }
   return { ...payload, creation_key: key };
-}
-
-export function callPayload(payload: CreateGamePayload) {
-  return {
-    ...(payload.kind && payload.kind !== "match" && { kind: payload.kind }),
-    ...(payload.coach && { coach: payload.coach }),
-    ...(payload.payment_timing && { payment_timing: payload.payment_timing }),
-    ...(payload.target_players && payload.target_players !== payload.max_players && { target_players: payload.target_players }),
-    ...(payload.program && { program: payload.program }),
-    title: payload.title,
-    capacity: payload.max_players,
-    hourly_rate: payload.hourly_rate,
-    field: getLocationLabel(payload.location),
-  };
 }
 
 export function endLabel(draft: Draft) {

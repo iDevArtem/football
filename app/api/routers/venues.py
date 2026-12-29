@@ -9,6 +9,7 @@ from pydantic import field_validator
 from app.api.dependencies import get_current_user, get_optional_user
 from app.db import mongo
 from app.footbolink import CALENDAR, PRODUCT, SPORT
+from app.repositories.games import EDITABLE_REGISTRATION_STATUSES
 from app.repositories.venues import VenueRepository, stamp
 from app.services.booking import (
     Action,
@@ -336,7 +337,7 @@ async def action(vid: str, bid: Id, req: Action, user: Account, player: bool = F
                     "created_by": user["_id"],
                     "live.sport_code": {"$in": [SPORT, None]},
                     "status": {
-                        "$in": ["registration_open", "friends_allowed", "full", "registration_closed"]
+                        "$in": EDITABLE_REGISTRATION_STATUSES
                     },
                 },
                 {"start_at": 1, "duration_minutes": 1},

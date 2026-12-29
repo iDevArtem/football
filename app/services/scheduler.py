@@ -2,6 +2,7 @@ import logging
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from app.db.mongo import get_db
 from app.repositories.games import GameRepository
+from app.services.game_registration import CONFIRMED_STATUSES
 from app.services.community_notifications import community_job
 from app.services.venue_notifications import venue_job
 from app.services.training_notifications import training_job
@@ -43,7 +44,7 @@ async def check_and_start_due_games_job(bot) -> None:
             changed = await game_repo.set_status(
                 g_id,
                 "game_started",
-                allowed_from=["registration_open", "friends_allowed", "full", "registration_closed"],
+                allowed_from=CONFIRMED_STATUSES,
                 due_start=game["start_at"],
             )
             if not changed or bot is None:
