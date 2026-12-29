@@ -85,7 +85,7 @@ class CalendarScope:
         check(view is not None, "Объект не найден", 404)
         return view
 
-    async def booking_rows(self, venues, actor, *, requests_at=None, admin=False):
+    async def booking_rows(self, venues, actor, *, requests_at=None, admin=False, personal=False, schedule_at=None):
         """Project billing or pending requests without loading other products or receipts."""
         legacy = {"$eq": [{"$type": "$channels"}, "missing"]} if self.legacy else False
         managers = {"$cond": [legacy, "$venue.managers", f"${self.channel}.managers"]}
@@ -100,8 +100,15 @@ class CalendarScope:
             channel.append({"channels": {"$exists": False}})
         query = {"$or": channel}
         fields = ("id", "owner", "state", "start", "until", "amount", "paid", "refunded")
-        if requests_at is None:
+        if schedule_at is not None:
+            allowed = {"$and": [{"$eq": ["$$b.v.owner", actor]}, {"$gt": ["$$b.v.end", schedule_at]}]}
+            projection = {k: "$$b.v." + k for k in (
+                "id", "start", "end", "state", "until", "game", "cancel_requested",
+            )}
+        elif requests_at is None:
             allowed = {"$or": [manager, {"$eq": ["$$b.v.owner", actor]}]}
+            if personal:
+                allowed = {"$eq": ["$$b.v.owner", actor]}
             projection = {k: "$$b.v." + k for k in fields}
         else:
             # Keep manager lookups on the channel and legacy indexes.

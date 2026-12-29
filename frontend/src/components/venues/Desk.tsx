@@ -42,7 +42,7 @@ interface DeskProps extends Props {
   move: (b: Booking) => void;
 }
 function Ticket({ data, run, b, move, games }: DeskProps & { b: Booking; games: GameSummary[] }) {
-  const rental = gameRental(data, b);
+  const rental = !data.manage && gameRental(data, b);
   const zone = data.venue.zone,
     s = data.spaces[b.space],
     net = b.paid - b.refunded;
@@ -181,7 +181,12 @@ function Ticket({ data, run, b, move, games }: DeskProps & { b: Booking; games: 
           </details>
         </>
       )}
-      {b.mine && b.game && (
+      {data.manage && b.mine && (
+        <Link className="fb-action" to={`/venues/${data.id}?tab=bookings&player=1&booking=${b.id}`}>
+          Открыть личную бронь
+        </Link>
+      )}
+      {!data.manage && b.mine && b.game && (
         <>
           <Link className="fb-action" to={"/cabinet/games/" + b.game}>
             Открыть связанную игру
@@ -202,7 +207,7 @@ function Ticket({ data, run, b, move, games }: DeskProps & { b: Booking; games: 
           <small>Подставим поле и время. Связь с бронью можно подтвердить в форме игры.</small>
         </div>
       )}
-      {s && b.mine && state === "confirmed" && !b.game && b.start > Date.now() && (
+      {!data.manage && s && b.mine && state === "confirmed" && !b.game && b.start > Date.now() && (
         <details>
           <summary>Связать с игрой</summary>
           <small>
@@ -267,7 +272,7 @@ function Ticket({ data, run, b, move, games }: DeskProps & { b: Booking; games: 
           )}
         </>
       )}
-      {s && b.mine && state === "completed" && !b.review && (
+      {!data.manage && s && b.mine && state === "completed" && !b.review && (
         <form
           className="fb"
           onSubmit={(e) => {
@@ -326,7 +331,7 @@ export function Desk(props: DeskProps) {
   const [client, setClient] = useState("");
   const zone = data.venue.zone;
   const games = useGameData<GameSummary[]>(
-    data.bookings.some((b) => b.mine && b.state === "confirmed") ? "/games/my" : null,
+    !data.manage && data.bookings.some((b) => b.mine && b.state === "confirmed") ? "/games/my" : null,
     60000,
   );
   const rows = data.bookings.filter((b) => {

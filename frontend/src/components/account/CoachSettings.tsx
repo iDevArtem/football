@@ -33,7 +33,7 @@ export function CoachSettings({ limits }: { limits: FieldLimits }) {
     profile.coach_profile?.bio,
   );
 
-  // Handlers: Coach tab
+  const [visible, setVisible] = useState(hasSavedCoach && profile.show_coach !== false);
   const parsedCoachYearsLive = (() => {
     const trimmed = coachExperienceYears.trim();
     if (!trimmed) return null;
@@ -73,6 +73,7 @@ export function CoachSettings({ limits }: { limits: FieldLimits }) {
       const updated = await apiRequest<User>("/users/me/profile", {
         method: "PATCH",
         body: JSON.stringify({
+          show_coach: visible,
           coach_profile: {
             specialization: spec,
             experience_years: parsedExp,
@@ -101,6 +102,7 @@ export function CoachSettings({ limits }: { limits: FieldLimits }) {
       const updated = await apiRequest<User>("/users/me/profile", {
         method: "PATCH",
         body: JSON.stringify({
+          show_coach: false,
           coach_profile: {
             specialization: null,
             experience_years: null,
@@ -111,6 +113,7 @@ export function CoachSettings({ limits }: { limits: FieldLimits }) {
       applyCoach(updated);
       await refreshUser();
       hapticNotification("success");
+      setVisible(false);
       setRemoveCoachModalOpen(false);
       toast("Блок тренера удалён");
     } catch (err: unknown) {
@@ -124,7 +127,13 @@ export function CoachSettings({ limits }: { limits: FieldLimits }) {
   return (
     <>
       <form className="ac-form board-form" onSubmit={handleSaveCoach}>
-        <h2>Данные тренера</h2>
+        <h2>Карточка тренера</h2>
+        <label className="ac-visibility">
+          <input type="checkbox" checked={visible} disabled={savingCoach}
+            onChange={e => setVisible(e.target.checked)} />
+          Показывать в профиле игрока и в клубах
+        </label>
+        <small>Публикация услуг и проверка квалификации настраиваются отдельно.</small>
         <label className="field">
           Специализация
           <input
@@ -191,7 +200,7 @@ export function CoachSettings({ limits }: { limits: FieldLimits }) {
 
       {coachSpecialization.trim() || parsedCoachYearsLive !== null || coachBio.trim() ? (
         <div className="ac-preview">
-          <small>Так вас увидят игроки</small>
+          <small>{visible ? "Так вас увидят игроки" : "Предпросмотр скрытой карточки"}</small>
           <CoachCard
             specialization={coachSpecialization.trim()}
             experienceYears={parsedCoachYearsLive}

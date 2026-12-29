@@ -58,7 +58,8 @@ async def training_job(bot):
                     return True
                 return await notify_user_dm(
                     bot, db, oid(actor), "Тренировки и услуги · изменения или начало в течение часа.",
-                    link=MiniAppLink("Открыть расписание", "training_mine", "/training?tab=mine"),
+                    link=MiniAppLink("Заказы клиентов", "training_work", "/training?tab=mine&work=1")
+                    if owner == actor else MiniAppLink("Мои записи", "training_mine", "/training?tab=mine"),
                 )
 
             if await deliver(db, "training", owner, actor, tag, send):

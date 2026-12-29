@@ -2,7 +2,7 @@ import { Link } from "react-router-dom";
 import type { ScheduledLesson } from "../../types/training";
 import { ChevronRight, LockKeyhole } from "lucide-react";
 import { countLabel, hasTeams, isLive, turnout } from "../game/lobby";
-import { gameKinds, isTraining } from "../../utils/createGame";
+import { isTraining } from "../../utils/createGame";
 import type { GameSummary } from "../../types/domain";
 import { getHomeMatchCta, getMatchVenue, formatHomeMatchWhen } from "./homeUtils";
 import { completed, freePlaces, acceptingReserves } from "./schedule";
@@ -75,7 +75,7 @@ export function MatchEventCard({
           {!game.is_public && <LockKeyhole size={13} aria-label="Закрытая игра" />}
           {title}
         </b>
-        <small>{[isTraining(game.kind) && title !== gameKinds[game.kind] && gameKinds[game.kind], game.club_name !== title && game.club_name, venue, game.coach && "Тренер " + game.coach].filter(Boolean).join(" · ")}</small>
+        <small>{[isTraining(game.kind) && "Любительская тренировка", game.club_name !== title && game.club_name, venue, game.coach && "Тренер " + game.coach].filter(Boolean).join(" · ")}</small>
       </span>
       <span className="games-count" data-tone={tone}>
         <strong>{label}</strong>
@@ -96,14 +96,14 @@ export function LessonRow({ lesson: x, now }: { lesson: ScheduledLesson; now: nu
     : x.my?.state === "main" ? "В составе" : x.my?.state === "reserve" ? "В резерве"
     : x.mine ? "Организатор" : x.invited ? "Приглашение" : x.count >= x.capacity ? "Резерв" : "Набор";
   return (
-    <Link className="games-row" to={"/training?tab=mine&lesson=" + encodeURIComponent(x.id)}>
+    <Link className="games-row" to={"/training?tab=mine&" + (x.mine ? "work" : "player") + "=1&lesson=" + encodeURIComponent(x.id)}>
       <span className="games-hour">
         <time dateTime={start} aria-label={dayLabel + " " + time}>{time}</time>
         <small>{x.duration} мин</small>
       </span>
       <span className="games-name">
         <b>{x.title}</b>
-        <small>{[x.place, x.host].filter(Boolean).join(" · ")}</small>
+        <small>{["Занятие", x.place, x.host].filter(Boolean).join(" · ")}</small>
       </span>
       <span className="games-count"><strong>{state}</strong><small>{x.count} из {x.capacity}</small></span>
       <ChevronRight size={17} />

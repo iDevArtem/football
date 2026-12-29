@@ -123,9 +123,9 @@ def order_view(ctx, doc, order, now):
     return result
 
 
-async def workspace(ctx, now, accepted):
+async def workspace(ctx, now, accepted, *, player=False, work=False):
     actor = str(ctx.uid)
-    admin = bool(ctx.account.get("is_super_admin"))
+    admin = not player and bool(ctx.account.get("is_super_admin"))
     clubs = [{"id": str(cid), "name": ctx.clubs[cid]["name"], "manage": ctx.manages(ctx.me, cid),
               "coach": "coach" in row["roles"]} for cid, row in ctx.members[ctx.uid].items()]
     me = await ctx.db.users.find_one({"_id": ctx.uid}, {"training_alerts": 1})
@@ -134,7 +134,12 @@ async def workspace(ctx, now, accepted):
         "clubs": clubs, "lessons": [], "orders": [], "offers": [],
         "checks": {}, "requests": [], "profile": None, "rentals": await rentals(ctx, now),
     }
-    docs = await ctx.db.football_training.find({}, {"receipts": 0, "outbox": 0, "tickets": 0}).to_list()
+    query = {}
+    if player:
+        query["_id"] = {"$ne": actor}
+    elif work and not admin:
+        query["_id"] = actor
+    docs = await ctx.db.football_training.find(query, {"receipts": 0, "outbox": 0, "tickets": 0}).to_list()
     people = set()
     for doc in docs:
         people.add(oid(doc["_id"]))
@@ -157,6 +162,14 @@ async def workspace(ctx, now, accepted):
                 if record.get("pending"):
                     result["requests"].append({**record["pending"], "category": category, "owner": owner,
                                                "profile": doc["profile"]})
+        if work and not mine:
+            # Moderation is independent of the administrator's personal bookings.
+            for order in doc["orders"].values():
+                if admin and order["state"] == "disputed" and order["client"] != actor:
+                    outcome = order_view(ctx, doc, order, now)
+                    if outcome:
+                        result["orders"].append(outcome)
+            continue
         for item in doc["lessons"].values():
             row = await lesson_view(ctx, doc, item, now, accepted)
             if row:
@@ -166,6 +179,8 @@ async def workspace(ctx, now, accepted):
                         and rules.approved(doc, offer["category"], now)):
                 result["offers"].append(offer_view(doc, offer, now, mine))
         for order in doc["orders"].values():
+            if player and order["client"] != actor:
+                continue
             outcome = order_view(ctx, doc, order, now)
             if outcome:
                 result["orders"].append(outcome)

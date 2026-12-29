@@ -51,9 +51,10 @@ export function SceneLink({
       : destinationPath(id, currentCity, demo);
   const current = scenePath(pathname, search) === destinationPath(id, undefined, demo);
   const parent = (id === "field" && ["/cabinet/community", "/cabinet/community?tab=mine"].includes(scenePath(pathname, search)))
+    || (id === "games" && pathname === "/games" && params.get("kind") === "training")
     || (id === "games" && /^\/cabinet\/(games|live)(\/|$)/.test(pathname))
     || (id === "map" && pathname.startsWith("/venues"))
-    || (id === "profile" && pathname.startsWith("/cabinet/profile"));
+    || (id === "profile" && (pathname.startsWith("/cabinet/profile") || pathname === "/cabinet/schedule"));
   return (
     <Link
       to={to}

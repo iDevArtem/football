@@ -5,7 +5,7 @@ import type { Lesson } from "../../types/training";
 import type { Live } from "../../types/live";
 import {
   scheduledLessons, withLessons, personalList,
-  matchBoard,
+  boardKind, defaultKind, matchBoard,
   schedule,
   acceptingReserves,
   freePlaces,
@@ -197,6 +197,20 @@ it("finds practice by program or kind, and keeps it off the LIVE tab", () => {
   assert.deepEqual(schedule([practice], [], [], { ...filter, search: "практика ударов" }, now), [practice]);
   assert.deepEqual(schedule([{ ...live, live_active: false }], [], [], { ...filter, scope: "live" }, now), []);
   assert.deepEqual(schedule([{ ...live, kind: "training" }], [], [], { ...filter, scope: "live" }, now), []);
+});
+
+it("opens upcoming games first without hiding personal training or old links", () => {
+  const session = { ...base, id: "t", kind: "training" } as GameSummary;
+  const rows = [base, session];
+  const find = (kind: string | null, picked?: GameSummary) =>
+    schedule(rows, [], [], { ...filter, kind: boardKind("upcoming", kind, picked) }, now);
+  assert.deepEqual(find(null), [base]);
+  assert.deepEqual(find("all"), rows);
+  assert.deepEqual(find("training"), [session]);
+  assert.deepEqual(find(null, session), [session]);
+  assert.equal(defaultKind("my"), undefined);
+  assert.equal(defaultKind("results"), undefined);
+  assert.equal(boardKind("live", "training"), undefined);
 });
 
 it("groups coached and independent training in the same schedule without including regular games", () => {

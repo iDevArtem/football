@@ -62,14 +62,14 @@ export function VenueRow({
       </span>
       <span className="games-name">
         <b>
-          {starred && <Star size={14} fill="currentColor" aria-label="В избранном" />}
+          {!item.manage && starred && <Star size={14} fill="currentColor" aria-label="В избранном" />}
           {v.name}
         </b>
         <small>{[showCity && v.city, v.address].filter(Boolean).join(" · ")}</small>
         <small>
           {[
             item.manage && "Управление",
-            item.personal > 0 && "Мои брони · " + item.personal,
+            !item.manage && item.personal > 0 && "Мои брони · " + item.personal,
             !v.published && "Скрыто",
             !item.personal && !item.manage && s?.surface,
             !item.personal && !item.manage && s?.capacity && "до " + s.capacity + " чел.",
@@ -166,13 +166,13 @@ export function VenueCard({
         )}
         <div>
           <div className="games-meta">
-            <button
+            {!item.manage && <button
               aria-label={starred ? "Убрать из избранного" : "В избранное"}
               aria-pressed={starred}
               onClick={star}
             >
               <Star size={19} fill={starred ? "currentColor" : "none"} />
-            </button>
+            </button>}
             {item.rating != null && (
               <span>
                 ★ {item.rating.toFixed(1)} ({item.votes})
@@ -227,19 +227,19 @@ export function VenueCard({
             <Link
               className="games-action"
               state={{ back }}
-              to={s ? venueLink(item.id, sid) : venueLink(item.id) + "?tab=settings"}
+              to={s ? venueLink(item.id, sid, false, item.manage) : venueLink(item.id) + "?tab=settings"}
             >
               <CalendarDays size={19} />
               {s ? "Расписание" : "Управление"}
             </Link>
           )
         )}
-        {!about && !!item.personal && (
-          <Link className="games-secondary" state={{ back }} to={venueLink(item.id, sid, true)}>
-            Брони · {item.personal}
+        {!about && (item.manage || !!item.personal) && (
+          <Link className="games-secondary" state={{ back }} to={venueLink(item.id, sid, true, item.manage)}>
+            {item.manage ? "Журнал броней" : "Брони · " + item.personal}
           </Link>
         )}
-        {s?.published && v.published && (
+        {!item.manage && s?.published && v.published && (
           <Link
             className="games-route"
             to={cityLink(v.city, item, sid)}

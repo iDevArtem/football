@@ -80,7 +80,8 @@ def serialize_user(user_doc: dict, settings: Settings) -> dict:
         "notify_dm_games": bool(user_doc.get("notify_dm_games", True)),
         "is_super_admin": is_admin,
         "role": "admin" if is_admin else "player",
-        **profiles(user_doc),
+        **profiles(user_doc, owner=True),
+        "show_coach": user_doc.get("show_coach", True),
     }
 
 
@@ -863,6 +864,9 @@ async def get_public_config(settings: Settings = Depends(get_settings)):
         },
         "bot_username": settings.bot_username,
         "webapp_url": settings.webapp_url,
+        "workspaces": {name: url for name, url in (
+            ("coach", settings.coach_app_url), ("venue", settings.venue_app_url),
+        ) if url},
         "google_client_id": settings.google_client_id,
         "providers": {
             "login": True,

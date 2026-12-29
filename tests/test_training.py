@@ -187,6 +187,27 @@ async def test_same_account_venue_cannot_be_coupled_twice(desk):
     await d.order(order, "accept")
     await d.order(order, "confirm", 2, 409)
     await d.order(order, "confirm", 2, rental=rental)
+    dates = await d.p.c.get("/schedule", headers={"test": "2"})
+    assert dates.status_code == 200 and dates.headers["Cache-Control"] == "private, no-store"
+    rows = {row["kind"]: row for row in dates.json()}
+    assert rows["order"]["rental"] == rental
+    assert rows["booking"]["id"] == bid and rows["booking"]["venue"] == rental["venue"]
+    assert "client" not in rows["order"] and "owner" not in rows["booking"]
+    for who in ("0", "1", "3"):
+        assert (await d.p.c.get("/schedule", headers={"test": who})).json() == []
+    personal = await d.p.c.get("/training?player=1", headers={"test": "1"})
+    assert personal.status_code == 200
+    assert not any(personal.json()[k] for k in ("checks", "offers", "profile", "orders", "requests"))
+    assert (await d.view(1))["orders"][0]["id"] == order
+    assert (await d.p.c.get("/finance?player=1", headers={"test": "1"})).json()["operations"] == []
+    payments = (await d.p.c.get("/finance?player=1", headers={"test": "2"})).json()["operations"]
+    assert {row["id"] for row in payments} == {order, bid}
+    for route, key, ids in (("/finance", "operations", {order, bid}), ("/training", "orders", {order})):
+        staff = await d.p.c.get(route + "?work=1", headers={"test": "1"})
+        assert {row["id"] for row in staff.json()[key]} == ids
+        client = await d.p.c.get(route + "?work=1", headers={"test": "2"})
+        assert client.json()[key] == []
+        assert (await d.p.c.get(route + "?work=1&player=1", headers={"test": "1"})).status_code == 422
     await d.p.command(bid, "cancel", 1, 2, 409)
     await d.order(order, "cancel", 2)
     assert (await d.p.view(2))["bookings"][0]["state"] == "confirmed"
@@ -207,7 +228,7 @@ async def test_concurrent_last_seat_and_alerts(desk, monkeypatch):
     await training_notifications.training_job(None)
     dm.assert_awaited_once()
     link = dm.await_args.kwargs["link"]
-    assert (link.start_param, link.path) == ("training_mine", "/training?tab=mine")
+    assert (link.start_param, link.path) == ("training_work", "/training?tab=mine&work=1")
     assert d.ids[2] not in str(dm.call_args)
 
 
@@ -377,3 +398,24 @@ async def test_unavailable_booking_cannot_replace_existing_rental(desk):
     await d.send(path, 2, action="cancel", revision=2)
     assert (await d.p.view(2))["bookings"][0]["state"] == "confirmed"
 
+
+
+async def test_personal_schedule_excludes_host_guests_and_departed_players(desk):
+    d = desk
+    lesson = (await d.create())["id"]
+    await d.act(lesson, "publish")
+    for who in (2, 3):
+        await d.act(lesson, "join", who)
+
+    async def rows(who):
+        response = await d.p.c.get("/schedule", headers={"test": str(who)})
+        assert response.status_code == 200
+        return response.json()
+
+    assert await rows(1) == []
+    assert (await rows(2))[0]["entry"] == "main"
+    assert (await rows(3))[0]["entry"] == "reserve"
+    assert "players" not in (await rows(2))[0]
+    await d.act(lesson, "leave", 2)
+    assert await rows(2) == []
+    assert (await rows(3))[0]["entry"] == "main"

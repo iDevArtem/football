@@ -106,6 +106,15 @@ it("shows only the selected game's viewer-specific roster, including masked play
   assert.equal(spotSchedule(spot, "a", call.id).activity?.game, undefined);
 });
 
+it("puts football first at a shared pitch and keeps training accessible by its link", () => {
+  const training = { ...game, id: "t", kind: "training" as const, start_at: new Date(now + 60000).toISOString() };
+  const data = cityData(city, [venue], [training, game], [], now);
+  assert.equal(spotSchedule(data.spots[0]).activity?.id, game.id);
+  assert.equal(spotSchedule(data.spots[0], null, training.id).activity?.id, training.id);
+  assert.deepEqual(filterMap(data, "games").spots[0].activities.map(a => a.id), [game.id]);
+  assert.equal(filterMap(data, "all").spots[0].activities.length, 2);
+});
+
 it("joins exact catalog coordinates and explicitly chosen pitches, keeping the layers independent", () => {
   const data = cityData(" " + city.toUpperCase() + " ", [venue], [game], [call], now);
   assert.equal(data.spots.length, 1);

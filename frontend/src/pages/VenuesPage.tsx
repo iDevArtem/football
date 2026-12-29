@@ -14,7 +14,7 @@ import { Clients, Management } from "../components/venues/Editor";
 import { Desk } from "../components/venues/Desk";
 import { Directory } from "../components/venues/Directory";
 import { VenueCard, VenueInfo } from "../components/venues/VenueCard";
-import { fieldsFor, cityLink } from "../components/venues/catalog";
+import { fieldsFor, cityLink, venueWork } from "../components/venues/catalog";
 import { useVenueActions } from "../components/venues/shared";
 import type { Detail, Booking } from "../types/venues";
 import "../styles/boardForms.css";
@@ -23,11 +23,13 @@ import "../components/venues/arena.css";
 function Facility({ id }: { id: string }) {
   const { user } = useAuth();
   const path = "/venues/" + encodeURIComponent(id);
-  const feed = useGameData<Detail>(path, 30000);
-  const actions = useVenueActions(path, feed.refresh);
+  const [params, setParams] = useSearchParams();
+  const work = venueWork(params);
+  const query = work ? "" : "?player=1";
+  const feed = useGameData<Detail>(path + query, 30000);
+  const actions = useVenueActions(path, feed.refresh, query);
   const { run, busy, error, clearError } = actions;
   const { favorites, star } = useFavorites();
-  const [params, setParams] = useSearchParams();
   const { state } = useLocation();
   const compact = useCompactBoard();
   const [panel, setPanel] = useState<"card" | "about">();
@@ -46,6 +48,8 @@ function Facility({ id }: { id: string }) {
   const sid = target ? fields.find(([id]) => id === target)?.[0] : fields[0]?.[0];
   function go(value: string, space = target, moving?: Booking) {
     const next = new URLSearchParams();
+    if (data?.manage) next.set("work", "1");
+    else if (value === "bookings") next.set("player", "1");
     if (value !== "calendar") next.set("tab", value);
     if (space) next.set("space", space);
     clearError();
@@ -55,9 +59,10 @@ function Facility({ id }: { id: string }) {
   const back =
     typeof state?.back === "string" && state.back.startsWith("/venues?")
       ? state.back
-      : "/venues?city=" + encodeURIComponent(city);
+      : data?.manage ? "/venues?list=manage&city=" : "/venues?city=" + encodeURIComponent(city);
   return (
     <BoardFrame
+      work={(data ? data.manage : work) ? "venues" : undefined}
       className="venues-page vn-site"
       city={city}
       location={
@@ -88,7 +93,7 @@ function Facility({ id }: { id: string }) {
           <>
             <header className="games-heading">
               <h1 title={data.venue.name}>{data.venue.name}</h1>
-              {compact && (
+              {compact && !data.manage && (
                 <button
                   className="games-adjust"
                   aria-label={favorites.includes(id) ? "Убрать из избранного" : "В избранное"}
@@ -217,5 +222,8 @@ function Facility({ id }: { id: string }) {
 export default function VenuesPage() {
   const { id } = useParams();
   const { user } = useAuth();
-  return id ? <Facility key={id + ":" + user?.id} id={id} /> : <Directory key={user?.id ?? "guest"} />;
+  const [params] = useSearchParams();
+  const work = id ? venueWork(params) : params.get("list") === "manage";
+  const key = [user?.id, id, work].join(":");
+  return id ? <Facility key={key} id={id} /> : <Directory key={key} />;
 }

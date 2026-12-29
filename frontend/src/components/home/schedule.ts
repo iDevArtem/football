@@ -9,6 +9,18 @@ import { isLive, canRegister, gameRoster, registrationStatuses } from "../game/l
 export const scopes = { upcoming: "Ближайшие", my: "Мои", live: "LIVE", results: "История" };
 export type Scope = keyof typeof scopes;
 export type Filters = { kind?: "match" | "training"; scope: Scope; city: string; day: HomeDateFilter; free: boolean; search: string };
+export function defaultKind(scope: Scope): Filters["kind"] {
+  return scope === "upcoming" ? "match" : undefined;
+}
+
+// Keep older links to a specific training session usable without changing the normal fixture list.
+export function boardKind(scope: Scope, param: string | null, selected?: GameSummary): Filters["kind"] {
+  if (scope === "live" || param === "all") return undefined;
+  if (param === "match" || param === "training") return param;
+  if (scope === "upcoming" && isTraining(selected?.kind)) return "training";
+  return defaultKind(scope);
+}
+
 export const completed = (game: GameSummary) =>
   ["finished", "payment_collection", "closed"].includes(game.status);
 function matchesKind(game: GameSummary, kind: Filters["kind"]) {

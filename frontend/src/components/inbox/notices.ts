@@ -69,7 +69,7 @@ export function description(row: Notice) {
   }
 }
 
-export const topics = { people: "Игроки", clubs: "Клубы", calls: "Кличи", games: "Игры", services: "Брони и услуги" };
+export const topics = { people: "Игроки", clubs: "Клубы", calls: "Кличи", games: "Игры", services: "Записи и заказы" };
 
 export function matchesTopic(row: Notice, topic: string | null, club?: string | null) {
   if (club && (row.kind !== "membership" || row.club !== club)) return false;
@@ -104,11 +104,11 @@ export function destination(row: Notice): [string, string] | null {
   const id = encodeURIComponent(row.target);
   switch (row.kind) {
     case "lesson":
-      return ["К тренировке", "/training?tab=mine&lesson=" + id];
+      return ["К тренировке", "/training?tab=mine&player=1&lesson=" + id];
     case "booking":
-      return ["Открыть бронь", "/venues/" + encodeURIComponent(row.venue) + "?tab=bookings&booking=" + id];
+      return ["Открыть бронь", "/venues/" + encodeURIComponent(row.venue) + "?tab=bookings&work=1&booking=" + id];
     case "order":
-      return ["Открыть заказ", "/training?tab=mine&order=" + id];
+      return ["Открыть заказ", "/training?tab=mine&" + (row.state === "requested" ? "work" : "player") + "=1&order=" + id];
     case "match":
       return ["Открыть игру", "/cabinet/games/" + id];
     case "membership":

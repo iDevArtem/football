@@ -502,6 +502,17 @@ async def test_get_user_profile_privacy_matrix(users_api_env):
     for forbidden in ("email", "telegram_id", "telegram_username", "password_hash", "google_id"):
         assert forbidden not in data
 
+    hidden = client.patch("/users/me/profile", headers=_auth_header(target), json={"show_coach": False})
+    assert hidden.status_code == 200 and hidden.json()["show_coach"] is False
+    assert hidden.json()["coach_profile"]["specialization"] == "Тактика"
+    redacted = client.get(f"/users/{target_id_str}", headers=_auth_header(club_mate)).json()
+    assert all(v is None for v in redacted["coach_profile"].values())
+    assert "show_coach" not in redacted
+    assert redacted["player_profile"] == data["player_profile"]
+    restored = client.patch("/users/me/profile", headers=_auth_header(target), json={"show_coach": True})
+    assert restored.status_code == 200
+    assert client.get(f"/users/{target_id_str}", headers=_auth_header(club_mate)).json()["coach_profile"] == data["coach_profile"]
+
     # 5. Self -> 200
     res_self = client.get(f"/users/{target_id_str}", headers=_auth_header(target))
     assert res_self.status_code == 200

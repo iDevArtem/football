@@ -42,7 +42,7 @@ export function Calendar({ data, run, move, done, sid, entries, onSpace, busy, e
     }
   }, [preview, error]);
   const calendar = useGameData<Interval[]>(
-    s && day ? "/venues/" + data.id + "/calendar/" + sid + "?day=" + day : null,
+    s && day ? "/venues/" + data.id + "/calendar/" + sid + "?day=" + day + (data.manage ? "" : "&player=1") : null,
     30000,
   );
   function open(time: string, minutes = 60) {

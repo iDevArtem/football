@@ -8,7 +8,12 @@ export function telegramStartPath(
   if (new URLSearchParams(location.search).get("game_id")?.trim()) return null;
 
   if (startParam === "community") return "/cabinet/community";
+  if (startParam === "training_work") return "/training?tab=mine&work=1";
   if (startParam === "training_mine") return "/training?tab=mine";
+  const rental = startParam.match(/^rental_([a-f0-9]{24})$/i);
+  if (rental) return `/venues/${rental[1]}?tab=bookings&player=1`;
+  const journal = startParam.match(/^venue_work_([a-f0-9]{24})$/i);
+  if (journal) return `/venues/${journal[1]}?tab=bookings&work=1`;
   const bookings = startParam.match(/^bookings_([a-f0-9]{24})$/i);
   if (bookings) return `/venues/${bookings[1]}?tab=bookings`;
 

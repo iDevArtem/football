@@ -15,11 +15,13 @@ export function ProfileFrame({
   children,
   shortcut,
   back,
+  work,
   other = false,
 }: {
   children: ReactNode;
   shortcut?: ReactNode;
   back?: string;
+  work?: boolean;
   other?: boolean;
 }) {
   const { user } = useAuth();
@@ -27,6 +29,7 @@ export function ProfileFrame({
   return (
     <BoardFrame
       className="pf-page"
+      work={work ? "desk" : undefined}
       city={user.city}
       location={
         other ? (

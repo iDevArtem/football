@@ -305,7 +305,13 @@
   .games-filter-form .games-days button { font-size: 14px; }
 }
 
-.games-filter-form .games-kinds { grid-template-columns: 1fr 1fr 1.65fr; }
+.games-filter-tools, .games-filter-tools label {
+  display:flex; align-items:center; gap:5px; color:#47604c; font-size:14px;
+}
+.games-filter-tools { justify-content:space-between; }
+.games-filter-tools :is(label,button) { position:relative; min-height:40px; padding:0 6px; }
+.games-filter-tools select { position:absolute; inset:0; width:100%; opacity:0; cursor:pointer; font-size:16px; }
+.games-filter-tools label:focus-within { outline:3px solid #f2ad23; border-radius:10px; }
 .schedule-options {
   display:flex; flex-wrap:wrap; gap:5px; padding:10px 0 3px;
 }
@@ -318,4 +324,17 @@
 @media (max-width:360px) {
   #list .games-tabs button { padding-inline:3px; font-size:12px; }
   .schedule-options button { padding-inline:7px; font-size:12px; }
+}
+
+.games-page .work-exit { left:var(--left); max-width:none; }
+.games-page .work-inbox { right:var(--right); }
+.work-inbox[aria-current] { background:#d4f3cc; color:var(--pine); }
+.work-inbox b {
+  position:absolute; right:-3px; top:-3px; min-width:19px; padding:2px 4px;
+  border-radius:20px; background:var(--pine); color:white; font-size:12px; text-align:center;
+}
+@media (orientation:landscape) and (max-width:719px) {
+  .games-page[data-work] .field-dock { right:var(--right); justify-content:center; }
+  .games-page .work-exit { width:var(--tap); padding:0; }
+  .work-exit span { display:none; }
 }

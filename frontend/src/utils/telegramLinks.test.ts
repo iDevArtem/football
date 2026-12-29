@@ -7,7 +7,10 @@ const home = new URL("https://app.test/");
 
 test("personal notifications open the relevant section from the Mini App entry points", () => {
   assert.equal(telegramStartPath("community", home), "/cabinet/community");
+  assert.equal(telegramStartPath("training_work", home), "/training?tab=mine&work=1");
   assert.equal(telegramStartPath("training_mine", new URL("/app", home)), "/training?tab=mine");
+  assert.equal(telegramStartPath(`rental_${id}`, home), `/venues/${id}?tab=bookings&player=1`);
+  assert.equal(telegramStartPath(`venue_work_${id}`, home), `/venues/${id}?tab=bookings&work=1`);
   assert.equal(telegramStartPath(`bookings_${id}`, home), `/venues/${id}?tab=bookings`);
 });
 

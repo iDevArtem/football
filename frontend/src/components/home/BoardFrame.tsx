@@ -1,12 +1,14 @@
 import type { ReactNode } from "react";
 import { useLocation } from "react-router-dom";
 import { useAuth } from "../../hooks/useAuth";
+import { WorkNavigation, type WorkSection } from "./WorkNavigation";
 import { GameDock } from "./GameBottomNavigation";
 import { GameTopNavigation } from "./GameTopNavigation";
 import "../../styles/overhead.css";
 import "../../styles/games.css";
 
 export interface BoardProps {
+  work?: WorkSection;
   city?: string;
   scene?: "my" | "results";
   location?: ReactNode;
@@ -16,6 +18,7 @@ export interface BoardProps {
 
 export function BoardFrame({
   className,
+  work,
   scene,
   city,
   location,
@@ -26,12 +29,16 @@ export function BoardFrame({
   const { user } = useAuth();
   const { key } = useLocation();
   return (
-    <main className={"overhead games-page " + className} data-scene={scene}>
+    <main className={"overhead games-page " + className} data-scene={scene} data-work={work}>
       <div className="games-park" aria-hidden="true" />
-      <GameTopNavigation key={key} user={user} city={city} />
-      {location}
-      {shortcut}
-      <GameDock city={city} action={action} />
+      {work ? <WorkNavigation section={work} /> : (
+        <>
+          <GameTopNavigation key={key} user={user} city={city} />
+          {location}
+          {shortcut}
+          <GameDock city={city} action={action} />
+        </>
+      )}
       {children}
     </main>
   );

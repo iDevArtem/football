@@ -27,6 +27,7 @@ export interface AuthProviders {
 }
 
 export interface User {
+  show_coach?: boolean;
   id: string;
   username?: string | null;
   display_name: string;
@@ -107,6 +108,7 @@ export interface FieldLimits {
 }
 
 export interface AppPublicConfig {
+  workspaces?: { coach?: string; venue?: string };
   limits?: FieldLimits;
   bot_username: string;
   webapp_url: string;

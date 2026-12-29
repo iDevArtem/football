@@ -2,7 +2,7 @@ from functools import lru_cache
 from typing import Literal
 from urllib.parse import urlsplit
 
-from pydantic import NonNegativeInt
+from pydantic import HttpUrl, NonNegativeInt, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -22,6 +22,21 @@ class Settings(BaseSettings):
     default_timezone: str = "Europe/Kyiv"
     admin_telegram_ids: str = ""
     webapp_url: str = "https://football.idev.wtf"
+    coach_app_url: str = ""
+    venue_app_url: str = ""
+
+    @field_validator("coach_app_url", "venue_app_url")
+    @classmethod
+    def workspace_url(cls, value: str) -> str:
+        if not value.strip():
+            return ""
+        url = HttpUrl(value.strip())
+        if url.scheme != "https" or any(x is not None for x in (
+            url.username, url.password, url.query, url.fragment,
+        )):
+            raise ValueError("Укажите публичный HTTPS-адрес кабинета без учётных данных и параметров")
+        return str(url)
+
     cors_origins: str = ""
     jwt_secret: str = "change-me-secret-key-32-chars-minimum-length!"
     google_client_id: str = ""

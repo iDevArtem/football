@@ -78,7 +78,7 @@ export default function CreateGamePage() {
   );
   const club = clubs.find((c) => c.id === clubId);
   const call = source.data?.find((c) => c.id === callId && c.mine);
-  const venue = useGameData<Summary>(call?.pitch ? "/venues/" + call.pitch.venue : null, 60000);
+  const venue = useGameData<Summary>(call?.pitch ? "/venues/" + call.pitch.venue + "?player=1" : null, 60000);
   const account = useGameData<Me>(call?.club_id ? "/community/me" : null, 60000);
   const navigate = useNavigate();
   function exit() {
@@ -278,9 +278,9 @@ function CreateGameForm({
       let bookingLink: string | undefined;
       if (linkBooking && compatible && matchesRental(slot, payload.start_at, payload.duration_minutes)) {
         const path = "/venues/" + encodeURIComponent(slot.venueId);
-        bookingLink = path + "?tab=bookings&booking=" + encodeURIComponent(slot.bookingId);
+        bookingLink = path + "?tab=bookings&player=1&booking=" + encodeURIComponent(slot.bookingId);
         try {
-          await apiRequest(path + "/bookings/" + encodeURIComponent(slot.bookingId), {
+          await apiRequest(path + "/bookings/" + encodeURIComponent(slot.bookingId) + "?player=1", {
             method: "POST",
             body: JSON.stringify({
               action: "link", revision: slot.revision, game: id,
@@ -331,11 +331,13 @@ function CreateGameForm({
         </nav>
         <form ref={form} className="arena-card prep-card cg-card cg-single" id="create-game-form"
           noValidate onSubmit={submit}>
-          <header><fieldset disabled={saving}><Kind {...props} /></fieldset></header>
           <div className="cg-scroll">
             {gameSteps.map((step) => (
               <fieldset key={step} disabled={saving} aria-labelledby={"game-" + step}>
-                <h3 id={"game-" + step} tabIndex={-1}>{titles[step]}</h3>
+                <div className="cg-step-title">
+                  <h3 id={"game-" + step} tabIndex={-1}>{titles[step]}</h3>
+                  {step === "place" && <Kind {...props} />}
+                </div>
                 {step === "organizer" && (
                   <>
                     <Organizer {...props} user={user} clubs={clubs} loading={loadingClubs} />

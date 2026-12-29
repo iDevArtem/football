@@ -6,10 +6,10 @@ export const sections = [
   ["personal", "Реквизиты"],
   ["location", "Домашняя площадка"],
 ] as const;
-export type AccountTab = (typeof sections)[number][0] | "coach";
+export type AccountTab = (typeof sections)[number][0] | "coach" | "work";
 
 export function accountSection(value: string | null): AccountTab | null {
-  return value === "coach" ? value : (sections.find(([key]) => key === value)?.[0] ?? null);
+  return value === "coach" || value === "work" ? value : (sections.find(([key]) => key === value)?.[0] ?? null);
 }
 
 export function loginOptions({ providers, username, email }: Pick<User, "providers" | "username" | "email">) {

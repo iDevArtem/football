@@ -2,6 +2,7 @@ import { it } from "node:test";
 import assert from "node:assert/strict";
 import {
   destinations,
+  workDestinations,
   destinationPath,
   destinationState,
   playersPath,
@@ -60,6 +61,17 @@ it("layers, selected cards, filters and deep links do not restart scene transiti
   assert.equal(scene("/cabinet/profile?tab=notifications"), destinationPath("account"));
 });
 
+it("keeps work pages distinct from the personal pages of the same account", () => {
+  for (const [path, title] of Object.values(workDestinations)) {
+    assert.equal(sceneTitle(scene(path)), title);
+    assert.notEqual(scene(path), scene(path.split("?")[0]));
+  }
+  assert.equal(scene("/training?tab=studio"), workDestinations.orders[0]);
+  assert.equal(scene("/training?order=42&work=1"), workDestinations.orders[0]);
+  assert.equal(scene("/cabinet/profile?tab=coach"), workDestinations.desk[0]);
+  assert.equal(scene("/cabinet/finance?tab=work&club=42"), "/cabinet/finance");
+});
+
 it("only moving between different boards animates the scene", () => {
   const key = (url: string) => transitionScene(scene(url));
   for (const url of ["/cabinet/games", "/cabinet/games/history", "/cabinet/live"]) assert.equal(key(url), key("/games"));
@@ -67,6 +79,8 @@ it("only moving between different boards animates the scene", () => {
   assert.equal(key("/cabinet/community?tab=contacts"), key("/cabinet/community?tab=players"));
   assert.equal(key("/cabinet/profile?tab=awards"), key("/cabinet/profile?tab=rating"));
   assert.notEqual(key("/venues?map=1"), key("/venues"));
+  assert.notEqual(key("/venues?list=manage"), key("/venues"));
+  assert.equal(key("/games?kind=training"), key("/games"));
   assert.notEqual(key("/cabinet/community?tab=players"), key("/cabinet/community"));
   assert.notEqual(key("/cabinet/community?tab=new"), key("/cabinet/community"));
   assert.notEqual(key("/cabinet/profile"), key("/cabinet/profile?tab=location"));

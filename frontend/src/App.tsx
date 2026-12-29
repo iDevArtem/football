@@ -38,6 +38,7 @@ const LoginPage = lazy(() => import("./pages/LoginPage").then(m => ({ default: m
 const RegisterPage = lazy(() => import("./pages/RegisterPage").then(m => ({ default: m.RegisterPage })));
 const VerifyEmailPage = lazy(() => import("./pages/VerifyEmailPage").then(m => ({ default: m.VerifyEmailPage })));
 const ResetPasswordPage = lazy(() => import("./pages/ResetPasswordPage").then(m => ({ default: m.ResetPasswordPage })));
+const SchedulePage = lazy(() => import("./pages/SchedulePage"));
 const MyProfilePage = lazy(() => import("./pages/MyProfilePage").then(m => ({ default: m.MyProfilePage })));
 const PlayerProfilePage = lazy(() => import("./pages/PlayerProfilePage").then(m => ({ default: m.PlayerProfilePage })));
 const ProfileEditPage = lazy(() => import("./pages/ProfileEditPage").then(m => ({ default: m.ProfileEditPage })));
@@ -189,7 +190,8 @@ function AppShell() {
   const profileSettings = accountSection(new URLSearchParams(location.search).get("tab"));
   const inboxBoard = useMatch("/cabinet/notifications");
   const financeBoard = useMatch("/cabinet/finance");
-  const playerBoard = profileEdit || profileVote || otherPlayer || profile;
+  const scheduleBoard = useMatch("/cabinet/schedule");
+  const playerBoard = scheduleBoard || profileEdit || profileVote || otherPlayer || profile;
   const myField = useMatch("/my-field");
   const personalGames = useMatch("/cabinet/games");
   const gameHistory = useMatch("/cabinet/games/history");
@@ -324,6 +326,7 @@ function AppShell() {
 
         <Route element={<RequireAuth><Outlet /></RequireAuth>}>
           <Route path="/cabinet/notifications" element={<InboxPage key={user?.id} />} />
+          <Route path="/cabinet/schedule" element={<SchedulePage />} />
           <Route path="/cabinet/finance" element={<FinancePage />} />
           <Route path="/cabinet/community" element={<CommunityPage />} />
           <Route path="/cabinet/profile" element={

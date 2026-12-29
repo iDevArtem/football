@@ -14,7 +14,7 @@ import { clock, when } from "../venues/shared";
 import { categories, formats, price } from "./shared";
 import { states, statuses } from "./Lessons";
 import { status } from "./Services";
-import type { Entry } from "./catalog";
+import { coachCategories, type Entry } from "./catalog";
 import type { Lesson } from "../../types/training";
 
 function enrollment(x: Lesson) {
@@ -91,7 +91,7 @@ export function TrainingRow({
           </span>
           <span className="games-count">
             <strong>{price(x.terms.price)}</strong>
-            <small>Заказ</small>
+            <small>{coachCategories.includes(x.terms.category) ? "Занятие" : "Заказ"}</small>
           </span>
         </>
       );

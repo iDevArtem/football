@@ -48,7 +48,7 @@
 .pf-inline { font-size:15px; gap:4px; }
 .pf-counts { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); text-align:center; font-size:14px; font-weight:600; color:var(--muted); }
 .pf-counts b { display:block; color:var(--ink); font-size:clamp(22px,3.4vmin,32px); letter-spacing:-.05em; }
-.pf-quick,.pf-totals,.pf-positions,.pf-privacy,.pf-coach,.pf-prize,.pf-game { padding:16px; background:var(--mist); border-radius:22px; }
+.pf-quick,.pf-totals,.pf-positions,.pf-privacy,.pf-prize,.pf-game { padding:16px; background:var(--mist); border-radius:22px; }
 .pf-quick b { color:var(--pine); }
 .pf-positions { display:grid; grid-template-columns:1fr 1fr; align-items:center; gap:14px; padding:13px 15px 13px 4px; }
 .pf-positions .field-grass { position:static; width:100%; height:auto; filter:drop-shadow(0 4px 0 #1b5225); }
@@ -61,7 +61,13 @@
 .pf-pills > * { border-radius:20px; background:var(--mist); padding:8px 12px; font-size:15px; }
 .pf-pills strong { background:#dbf3d8; }
 .pf-page .pf-bio { color:var(--ink); white-space:pre-wrap; font-size:16px; }
-.pf-coach summary { cursor:pointer; }
+.pf-more { margin-block:calc(var(--pf-gap) * -0.5); }
+.pf-more summary,.pf-coach summary { cursor:pointer; min-height:40px; color:var(--muted); font-size:14px; line-height:40px; }
+.pf-more summary { display:flex; justify-content:center; align-items:center; gap:4px; list-style:none; }
+.pf-more summary::-webkit-details-marker { display:none; }
+.pf-more[open] summary svg { transform:rotate(180deg); }
+.pf-more .pf-links { padding-bottom:6px; }
+.pf-more .pf-links > :last-child { grid-column:1/-1; }
 .pf-coach p { margin-top:8px; }
 .pf-links { display:grid; gap:6px; }
 .pf-links > *,.pf-vote,.pf-privacy { width:100%; text-align:left; gap:12px; border-radius:18px; padding:11px 13px; min-height:46px; }
@@ -240,3 +246,8 @@
   .pf-page .pf-personal a { font-size:13px; padding:8px; }
   .pf-personal svg { width:16px; }
 }
+
+.pf-page .pf-agenda h2 { font-size:16px; margin:14px 0 5px; }
+.pf-agenda article { background:var(--mist); border-radius:18px; margin:6px 0; overflow-wrap:anywhere; }
+.pf-agenda .pf-inline { padding:10px 14px; font-size:14px; min-height:44px; }
+.pf-agenda .pf-inline svg:last-child { margin-left:auto; }

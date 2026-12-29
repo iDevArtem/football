@@ -1,7 +1,7 @@
 """Live notifications for the signed-in player. Never copy another player's inbox or outbox."""
 
 from datetime import timedelta
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter
 from pydantic import Field
@@ -174,16 +174,22 @@ async def matches(ctx, ts, since):
                          start=start, state=place["status"], revision=revision, **changes)
 
 
-async def lessons_and_orders(ctx, ts):
+InboxScope = Literal["all", "player", "work"]
+
+
+async def lessons_and_orders(ctx, ts, scope: InboxScope):
     actor = str(ctx.uid)
     # Only pull future direct invitations and the viewer's own orders from the per-provider documents.
     invitations = {"$filter": {"input": {"$objectToArray": "$lessons"}, "as": "lesson", "cond": {"$and": [
         {"$eq": ["$$lesson.v.state", "open"]}, {"$gt": ["$$lesson.v.start", ts]},
         {"$in": [actor, "$$lesson.v.invited"]},
     ]}}}
+    if scope == "work":
+        invitations = {"$literal": []}
     orders = {"$filter": {"input": {"$objectToArray": "$orders"}, "as": "order", "cond": {"$or": [
-        {"$and": [{"$eq": ["$_id", actor]}, {"$eq": ["$$order.v.state", "requested"]}]},
-        {"$and": [{"$eq": ["$$order.v.client", actor]}, {"$in": ["$$order.v.state", ["held", "performed"]]}]},
+        {"$and": [scope != "player", {"$eq": ["$_id", actor]}, {"$eq": ["$$order.v.state", "requested"]}]},
+        {"$and": [scope != "work", {"$eq": ["$$order.v.client", actor]},
+                  {"$in": ["$$order.v.state", ["held", "performed"]]}]},
     ]}}}
     cursor = await ctx.db.football_training.aggregate([
         {"$project": {"profile.name": 1, "checks": 1, "lessons": invitations, "orders": orders}},
@@ -224,14 +230,20 @@ async def bookings(ctx, ts):
 
 
 @router.get("")
-async def inbox(ctx: Session, summary: bool = False, field: bool = False):
+async def inbox(ctx: Session, summary: bool = False, field: bool = False, scope: InboxScope = "all"):
     ts = millis()
     since = now() - timedelta(days=30)
     viewer = await ctx.db.users.find_one({"_id": ctx.uid}, {"inbox_read": 1})
     seen = set((viewer or {}).get("inbox_read", []))
-    sources = [memberships(ctx, since, summary), matches(ctx, ts, since), bookings(ctx, ts)]
+    sources = []
+    if scope != "work":
+        sources.extend([memberships(ctx, since, summary), matches(ctx, ts, since)])
+        if not restricted(ctx.me):
+            sources.extend([contacts(ctx, since, summary), responses(ctx, ts, summary)])
+    if scope != "player":
+        sources.append(bookings(ctx, ts))
     if not restricted(ctx.me):
-        sources.extend([contacts(ctx, since, summary), responses(ctx, ts, summary), lessons_and_orders(ctx, ts)])
+        sources.append(lessons_and_orders(ctx, ts, scope))
     items = []
     unread = 0
     latest = None

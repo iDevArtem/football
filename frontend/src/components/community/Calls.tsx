@@ -135,7 +135,9 @@ export function CallItem({ row, run, me }: Props & { me: Me }) {
           {row.game_id && <GameLink id={row.game_id} />}
           {!row.direct && <CallReplies row={row} run={run} />}
           {active && canCreateFromCall(row, me) && (
-            <Link to={"/games/new?call=" + row.id}>Создать игру или тренировку</Link>
+            <Link to={"/games/new?call=" + row.id + (row.intent === "practice" ? "&kind=training" : "")}>
+              {row.intent === "practice" ? "Создать тренировку" : "Создать игру"}
+            </Link>
           )}
           <CallOptions row={row} run={run} />
         </>

@@ -5,7 +5,7 @@ from fastapi import APIRouter
 from app.api.routers.auth import router as auth_router
 from app.api.routers.clubs import router as clubs_router
 from app.api.routers.games import router as games_router
-from app.api.routers import calls, club_calendar, community, field_chat, finance, inbox, moderation, training, venues
+from app.api.routers import calls, club_calendar, community, field_chat, finance, inbox, moderation, schedule, training, venues
 from app.api.routers.football import router as football_router
 from app.api.routers.live import router as live_router
 from app.api.routers.admin import router as admin_router
@@ -23,6 +23,7 @@ for community_router in (community.router, calls.router, field_chat.router, club
     router.include_router(community_router)
 router.include_router(admin_router, prefix="/admin")
 router.include_router(media_router, prefix="/media")
+router.include_router(schedule.router)
 router.include_router(venues.router)
 router.include_router(training.router)
 router.include_router(finance.router)

@@ -16,7 +16,8 @@ export function venueList(items: Summary[], params: URLSearchParams, city: strin
     const v = item.venue;
     if (city && normalized(city) !== normalized(v.city)) return [];
     if (tab === "stars" && !favorites.includes(item.id)) return [];
-    if (tab === "mine" && !item.manage && !item.personal) return [];
+    if (tab === "manage" && !item.manage) return [];
+    if (tab === "mine" && !item.personal) return [];
     const match = normalized([v.name, v.city, v.address, v.amenities].join(" ")).includes(q);
     const fields = fieldsFor(item)
       .filter(
@@ -34,10 +35,18 @@ export function venueList(items: Summary[], params: URLSearchParams, city: strin
   });
 }
 export type Listing = ReturnType<typeof venueList>[number];
-export function venueLink(id: string, space?: string, bookings = false) {
+export function venueWork(params: URLSearchParams) {
+  const tab = params.get("tab");
+  return params.get("work") === "1" || tab === "clients" || tab === "settings"
+    || (tab === "bookings" && !params.has("player"));
+}
+
+export function venueLink(id: string, space?: string, bookings = false, work?: boolean) {
   const params = new URLSearchParams();
   if (space) params.set("space", space);
   if (bookings) params.set("tab", "bookings");
+  if (work) params.set("work", "1");
+  else if (bookings && work === false) params.set("player", "1");
   return "/venues/" + encodeURIComponent(id) + (params.size ? "?" + params : "");
 }
 export function venueView(params: URLSearchParams, city: string, map: boolean) {

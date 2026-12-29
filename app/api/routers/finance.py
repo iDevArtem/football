@@ -29,8 +29,13 @@ class Adjustment(Input):
 
 
 @router.get("")
-async def workspace(ctx: Session, summary: bool = False):
+async def workspace(ctx: Session, summary: bool = False, player: bool = False, work: bool = False):
+    check(not (player and work), "Выберите один раздел", 422)
     now = millis()
+    if work:
+        return {"currency": "UAH", "games": [], "clubs": [], "admin": False, "as_of": now,
+                "operations": await reports.statements(ctx, now, work=True),
+                "plan": plans.policy({}, now, pilot=True)}
     clubs = []
     actor = str(ctx.uid)
     games = await reports.game_rows(ctx, summary=summary)
@@ -49,7 +54,7 @@ async def workspace(ctx: Session, summary: bool = False):
         key = (game.get("club"), game["id"])
         if game["manager"] and key in rounding:
             game.update(posted=True, in_cash=rounding[key])
-    return {"currency": "UAH", "games": games, "clubs": clubs, "operations": await reports.statements(ctx, now),
+    return {"currency": "UAH", "games": games, "clubs": clubs, "operations": await reports.statements(ctx, now, personal=player),
             "admin": bool(ctx.account.get("is_super_admin")), "as_of": now,
             "plan": plans.policy({}, now, pilot=True)}
 

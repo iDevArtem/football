@@ -44,6 +44,7 @@ export function useAppConfig() {
         if (data && typeof data === "object") {
           setConfig({
             limits: data.limits,
+            workspaces: data.workspaces,
             bot_username: data.bot_username || DEFAULT_CONFIG.bot_username,
             webapp_url: data.webapp_url || DEFAULT_CONFIG.webapp_url,
             google_client_id: data.google_client_id || "",

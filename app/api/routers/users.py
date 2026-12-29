@@ -117,6 +117,7 @@ class UserProfileUpdateRequest(BaseModel):
     avatar_url: str | None = Field(default=None, max_length=500)
     player_profile: PlayerProfileUpdate | None = None
     coach_profile: CoachProfileUpdate | None = None
+    show_coach: bool | None = None
     notify_dm_games: bool | None = None
     default_payment_details: PaymentDetailsUpdate | None = None
     default_location: LocationUpdate | None = None
@@ -239,6 +240,8 @@ async def update_my_profile(
             )
         updates["player_profile"] = merged_pp
 
+    if req.show_coach is not None:
+        updates["show_coach"] = req.show_coach
     if "coach_profile" in fields_set and req.coach_profile is not None:
         existing_cp = (
             user.get("coach_profile")
@@ -250,6 +253,8 @@ async def update_my_profile(
             "experience_years": existing_cp.get("experience_years"),
             "bio": existing_cp.get("bio"),
         }
+        if req.show_coach is None and not any(v is not None for v in merged_cp.values()):
+            updates["show_coach"] = False
         cp_set = req.coach_profile.model_fields_set
         for field in ("specialization", "experience_years", "bio"):
             if field in cp_set:

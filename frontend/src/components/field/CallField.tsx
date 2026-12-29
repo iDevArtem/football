@@ -230,7 +230,7 @@ export default function CallField() {
   const me = useGameData<Me>(user ? base + "/me" : null, 60000);
   const personal = useGameData<GameSummary[]>(user ? "/games/my" : null, 60000);
   const inbox = useGameData<{ unread: number; match?: Extract<Notice, { kind: "match" }> }>(
-    user ? "/community/inbox?summary=true&field=true" : null, 60000,
+    user ? "/community/inbox?scope=player&summary=true&field=true" : null, 60000,
   );
   const update = inbox.data?.match;
   const next = user && fieldGame(personal.data ?? [], user.id, Date.now());

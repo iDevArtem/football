@@ -22,6 +22,7 @@ from app.services.booking import (
     get_space,
     manages,
     preview,
+    queue_change,
     reserve,
     uid,
 )
@@ -34,19 +35,19 @@ Account = Annotated[dict, Depends(get_current_user)]
 Visitor = Annotated[dict | None, Depends(get_optional_user)]
 
 
-def visible(doc, user):
+def visible(doc, user, *, player=False):
     actor = str(user["_id"]) if user else ""
     return (
         (doc["venue"]["published"] and any(s["published"] for s in doc["spaces"].values()))
-        or manages(doc, user)
+        or (not player and manages(doc, user))
         or any(b["owner"] == actor for b in doc["bookings"].values())
     )
 
 
-def card(doc, user, now, detail=False):
+def card(doc, user, now, detail=False, *, player=False):
     actor = str(user["_id"]) if user else ""
-    manager = manages(doc, user)
-    admin = bool(user and user.get("is_super_admin"))
+    manager = not player and manages(doc, user)
+    admin = not player and bool(user and user.get("is_super_admin"))
     venue = doc["venue"].copy()
     if not admin:
         venue.pop("managers")
@@ -109,10 +110,11 @@ def card(doc, user, now, detail=False):
 
 
 @router.get("")
-async def catalog(user: Visitor, response: Response):
+async def catalog(user: Visitor, response: Response, player: bool = False, work: bool = False):
+    check(not (player and work), "Выберите один раздел", 422)
     response.headers["Cache-Control"] = "private, no-store"
     db = mongo.get_db()
-    admin = bool(user and user.get("is_super_admin"))
+    admin = not player and bool(user and user.get("is_super_admin"))
     now = stamp()
     query = {} if user else {"$or": [
         {f"{CALENDAR.channel}.published": True},
@@ -121,24 +123,24 @@ async def catalog(user: Visitor, response: Response):
     items = []
     async for raw in db.venues.find(query).sort("venue.name", 1):
         doc = CALENDAR.project(raw)
-        if doc and visible(doc, user):
-            items.append(card(doc, user, now))
+        if doc and (manages(doc, user) if work else visible(doc, user, player=player)):
+            items.append(card(doc, user, now, player=player))
     return {"admin": admin, "items": items}
 
 
 @router.get("/{vid}")
-async def detail(vid: str, user: Visitor, response: Response):
+async def detail(vid: str, user: Visitor, response: Response, player: bool = False):
     response.headers["Cache-Control"] = "private, no-store"
     doc = await venues.read(mongo.get_db(), vid)
-    check(visible(doc, user), "Объект не найден", 404)
-    return card(doc, user, stamp(), True)
+    check(visible(doc, user, player=player), "Объект не найден", 404)
+    return card(doc, user, stamp(), True, player=player)
 
 
 @router.get("/{vid}/calendar/{sid}")
-async def calendar(vid: str, sid: str, day: date, user: Visitor, response: Response):
+async def calendar(vid: str, sid: str, day: date, user: Visitor, response: Response, player: bool = False):
     response.headers["Cache-Control"] = "private, no-store"
     doc = await venues.read(mongo.get_db(), vid)
-    get_space(doc, sid, manages(doc, user))
+    get_space(doc, sid, not player and manages(doc, user))
     check(2000 <= day.year <= 2100, "Проверьте дату", 422)
     return free_intervals(doc, sid, day, stamp())
 
@@ -229,7 +231,11 @@ async def configure(vid: str, req: Config, user: Account):
                 409,
             )
             for removed in set(v["venue"]["managers"]) - set(data["managers"]):
-                v["outbox"].pop(removed, None)
+                tag = v["outbox"].get(removed, "")
+                if tag.startswith("both:"):
+                    v["outbox"][removed] = "personal:" + uid()
+                elif not tag.startswith("personal:"):
+                    v["outbox"].pop(removed, None)
             v["venue"] = data
             key = vid
         if req.space:
@@ -254,7 +260,7 @@ async def configure(vid: str, req: Config, user: Account):
                     409,
                 )
                 if b.get("owner") in v["alerts"]:
-                    v["outbox"].setdefault(b["owner"], uid())
+                    queue_change(v, b["owner"], personal=True)
         v["config"] += 1
         return {"id": key}
 
@@ -285,15 +291,15 @@ async def alerts(vid: str, req: Alerts, user: Account):
 
 
 @router.post("/{vid}/preview")
-async def quote(vid: str, req: Plan, user: Account):
+async def quote(vid: str, req: Plan, user: Account, player: bool = False):
     doc = await venues.read(mongo.get_db(), vid)
-    return preview(doc, req, user, stamp(), mongo.transactions)[0]
+    return preview(doc, req, user, stamp(), mongo.transactions, player=player)[0]
 
 
 @router.post("/{vid}/reserve")
-async def book(vid: str, req: Reserve, user: Account):
+async def book(vid: str, req: Reserve, user: Account, player: bool = False):
     async def change(doc, now, _session):
-        result = reserve(doc, req, user, now, mongo.transactions)
+        result = reserve(doc, req, user, now, mongo.transactions, player=player)
         if not req.plan.block and not req.plan.client and not req.plan.move:
             actor = str(user["_id"])
             doc["clients"].setdefault(
@@ -307,11 +313,11 @@ async def book(vid: str, req: Reserve, user: Account):
             )
         return result
 
-    return await venues.write(mongo.get_db(), vid, user, "reserve", req, change)
+    return await venues.write(mongo.get_db(), vid, user, "player:reserve" if player else "reserve", req, change)
 
 
 @router.post("/{vid}/bookings/{bid}")
-async def action(vid: str, bid: Id, req: Action, user: Account):
+async def action(vid: str, bid: Id, req: Action, user: Account, player: bool = False):
     db = mongo.get_db()
 
     async def change(doc, now, session):
@@ -343,6 +349,6 @@ async def action(vid: str, bid: Id, req: Action, user: Account):
                 "Время игры и брони должно совпадать",
                 409,
             )
-        return act(doc, bid, req, user, now)
+        return act(doc, bid, req, user, now, player=player)
 
-    return await venues.write(db, vid, user, "booking:" + bid, req, change)
+    return await venues.write(db, vid, user, ("player:booking:" if player else "booking:") + bid, req, change)

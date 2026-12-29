@@ -17,10 +17,10 @@ def admin_for(user: dict, admin_ids) -> bool:
     ))
 
 
-def profiles(user: dict) -> dict:
+def profiles(user: dict, *, owner=False) -> dict:
     """Only these football fields belong in the profile, membership and auth responses."""
     player = user.get("player_profile")
-    coach = user.get("coach_profile")
+    coach = user.get("coach_profile") if owner or user.get("show_coach", True) else None
     player = player if isinstance(player, dict) else {}
     coach = coach if isinstance(coach, dict) else {}
     return {

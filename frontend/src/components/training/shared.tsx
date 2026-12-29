@@ -66,7 +66,7 @@ export function Account({ label }: { label: string }) {
         minLength={24}
         maxLength={24}
         pattern="[a-f0-9]{24}"
-        placeholder="ID из раздела «Мои дела»"
+        placeholder="ID из раздела «Мои записи»"
         autoCapitalize="none"
       />
     </label>

@@ -204,16 +204,20 @@ async def payments(body: models.Payment, ctx: Session):
 
 
 @router.get("")
-async def dashboard(ctx: Session):
-    return await workspace(ctx, millis(), accepted)
+async def dashboard(ctx: Session, player: bool = False, work: bool = False):
+    check(not (player and work), "Выберите один раздел", 422)
+    return await workspace(ctx, millis(), accepted, player=player, work=work)
 
 
 @router.get("/schedule")
-async def schedule(ctx: Session):
+async def schedule(ctx: Session, player: bool = False):
     """Show existing sessions in the games feed without fetching the provider dashboard."""
     now = millis()
+    query = {"lessons": {"$exists": True, "$ne": {}}}
+    if player:
+        query["_id"] = {"$ne": str(ctx.uid)}
     docs = await ctx.db.football_training.find(
-        {"lessons": {"$exists": True, "$ne": {}}}, {"profile.name": 1, "checks": 1, "lessons": 1},
+        query, {"profile.name": 1, "checks": 1, "lessons": 1},
     ).to_list()
     await ctx.load([oid(doc["_id"]) for doc in docs])
     rows = []

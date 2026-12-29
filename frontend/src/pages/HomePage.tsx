@@ -21,7 +21,7 @@ import { LessonRow, MatchEventCard } from "../components/home/MatchEventCard";
 import { MatchFilters, GamesFilterSheet } from "../components/home/MatchFilters";
 import { MatchPreview, MatchRoster } from "../components/home/MatchPreview";
 import { formatHomeMatchWhen, HOME_DATE_TABS } from "../components/home/homeUtils";
-import { matchBoard, personalList, schedule, scheduledLessons, withLessons, scopes, type Scope, type Filters } from "../components/home/schedule";
+import { boardKind, defaultKind, matchBoard, personalList, schedule, scheduledLessons, withLessons, scopes, type Scope, type Filters } from "../components/home/schedule";
 import { personalGamesPath } from "../components/home/navigation";
 import { ModalSheet } from "../components/ui/ModalSheet";
 import "../styles/overhead.css";
@@ -38,7 +38,7 @@ const empty: Record<Scope, string> = {
   live: "Сейчас нет матчей в эфире",
   results: "Здесь появятся итоги игр",
 };
-const reset = { kind: undefined, free: false, day: "all", city: "", search: "" } as const;
+const reset = { free: false, day: "all", city: "", search: "" } as const;
 
 export function HomePage({ onCreateGame, mode }: HomePageProps) {
   const { user } = useAuth();
@@ -51,10 +51,13 @@ export function HomePage({ onCreateGame, mode }: HomePageProps) {
   const role = ["manager", "player", "clubs"].includes(params.get("role")) ? params.get("role") : "all";
   const city = params.get("city")?.trim() || (mode ? ALL_CITIES : selectedCity);
   const scope: Scope = archive ? "results" : boards ? "live" : mode ? "my" : (Object.keys(scopes) as Scope[]).find((k) => k === params.get("tab")) ?? "upcoming";
-  const kind = params.get("kind");
+  const picked = params.get("match");
+  const publicFeed = usePublicGames(!mode);
+  const personal = useGameData<GameSummary[]>(user && !archive ? boards ? "/games/my?live_only=true" : mode ? "/games?scope=my" : "/games/my" : null);
+  const linked = picked ? personal.data?.find(g => g.id === picked) ?? publicFeed.data?.find(g => g.id === picked) : undefined;
   const filters: Filters = {
     scope,
-    kind: scope !== "live" && (kind === "training" || kind === "match") ? kind : undefined,
+    kind: boardKind(scope, params.get("kind"), linked),
     city: city === ALL_CITIES ? "" : city,
     search: params.get("q")?.trim() || "",
     day: archive ? "all" : HOME_DATE_TABS.find((t) => t.key === params.get("day"))?.key || "all",
@@ -63,14 +66,12 @@ export function HomePage({ onCreateGame, mode }: HomePageProps) {
   const [sheet, setSheet] = useState<"city" | "filters" | "dates" | "roster">();
   const narrow = useCompactBoard();
   const scroller = useRef<HTMLDivElement>(null);
-  const publicFeed = usePublicGames(!mode);
-  const personal = useGameData<GameSummary[]>(user && !archive ? boards ? "/games/my?live_only=true" : mode ? "/games?scope=my" : "/games/my" : null);
   const history = useGameData<GameSummary[]>(
     user && scope === "results" ? "/games/history" : null,
     60000,
   );
   const clubs = useGameData<ClubSummary[]>(mode === "my" && role === "clubs" ? "/clubs/my" : null, 60000);
-  const prior = useGameData<ScheduledLesson[]>(user && filters.kind !== "match" && scope !== "live" ? "/training/schedule" : null, 60000);
+  const prior = useGameData<ScheduledLesson[]>(user && filters.kind !== "match" && scope !== "live" ? "/training/schedule?player=1" : null, 60000);
   const feeds = [publicFeed, personal, history, clubs, prior];
   const loading = feeds.some((feed) => feed.loading);
   const errors = feeds.filter((feed) => feed.error);
@@ -78,7 +79,6 @@ export function HomePage({ onCreateGame, mode }: HomePageProps) {
   const more = publicFeed.hasMore;
   // Re-evaluate midnight and kickoff on each feed update, even if the visible rows haven't changed.
   const now = Date.now();
-  const picked = params.get("match");
   const { rows: games, selected } = matchBoard(
     f => mode
       ? personalList((archive ? history : personal).data ?? [], user.id,
@@ -91,7 +91,7 @@ export function HomePage({ onCreateGame, mode }: HomePageProps) {
     () => Array.from(new Set([ALL_CITIES, city, ...availableCities])),
     [city, availableCities],
   );
-  const filterActive = !!(filters.kind || filters.city || filters.search || filters.free || filters.day !== "all");
+  const filterActive = !!(filters.kind !== defaultKind(scope) || filters.city || filters.search || filters.free || filters.day !== "all");
   const hasLive =
     schedule(
       publicFeed.data ?? [],
@@ -138,7 +138,7 @@ export function HomePage({ onCreateGame, mode }: HomePageProps) {
       free: next.free ? "1" : "",
       city: next.city,
       q: next.search,
-      kind: next.kind || "",
+      kind: next.kind === defaultKind(scope) ? "" : next.kind || "all",
       match: "",
     });
     scroller.current?.scrollTo(0, 0);
@@ -261,7 +261,7 @@ export function HomePage({ onCreateGame, mode }: HomePageProps) {
               <b>{training ? "Нет подходящих тренировок" : filterActive ? "Нет подходящих игр" : empty[scope]}</b>
               {more && <p>В списке есть ещё матчи. Загрузите следующую страницу.</p>}
               {filterActive ? (
-                <button className="games-action" onClick={() => change(reset)}>
+                <button className="games-action" onClick={() => change({ ...reset, kind: defaultKind(scope) })}>
                   Сбросить фильтры
                 </button>
               ) : scope === "upcoming" ? (

@@ -13,7 +13,6 @@ import {
   SlidersHorizontal,
   Bell,
   UserRoundCog,
-  ClipboardCheck,
   Dumbbell,
 } from "lucide-react";
 import { useAuth } from "../hooks/useAuth";
@@ -45,9 +44,9 @@ import "../styles/boardForms.css";
 import "../components/training/training.css";
 import "../components/training/arena.css";
 
-const titles = { mine: "Мои дела", services: "Услуги", coaches: "Услуги" };
+const titles = { mine: "Мои записи", services: "Специалисты", coaches: "Тренеры" };
 const sheets = {
-  studio: "Я исполнитель",
+  studio: "Профиль и услуги",
   admin: "Проверки",
   alerts: "Уведомления",
   lesson: "Тренировка",
@@ -75,29 +74,41 @@ function TrainingBoard() {
   const { search } = useLocation();
   const navigate = useNavigate();
   const [panel, setPanel] = useState<"menu" | "filters" | "city">();
-  const priv = useGameData<Dashboard>(user ? "/training" : null, 30000);
+  const sheet = sheetOf(p);
+  const studio = sheet === "studio" || sheet === "admin";
+  const section = studio ? "mine" : sectionOf(p);
+  const work = studio || (p.get("work") === "1" && section === "mine");
+  // Resolve unscoped links from older invitations using the actual order or lesson.
+  const legacy = !work && !p.has("player") && (sheet === "lesson" || sheet === "order");
+  const path = work ? "/training?work=1" : legacy ? "/training" : "/training?player=1";
+  const priv = useGameData<Dashboard>(user ? path : null, 30000);
   const guest = useGameData<{ offers: Offer[] }>(user ? null : "/training/public", 60000);
   const feed = user ? priv : guest;
   const data = priv.data;
   const { busy, error, run, clearError } = useKeyedActions("/training", priv.refresh);
-  const sheet = sheetOf(p);
-  const section = sectionOf(p);
   const service = section === "services" || section === "coaches";
   const mine = section === "mine";
   const city = p.get("city")?.trim() ?? (p.get("club") || selectedCity === ALL_CITIES ? "" : selectedCity);
   const past = p.get("past") === "1";
   const filtered =
     ["q", "rate", "role", "available", "verified"].some((k) => p.get(k)) ||
-    (service && !!p.get("category"));
+    (section === "services" && !!p.get("category"));
   const now = Date.now();
   const items: Entry[] = service
     ? offersFor(feed.data?.offers ?? [], p, city, now).map((row) => ({ kind: "offer", row }))
-    : data ? personal(data, past) : [];
+    : data ? personal(data, past, work) : [];
   const selected = items.find((x) => entryKey(x) === p.get("pick")) ?? items[0];
   useEffect(() => {
     if (feed.data)
       registerCities([...feed.data.offers.map((x) => x.city), ...(data?.lessons ?? []).map((x) => x.city)]);
   }, [data, feed.data, registerCities]);
+  if (legacy && data) {
+    const rows = sheet === "lesson" ? data.lessons : data.orders;
+    const hosted = rows.some((x) => x.id === p.get(sheet) && x.mine);
+    const next = new URLSearchParams(p);
+    next.set(hosted ? "work" : "player", "1");
+    return <Navigate to={"/training?" + next} replace />;
+  }
   function change(next: URLSearchParams) {
     clearError();
     setPanel(undefined);
@@ -113,7 +124,7 @@ function TrainingBoard() {
     change(tabQuery(t, city));
   }
   function open(entry: Entry) {
-    patch({ pick: entryKey(entry), [entry.kind]: entry.row.id });
+    patch({ pick: entryKey(entry), [entry.kind]: entry.row.id, player: work ? "" : "1" });
   }
   function close() {
     if (panel) {
@@ -121,18 +132,12 @@ function TrainingBoard() {
       return;
     }
     if (busy) return;
-    if (sheet === "studio" || sheet === "admin") {
-      const next = tabQuery(section, city);
-      change(next);
+    if (studio) {
+      change(new URLSearchParams({ tab: "mine", work: "1" }));
     } else patch({ pick: p.get("pick") || "" });
   }
   function create() {
     navigate("/games/new?kind=training", { state: { city } });
-  }
-  function studio() {
-    const next = tabQuery(service ? section : "services", city);
-    next.set("tab", "studio");
-    change(next);
   }
   const login = (
     <Link className="games-action" to={"/login?next=" + encodeURIComponent("/training" + search)}>
@@ -170,6 +175,7 @@ function TrainingBoard() {
                   if (result) {
                     const next = tabQuery("mine", city);
                     next.set("order", result.id);
+                    next.set("player", "1");
                     change(next);
                   }
                 }
@@ -214,9 +220,11 @@ function TrainingBoard() {
       }
     }
   }
+  const title = work ? "Занятия и заказы" : titles[section];
   let heading = "";
   return (
     <BoardFrame
+      work={work ? "orders" : undefined}
       className={"training-page" + (service ? " tr-services" : "")}
       city={city}
       location={
@@ -246,8 +254,8 @@ function TrainingBoard() {
         ) : (
           <button
             className="games-history"
-            aria-label="Мои дела"
-            title="Мои дела"
+            aria-label="Мои записи"
+            title="Мои записи"
             onClick={() => tab("mine")}
           >
             <CalendarCheck size={21} />
@@ -255,11 +263,9 @@ function TrainingBoard() {
         )
       }
     >
-      <section className="games-board" aria-label={titles[section]}>
+      <section className="games-board" aria-label={title}>
         <header className="games-heading">
-          <h1>{titles[section]}</h1>
-          <button aria-label={service ? "Предложить услугу" : "Создать тренировку"}
-            onClick={service ? studio : create}>Создать</button>
+          <h1>{title}</h1>
           {!mine && (
             <button
               className="games-adjust"
@@ -280,17 +286,11 @@ function TrainingBoard() {
             <Ellipsis size={22} />
           </button>
         </header>
-        <nav className="games-tabs" aria-label="Услуги и записи">
-          {(Object.keys(sections) as Section[]).filter(k => k !== "coaches").map((k) => (
-            <button key={k} aria-pressed={section === k || (k === "services" && service)} onClick={() => tab(k)}>
-              {sections[k]}
-            </button>
+        {!work && <nav className="games-tabs" aria-label="Услуги и записи">
+          {(Object.keys(sections) as Section[]).map((k) => (
+            <button key={k} aria-pressed={section === k} onClick={() => tab(k)}>{sections[k]}</button>
           ))}
-        </nav>
-        {service && <div className="tr-period">
-          <button aria-pressed={section === "services"} onClick={() => tab("services")}>Все услуги</button>
-          <button aria-pressed={section === "coaches"} onClick={() => tab("coaches")}>Тренеры</button>
-        </div>}
+        </nav>}
         {mine && user && (
           <div className="tr-period">
             {["Текущие", "История"].map((v, i) => (
@@ -333,9 +333,9 @@ function TrainingBoard() {
               <b>Ваши записи и заказы</b>
               <p>Войдите, чтобы увидеть свои записи и приглашения.</p>
               {login}
-              <button className="games-text" onClick={() => tab("coaches")}>
+              {!work && <button className="games-text" onClick={() => tab("coaches")}>
                 Посмотреть тренеров
-              </button>
+              </button>}
             </div>
           ) : !items.length ? (
             <div className="games-empty">
@@ -347,7 +347,9 @@ function TrainingBoard() {
                     : "Нет текущих записей"
                   : "Предложений пока нет"}
               </b>
-              {mine ? (
+              {work ? (
+                <Link className="games-secondary" to="/training?tab=studio">Профиль и услуги</Link>
+              ) : mine ? (
                 <button className="games-secondary" onClick={() => navigate("/games?kind=training")}>
                   Найти тренировку
                 </button>
@@ -358,8 +360,8 @@ function TrainingBoard() {
                       Показать по всей стране
                     </button>
                   )}
-                  <button className="games-text" onClick={studio}>
-                    Предложить услугу
+                  <button className="games-text" onClick={() => tab(section === "coaches" ? "services" : "coaches")}>
+                    {section === "coaches" ? "Другие специалисты" : "Найти тренера"}
                   </button>
                 </>
               )}
@@ -408,27 +410,23 @@ function TrainingBoard() {
       <Presence>{panel === "menu" && (
         <ModalSheet open className="games-sheet" title="Действия" onClose={close}>
           <div className="tr-menu">
-            <button onClick={create}>
+            {!work && <button onClick={create}>
               <Plus />
-              Создать тренировку
-            </button>
-            <button onClick={() => tab("mine")}>
-              <CalendarCheck />
-              Мои дела
-            </button>
+              Собрать любительскую тренировку
+            </button>}
+            {work ? (
+              <Link to="/training?tab=studio" onClick={() => setPanel(undefined)}>
+                <UserRoundCog />Профиль и услуги
+              </Link>
+            ) : (
+              <button onClick={() => tab("mine")}>
+                <CalendarCheck />Мои записи
+              </button>
+            )}
             <button onClick={() => patch({ alerts: "1" })}>
               <Bell />
               Уведомления
             </button>
-            <button onClick={studio}>
-              <UserRoundCog />Я исполнитель
-            </button>
-            {data?.admin && (
-              <button onClick={() => change(new URLSearchParams({ tab: "admin" }))}>
-                <ClipboardCheck />
-                Проверки
-              </button>
-            )}
           </div>
         </ModalSheet>
       )}</Presence>

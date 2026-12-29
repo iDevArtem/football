@@ -7,6 +7,7 @@ export const destinations = {
   map: ["/venues?map=1", "Карта"],
   calls: ["/cabinet/community", "Кличи"],
   games: ["/games", "Игры"],
+  training: ["/games?kind=training", "Тренировки"],
   live: ["/cabinet/live", "LIVE"],
   players: ["/cabinet/community?tab=players", "Игроки"],
   clubs: ["/clubs", "Клубы"],
@@ -15,6 +16,7 @@ export const destinations = {
   services: ["/training?tab=services", "Специалисты"],
   profile: ["/cabinet/profile", "Профиль"],
   inbox: ["/cabinet/notifications", "Уведомления"],
+  schedule: ["/cabinet/schedule", "Моё расписание"],
   myGames: ["/cabinet/games", "Мои игры"],
   history: ["/cabinet/games/history", "История игр"],
   myClubs: ["/cabinet/clubs", "Мои клубы"],
@@ -26,6 +28,14 @@ export const destinations = {
   safety: ["/cabinet/community?tab=safety", "Блокировки и жалобы"],
   login: ["/login", "Войти"],
   register: ["/register", "Регистрация"],
+} as const;
+
+export const workDestinations = {
+  desk: ["/cabinet/profile?tab=work", "Рабочие разделы"],
+  orders: ["/training?tab=mine&work=1", "Занятия и заказы клиентов"],
+  venues: ["/venues?list=manage&city=", "Управление объектами"],
+  finance: ["/cabinet/finance?tab=work", "Расчёты с клиентами"],
+  inbox: ["/cabinet/notifications?work=1", "Заявки клиентов"],
 } as const;
 
 export type Destination = keyof typeof destinations;
@@ -40,7 +50,7 @@ export function personalGamesPath(params?: URLSearchParams) {
 }
 
 export const primary = ["field", "games", "map", "profile"] as const;
-const local: Destination[] = ["field", "games", "map", "calls", "players", "clubs", "venues", "coaches", "services"];
+const local: Destination[] = ["field", "games", "training", "map", "calls", "players", "clubs", "venues", "coaches", "services"];
 
 export function destinationPath(id: Destination, city?: string, demo = false) {
   const [path] = destinations[id];
@@ -72,16 +82,23 @@ export function scenePath(pathname: string, search: string) {
   const tab = params.get("tab");
   if (path === "/" && params.get("mode") === "demo")
     return destinationPath(params.get("map") === "1" ? "map" : "field", undefined, true);
+  if (path === "/games" && params.get("kind") === "training") return destinationPath("training");
   if (path === "/venues" && params.get("map") === "1") return destinationPath("map");
+  if (path === "/venues" && params.get("list") === "manage") return workDestinations.venues[0];
+  if (path === "/cabinet/finance" && tab === "work" && !params.get("club")) return workDestinations.finance[0];
+  if (path === "/cabinet/notifications" && params.get("work") === "1") return workDestinations.inbox[0];
   if (path === "/cabinet/community") {
     const section = communityTab(params);
     return section === "calls" ? path : path + "?tab=" + section;
   }
   if (path === "/training") {
     const section = sectionOf(params);
+    if (tab === "studio" || tab === "admin" || (section === "mine" && params.get("work") === "1"))
+      return workDestinations.orders[0];
     return section === "mine" ? "/training?tab=mine" : destinationPath(section);
   }
   if (path === "/cabinet/profile") {
+    if (tab === "coach" || tab === "work") return workDestinations.desk[0];
     if (accountSection(tab)) return destinationPath("account");
     if (tab === "rating" || tab === "awards") return destinationPath(tab);
   }
@@ -90,6 +107,7 @@ export function scenePath(pathname: string, search: string) {
 
 // Switching tabs inside a board should not move the entire board.
 export function transitionScene(scene: string) {
+  if (scene === destinationPath("training")) return "/games";
   if (scene === "/cabinet/games" || scene === "/cabinet/games/history" || scene === "/cabinet/live") return "/games";
   if (scene === "/cabinet/community?tab=mine") return destinationPath("calls");
   if (scene === destinationPath("contacts") || scene === "/cabinet/community?tab=settings")
@@ -106,5 +124,5 @@ export function sceneTitle(scene: string) {
   if (scene === "/cabinet/community?tab=mine") return "Мои кличи и отклики";
   if (scene === "/cabinet/community?tab=settings") return "Карточка игрока";
   if (scene === "/training?tab=mine") return "Мои записи и заказы";
-  return Object.values(destinations).find(([path]) => path === scene)?.[1];
+  return [...Object.values(destinations), ...Object.values(workDestinations)].find(([path]) => path === scene)?.[1];
 }

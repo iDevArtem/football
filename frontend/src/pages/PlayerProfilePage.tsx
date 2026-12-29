@@ -6,6 +6,7 @@ import { useCallback, useEffect } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import {
   Goal,
+  ChevronDown,
   ChevronRight,
   Settings,
   Users,
@@ -186,13 +187,19 @@ function Profile({ id, own }: { id: string; own: boolean }) {
                             <ChevronRight size={17} />
                           </Link>}
                           <nav className="pf-links pf-personal" aria-label="Мои разделы">
+                            <Link to="/cabinet/schedule"><CalendarDays />Моё расписание</Link>
                             <Link to="/cabinet/community?tab=mine"><Megaphone />Мои кличи и отклики</Link>
-                            <Link to="/cabinet/community?tab=contacts&view=friends"><Users />Друзья и подписки</Link>
-                            <Link to="/cabinet/finance"><Wallet />Финансы</Link>
-                            <Link to="/venues?list=mine&city="><MapPin />Площадки и брони</Link>
-                            <Link to="/training?tab=mine"><Dumbbell />Записи и заказы</Link>
-                            <Link to="/cabinet/community?tab=safety"><Shield />Блокировки и жалобы</Link>
                           </nav>
+                          <details className="pf-more">
+                            <summary>Ещё <ChevronDown size={15} /></summary>
+                            <nav className="pf-links pf-personal" aria-label="Другие разделы профиля">
+                              <Link to="/cabinet/community?tab=contacts&view=friends"><Users />Друзья и подписки</Link>
+                              <Link to="/cabinet/finance"><Wallet />Финансы</Link>
+                              <Link to="/venues?list=mine&city="><MapPin />Площадки и брони</Link>
+                              <Link to="/training?tab=mine"><Dumbbell />Записи и заказы</Link>
+                              <Link to="/cabinet/community?tab=safety"><Shield />Блокировки и жалобы</Link>
+                            </nav>
+                          </details>
                         </>
                       )}
                       <PlayerOverview person={person} data={data} clubs={clubs} own={own} />

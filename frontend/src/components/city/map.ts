@@ -4,6 +4,7 @@ import type { Summary } from "../../types/venues";
 import { availability, callCost } from "../community/callLabel.ts";
 import { callTitle } from "../field/players.ts";
 import { turnout, isLive, gameTerms, registrationStatuses } from "../game/lobby.ts";
+import { isTraining } from "../../utils/createGame.ts";
 import { getHomeMatchCta } from "../home/homeUtils.ts";
 
 export type Layer = "all" | "games" | "calls" | "fields";
@@ -201,7 +202,10 @@ export function cityData(
       spot.activities.push(activity);
     } else unplaced.push(activity);
   }
-  const order = (a: EventInfo, b: EventInfo) => Number(!!b.live) - Number(!!a.live) || a.start - b.start;
+  const order = (a: EventInfo, b: EventInfo) =>
+    Number(!!b.live) - Number(!!a.live) ||
+    Number(isTraining(a.game?.kind)) - Number(isTraining(b.game?.kind)) ||
+    a.start - b.start;
   for (const s of spots) s.activities.sort(order);
   return { spots, unplaced: unplaced.sort(order) };
 }
@@ -213,7 +217,8 @@ export function filterMap(data: City, layer: Layer): City {
       spots: data.spots.filter((s) => s.demo || !!s.venue).map((s) => ({ ...s, activities: [] })),
       unplaced: [],
     };
-  const accepts = (a: EventInfo) => a.kind === (layer === "calls" ? "call" : "game");
+  const accepts = (a: EventInfo) =>
+    layer === "calls" ? a.kind === "call" : a.kind === "game" && !isTraining(a.game?.kind);
   return {
     spots: data.spots
       .map((s) => ({ ...s, activities: s.activities.filter(accepts) }))

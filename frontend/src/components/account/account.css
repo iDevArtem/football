@@ -12,7 +12,11 @@
 }
 .ac-layout .ac-quick { background:var(--mist); border-radius:18px; padding:4px; gap:0; }
 .ac-quick > * { padding:7px; font-size:16px; min-height:42px; color:var(--pine); justify-content:center; flex:1; border-radius:16px; }
+.ac-quick > button { flex:0 0 42px; color:var(--muted); }
 .ac-quick > *:hover { background:var(--paper); }
+.pf-links.ac-work > h2 { background:transparent; min-height:0; padding:12px 4px 4px; font-size:17px; }
+.pf-page .ac-form label.ac-visibility { display:flex; align-items:center; gap:10px; }
+.pf-page .ac-form .ac-visibility input[type=checkbox] { width:20px; height:20px; flex:none; accent-color:var(--pine); }
 .ac-back { min-height:40px; }
 .ac-code { background:var(--mist); border-radius:14px; padding:13px; text-align:center; user-select:all; }
 .ac-methods,.ac-telegram,.ac-card,.ac-list,.ac-form,.ac-form label,.ac-sheet .stack,.ac-sheet label,.ac-preview {

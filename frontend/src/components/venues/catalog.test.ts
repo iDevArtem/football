@@ -7,6 +7,7 @@ import {
   cityLink,
   fieldsFor,
   venueLink,
+  venueWork,
   venueList,
   venueView,
   venuePhotos,
@@ -100,4 +101,16 @@ it("keeps rental filters between map and list without carrying an old selection"
   assert.deepEqual(Object.fromEntries(list.searchParams), {
     city, list:"stars", q:"park", lights:"1", players:"5", rate:"400",
   });
+});
+
+it("keeps manager destinations separate from a customer's own list", () => {
+  assert.ok(venueWork(new URLSearchParams("tab=clients")));
+  assert.ok(venueWork(new URLSearchParams("tab=bookings&booking=old")));
+  assert.ok(!venueWork(new URLSearchParams("tab=bookings&player=1")));
+  const managed = { ...site, manage: true };
+  assert.equal(filtered("list=mine", managed).length, 0);
+  assert.equal(filtered("list=manage", managed).length, 1);
+  assert.equal(filtered("list=manage", { ...site, personal: 1 }).length, 0);
+  assert.equal(venueLink(site.id, undefined, true, false), "/venues/park?tab=bookings&player=1");
+  assert.equal(venueLink(site.id, "hall", false, true), "/venues/park?space=hall&work=1");
 });

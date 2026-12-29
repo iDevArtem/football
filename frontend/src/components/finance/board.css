@@ -13,6 +13,7 @@
 .fn-board .games-heading h1 { margin-block:0; }
 .fn-board > .games-search { margin-top:9px; }
 .fn-board .games-tabs button { padding-inline:2px; }
+.fn-board .games-tabs .fn-link { flex:1; text-align:center; padding:10px; }
 .fn-board .games-tabs,.fn-board .games-heading { flex:none; }
 .fn-scroll,.fn-empty {
  display:grid; grid-template-columns:minmax(0,1fr); gap:16px; align-content:start; grid-auto-rows:max-content;

@@ -52,8 +52,8 @@
 .club-title span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .club-title .crest { flex:none; }
 .club-board .games-tabs button:first-child { flex:.73; }
-.club-board .games-tabs button:nth-child(3) { flex:1.35; }
-.club-board .games-tabs button:nth-child(4) { flex:1.16; }
+.club-board .games-tabs button:nth-child(3) { flex:1.16; }
+.club-board .club-training { gap:4px; color:var(--muted); font-size:14px; }
 .club-add { width:100%; margin:12px 0; font-size:16px; }
 .club-lesson > svg:first-child { color:var(--pine); margin:0; }
 .clubs-page .club-content { margin-inline:calc(10px - var(--pad)); padding:4px 5px 16px; overflow-wrap:anywhere; }

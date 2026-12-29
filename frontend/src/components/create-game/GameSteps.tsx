@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { CalendarDays, ChevronDown, ChevronRight, Clock3, MapPin, Search, Star } from "lucide-react";
+import { CalendarCheck, CalendarDays, ChevronDown, Clock3, MapPin, Search, Star } from "lucide-react";
 import { Link } from "react-router-dom";
 import type { ClubDetail, FieldLimits, User } from "../../types/domain";
 import type { Call } from "../../types/community";
@@ -30,19 +30,21 @@ type Props = { draft: Draft; update: Patch; limits: FieldLimits; call?: Call };
 export function Kind({ draft: d, update }: Props) {
   const kind = isTraining(d.kind) ? "training" : "match";
   return (
-    <div className="prep-row cg-kinds" role="group" aria-label="Что собираем">
-      {(["match", "training"] as const).map((key) => (
-        <button type="button" key={key} aria-pressed={kind === key}
-          onClick={() => update({
-            kind: key,
-            title: d.title === "Футбол" || d.title === gameKinds[kind]
-              ? key === "match" ? "Футбол" : gameKinds[key]
-              : d.title,
-          })}>
-          {gameKinds[key]}
-        </button>
-      ))}
-    </div>
+    <label className="cg-kind">
+      {gameKinds[kind]} <ChevronDown size={15} />
+      <select aria-label="Тип встречи" value={kind} onChange={(e) => {
+        const next = e.target.value === "training" ? "training" : "match";
+        update({
+          kind: next,
+          title: d.title === "Футбол" || d.title === gameKinds[kind]
+            ? next === "match" ? "Футбол" : gameKinds[next]
+            : d.title,
+        });
+      }}>
+        <option value="match">Игра</option>
+        <option value="training">Тренировка</option>
+      </select>
+    </label>
   );
 }
 
@@ -54,7 +56,8 @@ export function Training({ draft: d, update }: Props) {
         onChange={(e) => update({ program: e.target.value })} />
     </label>
     <details>
-      <summary>{d.coach?.trim() ? "Тренер · " + d.coach : "Добавить тренера"}</summary>
+      <summary>{d.coach?.trim() ? "Тренер · " + d.coach : "Приглашённый тренер"}</summary>
+      <small>Имя появится в карточке тренировки. О занятии с тренером договоритесь отдельно.</small>
       <input aria-label="Имя тренера" maxLength={80} value={d.coach ?? ""} placeholder="Имя тренера"
         onChange={(e) => update({ coach: e.target.value })} />
     </details>
@@ -214,9 +217,12 @@ export function Place({
           {custom && d.venue && d.baseDefaultLocation && (
             <Star className="cg-star" aria-label="Поле по умолчанию" />
           )}
-          <button type="button" onClick={() => pick("catalog")} aria-label="Поиск по каталогу">
+          <button type="button" onClick={() => pick("catalog")} aria-label="Поиск по каталогу" title="Каталог полей">
             <Search />
           </button>
+          {!call && <button type="button" onClick={() => pick("bookings")} aria-label="Мои брони" title="Мои брони">
+            <CalendarCheck />
+          </button>}
         </div>
         {d.field && (
           <small>
@@ -228,10 +234,6 @@ export function Place({
         {d.baseDefaultLocation?.address && d.baseDefaultLocation.address !== d.venue && (
           <small>{d.baseDefaultLocation.address}</small>
         )}
-      </div>
-      <div className="cg-sources">
-        <button className="cg-line" type="button" onClick={() => pick("catalog")}>Каталог полей<ChevronRight /></button>
-        {!call && <button className="cg-line" type="button" onClick={() => pick("bookings")}>Мои брони<ChevronRight /></button>}
       </div>
       {d.rental && <small>Данные из брони. Проверьте ставку и время.</small>}
       {d.field && !d.rental && <small>Выбор поля не создаёт бронь.</small>}

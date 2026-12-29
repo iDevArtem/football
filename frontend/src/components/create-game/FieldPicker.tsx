@@ -19,7 +19,7 @@ type Props = {
 };
 
 function Rentals({ id, choose }: { id: string; choose: Props["choose"] }) {
-  const detail = useGameData<Detail>("/venues/" + id);
+  const detail = useGameData<Detail>("/venues/" + id + "?player=1");
   if (!detail.data) return detail.error ? <ErrorState retry={detail.refresh}>{detail.error}</ErrorState> : <LoadingState>Загружаем брони…</LoadingState>;
   const slots = detail.data.bookings.flatMap((b) => gameRental(detail.data, b) ?? []);
   return slots.length ? (
@@ -47,7 +47,7 @@ function Rentals({ id, choose }: { id: string; choose: Props["choose"] }) {
 }
 
 export function FieldPicker({ mode, city, fixedCity, choose, close }: Props) {
-  const feed = useGameData<Catalog>("/venues", 60000);
+  const feed = useGameData<Catalog>("/venues?player=1", 60000);
   const [query, setQuery] = useState("");
   const [view, setView] = useState<"map" | "list" | "unavailable">("list");
   const mapped = view === "map";

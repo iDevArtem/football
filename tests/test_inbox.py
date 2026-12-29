@@ -209,15 +209,29 @@ async def test_inbox_booking_service_and_training_scopes(desk):
     assert not await events(3, "booking")
     await d.profile()
     order = (await d.request((await d.offer())["id"]))["id"]
+    async def scoped(who, scope):
+        response = await p.c.get(f"/community/inbox?scope={scope}", headers={"test": str(who)})
+        return {row["target"] for row in response.json()["items"]}
+
+    assert await scoped(1, "work") == {order, bid}
+    assert await scoped(1, "player") == set()
+    for scope, unread in (("work", 2), ("player", 0)):
+        counter = await p.c.get(f"/community/inbox?scope={scope}&summary=true", headers={"test": "1"})
+        assert counter.json() == {"unread": unread}
     assert (await events(1, "order"))[0]["target"] == order
     assert not await events(3, "order")
     await d.order(order, "accept")
     assert not await events(1, "order")
     assert (await events(2, "order"))[0]["state"] == "held"
+    assert await scoped(2, "work") == set()
+    assert await scoped(2, "player") == {order}
     await d.db.users.update_many({}, {"$set": {"community": {"scope": "city", "invites": True, "alias": "Игрок"}}})
     lesson = (await d.create(start=d.start + 86400000, private=True))["id"]
     await d.act(lesson, "publish")
     await d.act(lesson, "invite", player=d.ids[2])
+    assert await scoped(2, "player") == {order, lesson}
+    assert await scoped(2, "work") == set()
+    assert (await p.c.get("/training/schedule?player=1", headers={"test": "1"})).json() == []
     invitation, = await events(2, "lesson")
     assert invitation["target"] == lesson and invitation["at"] > 0 and "players" not in invitation
     assert not await events(3, "lesson")

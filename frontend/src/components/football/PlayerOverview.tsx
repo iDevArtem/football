@@ -49,7 +49,7 @@ export function PlayerOverview({
   own: boolean;
 }) {
   const info = own ? data?.settings : data?.profile;
-  const coach = person.coach_profile;
+  const coach = own && "show_coach" in person && person.show_coach === false ? null : person.coach_profile;
   return (
     <>
       {own && data?.history && <VoteLinks history={data.history} first />}
@@ -74,13 +74,6 @@ export function PlayerOverview({
         </div>
       )}
       {person.bio?.trim() && <p className="pf-bio">{person.bio}</p>}
-      {(coach?.bio || coach?.experience_years != null || coach?.specialization) && (
-        <details className="pf-coach">
-          <summary>Тренер{coach.specialization && " · " + coach.specialization}</summary>
-          {coach.experience_years != null && <p>Стаж в годах · {coach.experience_years}</p>}
-          {coach.bio && <p>{coach.bio}</p>}
-        </details>
-      )}
       <div className="pf-heading">
         <h2>{own ? "Мои клубы" : "Общие клубы"}</h2>
         {own && (
@@ -117,6 +110,14 @@ export function PlayerOverview({
           );
         })}
       </div>
+      {(coach?.bio || coach?.experience_years != null || coach?.specialization) && (
+        <details className="pf-coach">
+          <summary>О тренере</summary>
+          {coach.specialization && <p>{coach.specialization}</p>}
+          {coach.experience_years != null && <p>Стаж в годах · {coach.experience_years}</p>}
+          {coach.bio && <p>{coach.bio}</p>}
+        </details>
+      )}
     </>
   );
 }

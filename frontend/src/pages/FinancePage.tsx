@@ -145,10 +145,10 @@ function Row({ item, filter, open }: { item: Activity; filter: Filter; open: () 
   );
 }
 
-function Receipt({ item, close }: { item: Exclude<Activity, { type: "game" }>; close: () => void }) {
+function Receipt({ item, close, work }: { work: boolean; item: Exclude<Activity, { type: "game" }>; close: () => void }) {
   const fee = item.type === "fee" ? item.fee : null;
   const op = item.type === "service" ? item.op : null;
-  const route = op && serviceRoute(op);
+  const route = op && serviceRoute(op, work);
   const kind = op ? categories[op.kind] : "Взнос";
   return (
     <ModalSheet open className="games-sheet fn-sheet board-form" title={kind} onClose={close}>
@@ -183,9 +183,9 @@ function Receipt({ item, close }: { item: Exclude<Activity, { type: "game" }>; c
   );
 }
 
-function Workspace() {
-  const feed = useGameData<Dashboard>("/finance?summary=true", 30000);
+function Workspace({ work }: { work: boolean }) {
   const [params, show] = useSearchParams();
+  const feed = useGameData<Dashboard>("/finance?summary=true" + (work ? "&work=1" : "&player=1"), 30000);
   const [searching, setSearching] = useState(false);
   const [q, setQuery] = useState("");
   const data = feed.data;
@@ -240,7 +240,7 @@ function Workspace() {
                 Кассы
               </button>
             ) : (
-              <h1>Финансы</h1>
+              <h1>{work ? "Расчёты с клиентами" : "Финансы"}</h1>
             )}
             {clubId ? (
               <Link className="fn-link" to="/cabinet/finance">
@@ -271,9 +271,9 @@ function Workspace() {
               </>
             )}
           </header>
-          {!clubId && (
+          {!clubId && !work && (
             <nav className="games-tabs" aria-label="Разделы финансов">
-              {(Object.keys(tabs) as Tab[]).map((k) => (
+              {(Object.keys(tabs) as Tab[]).filter(k => k !== "work").map((k) => (
                 <button
                   key={k}
                   aria-pressed={k === tab}
@@ -432,7 +432,7 @@ function Workspace() {
               refresh={feed.refresh}
             />
           ) : (
-            <Receipt item={current} close={close} />
+            <Receipt work={work} item={current} close={close} />
           )
         ) : (
           <ModalSheet open title="Расчёт недоступен" className="games-sheet fn-sheet" onClose={close}>
@@ -448,8 +448,11 @@ function Workspace() {
 }
 export default function FinancePage() {
   const { user } = useAuth();
+  const [params] = useSearchParams();
+  const work = params.get("tab") === "work" && !params.get("club");
   return (
     <BoardFrame
+      work={work ? "finance" : undefined}
       className="fin-page"
       city={user.city}
       location={
@@ -469,7 +472,7 @@ export default function FinancePage() {
         </Link>
       }
     >
-      <Workspace key={user.id} />
+      <Workspace key={user.id + work} work={work} />
     </BoardFrame>
   );
 }

@@ -107,15 +107,19 @@ it("routes club applications by role, pins the displayed request and distinguish
 it("opens only the requested order, booking, training or match", () => {
   assert.equal(
     destination({ ...base, kind: "booking", group: "requests", venue: "v", state: "cancel" })?.[1],
-    "/venues/v?tab=bookings&booking=g",
+    "/venues/v?tab=bookings&work=1&booking=g",
   );
   assert.equal(
     destination({ ...base, kind: "order", group: "requests", state: "held" })?.[1],
-    "/training?tab=mine&order=g",
+    "/training?tab=mine&player=1&order=g",
+  );
+  assert.equal(
+    destination({ ...base, kind: "order", group: "requests", state: "requested" })?.[1],
+    "/training?tab=mine&work=1&order=g",
   );
   assert.equal(
     destination({ ...base, kind: "lesson", group: "invites" })?.[1],
-    "/training?tab=mine&lesson=g",
+    "/training?tab=mine&player=1&lesson=g",
   );
   const match: Notice = { ...base, kind: "match", group: "updates", state: "reserve" };
   assert.equal(destination(match)?.[1], "/cabinet/games/g");

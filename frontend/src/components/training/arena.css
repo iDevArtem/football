@@ -8,7 +8,7 @@
 .training-page .games-row .games-name { grid-template-columns:minmax(0,1fr); min-width:0; }
 .training-page .games-name b svg,.tr-person .games-meta svg { color:#138348; vertical-align:-.14em; }
 .training-page .games-list h2::first-letter { text-transform:uppercase; }
-.tr-person,.tr-line,.tr-period,.tr-menu button { display:flex; gap:9px; align-items:center; }
+.tr-person,.tr-line,.tr-period,.tr-menu :is(button,a) { display:flex; gap:9px; align-items:center; }
 .tr-person h2 { margin-bottom:0; }
 .tr-initials {
  flex:none; display:grid; place-items:center; width:clamp(45px,7.3vmin,66px); aspect-ratio:1;
@@ -33,7 +33,7 @@
 .tr-form .games-search :is(input,select) { min-width:0; max-width:100%; }
 .tr-form .games-search select { appearance:auto; }
 .tr-menu { gap:7px; }
-.tr-menu button { padding:14px 15px; border-radius:18px; background:var(--mist); color:var(--pine); text-align:left; }
+.tr-menu :is(button,a) { padding:14px 15px; border-radius:18px; background:var(--mist); color:var(--pine); text-align:left; }
 .tr-menu svg { width:21px; }
 #sheet.tr-sheet { width:min(530px,calc(100% - var(--left) - var(--right))); }
 .training-page .tr .cm-body { gap:14px; }

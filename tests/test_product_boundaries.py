@@ -82,3 +82,16 @@ def test_other_calendar_cannot_inherit_legacy_management_and_live_rules():
     assert CalendarScope("other", "football").project({"venue": {}}) is None
     assert supported_live({"schema_version": 1})
     assert not supported_live({"schema_version": 1, "sport_code": "tennis"})
+
+
+@pytest.mark.asyncio
+async def test_optional_workspace_links_are_public_and_never_carry_credentials():
+    from app.api.routers.auth import get_public_config
+    from app.config.settings import Settings
+
+    settings = Settings(_env_file=None, coach_app_url="https://coach.example/app", venue_app_url="")
+    assert (await get_public_config(settings))["workspaces"] == {"coach": "https://coach.example/app"}
+    for invalid in ("http://example.org", "https://user:pass@example.org", "https://example.org/?token=x",
+                    "https://example.org/#auth", "javascript:invalid"):
+        with pytest.raises(ValueError):
+            Settings(_env_file=None, venue_app_url=invalid)

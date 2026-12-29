@@ -30,6 +30,7 @@ ALLOWED_PROFILE_FIELDS = frozenset(
         "avatar_url",
         "player_profile",
         "coach_profile",
+        "show_coach",
         "notify_dm_games",
         "default_payment_details",
         "default_location",

@@ -189,8 +189,8 @@ def obligation(item, bill, kind, title, manager, state, at, cancelled=False, **e
             "debt": 0 if state == "disputed" else max(0, charge - net), **extra}
 
 
-async def training_rows(db, actor):
-    manager = {"$eq": ["$_id", actor]}
+async def training_rows(db, actor, *, personal=False):
+    manager = False if personal else {"$eq": ["$_id", actor]}
 
     def selected(name, own, fields):
         items = {"$filter": {"input": {"$objectToArray": "$" + name}, "as": "x",
@@ -219,11 +219,15 @@ async def training_rows(db, actor):
     ])
 
 
-async def statements(ctx, now):
+async def statements(ctx, now, *, personal=False, work=False):
     actor = str(ctx.uid)
     rows = []
-    venues = await CALENDAR.booking_rows(ctx.db.venues, actor, admin=bool(ctx.account.get("is_super_admin")))
+    venues = await CALENDAR.booking_rows(
+        ctx.db.venues, actor, admin=bool(ctx.account.get("is_super_admin")), personal=personal,
+    )
     async for raw in venues:
+        if work and not raw["manager"]:
+            continue
         for b in raw["bookings"]:
             state = status(b, now)
             if state in ("requested", "rejected", "block"):
@@ -231,8 +235,10 @@ async def statements(ctx, now):
             rows.append(obligation(b, b, "booking", raw["name"], raw["manager"], state, b["start"],
                                    state in ("cancelled", "expired"), venue=str(raw["_id"]),
                                    mine=b["owner"] == actor))
-    async for doc in await training_rows(ctx.db, actor):
+    async for doc in await training_rows(ctx.db, actor, personal=personal):
         manager = doc["_id"] == actor
+        if work and not manager:
+            continue
         for item in doc["orders"]:
             mine = item["client"] == actor
             state = order_state(doc, item, now)

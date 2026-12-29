@@ -170,3 +170,10 @@ it("opens active services and leaves archived payments read-only", () => {
   assert.equal(serviceRoute({ ...order, kind: "archive" }), null);
   assert.equal(serviceRoute({ ...order, kind: "booking", venue: "abc" }), "/venues/abc?tab=bookings");
 });
+
+it("routes a personal receipt to a single customer booking, keeping work actions separate", () => {
+  const booking = { ...order, kind: "booking" as const, venue: "v", mine: true };
+  assert.equal(serviceRoute(booking, false), "/venues/v?tab=bookings&player=1&booking=o");
+  assert.equal(serviceRoute(booking, true), "/venues/v?tab=bookings&work=1&booking=o");
+  assert.equal(serviceRoute(order, true), "/training?tab=mine&order=o&work=1");
+});

@@ -1,7 +1,8 @@
 import { ErrorState, LoadingState } from "../components/ui/Feedback";
 import { useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { ArrowLeft, Copy, GraduationCap, Pencil } from "lucide-react";
+import { ArrowLeft, Bell, Copy, ExternalLink, BriefcaseBusiness, GraduationCap, Pencil, MapPin, CalendarDays, Wallet, ClipboardCheck } from "lucide-react";
+import { workDestinations } from "../components/home/navigation";
 import { ProfileFrame, Identity } from "../components/football/ProfileFrame";
 import { sections, type AccountTab } from "../components/account/settings";
 import { CoachSettings } from "../components/account/CoachSettings";
@@ -35,18 +36,19 @@ export function MyProfilePage({ activeTab }: { activeTab: AccountTab }) {
 
   if (!user) return null;
 
+  const work = activeTab === "work" || activeTab === "coach";
   const hasUnverifiedEmail = Boolean(user.email && !user.email_verified);
   const name = user.display_name || user.first_name || user.username || "Игрок";
 
   return (
-    <ProfileFrame back="/cabinet/profile">
+    <ProfileFrame work={work} back="/cabinet/profile">
       <section className="pf-layout ac-layout" aria-label="Настройки аккаунта">
         <Identity
           name={name}
           avatar={user.avatar_url}
           city={user.city}
-          position={user.player_profile?.primary_position}
-          actions={
+          position={work ? undefined : user.player_profile?.primary_position}
+          actions={!work &&
             <button
               className="pf-icon ac-id"
               aria-label="ID для организатора"
@@ -59,10 +61,10 @@ export function MyProfilePage({ activeTab }: { activeTab: AccountTab }) {
           }
         />
         <div className="pf-panel">
-          {activeTab === "coach" ? (
-            <button className="pf-inline ac-back" onClick={() => handleSelectTab("account")}>
+          {work ? (
+            <button className="pf-inline ac-back" onClick={() => handleSelectTab(activeTab === "coach" ? "work" : "account")}>
               <ArrowLeft size={17} />
-              Настройки аккаунта
+              {activeTab === "coach" ? "Рабочие разделы" : "Настройки аккаунта"}
             </button>
           ) : (
             <nav aria-label="Настройки аккаунта" className="games-tabs">
@@ -82,13 +84,36 @@ export function MyProfilePage({ activeTab }: { activeTab: AccountTab }) {
                     <Pencil size={17} />
                     Изменить профиль
                   </Link>
-                  <button onClick={() => handleSelectTab("coach")}>
-                    <GraduationCap size={20} />
-                    Данные тренера
+                  <button aria-label="Рабочие разделы" title="Рабочие разделы" onClick={() => handleSelectTab("work")}>
+                    <BriefcaseBusiness size={18} />
                   </button>
                 </div>
                 <AccessSettings user={user} config={config} openTelegram={openTelegram} />
               </>
+            )}
+            {activeTab === "work" && (
+              <nav className="pf-links ac-work" aria-label="Рабочие разделы">
+                <h2>Тренеры и специалисты</h2>
+                {config.workspaces?.coach && (
+                  <a href={config.workspaces.coach} target="_blank" rel="noopener noreferrer">
+                    <ExternalLink />Открыть приложение тренера
+                  </a>
+                )}
+                <Link to="/cabinet/profile?tab=coach"><GraduationCap />Карточка тренера</Link>
+                <Link to="/training?tab=studio"><BriefcaseBusiness />Профиль и услуги</Link>
+                <Link to={workDestinations.orders[0]}><CalendarDays />Занятия и заказы клиентов</Link>
+                {user.is_super_admin && <Link to="/training?tab=admin"><ClipboardCheck />Проверки и споры</Link>}
+                <h2>Площадки</h2>
+                {config.workspaces?.venue && (
+                  <a href={config.workspaces.venue} target="_blank" rel="noopener noreferrer">
+                    <ExternalLink />Открыть приложение площадок
+                  </a>
+                )}
+                <Link to={workDestinations.venues[0]}><MapPin />Управление объектами</Link>
+                <h2>Клиенты</h2>
+                <Link to={workDestinations.inbox[0]}><Bell />Входящие заявки</Link>
+                <Link to={workDestinations.finance[0]}><Wallet />Расчёты с клиентами</Link>
+              </nav>
             )}
             {activeTab === "notifications" && (
               <NotificationSettings user={user} bot={bot} openTelegram={openTelegram} />

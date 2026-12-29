@@ -3,7 +3,11 @@ import { CalendarDays, Check, ChevronDown, MapPin, Search, SlidersHorizontal } f
 import { ALL_CITIES } from "../../hooks/useCityFilter";
 import { ModalSheet } from "../ui/ModalSheet";
 import { HOME_DATE_TABS } from "./homeUtils";
-import { scopes, type Filters, type Scope } from "./schedule";
+import { defaultKind, scopes, type Filters, type Scope } from "./schedule";
+
+function kindLabel(kind: Filters["kind"]) {
+  return kind === "training" ? "Тренировки" : kind === "match" ? "Игры" : "Все встречи";
+}
 
 type Props = { value: Filters; change: (value: Partial<Filters>) => void };
 export function MatchFilters({
@@ -14,7 +18,8 @@ export function MatchFilters({
   archive,
 }: Props & { open: (panel: "dates" | "filters") => void; hasLive: boolean; archive?: boolean }) {
   const current = HOME_DATE_TABS.find((t) => t.key === value.day);
-  const active = !!value.kind || value.free || !!value.search || value.day !== "all";
+  const changedKind = value.kind !== defaultKind(value.scope);
+  const active = changedKind || value.free || !!value.search || value.day !== "all";
   return (
     <>
       <header className="games-heading">
@@ -52,10 +57,10 @@ export function MatchFilters({
           </button>
         ))}
       </nav>
-      {(value.kind || value.free || value.search) && (
+      {(changedKind || value.free || value.search) && (
         <div className="games-tags">
-          {value.kind && <button onClick={() => change({ kind: undefined })}>
-            {value.kind === "training" ? "Тренировки" : "Игры"} ×
+          {changedKind && <button onClick={() => change({ kind: defaultKind(value.scope) })}>
+            {kindLabel(value.kind)} ×
           </button>}
           {value.free && <button onClick={() => change({ free: false })}>Есть места ×</button>}
           {value.search && <button onClick={() => change({ search: "" })}>{value.search} ×</button>}
@@ -147,7 +152,7 @@ export function GamesFilterSheet({
               value={draft.search}
               onChange={(e) => setDraft({ ...draft, search: e.target.value })}
               maxLength={80}
-              placeholder="Поле, тренер, клуб"
+              placeholder={draft.kind === "training" ? "Тренер, поле, клуб" : "Игра, поле, клуб"}
               aria-label="Поиск игр"
             />
           </label>
@@ -166,20 +171,10 @@ export function GamesFilterSheet({
             </select>
             <ChevronDown size={18} />
           </label>
-          {value.scope !== "live" && (
-            <div className="games-days games-kinds" role="group" aria-label="Тип встречи">
-              {([undefined, "match", "training"] as const).map((kind, index) => (
-                <button key={index} type="button" aria-pressed={draft.kind === kind}
-                  onClick={() => setDraft({ ...draft, kind })}>
-                  {["Все", "Игры", "Тренировки"][index]}
-                </button>
-              ))}
-            </div>
-          )}
           {!archive && <DateOptions day={draft.day} choose={(day) => setDraft({ ...draft, day })} />}
           {["upcoming", "my"].includes(value.scope) && (
             <label className="games-switch">
-              Только со свободными местами
+              Есть свободные места
               <input
                 type="checkbox"
                 checked={draft.free}
@@ -188,13 +183,26 @@ export function GamesFilterSheet({
             </label>
           )}
           <button className="games-action">Показать</button>
-          <button
-            type="button"
-            className="games-text"
-            onClick={() => submit({ kind: undefined, city: "", day: "all", free: false, search: "" })}
-          >
-            Сбросить фильтры
-          </button>
+          <div className="games-filter-tools">
+            {value.scope !== "live" && (
+              <label>
+                {kindLabel(draft.kind)}
+                <ChevronDown size={15} />
+                <select aria-label="Тип встречи" value={draft.kind ?? "all"} onChange={(e) => {
+                  const kind = e.target.value;
+                  setDraft({ ...draft, kind: kind === "match" || kind === "training" ? kind : undefined });
+                }}>
+                  <option value="match">Игры</option>
+                  <option value="training">Тренировки</option>
+                  <option value="all">Все встречи</option>
+                </select>
+              </label>
+            )}
+            <button type="button" aria-label="Сбросить фильтры"
+              onClick={() => submit({ kind: defaultKind(value.scope), city: "", day: "all", free: false, search: "" })}>
+              Сбросить
+            </button>
+          </div>
         </form>
       )}
     </ModalSheet>

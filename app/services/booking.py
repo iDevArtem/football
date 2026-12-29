@@ -208,8 +208,8 @@ def conditions(venue, space):
     return "\n".join(filter(None, [venue["rules"], space["rules"]]))
 
 
-def preview(doc, p, user, now, transactions):
-    manager = manages(doc, user)
+def preview(doc, p, user, now, transactions, *, player=False):
+    manager = not player and manages(doc, user)
     venue = doc["venue"]
     s = get_space(doc, p.space, manager)
     actor = str(user["_id"])
@@ -288,18 +288,28 @@ def preview(doc, p, user, now, transactions):
     return {"rows": rows, "quote": token}, moves, owner
 
 
+def queue_change(doc, actor, *, personal):
+    # Coalesce the two contexts without dropping either audience or changing the outbox shape.
+    previous = doc["outbox"].get(actor)
+    prefix = "personal:" if personal else "work:"
+    if not previous:
+        doc["outbox"][actor] = prefix + uid()
+    elif previous.startswith(("work:", "personal:")) and not previous.startswith(prefix):
+        doc["outbox"][actor] = "both:" + uid()
+
+
 def event(doc, b, user, action, now, **detail):
     b["revision"] += 1
     b["history"].append({"by": str(user["_id"]), "action": action, "at": now, **detail})
     recipients = set(doc["venue"]["managers"]) | {b["owner"]}
     for person in recipients.intersection(doc["alerts"]):
         if person != str(user["_id"]):
-            doc["outbox"].setdefault(person, uid())
+            queue_change(doc, person, personal=person == b["owner"])
 
 
-def reserve(doc, req, user, now, transactions):
+def reserve(doc, req, user, now, transactions, *, player=False):
     p = req.plan
-    offer, moves, owner = preview(doc, p, user, now, transactions)
+    offer, moves, owner = preview(doc, p, user, now, transactions, player=player)
     check(offer["quote"] == req.quote, "Время или цена изменились. Проверьте условия ещё раз.", 409)
     check(
         not any(r["conflict"] for r in offer["rows"]) or (req.partial and not moves), "Есть занятые даты", 409
@@ -359,7 +369,7 @@ def reserve(doc, req, user, now, transactions):
             state="block"
             if p.block
             else "requested"
-            if space["manual"] and not manages(doc, user)
+            if space["manual"] and (player or not manages(doc, user))
             else "confirmed",
         )
         if b["state"] == "confirmed" and b["paid"] - b["refunded"] < b["due"]:
@@ -372,8 +382,8 @@ def reserve(doc, req, user, now, transactions):
     return {"ids": ids}
 
 
-def act(doc, bid, req, user, now):
-    manager = manages(doc, user)
+def act(doc, bid, req, user, now, *, player=False):
+    manager = not player and manages(doc, user)
     actor = str(user["_id"])
     action = req.action
     b = doc["bookings"].get(bid)

@@ -19,7 +19,7 @@ from app.db import mongo
 from app.main import app
 from app.repositories.venues import VenueRepository, stamp
 from app.services import venue_notifications
-from app.services.booking import Plan, Reserve, instant, local, preview, reserve
+from app.services.booking import Plan, Reserve, instant, local, preview, queue_change, reserve
 from app.shared.calendars import CalendarScope
 
 
@@ -221,9 +221,22 @@ async def test_request_and_payments(pilot, monkeypatch):
     await venue_notifications.venue_job(None)
     assert dm.await_count == 1
     link = dm.await_args.kwargs["link"]
-    assert link.start_param == "bookings_" + p.url.split("/")[-1]
-    assert link.path == p.url + "?tab=bookings"
+    assert link.start_param == "rental_" + p.url.split("/")[-1]
+    assert link.path == p.url + "?tab=bookings&player=1"
     assert not await p.db.payments.count_documents({})
+
+
+def test_manager_with_personal_booking_gets_both_changes():
+    doc = {"outbox": {}}
+    actor = str(ObjectId())
+    venue = str(ObjectId())
+    queue_change(doc, actor, personal=False)
+    tag = doc["outbox"][actor]
+    assert venue_notifications.booking_link(venue, tag).start_param == "venue_work_" + venue
+    queue_change(doc, actor, personal=False)
+    assert doc["outbox"][actor] == tag
+    queue_change(doc, actor, personal=True)
+    assert venue_notifications.booking_link(venue, doc["outbox"][actor]).start_param == "bookings_" + venue
 
 
 @pytest.mark.asyncio
@@ -491,3 +504,29 @@ async def test_two_products_one_account_race_for_physical_hall(pilot):
     assert booking["sport_code"] == ("football" if here.is_success else "volleyball")
     assert bool((await p.view(2))["bookings"]) == here.is_success
     assert bool((await other.read(p.db, vid))["bookings"]) == (there == 200)
+
+
+@pytest.mark.asyncio
+async def test_manager_as_player_uses_public_terms_and_sees_only_personal_bookings(pilot):
+    p = pilot
+    sid = await p.space(manual=True)
+    other = await p.reserve(sid, 2)
+    plan = {"space": sid, "date": p.day, "time": "19:00", "duration": 60}
+    headers = {"test": "1"}
+    quote = await p.c.post(p.url + "/preview?player=1", headers=headers, json=plan)
+    assert quote.status_code == 200
+    body = {"plan": plan, "quote": quote.json()["quote"]}
+    bid = (await p.send("/reserve?player=1", 1, **body))["ids"][0]
+    managed = await p.c.get("/venues?work=1", headers=headers)
+    assert [row["id"] for row in managed.json()["items"]] == [p.url.split("/")[-1]]
+    assert (await p.c.get("/venues?work=1", headers={"test": "2"})).json()["items"] == []
+    assert (await p.c.get("/venues?work=1&player=1", headers=headers)).status_code == 422
+    personal = await p.view(1, "?player=1")
+    assert not personal["manage"] and not personal["clients"]
+    assert [(b["id"], b["state"]) for b in personal["bookings"]] == [(bid, "requested")]
+    assert not (await p.view(0, "?player=1"))["admin"]
+    assert {b["id"] for b in (await p.view(1))["bookings"]} == {other, bid}
+    await p.send(f"/bookings/{other}?player=1", 1, 404, action="approve", revision=1)
+    await p.send(f"/bookings/{bid}?player=1", 1, 403, action="approve", revision=1)
+    await p.command(bid, "approve", 1, 1)
+    assert (await p.view(1, "?player=1"))["bookings"][0]["state"] == "confirmed"

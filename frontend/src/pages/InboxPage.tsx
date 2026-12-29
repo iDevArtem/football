@@ -44,12 +44,12 @@ const empty = {
   sent: "Нет отправленных заявок",
 };
 
-function Messages() {
+function Messages({ work }: { work: boolean }) {
   const navigate = useNavigate();
-  const feed = useGameData<InboxData>(base, 30000);
+  const feed = useGameData<InboxData>(base + (work ? "?scope=work" : "?scope=player"), 30000);
   const [params, show] = useSearchParams();
   const fromField = useRef(useLocation().state?.notice);
-  const tab = tabFor(params.get("tab"));
+  const tab = work ? "all" : tabFor(params.get("tab"));
   const unread = params.get("unread") === "1" && tab !== "sent";
   const [search, setSearch] = useState<string>();
   const [selected, pick] = useState<string>();
@@ -64,8 +64,8 @@ function Messages() {
   const items =
     data?.items.map((item) => (!item.read && seen.has(item.id) ? { ...item, read: true } : item)) ?? [];
   const fresh = items.filter((row) => !row.read);
-  const topic = params.get("topic");
-  const club = params.get("club");
+  const topic = work ? null : params.get("topic");
+  const club = work ? null : params.get("club");
   const visible = items.filter((row) => matchesTopic(row, topic, club) && inTab(row, tab, unread, search ?? ""));
   function filter(topic: string) {
     const next = new URLSearchParams(params);
@@ -77,6 +77,7 @@ function Messages() {
   function change(value: Tab, only = false) {
     setSearch(undefined);
     const next = new URLSearchParams({ tab: value });
+    if (work) next.set("work", "1");
     if (topic && value !== tab && !only) next.set("topic", topic);
     if (only) next.set("unread", "1");
     show(next, { replace: true });
@@ -138,7 +139,7 @@ function Messages() {
   let previous = "";
   return (
     <>
-      {data && (
+      {data && (!work || !!items.length || unread) && (
         <button
           className="ib-counter"
           aria-pressed={unread}
@@ -155,7 +156,7 @@ function Messages() {
       )}
       <section className="games-board ib-panel" aria-label="Центр уведомлений">
         <header className="games-heading">
-          <h1>Уведомления</h1>
+          <h1>{work ? "Заявки клиентов" : "Уведомления"}</h1>
           {data && (
             <>
               <button
@@ -185,7 +186,7 @@ function Messages() {
           )
         ) : (
           <>
-            <nav className="games-tabs" aria-label="Разделы уведомлений">
+            {!work && <nav className="games-tabs" aria-label="Разделы уведомлений">
               {(Object.keys(tabs) as Tab[]).map((k) => (
                 <button
                   key={k}
@@ -196,7 +197,7 @@ function Messages() {
                   {tabs[k]}
                 </button>
               ))}
-            </nav>
+            </nav>}
             {search !== undefined && (
               <label className="games-search">
                 <Search size={17} />
@@ -204,20 +205,20 @@ function Messages() {
                   type="search"
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
-                  placeholder="Игрок, клуб или событие"
+                  placeholder={work ? "Площадка или услуга" : "Игрок, клуб или событие"}
                   aria-label="Найти уведомление"
                   autoFocus
                 />
               </label>
             )}
             <div className="games-list ib-list" tabIndex={0} key={tab + unread + topic}>
-              <div className="ib-filter">
+              {!work && <div className="ib-filter">
                 <select aria-label="Тип события" value={topic || ""} onChange={(e) => filter(e.target.value)}>
                   <option value="">Все события</option>
                   {Object.entries(topics).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
                 </select>
                 {club && <button className="ib-reset" onClick={() => filter("clubs")}>Все клубы ×</button>}
-              </div>
+              </div>}
               {feed.stale && <ErrorState retry={feed.refresh}>{feed.stale}</ErrorState>}
               {unread && (
                 <button className="ib-reset" onClick={() => change(tab)}>
@@ -262,9 +263,11 @@ function Messages() {
               {!visible.length && (
                 <div className="ib-empty">
                   <Inbox size={34} />
-                  <b>{search ? "Ничего не найдено" : unread ? "Всё прочитано" : empty[tab]}</b>
+                  <b>{search ? "Ничего не найдено" : unread ? "Всё прочитано" : work ? empty.requests : empty[tab]}</b>
                   {unread || search ? (
                     <button onClick={() => change(tab)}>Сбросить фильтры</button>
+                  ) : work ? (
+                    <Link to="/cabinet/profile?tab=work">Рабочие разделы</Link>
                   ) : (
                     <Link to={tab === "sent" ? "/cabinet/community?tab=players" : "/cabinet/community"}>
                       {tab === "sent" ? "Найти игроков" : "Посмотреть кличи"}
@@ -298,8 +301,9 @@ function Messages() {
           }}
         >
           <p>
-            Непрочитанных уведомлений · {all.length}. Приглашения и заявки останутся в списке и будут ждать
-            вашего ответа.
+            Непрочитанных уведомлений · {all.length}. {work
+              ? "Заявки клиентов останутся в списке."
+              : "Приглашения и заявки останутся в списке и будут ждать вашего ответа."}
           </p>
           <button
             className="games-action"
@@ -331,8 +335,11 @@ function Messages() {
 
 export default function InboxPage() {
   const { user } = useAuth();
+  const [params] = useSearchParams();
+  const work = params.get("work") === "1";
   return (
     <BoardFrame
+      work={work ? "inbox" : undefined}
       className="ib-page"
       city={user.city}
       location={
@@ -352,7 +359,7 @@ export default function InboxPage() {
         </Link>
       }
     >
-      <Messages />
+      <Messages key={work ? "work" : "player"} work={work} />
     </BoardFrame>
   );
 }

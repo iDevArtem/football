@@ -430,7 +430,7 @@
 
 /* A single scroll area keeps validation messages and the submit action in view. */
 .cg-stage .cg-card.cg-single {
-  min-height:0; height:100%; grid-template-rows:auto minmax(0,1fr) auto;
+  min-height:0; height:100%; grid-template-rows:minmax(0,1fr) auto;
   overflow:hidden; gap:12px; font-size:16px; --row-height:44px;
 }
 .cg-single .cg-scroll {
@@ -445,10 +445,18 @@
 .cg-single details summary { cursor:pointer; padding-block:10px; font-weight:650; color:#1a5633; overflow-wrap:anywhere; }
 .cg-single details { min-width:0; text-align:left; }
 .cg-single details[open] > label + label { margin-top:10px; }
+.cg-step-title { display:flex; align-items:center; justify-content:space-between; }
+.cg-stage .cg-single label.cg-kind {
+  position:relative; display:flex; flex-direction:row; align-items:center; gap:4px;
+  font-size:14px; color:#47604c; padding:0 5px; min-height:40px; margin-block:-8px;
+}
+.cg-stage .cg-single .cg-kind select {
+  position:absolute; inset:0; opacity:0; cursor:pointer; min-height:0; height:100%;
+}
+.cg-kind:focus-within { outline:3px solid #2f9861; border-radius:10px; }
+.cg-stage .cg-single .cg-venue { padding-right:3px; gap:0; }
+.cg-stage .cg-single .cg-venue button { flex:none; width:40px; color:#42604a; }
 .cg-single .cg-scroll h3 { text-align:left; font-size:17px; }
-.cg-single .cg-sources { display:flex; justify-content:space-between; gap:6px; }
-.cg-stage .cg-single .cg-sources button.cg-line { min-height:32px; background:none; padding:0; width:auto; font-size:14px; color:#18522b; }
-.cg-single .cg-sources svg { width:15px; }
 .cg-single .cg-block .cg-step-row input { max-width:105px; }
 @media (max-width:1079px) {
   .cg-single .cg-scroll fieldset + fieldset { margin-top:10px; padding-top:10px; }
@@ -464,7 +472,6 @@
 }
 @media (max-height:480px) {
   .cg-stage .cg-card.cg-single { gap:6px; }
-  .cg-stage .cg-single .cg-kinds button { min-height:34px; }
 }
 
 .cg-stage .cg-single footer button.cg-summary {
@@ -475,17 +482,6 @@
   .cg-stage .cg-single footer button.cg-summary { padding:3px; min-height:28px; }
 }
 
-.cg-single .prep-row.cg-kinds {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 6px;
-}
-.cg-single .cg-kinds button {
-  white-space: normal;
-  padding-inline: 4px;
-  line-height: 1.15;
-  min-height: 48px;
-}
 .cg-stage .cg-single textarea {
   padding: 10px 12px;
   border-radius: var(--r);

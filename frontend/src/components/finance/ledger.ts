@@ -154,10 +154,12 @@ export function clubTools(book: Book) {
     access: book.owner,
   };
 }
-export function serviceRoute(op: Operation) {
-  if (op.venue) return "/venues/" + encodeURIComponent(op.venue) + "?tab=bookings";
+export function serviceRoute(op: Operation, work?: boolean) {
+  const mode = work === undefined ? "" : work ? "&work=1" : "&player=1";
+  if (op.venue) return "/venues/" + encodeURIComponent(op.venue) + "?tab=bookings" + mode
+    + (mode ? "&booking=" + encodeURIComponent(op.id) : "");
   const p = new URLSearchParams({ tab: "mine" });
   if (op.kind === "archive") return null;
   if (op.kind === "order" || op.kind === "lesson") p.set(op.kind, op.id);
-  return "/training?" + p;
+  return "/training?" + p + mode;
 }

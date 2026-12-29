@@ -54,7 +54,7 @@ export function Photos({ items }: { items: string[] }) {
     </div>
   ) : null;
 }
-export function useVenueActions(path: string, refresh: () => Promise<void>) {
+export function useVenueActions(path: string, refresh: () => Promise<void>, query = "") {
   const { toast } = useToast();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -65,13 +65,13 @@ export function useVenueActions(path: string, refresh: () => Promise<void>) {
     lock.current = true;
     setBusy(true);
     setError("");
-    const identity = JSON.stringify([path, suffix, body]);
+    const identity = JSON.stringify([path, suffix, query, body]);
     const key =
       pending.current.get(identity) ?? Array.from(crypto.getRandomValues(new Uint32Array(4))).join("-");
     pending.current.set(identity, key);
     const preview = suffix === "/preview";
     try {
-      const result = await apiRequest<T>(path + suffix, {
+      const result = await apiRequest<T>(path + suffix + query, {
         method: "POST",
         body: JSON.stringify(preview ? body : { ...body, key }),
       });

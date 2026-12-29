@@ -94,14 +94,18 @@ export function ClubBoard({
           )}
         </header>
         <nav className="games-tabs" aria-label="Разделы клуба">
-          {(Object.keys(sections) as (keyof typeof sections)[]).map((k) => (
+          {(Object.keys(sections) as (keyof typeof sections)[]).filter(k => k !== "training").map((k) => (
             <button key={k} aria-pressed={tab === k} onClick={() => change(k)}>
-              {sections[k]}
+              {training && k === "games" ? "К играм" : sections[k]}
             </button>
           ))}
         </nav>
         <div className="games-list club-content" key={tab} tabIndex={0} aria-label="Содержимое раздела">
+          {training && compact && <h2>Тренировки клуба</h2>}
           {(tab === "games" || training) && <ClubGames club={club.id} training={training} create={create?.onClick} />}
+          {tab === "games" && <button className="games-text club-training" onClick={() => change("training")}>
+            Тренировки клуба <ChevronRight size={15} />
+          </button>}
           {children}
         </div>
       </section>
@@ -126,7 +130,7 @@ function ClubGames({ club, training, create }: { club: string; training: boolean
   const [selection, pick] = useState<string>();
   const [roster, showRoster] = useState(false);
   const now = Date.now();
-  const prior = useGameData<ScheduledLesson[]>(training ? "/training/schedule" : null, 60000);
+  const prior = useGameData<ScheduledLesson[]>(training ? "/training/schedule?player=1" : null, 60000);
   const games = sortGamesByStartAt((feed.data ?? []).filter(g => isTraining(g.kind) === training), now);
   const entries = withLessons(games, training ? clubLessons(prior.data ?? [], club, now) : [], now);
   const selected = games.find((g) => g.id === selection);

@@ -92,3 +92,14 @@ it("round trips the service sections and opens direct lesson, studio and notific
   assert.equal(sectionOf(params("lesson=abc")), "mine");
   assert.equal(sectionOf(params("tab=studio")), "services");
 });
+
+it("separates coaching from match services and hosted dates from player orders", () => {
+  const referee = { ...offer, id: "ref", category: "referee" as const };
+  const items = [keeper, referee, offer];
+  assert.deepEqual(offersFor(items, tabQuery("services", ""), "", now).map(x => x.id), ["ref"]);
+  const data = {
+    lessons: [{ ...lesson, mine: true }], orders: [{ id: "client", state: "requested" }],
+  } as Dashboard;
+  assert.deepEqual(personal(data, false, true).map(entryKey), ["lesson:l"]);
+  assert.deepEqual(personal(data, false, false).map(entryKey), ["order:client"]);
+});

@@ -25,7 +25,8 @@ export function Directory() {
   const [params, setParams] = useSearchParams();
   const [panel, setPanel] = useState<"city" | "filters" | "add">();
   const { favorites, star } = useFavorites();
-  const feed = useGameData<Catalog>("/venues", 60000);
+  const work = params.get("list") === "manage";
+  const feed = useGameData<Catalog>(work ? "/venues?work=1" : "/venues?player=1", 60000);
   const { run, error, busy, clearError } = useVenueActions("/venues", feed.refresh);
   const admin = feed.data?.admin;
   const city = params.get("city")?.trim() ?? (selectedCity === ALL_CITIES ? "" : selectedCity);
@@ -56,6 +57,7 @@ export function Directory() {
 
   return (
     <BoardFrame
+      work={work ? "venues" : undefined}
       className="venues-page"
       city={city}
       location={
@@ -74,7 +76,7 @@ export function Directory() {
     >
       <section className="games-board" aria-label="Каталог площадок">
         <header className="games-heading">
-          <h1>Площадки</h1>
+          <h1>{work ? "Мои объекты" : "Площадки"}</h1>
           {admin && <button onClick={() => { clearError(); setPanel("add"); }}>Добавить объект</button>}
           <button
             className="games-adjust"
@@ -85,13 +87,16 @@ export function Directory() {
           >
             <SlidersHorizontal size={20} />
           </button>
-          <button disabled={!mapped.length} onClick={() => navigate(venueView(params, city, true), { state: { mapSteps: 1 } })}>
+          {!work && <button disabled={!mapped.length} onClick={() => navigate(venueView(params, city, true), { state: { mapSteps: 1 } })}>
             <MapPinned size={18} />
             Карта
-          </button>
+          </button>}
         </header>
         <nav className="games-tabs" aria-label="Разделы площадок">
-          {Object.entries({ "": "Все", stars: "Избранное", mine: "Мои" }).map(([key, label]) => (
+          {work ? <button aria-haspopup="dialog" onClick={() => setPanel("city")}>
+            <MapPin size={16} />{city || ALL_CITIES}<ChevronDown size={16} />
+          </button>
+            : Object.entries({ "": "Все", stars: "Избранное", mine: "Мои брони" }).map(([key, label]) => (
             <button
               key={key}
               aria-pressed={key === tab}
@@ -132,23 +137,24 @@ export function Directory() {
                     ? "Нет избранных площадок"
                     : tab === "mine"
                       ? "Пока нет броней"
-                      : "Площадок пока нет"}
+                      : work ? "Нет объектов в управлении" : "Площадок пока нет"}
               </b>
               <p>
                 {tab === "stars"
                   ? "Нажмите звезду на карте или в карточке площадки."
                   : tab === "mine"
-                    ? "Здесь будут площадки с вашими бронями и объекты, которыми вы управляете."
+                    ? "Здесь будут площадки с вашими бронями."
+                    : work && !filtered && !city ? "Здесь появятся объекты, к которым вам дали доступ."
                     : filtered || city
                       ? "Попробуйте другой город или измените условия поиска."
                       : "Здесь появятся опубликованные поля."}
               </p>
-              {(filtered || city || tab) && (
+              {(filtered || city || (tab && !work)) && (
                 <button
                   className="games-secondary"
-                  onClick={() => change({ ...cleared, list: "", city: "" })}
+                  onClick={() => change({ ...cleared, list: work ? "manage" : "", city: "" })}
                 >
-                  Все площадки
+                  {work ? "Все мои объекты" : "Все площадки"}
                 </button>
               )}
             </div>

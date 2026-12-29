@@ -41,7 +41,7 @@ export function TrainingFilters({
           <select name={category} defaultValue={params.get(category) || ""}>
             <option value="">{coaches ? "Все тренеры" : "Все категории"}</option>
             {Object.entries(categories)
-              .filter(([k]) => !coaches || coachCategories.includes(k))
+              .filter(([k]) => coaches === coachCategories.includes(k))
               .map(([k, v]) => (
                 <option key={k} value={k}>
                   {v}

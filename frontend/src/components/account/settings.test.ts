@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { accountSection, loginOptions, maskedCard, formatCardInput, fieldCoordinates } from "./settings.ts";
 
 it("routes old and new settings links independently of sports tabs", () => {
-  for (const tab of ["account", "personal", "coach", "notifications", "location"])
+  for (const tab of ["account", "personal", "coach", "work", "notifications", "location"])
     assert.equal(accountSection(tab), tab);
   for (const tab of ["player", "rating", "awards", "skills", "constructor", "__proto__", null])
     assert.equal(accountSection(tab), null);

@@ -39,7 +39,7 @@ export default function CityMap() {
   const allCities = params.get("layer") === "fields" && params.get("city") === "";
   const city = allCities ? ALL_CITIES :
     params.get("city")?.trim() || (selectedCity === ALL_CITIES ? defaultFieldCity : selectedCity);
-  const venues = useGameData<Catalog>("/venues", 60000);
+  const venues = useGameData<Catalog>("/venues?player=1", 60000);
   const games = usePublicGames(!allCities);
   const [pages, setPages] = useState({ city, count: 1 });
   const count = pages.city === city ? pages.count : 1;

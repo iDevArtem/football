@@ -33,12 +33,15 @@ function matches(p: URLSearchParams, city: string, row: { city: string; price: n
 export function offersFor(offers: Offer[], p: URLSearchParams, city: string, now: number) {
   const coach = p.get("category") === "coaches";
   const category = coach ? p.get("role") : p.get("category");
+  // Explicit category links from the old combined directory remain valid.
+  const otherServices = !coach && !category && p.get("tab") === "services";
   return offers
     .filter(
       (x) =>
         x.active &&
         x.valid &&
         (!coach || coachCategories.includes(x.category)) &&
+        (!otherServices || !coachCategories.includes(x.category)) &&
         (!category || category === x.category) &&
         (p.get("verified") !== "1" || x.verified) &&
         matches(p, city, x, [x.title, x.place, x.provider.name, x.description, x.provider.description]),
@@ -72,7 +75,7 @@ export function trainingLink(p: URLSearchParams) {
 export type Entry =
   { kind: "offer"; row: Offer } | { kind: "lesson"; row: Lesson } | { kind: "order"; row: Order };
 export const entryKey = (x: Entry) => x.kind + ":" + x.row.id;
-export function personal(data: Dashboard, past: boolean): Entry[] {
+export function personal(data: Dashboard, past: boolean, work?: boolean): Entry[] {
   const entries = [
     ...data.lessons
       .filter((x) => (x.mine || x.my || x.invited) && past === ["finished", "cancelled"].includes(x.state))
@@ -81,5 +84,5 @@ export function personal(data: Dashboard, past: boolean): Entry[] {
       .filter((x) => !x.admin && past === ["completed", "cancelled", "expired", "rejected"].includes(x.state))
       .map((row) => ({ kind: "order" as const, row })),
   ];
-  return entries.sort((a, b) => (past ? -1 : 1) * (a.row.start - b.row.start));
+  return entries.filter(x => work === undefined || Boolean(x.row.mine) === work).sort((a, b) => (past ? -1 : 1) * (a.row.start - b.row.start));
 }
