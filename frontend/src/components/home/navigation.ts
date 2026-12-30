@@ -3,7 +3,7 @@ import { communityTab } from "../community/feed.ts";
 import { sectionOf } from "../training/catalog.ts";
 
 export const destinations = {
-  field: ["/", "Поле"],
+  field: ["/", "Двор"],
   map: ["/venues?map=1", "Карта"],
   calls: ["/cabinet/community", "Список"],
   games: ["/games", "Поле списком"],

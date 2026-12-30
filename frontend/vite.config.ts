@@ -62,8 +62,8 @@ export default defineConfig({
         ],
         shortcuts: [
           {
-            name: "Поле",
-            short_name: "Поле",
+            name: "Двор",
+            short_name: "Двор",
             url: "/",
             icons: [{ src: "/pwa/pwa-192x192.png", sizes: "192x192" }],
           },

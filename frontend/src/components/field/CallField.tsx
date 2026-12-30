@@ -30,6 +30,7 @@ import { CallForm } from "../create-call/CallForm";
 import { base, date, states, useActions } from "../community/shared";
 import { DockLinks, PlayActions } from "../home/GameBottomNavigation";
 import { GameTopNavigation } from "../home/GameTopNavigation";
+import { Yard } from "../home/Yard";
 import { formatHomeMatchWhen, getMatchVenue, prefersReducedMotion } from "../home/homeUtils";
 import { fieldGame, personalLiveGame } from "../home/field";
 import { gameRoster, placeLabel } from "../game/lobby";
@@ -61,7 +62,8 @@ type Panel = "chat" | "list" | "new" | "card" | "details";
 const pageSize = 6;
 const callInterval = (calls: FieldEntry[]) => calls.length ? 10_000 : 20_000;
 
-export function CallHeader({ frozen, toggle, city, onGuide, playActions, unread = 0 }: {
+export function CallHeader({ frozen, toggle, city, onGuide, playActions, unread = 0, yard }: {
+  yard?: boolean;
   unread?: number;
   frozen: boolean;
   toggle: () => void;
@@ -80,6 +82,7 @@ export function CallHeader({ frozen, toggle, city, onGuide, playActions, unread 
       <GameTopNavigation
         user={user}
         city={city}
+        withoutDock={yard}
         switchView={
           <button type="button" onClick={toggle} aria-label={frozen ? "Возобновить движение" : "Остановить движение"}>
             {frozen ? <Play size={21} fill="currentColor" /> : <Pause size={21} fill="currentColor" />}
@@ -100,7 +103,7 @@ export function CallHeader({ frozen, toggle, city, onGuide, playActions, unread 
           )
         }
       />
-      {user && !demo && (
+      {user && !demo && !yard && (
         <Link
           className="field-motion field-inbox"
           to="/cabinet/notifications"
@@ -116,7 +119,7 @@ export function CallHeader({ frozen, toggle, city, onGuide, playActions, unread 
           Выйти из демо
         </Link>
       )}
-      <h1 className="field-brand">Поле города · pro.futbol</h1>
+      <h1 className="field-brand">{yard ? "Двор" : "Поле города"} · pro.futbol</h1>
     </>
   );
 }
@@ -191,12 +194,12 @@ export function CallChoices({ rows, choose }: { rows: FieldEntry[]; choose: (id:
   ));
 }
 
-function UpcomingGame({ game, uid }: { game: GameSummary; uid: string }) {
+function UpcomingGame({ game, uid, inline }: { game: GameSummary; uid: string; inline?: boolean }) {
   const { mine, base, reserve } = gameRoster(game, uid);
   const { dayLabel, time } = formatHomeMatchWhen(game.start_at, game.duration_minutes);
   const place = mine ? placeLabel(mine, base, reserve) : "Организатор";
   return (
-    <div className="field-guest field-upcoming">
+    <div className={inline ? "field-upcoming" : "field-guest field-upcoming"}>
       <Link to={"/cabinet/games/" + game.id} state={{ fromSchedule: true }}>
         <CalendarDays size={21} />
         <span>
@@ -218,8 +221,10 @@ export default function CallField() {
   const [panel, setPanel] = useState<Panel>();
   const [paused, setPaused] = useState(prefersReducedMotion);
   const focus = params.get("entry");
-  const [selected, select] = useState<string | undefined>(focus ?? undefined);
+  const [selected, select] = useState<string>();
+  const yard = !focus && !params.has("park") && panel !== "chat";
   const [offset, setOffset] = useState(0);
+  const [playerOffset, setPlayerOffset] = useState(0);
   const [afterCard, setAfterCard] = useState<"new" | "details">("new");
   const me = useGameData<Me>(user ? base + "/me" : null, 60000);
   const personal = useGameData<GameSummary[]>(user ? "/games/my" : null);
@@ -235,20 +240,21 @@ export default function CallField() {
   const stored = selectedCity === ALL_CITIES ? "" : selectedCity;
   const city = fieldCity(params.get("city"), stored, user?.city, account?.card?.city);
   const waitingForCity = me.loading && !params.get("city")?.trim() && !stored && !user?.city?.trim();
-  const query = new URLSearchParams({ field: "true", city, offset: String(offset) });
+  const query = new URLSearchParams({ city, offset: String(yard ? playerOffset : offset) });
+  query.set(yard ? "searching" : "field", "true");
   if (focus) query.set("focus", focus);
   // Both endpoints check access. Wait for the account before exposing any group or action.
   const loadCalls = user && !account?.limited && !me.error && !waitingForCity;
   const feed = useGameData<FieldEntry[]>(loadCalls ? base + "/field?" + query : null, callInterval);
-  const guest = usePublicGames(!user);
-  const stale = personal.stale || feed.stale || inbox.stale || me.stale || guest.stale;
-  const calls = !user ? guestField(guest.data ?? [], city, Date.now(), focus).slice(offset)
+  const publicFeed = usePublicGames(!user || yard);
+  const stale = personal.stale || feed.stale || inbox.stale || me.stale || publicFeed.stale;
+  const calls = !user ? guestField(publicFeed.data ?? [], city, Date.now(), focus).slice(offset)
     : enabled ? feed.data : undefined;
   const rows = calls?.slice(0, pageSize) ?? [];
   const currentCity = rows[0]?.city || city;
-  const row = rows.find((c) => c.id === selected);
-  const error = me.error || feed.error || guest.error;
-  const pending = loading || me.loading || feed.loading || guest.loading;
+  const row = yard ? undefined : rows.find((c) => c.id === (focus || selected));
+  const error = me.error || feed.error || publicFeed.error;
+  const pending = loading || me.loading || feed.loading || publicFeed.loading;
   const chatting = panel === "chat";
   const showChat = chatting && enabled && !pending && !error;
   const chat = useFieldChat(
@@ -270,6 +276,7 @@ export default function CallField() {
     close();
     select(undefined);
     setOffset(0);
+    setPlayerOffset(0);
     setParams(name ? { city: name } : {}, { replace: true });
   }
 
@@ -279,7 +286,7 @@ export default function CallField() {
   }
 
   const refresh = async () => {
-    await Promise.all([me.refresh(), feed.refresh(), guest.refresh()]);
+    await Promise.all([me.refresh(), feed.refresh(), publicFeed.refresh()]);
   };
   const { run, busy } = useActions(refresh, (path, result) => {
     if (path === "/me/looking-for-game" && result.id) {
@@ -319,24 +326,31 @@ export default function CallField() {
   };
 
   return (
-    <main className="overhead call-field" data-chat={showChat || undefined}>
+    <main className={yard ? "overhead games-page yard" : "overhead call-field"} data-chat={showChat || undefined}>
       <CallHeader city={currentCity} frozen={paused} toggle={() => setPaused(!paused)}
+        yard={yard}
         onGuide={() => setGuide(true)} unread={inbox.data?.unread}
-        playActions={playing && <PlayActions city={currentCity} call={searchAction} />} />
-      {stale && !row && !panel && !guide && (
+        playActions={yard ? <div className="switcher-links">
+          {user && <Link to={"/games?kind=all&city=" + encodeURIComponent(city)}><CalendarDays size={19} />Все встречи</Link>}
+          <Link to={"/?park=1&city=" + encodeURIComponent(city)}><Gamepad2 size={19} />Поле города</Link>
+          {user && <Link to="/cabinet/games">Мои игры</Link>}
+          {user && <Link to="/cabinet/live">LIVE</Link>}
+          {enabled && <button onClick={() => open("chat")}><MessageCircle size={19} />Чат города{chat.unread && " · Новое"}</button>}
+        </div> : playing && <PlayActions city={currentCity} call={searchAction} />} />
+      {!yard && stale && !row && !panel && !guide && (
         <button type="button" className="field-update"
           onClick={() => void Promise.all([refresh(), personal.refresh(), inbox.refresh()])}>
           <span role="status">{stale}</span>Обновить
         </button>
       )}
-      {!stale && update && !row && !panel && !guide && (
+      {!yard && !stale && update && !row && !panel && !guide && (
         <Link className="field-update" to="/cabinet/notifications" state={{ notice: update.id }}>
           <Bell size={16} />
           <span>{heading(update)} · {update.title}</span>
           <ChevronRight size={16} />
         </Link>
       )}
-      {!playingOnField && !loading && !waitingForCity && !personal.loading && !row && !panel && !guide && (next ? (
+      {!yard && !playingOnField && !loading && !waitingForCity && !personal.loading && !row && !panel && !guide && (next ? (
         <UpcomingGame game={next} uid={user.id} />
       ) : (
         <div className="field-guest">
@@ -359,7 +373,19 @@ export default function CallField() {
           }}
         />
       )}</Presence>
-      <FieldPark>
+      {yard ? <Yard key={city} city={city} chooseCity={chooseCity} paused={paused || guide || !!panel}
+        feed={publicFeed} personal={personal.data} pending={pending || personal.loading}
+        error={personal.error || error} stale={stale}
+        refresh={() => Promise.all([refresh(), personal.refresh(), inbox.refresh()])}
+        searching={!!account?.looking_for_game} search={() => open("new")} busy={busy || !!me.error}
+        limited={account?.limited} offset={playerOffset} page={setPlayerOffset}
+        people={enabled ? (feed.data ?? []).filter(r => r.searching) : []}
+        unread={inbox.data?.unread}>
+        {update && <Link className="games-warning" to="/cabinet/notifications" state={{ notice: update.id }}>
+          <Bell size={16} />{heading(update)} · {update.title}<ChevronRight size={16} />
+        </Link>}
+        {next && <UpcomingGame inline game={next} uid={user.id} />}
+      </Yard> : <FieldPark>
         {pending ? (
           <LoadingState>Открываем поле…</LoadingState>
         ) : account?.limited ? (
@@ -381,7 +407,7 @@ export default function CallField() {
             paused={paused || guide || (!!panel && !chatting)}
           />
         )}
-      </FieldPark>
+      </FieldPark>}
       <FieldPanel>{row && (
         <GroupView
           key={row.id}
@@ -400,7 +426,7 @@ export default function CallField() {
           }}
         />
       )}</FieldPanel>
-      <CallDock
+      {!yard && <CallDock
         playing={playing}
         searching={!!account?.looking_for_game}
         city={currentCity}
@@ -409,7 +435,7 @@ export default function CallField() {
         open={open}
         loading={me.loading || !!account?.limited || !!me.error}
         busy={busy}
-      />
+      />}
       <FieldPanel>{showChat && (
         <FieldChat
           key={user.id + currentCity}
@@ -479,8 +505,8 @@ export default function CallField() {
                       Дальше
                     </button>
                   )}
-                  {!user && !more && guest.hasMore && (
-                    <button className="btn secondary" disabled={guest.busy} onClick={guest.more}>{guest.moreLabel}</button>
+                  {!user && !more && publicFeed.hasMore && (
+                    <button className="btn secondary" disabled={publicFeed.busy} onClick={publicFeed.more}>{publicFeed.moreLabel}</button>
                   )}
                   {user && <Link to="/cabinet/games">Мои игры</Link>}
                 </div>

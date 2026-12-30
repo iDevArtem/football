@@ -13,10 +13,11 @@ import { actionFrame, arrange, ballGroups, behindPlayer, occupied, placePreview,
 import { pitchBounds } from "./shots";
 import { jumpLift } from "./breakaway";
 import { headerLift } from "./headers";
-import { fieldPage, group, keeperSlots, waiting } from "./players";
+import { fieldPage, group, keeperSlots, waiting, type Runner } from "./players";
 
 interface Props {
   rows: FieldEntry[];
+  squads?: Runner[][];
   selected?: string;
   select: (key: string) => void;
   paused: boolean;
@@ -71,7 +72,7 @@ export function FieldPark({ children }: { children: ReactNode }) {
   );
 }
 
-export function Playground({ rows, paused, selected, select, closeTeam, speech = [], typing }: Props) {
+export function Playground({ rows, squads, paused, selected, select, closeTeam, speech = [], typing }: Props) {
   const close = closeTeam !== undefined;
   const [small] = useState(() => matchMedia("(max-width: 940px), (max-height: 540px)"));
   const [compact, setCompact] = useState(small.matches);
@@ -86,9 +87,9 @@ export function Playground({ rows, paused, selected, select, closeTeam, speech =
   }, [selected]);
 
   const { visible, start, remaining } = fieldPage(rows, compact, selected || anchor);
-  const groups = visible.length ? visible.map(group) : [group()];
+  const groups = squads ?? (visible.length ? visible.map(group) : [group()]);
   const bench = visible.flatMap(waiting).slice(0, 2);
-  const teamOf = (id: string) => closeTeam ?? start + groups.findIndex((g) => g[0].call === id);
+  const teamOf = (id: string) => closeTeam ?? (start + groups.findIndex((g) => g[0].call === id)) % 6;
   const players = groups.flat();
   const [turn, setTurn] = useState(0);
   const { speaking, sideline, groups: conversations, queue } = placeSpeech(players, speech, turn);
@@ -102,7 +103,7 @@ export function Playground({ rows, paused, selected, select, closeTeam, speech =
   const roles = keepers.map(i => i + "-" + players[i].key).join(",");
   const keys = players.map((p) => p.key).join(",") + "/" + roles;
   const sizes = groups.map((g) => g.length).join(",");
-  const hasCalls = visible.length > 0;
+  const hasCalls = !!squads || visible.length > 0;
   useEffect(() => {
     if (!close && hasCalls) return warmField();
   }, [close, hasCalls, keys, sizes]);
@@ -286,7 +287,7 @@ export function Playground({ rows, paused, selected, select, closeTeam, speech =
       const ground = root.parentElement;
       const bounds = close ? undefined
         : pitchBounds(ground.clientWidth, ground.clientHeight, root.offsetLeft, root.offsetTop);
-      layout = arrange(sizes.split(",").map(Number), w, h, close, bounds, keepers);
+      layout = arrange(sizes.split(",").map(Number), w, h, close, bounds, keepers, !close && !squads);
       actors.forEach((actor, i) => {
         const { size, preview } = layout[i];
         actor.style.setProperty("--runner", size + "px");
@@ -413,12 +414,13 @@ export function Playground({ rows, paused, selected, select, closeTeam, speech =
                 aria-label={
                   !p.call
                     ? "Ищу игру"
+                    : squads ? [p.name, p.title, p.time].filter(Boolean).join(" · ")
                     : p.name +
                       (i ? " · Открыть игру" : " · " + p.title + (p.recruiting ? " · Нужны игроки" : "") + " · " + (p.playingLabel || p.time)) +
                       (p.pending ? " · Без ответа " + p.pending : "")
                 }
-                aria-haspopup="dialog"
-                aria-expanded={selected === p.call}
+                aria-haspopup={squads ? undefined : "dialog"}
+                aria-expanded={squads ? undefined : selected === p.call}
                 data-highlight={highlight === p.call}
                 data-self={p.self}
                 data-reaction={message?.reaction}
@@ -444,7 +446,7 @@ export function Playground({ rows, paused, selected, select, closeTeam, speech =
               >
                 {actor}
                 <Presence>{message && <SpeechBubble key={message.id} message={message} />}</Presence>
-                {!i && (
+                {!i && !squads && (
                   <span className="call-preview" data-started={!!p.playingLabel || undefined} data-recruiting={p.recruiting || undefined} aria-hidden="true">
                     {p.recruiting && <span className="call-needed">Нужны игроки</span>}
                     <strong>{p.title}</strong>

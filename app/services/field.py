@@ -137,7 +137,7 @@ def active_search():
 
 
 async def entries(ctx, viewer, *, city="", keys=None, mine=False, following=None, club=None, since=None,
-                  include_public=False, chronological=False):
+                  include_public=False, chronological=False, searches_only=False):
     """The field includes ordinary public games. Chat, alerts and actions only use explicit posts."""
     stamp = now()
     posted = {"status": {"$in": OPEN}, "start_at": {"$gt": stamp}, "recruitment.at": {"$exists": True},
@@ -185,18 +185,22 @@ async def entries(ctx, viewer, *, city="", keys=None, mine=False, following=None
         ])
         if city.strip():
             pipeline.append({"$match": {"city": city_filter}})
-    pipeline.extend([
-        {"$unionWith": {"coll": "users", "pipeline": [
-            {"$match": players}, {"$project": {"looking_for_game": 1, "at": "$looking_for_game.at",
-                                               "start_at": {"$toDate": "$looking_for_game.start"}}},
-        ]}},
-    ])
+    searches = [
+        {"$match": players},
+        {"$project": {"looking_for_game": 1, "at": "$looking_for_game.at",
+                      "start_at": {"$toDate": "$looking_for_game.start"}}},
+    ]
+    if searches_only:
+        pipeline = searches
+    else:
+        pipeline.append({"$unionWith": {"coll": "users", "pipeline": searches}})
     order = {"start_at": 1, "_id": 1} if chronological else {"at": -1, "_id": -1}
     if public and not chronological:
         pipeline.append({"$set": {"started": {"$eq": ["$status", "game_started"]}}})
         order = {"started": -1, **order}
     pipeline.append({"$sort": order})
-    cursor = await ctx.db.games.aggregate(pipeline, batchSize=32)
+    source = ctx.db.users if searches_only else ctx.db.games
+    cursor = await source.aggregate(pipeline, batchSize=32)
     async with cursor:
         while batch := await cursor.to_list(32):
             await ctx.load([doc["_id"] if "looking_for_game" in doc else doc["created_by"]

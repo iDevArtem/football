@@ -41,7 +41,12 @@
         if ((location.pathname === "/" || location.pathname === "/field") &&
             !params.has("game_id") && params.get("map") !== "1" &&
             !params.has("tgWebAppStartParam") && !location.hash.includes("tgWebAppStartParam=")) {
-          document.head.append(document.getElementById("field-preload").content);
+          const preload = document.getElementById("field-preload").content;
+          if (!params.has("entry") && !params.has("park") && params.get("mode") !== "demo") {
+            preload.querySelector('link[media="(orientation: portrait)"]').remove();
+            preload.querySelector('link[media]').removeAttribute("media");
+          }
+          document.head.append(preload);
         }
       }
     </script>

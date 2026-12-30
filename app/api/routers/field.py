@@ -178,7 +178,8 @@ async def render_entry(ctx, row):
 async def field_feed(ctx: Session, city: str = "", area: str = "", position: str = "", level: str = "",
                      start: int = 0, end: int = 0, budget: int | None = None, club: str = "",
                      mine: bool = False, following: bool = False, offset: int = 0,
-                     field: bool = False, focus: str = "", free: bool = False, chronological: bool = False):
+                     field: bool = False, focus: str = "", free: bool = False, chronological: bool = False,
+                     searching: bool = False):
     check(not restricted(ctx.me))
     target = None
     if field:
@@ -196,6 +197,7 @@ async def field_feed(ctx: Session, city: str = "", area: str = "", position: str
 
     def matching(row):
         return (matches(row, city, area, position, level)
+                and (not searching or row.get("searching"))
                 and (not free or (row.get("direct") and has_open_places(row["game_status"], row["confirmed"], row["places"])))
                 and (budget is None or row["price"] <= budget)
                 and (not start or row["start"] < end and row["end"] > start))
@@ -210,7 +212,7 @@ async def field_feed(ctx: Session, city: str = "", area: str = "", position: str
             rows.append(target)
     limit = 7 if field else 31
     async for row in entries(ctx, ctx.uid, city=city, mine=mine, following=followed, club=cid,
-                             include_public=True, chronological=chronological):
+                             include_public=True, chronological=chronological, searches_only=searching):
         if target and row["_id"] == target["_id"]:
             continue
         if not matching(row) or not visible_entry(ctx, row):

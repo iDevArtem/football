@@ -52,9 +52,10 @@ export function SceneLink({
       ? entryLink(destinations[id][0], params.get("next"))
       : id === "calls" ? listPath(!!user, currentCity, demo) : destinationPath(id, currentCity, demo);
   const scene = scenePath(pathname, search);
+  const insideYard = id === "field" && !demo && ["entry", "park", "match", "pitch"].some(k => params.has(k));
   const current = id === "calls" && !user && !demo
     ? scene === "/games" && params.get("kind") === "all" && !params.get("tab")
-    : scene === destinationPath(id, undefined, demo);
+    : !insideYard && scene === destinationPath(id, undefined, demo);
   const personal = ["/cabinet/schedule", "/cabinet/games", "/cabinet/games/history"].includes(scene);
   const parent = (id === "field" && !personal &&
     (pathname.startsWith("/cabinet/games/") || pathname.startsWith("/cabinet/live")))

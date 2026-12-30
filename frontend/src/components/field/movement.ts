@@ -70,7 +70,7 @@ function formation(count: number, w: number, h: number, close: boolean) {
 }
 
 export function arrange(groups: number[], width: number, height: number, close = false, pitch?: Pitch,
-  keepers: number[] = []) {
+  keepers: number[] = [], bubbles = !close) {
   const columns =
     width < height && groups.length <= 2
       ? 1
@@ -93,7 +93,7 @@ export function arrange(groups: number[], width: number, height: number, close =
   const formations = areas.map((area, team) => {
     const compact = area.h < 146;
     const multiline = area.h >= 170;
-    const headroom = close ? 0 : multiline ? 100 : compact ? 38 : Math.min(74, area.h * 0.28 + 13);
+    const headroom = !bubbles ? 0 : multiline ? 100 : compact ? 38 : Math.min(74, area.h * 0.28 + 13);
     const spots = formation(groups[team], area.w, Math.max(1, area.h - headroom), close);
     return { area, spots, compact, multiline, headroom };
   });
@@ -112,7 +112,7 @@ export function arrange(groups: number[], width: number, height: number, close =
         y: area.y + headroom / 2 + y,
         size,
         preview:
-          !close && i === 0
+          bubbles && i === 0
             ? {
                 // Reserve the full walk on both sides. The bubble moves with the player
                 // and only needs an off-centre pointer in a tight formation.

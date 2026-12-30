@@ -908,6 +908,9 @@ async def test_schedule_combines_games_and_searches_before_filtering_and_paging(
     rows = (await client.get(url)).json()
     assert [r.get("game_title") for r in rows] == ["Ближайшая", None, "Test"]
     assert rows[1]["id"] == created and rows[2]["id"] == path.split("/")[-1]
+    assert (await client.get(url + "&searching=1")).json() == rows[1:2]
+    assert (await client.get(url + "&searching=1&offset=1")).json() == []
+    assert (await client.get(BASE + "/field?searching=1&city=Одесса")).json() == []
     assert (await client.get(url + "&offset=1")).json() == rows[1:]
     assert (await client.get(url + "&free=1")).json() == rows[:1]
     assert (await client.get(url + "&free=1&offset=1")).json() == []

@@ -33,7 +33,7 @@ const scene = (route: string) => {
 it("the dock orders the four primary destinations and deep links resolve", () => {
   assert.deepEqual(
     primary.map((id) => destinations[id][1]),
-    ["Поле", "Список", "Карта", "Профиль"],
+    ["Двор", "Список", "Карта", "Профиль"],
   );
   for (const id of Object.keys(destinations) as Destination[]) {
     const target = destinationPath(id, city);
