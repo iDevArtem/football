@@ -157,7 +157,7 @@ export function PlayerPreview({
         <PlayerFace name={p.alias} photo={p.avatar} large />
         <div>
           <h2>{p.alias}</h2>
-          {p.looking_for_game && <Link to={"/?entry=" + p.looking_for_game}>Ищу игру · Предложить игру</Link>}
+          {p.looking_for_game && <Link to={"/?entry=" + p.looking_for_game}>Ищу игру · Пригласить</Link>}
           <p>
             <MapPin size={16} />
             {[p.city, p.area].filter(Boolean).join(" · ")}

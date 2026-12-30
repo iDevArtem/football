@@ -1,6 +1,6 @@
 import { Presence } from "../ui/Presence";
 import { useRef, useState, type FormEvent } from "react";
-import { ArrowRight, ChevronLeft } from "lucide-react";
+import { ChevronLeft } from "lucide-react";
 import { useAuth } from "../../hooks/useAuth";
 import { useTelegram } from "../../hooks/useTelegram";
 import { ArenaDialog } from "../live/ArenaDialog";
@@ -8,12 +8,11 @@ import { Link } from "react-router-dom";
 import { CallAccess } from "../community/CallAccess";
 import type { Run } from "../community/shared";
 import { CallSheet } from "./CallSheet";
-import { CallArt, Schedule, Target, Terms, type Panel } from "./CallSteps";
+import { AudiencePicker, CallArt, Schedule, Target, Terms, type Panel } from "./CallSteps";
 import {
   callError,
   callPayload,
   newCall,
-  searchExamples,
   type Audience,
   type CallPayload,
   type Draft,
@@ -40,21 +39,14 @@ export interface CallFormProps {
 
 export default function CreateCall({ me, city, area, pitch, demo = false, close, run, publish }: CallFormProps) {
   const { user } = useAuth();
-  const { hapticImpact, hapticNotification } = useTelegram();
+  const { hapticNotification } = useTelegram();
   const verified = demo || !!user?.is_verified;
-  const [draft, setDraft] = useState<Draft>(() => ({ ...newCall(city, area, Date.now(), demo), pitch,
-    ...(!demo && { intent: "play", description: searchExamples.play }) }));
-  const [step, setStep] = useState<Step>("target");
+  const [draft, setDraft] = useState<Draft>(() => ({ ...newCall(city, area, Date.now(), demo), pitch }));
+  const extra = useRef<HTMLDetailsElement>(null);
   const [panel, setPanel] = useState<Panel>();
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
   const lock = useRef(false);
-  const index = steps.indexOf(step);
-  const titles = {
-    target: demo ? "Кого ищем?" : "Что ищете?",
-    schedule: "Где и когда?",
-    terms: "Условия",
-  };
   const update: Patch = (changes) => {
     setDraft((prev) => {
       const next = { ...prev, ...changes };
@@ -67,29 +59,22 @@ export default function CreateCall({ me, city, area, pitch, demo = false, close,
   function back() {
     if (lock.current) return;
     if (panel) return setPanel(undefined);
-    if (index === 0) return close();
-    setStep(steps[index - 1]);
-    setError("");
+    close();
   }
   async function submit(event: FormEvent) {
     event.preventDefault();
     if (lock.current || panel) return;
     const now = Date.now();
-    for (const key of steps.slice(0, index + 1)) {
+    for (const key of steps) {
       const message = callError(key, draft, me, now);
       if (message) {
-        setStep(key);
+        if (extra.current && key !== "schedule") extra.current.open = true;
         setError(message);
         hapticNotification("error");
         return;
       }
     }
     setError("");
-    if (step !== "terms") {
-      hapticImpact("light");
-      setStep(steps[index + 1]);
-      return;
-    }
     if (!draft.club && !verified) return;
     lock.current = true;
     setSaving(true);
@@ -106,10 +91,10 @@ export default function CreateCall({ me, city, area, pitch, demo = false, close,
   }
   const props = { d: draft, update, open: setPanel, demo };
   return (
-    <ArenaDialog label={demo ? "Новый клич" : "Ищу игру"} back={back}>
-      <div className="arena-stage prep-stage cg-stage cc-stage" data-step={step}>
-        <CallArt d={draft} step={step} />
-        <nav aria-label={demo ? "Создание клича" : "Поиск игры"}>
+    <ArenaDialog label="Ищу игру" back={back}>
+      <div className="arena-stage prep-stage cg-stage cc-stage" data-step="target">
+        <CallArt d={draft} />
+        <nav aria-label="Поиск игры">
           <button type="button" aria-label="Назад" disabled={saving} onClick={back}>
             <ChevronLeft />
           </button>
@@ -128,42 +113,35 @@ export default function CreateCall({ me, city, area, pitch, demo = false, close,
             {me.age_missing && run ? (
               <CallAccess reason="age" run={run} className="main-action" />
             ) : (
-              <button className="main-action" onClick={close}>К кличам</button>
+              <button className="main-action" onClick={close}>Закрыть</button>
             )}
           </section>
         ) : (
-          <form className="arena-card prep-card cg-card" key={step} noValidate onSubmit={submit}>
-            <header aria-live="polite">
-              <small>
-                {demo ? "Демо · Новый клич" : "Ищу игру"} · {index + 1} из {steps.length}
-              </small>
-              <h2>{titles[step]}</h2>
-            </header>
-            <fieldset disabled={saving}>
-              {step === "target" && <Target {...props} />}
-              {step === "schedule" && <Schedule {...props} />}
-              {step === "terms" && <Terms {...props} me={me} verified={verified} run={run} />}
-            </fieldset>
-            {error && <small role="alert">{error}</small>}
-            <button
-              className="main-action"
-              type="submit"
-              disabled={saving || (step === "terms" && me.wide && !draft.club && !verified)}
-            >
-              {step === "terms" ? (
-                saving ? (
-                  demo ? "Публикуем…" : "Включаем поиск…"
-                ) : demo ? (
-                  "Выйти на поле"
-                ) : (
-                  "Включить поиск"
-                )
-              ) : (
-                <>
-                  Далее <ArrowRight />
-                </>
-              )}
-            </button>
+          <form className="arena-card prep-card cg-card cg-single" noValidate onSubmit={submit}>
+            <div className="cg-scroll">
+              <fieldset disabled={saving}>
+                <h2>Ищу игру</h2>
+                <small>{demo ? "Демо · Поиск виден только здесь." : "Вы появитесь на поле. Организаторы смогут пригласить вас в игру."}</small>
+                <Schedule {...props} />
+              </fieldset>
+              <fieldset disabled={saving}>
+                <h3>Кто меня увидит</h3>
+                <AudiencePicker {...props} me={me} verified={verified} run={run} />
+                <details ref={extra}>
+                  <summary>Условия · {draft.places} чел. · {Number(draft.price) ? draft.price + " ₴" : "Бесплатно"}</summary>
+                  <div className="cc-extra">
+                    <Target {...props} />
+                    <Terms {...props} />
+                  </div>
+                </details>
+              </fieldset>
+            </div>
+            <footer>
+              {error && <small role="alert">{error}</small>}
+              <button className="main-action" type="submit" disabled={saving || (me.wide && !draft.club && !verified)}>
+                {saving ? "Включаем поиск…" : !demo && !draft.club && me.wide ? "Включить для города" : "Включить статус"}
+              </button>
+            </footer>
           </form>
         )}
       </div>

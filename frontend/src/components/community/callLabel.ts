@@ -1,4 +1,4 @@
-import { paymentWhen } from "../../utils/createGame.ts";
+import { isTraining, paymentWhen } from "../../utils/createGame.ts";
 import type { FieldEntry } from "../../types/community";
 
 export const goals = {
@@ -12,7 +12,7 @@ export const goals = {
 };
 
 export function headline(d: { direction: string; intent: string; places: string | number }) {
-  if (!Object.prototype.hasOwnProperty.call(goals, d.intent)) return "Клич";
+  if (!Object.prototype.hasOwnProperty.call(goals, d.intent)) return "Игра";
   if (d.direction === "offer") {
     if (d.intent === "play") return "Давайте сыграем!";
     if (d.intent === "organize") return "Организую игру";
@@ -42,8 +42,20 @@ export function callCost(row: FieldEntry) {
   return row.price + " ₴ " + (row.payer === "organizer" ? "от организатора" : "с игрока");
 }
 
+export function playingLabel(row: FieldEntry) {
+  if (row.game_status !== "game_started") return;
+  if (isTraining(row.kind)) return "Идёт тренировка";
+  if (!row.live_active) return "Идёт игра";
+  if (!row.playing || !row.live_score) return "LIVE";
+  return "LIVE · " + row.live_score.join(":") + (row.live_minute ? " · " + row.live_minute + "′" : "");
+}
+
 export function availability(row: FieldEntry) {
-  if (row.searching) return "Ищут мест · " + row.places;
+  if (row.searching) return row.places === 1 ? "Ищу игру" : "Нужно мест · " + row.places;
+  const playing = playingLabel(row);
+  if (playing) return playing;
+  if (["gathering_closed", "registration_closed"].includes(row.game_status)) return "Запись закрыта";
+  if (row.direct && (!row.left || row.game_status === "full")) return "Состав набран · Резерв";
   if (row.direct && row.target_players) {
     const count = row.places - row.left;
     const need = row.target_players - count;

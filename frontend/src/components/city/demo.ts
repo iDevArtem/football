@@ -1,5 +1,5 @@
 import type { FieldEntry } from "../../types/community";
-import { callInfo, type City, type EventInfo, type Spot, type Size } from "./map.ts";
+import { fieldInfo, type City, type EventInfo, type Spot, type Size } from "./map.ts";
 
 // Positions are fractions of the illustrated demo, never geographic coordinates.
 const layouts = {
@@ -90,7 +90,7 @@ export function demoCity(calls: FieldEntry[], joined: string[], now: number): Ci
   for (const c of calls) {
     if (c.left <= 0) continue;
     const host = spots[hosts.get(c.id)];
-    (host?.activities ?? unplaced).push(callInfo(c));
+    (host?.activities ?? unplaced).push(fieldInfo(c));
   }
   return { spots, unplaced };
 }

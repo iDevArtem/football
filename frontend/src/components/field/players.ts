@@ -1,5 +1,7 @@
-import { gameKinds } from "../../utils/createGame.ts";
-import { headline } from "../community/callLabel.ts";
+import type { GameSummary } from "../../types/domain";
+import { beforeStartStatuses, canRegister, isLive } from "../game/lobby.ts";
+import { calculateMatchCost, gameKinds } from "../../utils/createGame.ts";
+import { headline, playingLabel } from "../community/callLabel.ts";
 import { local } from "../../utils/localTime.ts";
 import type { FieldEntry } from "../../types/community";
 
@@ -7,6 +9,31 @@ export const defaultFieldCity = "Кропивницкий";
 
 export function fieldCity(link: string | null, selected: string, profile?: string | null, card?: string | null) {
   return link?.trim() || selected.trim() || profile?.trim() || card?.trim() || defaultFieldCity;
+}
+
+// Guests use the public schedule only. Player profiles and invitations require a session.
+export function guestField(games: GameSummary[], city: string, now: number, focus?: string | null): FieldEntry[] {
+  const current = games.filter(g => g.is_public && (g.status === "game_started" ||
+    (beforeStartStatuses.includes(g.status) && Date.parse(g.start_at) > now)));
+  const target = current.find(g => g.id === focus);
+  const key = (target?.city || city).trim().toLowerCase();
+  const matches = current.filter(g => g !== target && g.city?.trim().toLowerCase() === key);
+  matches.sort((a, b) => Number(b.status === "game_started") - Number(a.status === "game_started"));
+  if (target) matches.unshift(target);
+  return matches.map(g => {
+    const start = Date.parse(g.start_at);
+    const left = Math.max(0, g.max_players - g.confirmed_count);
+    return {
+      id: g.id, game_id: g.id, game_title: g.title, direct: true, kind: g.kind, game_status: g.status, live_active: isLive(g),
+      name: "Организатор", mine: false, city: g.city, area: g.location?.title || "Место уточняется",
+      description: "", level: "", position: "", intent: "players", direction: "seek", payer: "player",
+      state: left ? "open" : "filled", start, end: start + g.duration_minutes * 60000, expires: start,
+      places: g.max_players, left, target_players: g.target_players, flexible_capacity: g.flexible_capacity,
+      payment_timing: g.payment_timing, rate: g.hourly_rate, price: g.price ||
+        calculateMatchCost(g.hourly_rate, g.duration_minutes, g.target_players || g.max_players).perPlayer,
+      recruiting: !!g.recruiting && left > 0 && g.status !== "full" && canRegister(g, now),
+    };
+  });
 }
 
 export interface Runner {
@@ -17,6 +44,8 @@ export interface Runner {
   keeper?: boolean;
   description?: string;
   pending?: number;
+  recruiting?: boolean;
+  playingLabel?: string;
   title?: string;
   time?: string;
 }
@@ -44,11 +73,14 @@ export function group(row?: FieldEntry): Runner[] {
       self: row.mine,
       keeper: row.keeper,
       description: row.description,
-      title: row.description?.trim() || headline(row),
+      recruiting: row.recruiting && row.left > 0 && row.game_status !== "game_started",
+      playingLabel: playingLabel(row),
+      title: row.searching ? callTitle(row) : row.game_title || row.description?.trim() || headline(row),
       time: row.start ? callTime(row.start) : "",
       pending: row.replies?.filter((r) => r.state === "pending").length,
     },
   ];
+  if (row.searching) return players;
   const visible = row.replies?.filter((r) => onField(r.state)) ?? [];
   const participating = !row.mine && (row.direct ? row.playing : onField(row.response));
   const seats = row.places - row.left - Number(!!row.author_playing);
@@ -58,7 +90,7 @@ export function group(row?: FieldEntry): Runner[] {
     players.push({
       key: row.id + "-" + slot,
       call: row.id,
-      name: self ? "Вы" : visible[i]?.name || "Игрок " + (i + 2),
+      name: self ? "Вы" : visible[i]?.name || "Игрок " + (i + (row.direct && !row.author_playing ? 1 : 2)),
       keeper: self ? row.my_keeper : visible[i]?.keeper,
       self,
     });
@@ -82,6 +114,7 @@ export function keeperSlots(groups: Runner[][]) {
 
 // Only the author sees incoming replies. Other viewers can see their own seat.
 export function waiting(row: FieldEntry): Runner[] {
+  if (row.searching) return [];
   if (!row.mine)
     return row.response === "pending"
       ? [{ key: row.id + "-me", call: row.id, self: true, name: "Вы" }]
@@ -98,7 +131,7 @@ export function waiting(row: FieldEntry): Runner[] {
 
 export function callTitle(row: FieldEntry) {
   if (row.direct) return gameKinds[row.kind ?? "match"] + (row.game_status === "gathering" ? " · Сбор игроков" : "");
-  if (row.searching) return row.intent === "play" ? "Ищу игру" : headline(row);
+  if (row.searching) return row.intent === "team" ? "Ищу команду" : row.intent === "practice" ? "Ищу тренировку" : "Ищу игру";
   const intro = row.description?.trim().match(/^[^.!?\n]{1,16}(?:[!?]|$)/)?.[0];
   if (row.intent === "players" && intro) return intro;
   return headline(row);

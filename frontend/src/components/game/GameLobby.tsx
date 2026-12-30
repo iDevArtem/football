@@ -142,7 +142,7 @@ export function GameLobby(props: Props) {
       ) : (
         <span className="lobby-status">
           {!game.is_public && <LockKeyhole />}
-          {game.is_public ? "Открытая афиша" : "По приглашению"}
+          {game.recruiting ? "Нужны игроки" : game.is_public ? "Открытая игра" : "По приглашению"}
         </span>
       ))}
       <LimeCard game={game} />
@@ -169,7 +169,7 @@ export function GameLobby(props: Props) {
   const primaryShare = (
     <button className="main-action" onClick={share}>
       <Share />
-      {gathering(game) ? "Поделиться кличем" : "Пригласить игроков"}
+      Пригласить игроков
     </button>
   );
   const personalAction = mine ? (
@@ -399,7 +399,7 @@ export function GameLobby(props: Props) {
               }}
             >
               <Share />
-              {gathering(game) ? "Поделиться кличем" : manager ? "Пригласить игроков" : "Поделиться игрой"}
+              {manager ? "Пригласить игроков" : "Поделиться игрой"}
             </button>
             {manager && (
               <button onClick={() => setPanel("add")}>

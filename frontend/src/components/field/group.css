@@ -73,6 +73,15 @@
   overscroll-behavior: contain;
   scrollbar-width: thin;
 }
+.group-body header mark {
+  padding: 4px 8px;
+  border-radius: 12px;
+  background: #ffe378;
+  color: #663700;
+  font-size: 13px;
+  line-height: 1.1;
+}
+.group-body header mark[data-started] { color:white; background:#be2031; }
 .group-body header, .group-terms > div, .group-members summary, .group-request {
   display: flex;
   align-items: center;
@@ -129,7 +138,10 @@
 .group-roster > div { display: grid; justify-items: center; gap: 4px; align-content: start; flex: none; max-width: 110px; text-align: center; }
 .group-roster .group-face { height: clamp(56px, 8vmin, 86px); }
 .group-request { gap: 7px; }
-.group-request b { flex: 1; }
+.group-request b, .group-request a { flex: 1; }
+.group-request a small { display: block; margin-top: 4px; }
+.group-request a { color: #065420; text-decoration: underline; padding-block: 10px; }
+.group-body { grid-template-columns: minmax(0, 1fr); overflow-wrap: anywhere; }
 .arena-dialog .group-request button {
   border-radius: 30px;
   padding: 7px 12px;

@@ -39,7 +39,7 @@ export function CallAccess({ reason, run, className }: {
           <div className="call-access">
             {chooseAge ? (
               <>
-                <p>Группа видна только вам. С 18 лет можно создавать городские кличи и получать приглашения вне клуба.</p>
+                <p>Группа видна только вам. С 18 лет можно искать игру по городу и получать приглашения вне клуба.</p>
                 <label>
                   Моя группа
                   <select name="age" value={age} disabled={saving} onChange={(e) => setAge(e.target.value)}>

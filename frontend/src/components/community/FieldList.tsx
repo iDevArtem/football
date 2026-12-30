@@ -1,27 +1,26 @@
-import { Presence, PreviewSlot } from "../ui/Presence";
+import { Presence } from "../ui/Presence";
 import { ErrorState, LoadingState } from "../ui/Feedback";
 import { useEffect, useRef, useState } from "react";
-import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
+import { Link, Navigate, useNavigate, useSearchParams } from "react-router-dom";
 import {
   ChevronDown,
   ContactRound,
   Shield,
   MapPin,
-  Megaphone,
+  Users,
+  ChevronRight,
 } from "lucide-react";
 import { useGameData } from "../../hooks/useGameData";
-import { useCompactBoard } from "../../hooks/useCompactBoard";
 import { useAuth } from "../../hooks/useAuth";
 import { ALL_CITIES, useCityFilter } from "../../hooks/useCityFilter";
 import type { FieldEntry, Me } from "../../types/community";
-import { ModalSheet } from "../ui/ModalSheet";
-import { PitchIcon } from "../home/SceneLink";
+import { Portrait } from "../field/Footballer";
+import { callTime, callTitle } from "../field/players";
+import { callCost, availability } from "./callLabel";
 import { GameDock } from "../home/GameBottomNavigation";
-import { destinationPath } from "../home/navigation";
 import { GameTopNavigation } from "../home/GameTopNavigation";
-import { base, useActions } from "./shared";
-import { feedQuery, filters, pageSize } from "./feed";
-import { CallDetailSheet, FeedPreview, FeedRow, type Details } from "./FeedCard";
+import { base, states } from "./shared";
+import { callStatus, feedQuery, filters, pageSize } from "./feed";
 import { FeedFilters, FeedFilterSheet, type FilterPanel } from "./FeedFilters";
 import "../../styles/overhead.css";
 import "../../styles/games.css";
@@ -29,68 +28,67 @@ import "../field/playground.css";
 import "./feed.css";
 
 const community = "/cabinet/community";
-type Panel = FilterPanel | Details;
+function FieldRow({ row, team, city }: { row: FieldEntry; team: number; city: string }) {
+  const { active, state, pending, response } = callStatus(row, Date.now());
+  const started = row.game_status === "game_started";
+  const status = !active ? states[state] : row.searching
+    ? row.mine ? (pending ? "Приглашения · " + pending : "Мой поиск")
+      : response === "pending" ? "Приглашён" : response === "rejected" ? "Отказ" : callTitle(row)
+    : availability(row);
+  return (
+    <Link className="games-row calls-row" data-started={started || undefined} data-recruiting={row.recruiting || undefined}
+      state={row.game_id ? { fromSchedule: true } : undefined}
+      to={row.game_id ? "/cabinet/games/" + row.game_id : "/?entry=" + row.id}>
+      <Portrait team={team} index={0} />
+      <span className="games-name">
+        <b>{row.searching ? (row.mine ? "Вы" : row.name) : row.game_title || callTitle(row)}</b>
+        <small>{callTime(row.start)} · {city ? row.area : row.city}</small>
+        {row.recruiting ? <small className="calls-needed">Нужны игроки</small>
+          : row.description && <small>{row.description}</small>}
+      </span>
+      <span className="games-count" data-tone={!active ? "closed" : started ? "live" : pending || response === "pending" ? "reserve" : "open"}>
+        <strong>{status}</strong>
+        <small>{callCost(row)}</small>
+      </span>
+      <ChevronRight size={17} />
+    </Link>
+  );
+}
 
-export function CallFeed({ me }: { me: ReturnType<typeof useGameData<Me>> }) {
+export function FieldList({ me }: { me: ReturnType<typeof useGameData<Me>> }) {
   const { user } = useAuth();
   const { registerCities } = useCityFilter();
   const [params, setParams] = useSearchParams();
   const navigate = useNavigate();
-  const { state } = useLocation();
-  const [panel, setPanel] = useState<Panel>();
-  const narrow = useCompactBoard();
+  const [panel, setPanel] = useState<FilterPanel>();
   const list = useRef<HTMLDivElement>(null);
   const now = Date.now();
   const value = feedQuery(params, now);
   const { city, query, offset, mine, following } = value;
   const profile = me.data;
   const enabled = profile && !profile.limited;
-  const feed = useGameData<FieldEntry[]>(enabled ? base + "/field?" + query : null, 15000);
+  const feed = useGameData<FieldEntry[]>(enabled ? base + "/field?chronological=1&" + query : null, 15000);
   const loading = me.loading || feed.loading;
   const error = me.error || feed.error;
   const rows = feed.data?.slice(0, pageSize) ?? [];
   const picked = params.get("entry");
-  const row = picked ? rows.find((r) => r.id === picked) : !narrow ? rows[0] : undefined;
   const applied = filters.filter((key) => query.has(key));
   const filtered = !!city || value.dates.day !== "all" || applied.length > 0;
   const cityLink = city ? "city=" + encodeURIComponent(city) : "";
-  const { run, busy } = useActions(
-    async () => {
-      await Promise.all([me.refresh(), feed.refresh()]);
-    },
-    (path) => {
-      if (
-        path.endsWith("/join") ||
-        path.endsWith("/cancel") ||
-        path.endsWith("/withdraw") ||
-        path === "/safety"
-      )
-        setPanel(undefined);
-    },
-  );
   useEffect(() => {
     if (feed.data) registerCities(feed.data.map((c) => c.city));
   }, [feed.data, registerCities]);
-  useEffect(() => {
-    if (!row && (panel === "members" || panel === "options")) setPanel(undefined);
-    if (picked && !row && !loading) list.current?.scrollTo(0, 0);
-  }, [panel, row, picked, loading]);
+  if (picked) return <Navigate replace to={"/?entry=" + encodeURIComponent(picked)} />;
   function close() {
     setPanel(undefined);
   }
-  function update(patch: Record<string, string>, push = false, reset = false) {
-    const next = new URLSearchParams(reset ? undefined : params);
-    for (const [key, v] of Object.entries(patch)) v ? next.set(key, v) : next.delete(key);
-    setParams(next, { replace: !push, state: push ? { fromCallFeed: true } : null });
-  }
   function change(patch: Record<string, string>, reset = false) {
     close();
-    update({ entry: "", page: "", ...patch }, false, reset);
+    const next = new URLSearchParams(reset ? undefined : params);
+    next.delete("page");
+    for (const [key, v] of Object.entries(patch)) v ? next.set(key, v) : next.delete(key);
+    setParams(next, { replace: true });
     list.current?.scrollTo(0, 0);
-  }
-  function closePreview() {
-    if (state?.fromCallFeed) navigate(-1);
-    else update({ entry: "" });
   }
   function create() {
     const suffix = cityLink ? "&" + cityLink : "";
@@ -98,27 +96,10 @@ export function CallFeed({ me }: { me: ReturnType<typeof useGameData<Me>> }) {
       state: { fromCommunity: true, createAfterCard: !profile.card },
     });
   }
-  const item =
-    row && enabled ? { row, now, team: rows.indexOf(row) % 6, me: profile, run, busy } : undefined;
-  const preview = item && (
-    <FeedPreview
-      {...item}
-      key={row.id}
-      open={(next) => {
-        if (!picked) update({ entry: row.id });
-        setPanel(next);
-      }}
-    />
-  );
   return (
     <main className="overhead games-page calls-page">
       <div className="games-park" aria-hidden="true" />
-      <GameTopNavigation user={user} city={city} switchView={
-        <button type="button" className="view-toggle" title="Поле" aria-label="Поле"
-          onClick={() => navigate(destinationPath("field", city))}>
-          <PitchIcon /><span>Поле</span>
-        </button>
-      } />
+      <GameTopNavigation user={user} city={city} />
       <button
         className="call-location"
         disabled={!enabled}
@@ -131,7 +112,7 @@ export function CallFeed({ me }: { me: ReturnType<typeof useGameData<Me>> }) {
         <ChevronDown size={16} />
       </button>
       <GameDock city={city} call={{ label: profile?.looking_for_game ? "Мой поиск" : "Ищу игру", disabled: !enabled, onClick: create }} />
-      <section className="games-board" aria-label="Лента кличей">
+      <section className="games-board" aria-label="Поле списком">
         {enabled ? (
           <FeedFilters
             value={value}
@@ -145,9 +126,9 @@ export function CallFeed({ me }: { me: ReturnType<typeof useGameData<Me>> }) {
             }}
           />
         ) : (
-          <h1>Кличи</h1>
+          <h1>Поле</h1>
         )}
-        <div className="games-list" ref={list} tabIndex={0} aria-label="Список кличей">
+        <div className="games-list" ref={list} tabIndex={0} aria-label="Игры и свободные игроки">
           {!!applied.length && (
             <div className="games-tags calls-tags">
               <button
@@ -162,7 +143,7 @@ export function CallFeed({ me }: { me: ReturnType<typeof useGameData<Me>> }) {
             <ErrorState retry={me.error ? me.refresh : feed.refresh}>{error}</ErrorState>
           )}
           {loading && (
-            <LoadingState>Загружаем кличи…</LoadingState>
+            <LoadingState>Загружаем поле…</LoadingState>
           )}
           {profile?.limited && (
             <div className="games-empty">
@@ -183,27 +164,19 @@ export function CallFeed({ me }: { me: ReturnType<typeof useGameData<Me>> }) {
               Заполните карточку игрока
             </Link>
           )}
-          {picked && !row && enabled && !loading && !error && (
-            <div className="games-warning" role="status">
-              Клича уже нет на этой странице
-              <button onClick={() => change({ tab: "mine" }, true)}>
-                {mine ? "К заявкам" : "Мои игры и поиск"}
-              </button>
-            </div>
-          )}
           {feed.data && enabled && (
             <>
               {!rows.length && (
                 <div className="games-empty" role="status">
-                  <Megaphone />
+                  <Users />
                   <b>
                     {filtered
-                      ? "Нет подходящих кличей"
+                      ? "Нет подходящих игр или игроков"
                       : mine
-                        ? "Здесь будут ваши игры и предложения"
+                        ? "Здесь будут ваши игры и приглашения"
                         : following
-                          ? "У подписок пока нет кличей"
-                          : "Первый клич за вами"}
+                          ? "У подписок пока нет игр и свободных игроков"
+                          : "Поле пока свободно"}
                   </b>
                   {filtered ? (
                     <button
@@ -219,7 +192,7 @@ export function CallFeed({ me }: { me: ReturnType<typeof useGameData<Me>> }) {
                     </button>
                   ) : following || mine ? (
                     <button className="games-action" onClick={() => change({}, true)}>
-                      Все кличи
+                      Все на поле
                     </button>
                   ) : (
                     <button className="games-action" onClick={create}>
@@ -229,15 +202,7 @@ export function CallFeed({ me }: { me: ReturnType<typeof useGameData<Me>> }) {
                 </div>
               )}
               {rows.map((r, i) => (
-                <FeedRow
-                  key={r.id}
-                  row={r}
-                  team={i % 6}
-                  now={now}
-                  chosen={row?.id === r.id}
-                  city={city}
-                  select={() => update({ entry: r.id }, narrow)}
-                />
+                <FieldRow key={r.id} row={r} team={i % 6} city={city} />
               ))}
               {(offset > 0 || feed.data.length > pageSize) && (
                 <div className="games-buttons calls-paging">
@@ -263,22 +228,8 @@ export function CallFeed({ me }: { me: ReturnType<typeof useGameData<Me>> }) {
           )}
         </div>
       </section>
-      <PreviewSlot>{!narrow && preview}</PreviewSlot>
-      <Presence>{narrow && !!preview && !panel && (
-        <ModalSheet
-          open
-          className="games-sheet games-picked"
-          ariaLabel="Карточка клича"
-          onClose={closePreview}
-        >
-          {preview}
-        </ModalSheet>
-      )}</Presence>
-      <Presence>{enabled && (panel === "city" || panel === "dates" || panel === "filters") && (
+      <Presence>{enabled && panel && (
         <FeedFilterSheet value={value} panel={panel} me={profile} change={change} close={close} />
-      )}</Presence>
-      <Presence>{item && (panel === "members" || panel === "options") && (
-        <CallDetailSheet {...item} panel={panel} close={close} />
       )}</Presence>
     </main>
   );

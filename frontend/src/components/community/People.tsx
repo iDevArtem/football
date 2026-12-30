@@ -53,11 +53,11 @@ function TelegramAlerts({ me, open }: { me: Me; open?: boolean }) {
       <small>После /start в боте. Сводка раз в 15 минут с 9 до 21 по Киеву.</small>
       <label className="fb-check">
         <input name="alerts" type="checkbox" defaultChecked={me.card?.alerts} />
-        Предложения игр и приглашения
+        Приглашения в игры и клубы
       </label>
       <label className="fb-check">
         <input name="call_alerts" type="checkbox" defaultChecked={me.card?.call_alerts} />
-        Кличи по городу, позиции и времени
+        Кличи и поиск игры по городу, позиции и времени
       </label>
     </details>
   );
@@ -132,7 +132,7 @@ export function Settings({
       {!me.wide && (
         <>
           <small>
-            Городские кличи могут создавать игроки с указанной возрастной группой от 18 лет.
+            Для клича или поиска по городу укажите возрастную группу от 18 лет.
             Искать игру в своём клубе можно без указания возраста.
           </small>
           {me.age_missing && <CallAccess reason="age" run={run} className="btn secondary" />}

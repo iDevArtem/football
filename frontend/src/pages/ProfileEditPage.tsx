@@ -419,7 +419,7 @@ export function ProfileEditPage() {
       ) : (
         <ModalSheet open={!!panel} onClose={() => { if (!busy) close(); }}
           className="games-sheet calls-sheet directory-sheet"
-          title={panel === "sport" ? "Футбольные настройки" : "Карточка для кличей и поиска"}>
+          title={panel === "sport" ? "Футбольные настройки" : "Карточка игрока"}>
           {panel === "directory" && directory.data ? (
             <fieldset disabled={busy}>
               <DirectorySettings me={directory.data} run={run} done={close} embedded />

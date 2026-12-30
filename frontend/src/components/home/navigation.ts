@@ -5,8 +5,8 @@ import { sectionOf } from "../training/catalog.ts";
 export const destinations = {
   field: ["/", "Поле"],
   map: ["/venues?map=1", "Карта"],
-  calls: ["/cabinet/community", "Кличи"],
-  games: ["/games", "Игры"],
+  calls: ["/cabinet/community", "Список"],
+  games: ["/games", "Поле списком"],
   training: ["/games?kind=training", "Тренировки"],
   live: ["/cabinet/live", "LIVE"],
   players: ["/cabinet/community?tab=players", "Игроки"],
@@ -49,7 +49,7 @@ export function personalGamesPath(params?: URLSearchParams) {
   return destinations.myGames[0] + (filters.size ? "?" + filters : "");
 }
 
-export const primary = ["field", "games", "map", "profile"] as const;
+export const primary = ["field", "calls", "map", "profile"] as const;
 const local: Destination[] = ["field", "games", "training", "map", "calls", "players", "clubs", "venues", "coaches", "services"];
 
 export function destinationPath(id: Destination, city?: string, demo = false) {
@@ -57,11 +57,17 @@ export function destinationPath(id: Destination, city?: string, demo = false) {
   if (demo) {
     if (id === "field") return "/?mode=demo";
     if (id === "map") return "/?mode=demo&map=1";
+    if (id === "calls") return "/?mode=demo&list=1";
     return path;
   }
   return city && local.includes(id)
     ? path + (path.includes("?") ? "&" : "?") + "city=" + encodeURIComponent(city)
     : path;
+}
+
+export function listPath(signedIn: boolean, city?: string, demo = false) {
+  if (signedIn || demo) return destinationPath("calls", city, demo);
+  return destinationPath("games", city) + (city ? "&" : "?") + "kind=all";
 }
 
 export function playersPath(city?: string) {

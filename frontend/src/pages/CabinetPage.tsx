@@ -262,7 +262,7 @@ export function CabinetPage({
   return (
     <div className={game ? "cab-match" : "cab-overview"}>
       {!lobbyOpen && <nav className="tabs gametabs" aria-label="Матч">
-        <button className="btn ghost" onClick={back}><ChevronLeft size={18} /> Игры</button>
+        <button className="btn ghost" onClick={back}><ChevronLeft size={18} /> Назад</button>
         {canArrange && <button className="btn ghost" onClick={() => setLineup(true)}>
           <LayoutGrid size={18} /> Расстановка
         </button>}
@@ -274,7 +274,7 @@ export function CabinetPage({
       {errorStatus === 403 ? (
         <>
           <ErrorState>{detailError}</ErrorState>
-          <Link className="btn primary" to="/cabinet/community">Вернуться к кличам</Link>
+          <Link className="btn primary" to="/">На поле</Link>
         </>
       ) : errorMsg && (
         <ErrorState retry={detailError || stale ? refreshCurrentGame : undefined}>
@@ -298,7 +298,7 @@ export function CabinetPage({
             notice={created === game.id && canManage && (
               <div role="status" className="lobby-created">
                 {location.state.bookingMessage || (game.kind === "training" ? "Тренировка создана" : "Игра создана")}
-                {location.state.callLink && <Link to={location.state.callLink}>Клич на поле</Link>}
+                {location.state.callLink && <Link to={location.state.callLink}>Посмотреть на поле</Link>}
                 {location.state.callMessage && <span>{location.state.callMessage}</span>}
                 {location.state.bookingLink && <Link to={location.state.bookingLink}>Проверить бронь</Link>}
               </div>
@@ -327,9 +327,9 @@ export function CabinetPage({
           title={liveOnly ? "Табло пока нет" : "Активных игр пока нет"}
           description={liveOnly
             ? "Здесь появятся ваши матчи, когда организатор начнёт подготовку в LIVE."
-            : "Выберите открытую игру поблизости или организуйте свой."}
+            : "Выберите открытую игру поблизости или организуйте свою."}
           action={
-            <Link to="/games" className="btn primary">
+            <Link to="/" className="btn primary">
               Найти игру
             </Link>
           }

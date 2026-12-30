@@ -76,6 +76,11 @@ async def test_game_terms_and_call_decisions_follow_current_visibility(group):
     login(1)
     request, = await view(client, "reply")
     assert str(users[0]["_id"]) not in str(request)
+    assert request["invited_game"] == {"game": game, "title": "Test", "start": invitation["game"]["start"]}
+    await db.games.update_one({}, {"$set": {"is_public": False}})
+    hidden, = await view(client, "reply")
+    assert hidden["invited_game"] is None and game not in str(hidden)
+    await db.games.update_one({}, {"$set": {"is_public": True}})
     assert (await client.post(action + "reject", json={"key": request["key"]})).is_success
     assert not await view(client, "reply")
     login(0)

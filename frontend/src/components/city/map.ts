@@ -7,16 +7,17 @@ import { beforeStartStatuses, closedRegistration, gathering, turnout, isLive, ga
 import { isTraining } from "../../utils/createGame.ts";
 import { getHomeMatchCta } from "../home/homeUtils.ts";
 
-export type Layer = "all" | "games" | "calls" | "fields";
+export type Layer = "all" | "games" | "players" | "fields";
 export type Point = { x: number; y: number };
 export type View = Point & { zoom: number };
 export type Size = { width: number; height: number };
 export type EventInfo = {
   id: string;
-  kind: "game" | "call";
+  kind: "game" | "player";
   title: string;
   start: number;
   live?: boolean;
+  recruiting?: boolean;
   count: number;
   capacity: number;
   price: number;
@@ -24,6 +25,8 @@ export type EventInfo = {
   format?: string;
   space?: string;
   game?: GameSummary;
+  kindOfGame?: GameSummary["kind"];
+  fieldEntry?: boolean;
   entry: { note: string; action: string; join?: boolean; leave?: "confirmed" | "reserve" };
 };
 export type Spot = {
@@ -59,18 +62,27 @@ function coordinates(lat?: number | null, lng?: number | null) {
   return project(lat, lng);
 }
 
-export function callInfo(c: FieldEntry): EventInfo {
+// Field results can arrive before the corresponding page of public games.
+// They carry a game ID or a player's time-limited search key, never a second booking.
+export function fieldInfo(row: FieldEntry): EventInfo {
+  const player = row.searching;
   return {
-    id: c.id,
-    kind: "call",
-    title: callTitle(c) + " · " + c.area,
-    start: c.start,
-    count: c.searching ? c.places : c.places - c.left + Number(!c.direct),
-    capacity: c.places + Number(!c.direct && !c.searching),
-    entry: { note: c.searching || c.direct ? availability(c) : "Свободно " + c.left, action: "Открыть клич" },
-    price: c.price,
-    space: c.pitch?.space,
-    cost: c.searching || c.direct ? callCost(c) : c.price && c.payer === "organizer" ? c.price + " ₴ от организатора" : undefined,
+    id: row.game_id || row.id,
+    kind: player ? "player" : "game",
+    kindOfGame: row.kind,
+    fieldEntry: true,
+    recruiting: row.recruiting,
+    live: row.live_active,
+    title: player
+      ? [row.mine ? "Вы" : row.name, callTitle(row), row.area].filter(Boolean).join(" · ")
+      : row.game_title || row.description || callTitle(row),
+    start: row.start,
+    count: player ? row.places : row.places - row.left + Number(!row.direct),
+    capacity: row.places + Number(!player && !row.direct),
+    price: row.price,
+    space: row.pitch?.space,
+    entry: { note: availability(row), action: player ? (row.mine ? "Мой поиск" : "Открыть игрока") : "Открыть игру" },
+    cost: callCost(row),
   };
 }
 
@@ -98,7 +110,7 @@ export function cityData(
   city: string,
   venues: Summary[],
   games: GameSummary[],
-  calls: FieldEntry[],
+  rows: FieldEntry[],
   now = Date.now(),
   userId?: string,
 ): City {
@@ -141,9 +153,11 @@ export function cityData(
       id: game.id,
       kind: "game",
       game,
+      kindOfGame: game.kind,
       title: gathering(game) ? "Сбор игроков · " + game.title : game.title,
       start,
       live: isLive(game),
+      recruiting: game.recruiting,
       count: game.confirmed_count,
       capacity: game.max_players,
       price: game.price,
@@ -188,23 +202,24 @@ export function cityData(
     spot.activities.push(activity);
   }
 
-  for (const c of calls) {
-    if (normalize(c.city) !== key || c.expires <= now || c.state !== "open") continue;
-    if (c.direct && games.some(g => g.id === c.game_id && g.is_public)) continue;
-    const linked = c.game_id;
-    const spot = c.pitch
-      ? spots.find((s) => s.id === c.pitch.venue && s.venue?.spaces[c.pitch.space])
-      : linked && spots.find((s) => s.activities.some((a) => a.kind === "game" && a.id === linked));
-    const activity = callInfo(c);
-    if (spot) {
-      if (!c.pitch)
-        activity.space = spot.activities.find((a) => a.kind === "game" && a.id === linked)?.space;
-      spot.activities.push(activity);
-    } else unplaced.push(activity);
+  const knownGames = new Set(games.map(game => game.id));
+  for (const row of rows) {
+    if (normalize(row.city) !== key || (row.expires <= now && row.game_status !== "game_started")
+      || (row.state !== "open" && !(row.direct && row.state === "filled"))) continue;
+    const activity = fieldInfo(row);
+    if (activity.kind === "game") {
+      if (knownGames.has(activity.id)) continue;
+      knownGames.add(activity.id);
+    }
+    const pitch = row.pitch;
+    const spot = pitch && spots.find(s => s.id === pitch.venue && s.venue?.spaces[pitch.space]);
+    if (spot) spot.activities.push(activity);
+    else unplaced.push(activity);
   }
   const order = (a: EventInfo, b: EventInfo) =>
     Number(!!b.live) - Number(!!a.live) ||
-    Number(isTraining(a.game?.kind)) - Number(isTraining(b.game?.kind)) ||
+    Number(a.kind === "player") - Number(b.kind === "player") ||
+    Number(isTraining(a.kindOfGame)) - Number(isTraining(b.kindOfGame)) ||
     a.start - b.start;
   for (const s of spots) s.activities.sort(order);
   return { spots, unplaced: unplaced.sort(order) };
@@ -218,7 +233,7 @@ export function filterMap(data: City, layer: Layer): City {
       unplaced: [],
     };
   const accepts = (a: EventInfo) =>
-    layer === "calls" ? a.kind === "call" : a.kind === "game" && !isTraining(a.game?.kind);
+    layer === "players" ? a.kind === "player" : a.kind === "game" && !isTraining(a.kindOfGame);
   return {
     spots: data.spots
       .map((s) => ({ ...s, activities: s.activities.filter(accepts) }))

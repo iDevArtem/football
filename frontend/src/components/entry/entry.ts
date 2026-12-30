@@ -29,7 +29,7 @@ export function resumeText(target: string) {
     return "После входа откроется ваш матч.";
   if (pathname === "/" && searchParams.has("entry")) return "После входа откроется карточка на поле.";
   if (pathname === "/cabinet/community" && searchParams.get("tab") === "new")
-    return "После входа вы сможете дать клич.";
+    return "После входа вы сможете включить статус «Ищу игру».";
   if (pathname === "/training") return "После входа вы вернётесь к тренировкам.";
   if (pathname.startsWith("/venues")) return "После входа вы вернётесь к выбору площадки.";
   return "";

@@ -17,7 +17,7 @@ import {
   UserRoundX,
   Pencil,
   Wallet,
-  Megaphone,
+  UserRoundSearch,
   CalendarDays,
 } from "lucide-react";
 import { apiRequest, ApiError } from "../api/client";
@@ -189,11 +189,12 @@ function Profile({ id, own }: { id: string; own: boolean }) {
                           </Link>}
                           <nav className="pf-links pf-personal" aria-label="Мои разделы">
                             <Link to="/cabinet/schedule"><CalendarDays />Моё расписание</Link>
-                            <Link to="/cabinet/community?tab=mine"><Megaphone />Мои игры и поиск</Link>
+                            <Link to="/cabinet/community?tab=new" state={{ fromCommunity: true }}><UserRoundSearch />Ищу игру</Link>
                           </nav>
                           <details className="pf-more">
                             <summary>Ещё <ChevronDown size={15} /></summary>
                             <nav className="pf-links pf-personal" aria-label="Другие разделы профиля">
+                              <Link to="/cabinet/community?tab=mine"><Goal />Мои игры и поиск</Link>
                               <Link to="/cabinet/community?tab=contacts&view=friends"><Users />Друзья и подписки</Link>
                               <Link to="/cabinet/finance"><Wallet />Финансы</Link>
                               <Link to="/venues?list=mine&city="><MapPin />Площадки и брони</Link>

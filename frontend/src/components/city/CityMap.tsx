@@ -10,7 +10,7 @@ import {
   ChevronRight,
   List,
   MapPin,
-  Megaphone,
+  UserRound,
   Search,
   Star,
 } from "lucide-react";
@@ -30,7 +30,7 @@ import { SpotView } from "./SpotView";
 import "../../styles/overhead.css";
 import "./city.css";
 
-const layers: Record<Layer, string> = { all: "Все", games: "Игры", calls: "Кличи", fields: "Поля" };
+const layers: Record<Layer, string> = { all: "Все", games: "Игры", players: "Игроки", fields: "Площадки" };
 
 export default function CityMap() {
   const [params] = useSearchParams();
@@ -100,7 +100,7 @@ export default function CityMap() {
       more={
         <>
           {calls.data?.more && (
-            <button onClick={() => setPages({ city, count: count + 1 })}>Ещё кличи</button>
+            <button onClick={() => setPages({ city, count: count + 1 })}>Ещё с поля</button>
           )}
           {games.hasMore && (
             <button disabled={games.busy} onClick={games.more}>
@@ -156,7 +156,9 @@ function CityScene({ city, cities, data, loading, error, retry, more, hasMore, d
   const [panel, setPanel] = useState<"cities" | "search" | "list" | "cluster">();
   const [members, setMembers] = useState<string[]>([]);
   const [query, setQuery] = useState("");
-  const layer = (Object.keys(layers) as Layer[]).find((k) => params.get("layer") === k) || "all";
+  const requestedLayer = params.get("layer");
+  const layer = requestedLayer === "calls" ? "players"
+    : (Object.keys(layers) as Layer[]).find((k) => requestedLayer === k) || "all";
   const selection = params.get("pin");
   const requested = params.get("space");
   const selected = data.spots.find(
@@ -192,7 +194,7 @@ function CityScene({ city, cities, data, loading, error, retry, more, hasMore, d
       demo.close(a.id);
       return;
     }
-    navigate(a.kind === "call" ? "/?entry=" + encodeURIComponent(a.id) : "/cabinet/games/" + a.id);
+    navigate(a.kind === "player" ? "/?entry=" + encodeURIComponent(a.id) : "/cabinet/games/" + a.id);
   }
   function back() {
     if (selection && depth) navigate(-depth);
@@ -287,20 +289,20 @@ function CityScene({ city, cities, data, loading, error, retry, more, hasMore, d
                 <b>
                   {selection
                     ? "Площадка недоступна"
-                    : layer === "calls" && !user && !demo
-                      ? "Войдите, чтобы увидеть кличи"
+                    : layer === "players" && !user && !demo
+                      ? "Войдите, чтобы увидеть игроков"
                       : shown.unplaced.length
                         ? "Пока без точных координат"
                         : error
                           ? "Часть данных недоступна"
                           : "Здесь пока нет " +
-                            { all: "мест на карте", games: "игр", fields: "полей", calls: "кличей" }[
+                            { all: "мест на карте", games: "игр", fields: "площадок", players: "свободных игроков" }[
                               layer
                             ]}
                 </b>
                 {selection ? (
                   <button onClick={back}>К карте</button>
-                ) : layer === "calls" && !user && !demo ? (
+                ) : layer === "players" && !user && !demo ? (
                   <Link to={login}>Войти</Link>
                 ) : shown.unplaced.length || hasMore ? (
                   <button onClick={() => browse("list")}>Открыть список</button>
@@ -384,7 +386,7 @@ function CityScene({ city, cities, data, loading, error, retry, more, hasMore, d
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               aria-label="Поиск"
-              placeholder={panel === "cities" ? "Город" : "Площадка, адрес, игра или клич"}
+              placeholder={panel === "cities" ? "Город" : "Площадка, адрес, игра или игрок"}
             />
           )}
           {panel === "cities" ? (
@@ -436,7 +438,7 @@ function CityScene({ city, cities, data, loading, error, retry, more, hasMore, d
                     <small>{s.address}</small>
                     {s.activities.map((a) => (
                       <small key={a.id}>
-                        {a.live ? "LIVE" : callTime(a.start)} · {a.title}
+                        {a.recruiting && "Нужны игроки · "}{a.live ? "LIVE" : callTime(a.start)} · {a.title}
                       </small>
                     ))}
                   </span>
@@ -448,10 +450,10 @@ function CityScene({ city, cities, data, loading, error, retry, more, hasMore, d
                   {!!unplaced.length && <h3>Без точки на карте</h3>}
                   {unplaced.map((a) => (
                     <button key={a.id} onClick={() => goTo(a)}>
-                      {a.kind === "call" ? <Megaphone /> : <MapPin />}
+                      {a.kind === "player" ? <UserRound /> : <MapPin />}
                       <span>
                         {a.title}
-                        <small>{callTime(a.start)}</small>
+                        <small>{a.recruiting && "Нужны игроки · "}{callTime(a.start)}</small>
                       </span>
                       <ChevronRight />
                     </button>
@@ -465,7 +467,7 @@ function CityScene({ city, cities, data, loading, error, retry, more, hasMore, d
                       <ChevronRight />
                     </Link>
                   )}
-                  {!demo && !user && <Link to={login}>Войти для просмотра кличей</Link>}
+                  {!demo && !user && <Link to={login}>Войти для просмотра игроков</Link>}
                 </>
               )}
             </>

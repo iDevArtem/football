@@ -38,21 +38,24 @@ const ids = (props: Partial<Filters>) =>
     { ...filter, ...props },
     now,
   ).map((g) => g.id);
-it("keeps calls for registration, personal games, live games and recent results distinct", () => {
-  assert.deepEqual(ids({}), ["a", "b"]);
+it("keeps running games in the public list and supports old live links", () => {
+  assert.deepEqual(ids({}), ["live", "a", "b"]);
+  assert.deepEqual(ids({ free: true }), ["a", "b"]);
   assert.deepEqual(ids({ scope: "my" }), ["b", "end"]);
   assert.deepEqual(ids({ scope: "live" }), ["live"]);
   assert.deepEqual(ids({ scope: "results" }), ["end", "archive"]);
 });
 it("prefers the authenticated record and removes duplicates after a status change", () => {
-  assert.deepEqual(schedule([base], [{ ...base, status: "game_started" }], [], filter, now), []);
+  const started = { ...base, status: "game_started" };
+  assert.deepEqual(schedule([base], [started], [], filter, now), [started]);
+  assert.deepEqual(schedule([base], [{ ...base, status: "finished" }], [], filter, now), []);
   assert.deepEqual(
     schedule([base], [{ ...base, confirmed_count: 9 }], [], filter, now).map((g) => g.confirmed_count),
     [9],
   );
 });
 it("uses Kyiv midnight and weekend even on a device in another zone", () => {
-  assert.deepEqual(ids({ day: "today" }), ["a"]);
+  assert.deepEqual(ids({ day: "today" }), ["live", "a"]);
   assert.deepEqual(ids({ day: "tomorrow" }), ["b"]);
   assert.deepEqual(ids({ day: "weekend" }), ["b"]);
   assert.equal(formatHomeMatchWhen(b.start_at, 60, new Date(now)).dayLabel, "Завтра");
@@ -69,7 +72,7 @@ it("keeps the refreshed selection when the last place disappears from the filter
   assert.equal(board(null, false).selected, b);
 });
 it("searches across club, title and address within the selected city", () => {
-  assert.deepEqual(ids({ search: "  заря ЛЕСНАЯ парк вечер ", city: " киеВ " }), ["a", "b"]);
+  assert.deepEqual(ids({ search: "  заря ЛЕСНАЯ парк вечер ", city: " киеВ " }), ["live", "a", "b"]);
   assert.deepEqual(ids({ search: "Стадион" }), []);
   assert.deepEqual(ids({ city: "Кропивницкий" }), []);
 });

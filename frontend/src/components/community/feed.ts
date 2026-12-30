@@ -1,7 +1,7 @@
 import type { FieldEntry } from "../../types/community";
 
 export const tabs = {
-  calls: "Кличи",
+  calls: "Поле списком",
   players: "Игроки",
   mine: "Мои игры и поиск",
   contacts: "Друзья и подписки",
@@ -20,7 +20,7 @@ export const isDirectory = (tab: Tab) => tab === "players" || tab === "contacts"
 export const pageSize = 30;
 export const days = { all: "Все даты", today: "Сегодня", tomorrow: "Завтра", interval: "Интервал" };
 export const playerFilters = ["area", "position", "level", "club"] as const;
-export const filters = [...playerFilters, "budget"] as const;
+export const filters = [...playerFilters, "budget", "free"] as const;
 
 export function interval(start: number, end: number) {
   return (
@@ -79,7 +79,7 @@ export function feedQuery(params: URLSearchParams, now: number) {
 
 export function callStatus(row: FieldEntry, now: number) {
   const current = ["open", "filled"].includes(row.state);
-  const state = current && row.expires <= now ? "expired" : row.state;
+  const state = current && row.game_status !== "game_started" && row.expires <= now ? "expired" : row.state;
   const active = state === "open" || state === "filled";
   const pending =
     row.mine && active ? (row.replies?.filter((r) => r.state === "pending").length ?? 0) : 0;

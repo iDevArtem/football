@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { Link } from "react-router-dom";
-import { CalendarDays, Megaphone, ShieldCheck } from "lucide-react";
+import { CalendarDays, List, ShieldCheck } from "lucide-react";
 import { BoardFrame } from "./home/BoardFrame";
 import { tabs, type Tab } from "./community/feed";
 import "../styles/boardForms.css";
@@ -19,7 +19,7 @@ export function ProfileArenaLayout({ tab, go, limited, children }: CommunityProp
       className="community-page"
       location={
         <button className="call-location" onClick={() => go("calls")}>
-          <Megaphone size={20} /> Кличи
+          <List size={20} /> Поле списком
         </button>
       }
       shortcut={

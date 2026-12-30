@@ -5,7 +5,6 @@ import {
   ChevronRight,
   Clock3,
   Goal,
-  Hand,
   MapPin,
   Shirt,
   Users,
@@ -18,7 +17,7 @@ import { positions, type Run } from "../community/shared";
 import { CallAccess } from "../community/CallAccess";
 import { NumberStepper } from "../create-game/NumberStepper";
 import { CreationArt } from "../create-game/CreationArt";
-import { reschedule, searchExamples, type Step, type Audience, type Draft, type Patch } from "./draft";
+import { reschedule, searchExamples, type Audience, type Draft, type Patch } from "./draft";
 import { goals, headline } from "../community/callLabel";
 
 export function dayLabel(day: string) {
@@ -32,51 +31,17 @@ export function clock(value: string, day: string) {
   return date === day ? time : date.slice(8) + "." + date.slice(5, 7) + " · " + time;
 }
 
-export function CallArt({ d, step }: { d: Draft; step: Step }) {
-  return (
-    <CreationArt
-      step={step === "target" ? "call" : step === "schedule" ? "schedule" : "created"}
-      speech={
-        step === "schedule" ? (
-          <>
-            <MapPin />
-            <b>{d.area.trim() || d.city.trim() || "Где играем?"}</b>
-          </>
-        ) : (
-          <>
-            <b>{headline(d)}</b>
-            {step === "terms" && (
-              <small>
-                {dayLabel(d.day)}, {d.time}
-              </small>
-            )}
-          </>
-        )
-      }
-    />
-  );
+export function CallArt({ d }: { d: Draft }) {
+  return <CreationArt step="call" speech={<b>{headline(d)}</b>} />;
 }
 
 export type Panel = "filters" | "place" | "end" | "expires" | "review";
 type Props = { d: Draft; update: Patch; open: (p: Panel) => void; demo: boolean };
 
-export function Target({ d, update, demo }: Props) {
-  const Icon =
-    d.intent === "keeper" ? Hand : d.intent === "players" || d.intent === "team" ? Users : Goal;
+export function Target({ d, update }: Props) {
+  const Icon = d.intent === "team" ? Users : Goal;
   return (
     <>
-      {demo && <div className="prep-row cg-switch" role="group" aria-label="Тип клича">
-        {(["seek", "offer"] as const).map((direction) => (
-          <button
-            key={direction}
-            type="button"
-            aria-pressed={direction === d.direction}
-            onClick={() => update({ direction })}
-          >
-            {direction === "seek" ? "Ищу" : "Предлагаю"}
-          </button>
-        ))}
-      </div>}
       <label className="cg-control cc-choice">
         <Icon />
         <select
@@ -85,19 +50,19 @@ export function Target({ d, update, demo }: Props) {
           value={d.intent}
           onChange={(e) => {
             const intent = e.target.value;
-            update({ intent, ...(!demo && d.description === searchExamples[d.intent] && { description: searchExamples[intent] }) });
+            update({ intent, ...(d.description === searchExamples[d.intent] && { description: searchExamples[intent] }) });
           }}
         >
-          {Object.entries(goals).filter(([key]) => demo || key in searchExamples).map(([key, labels]) => (
+          {Object.entries(goals).filter(([key]) => key in searchExamples).map(([key, labels]) => (
             <option key={key} value={key}>
-              {!demo && key === "play" ? "Игру" : labels[d.direction === "seek" ? 0 : 1]}
+              {key === "play" ? "Игру" : labels[d.direction === "seek" ? 0 : 1]}
             </option>
           ))}
         </select>
         <ChevronDown />
       </label>
       <div className="cg-step-row">
-        <span>{demo ? "Сколько мест" : "Сколько нас"}</span>
+        <span>Сколько нас</span>
         <NumberStepper
           label="Сколько мест"
           name="places"
@@ -124,9 +89,7 @@ export function Target({ d, update, demo }: Props) {
           Без контактов, ссылок и адресов. <span>{d.description.length}/280</span>
         </small>
       </div>
-      {demo ? (
-        <small>Клич и два пробных отклика исчезнут после перезагрузки.</small>
-      ) : d.pitch ? (
+      {d.pitch ? (
         <button
           type="button"
           className="cg-line cc-link"
@@ -213,11 +176,10 @@ export function Schedule({ d, update, open }: Props) {
   );
 }
 
-export function Terms({
+export function AudiencePicker({
   d,
   me,
   update,
-  open,
   verified,
   run,
   demo,
@@ -257,6 +219,13 @@ export function Terms({
           <Link to="/cabinet/profile?tab=account">профиле</Link>.
         </small>
       )}
+    </>
+  );
+}
+
+export function Terms({ d, update, open }: Props) {
+  return (
+    <>
       <button
         type="button"
         className="cc-choice cc-filters"
@@ -271,7 +240,7 @@ export function Terms({
       </button>
       <div className="cg-pair">
         <label>
-          {demo ? "Взнос за игрока" : "Бюджет на игрока"}
+          Бюджет на игрока
           <span className="cg-control">
             <input
               name="price"

@@ -12,8 +12,7 @@ from app.footbolink import CALENDAR
 from app.repositories.venues import VenueRepository
 from app.services.booking import get_space
 from app.services.community import OPEN, Level, Position, Window, adult, game_for, matches, now, paired, rate, restricted
-from app.services.field import active_search, entries, public_suggestions, schedule
-from app.services.render import GAME_KINDS
+from app.services.field import active_search, entries, has_open_places, public_suggestions, schedule, visible_entry
 from app.shared.contracts import Id, Input, Short, check, oid, safe_text
 
 router = APIRouter(prefix="/community", tags=["community"])
@@ -94,7 +93,7 @@ async def recruit(game_id: Id, body: Recruitment, ctx: Session):
     game = await game_for(ctx, ctx.me, oid(game_id))
     check(game, "Игра недоступна для набора", 409)
     club = None if game.get("is_public") else game.get("club_id")
-    check(club or game.get("is_public"), "Для городского клича откройте игру в афише", 409)
+    check(club or game.get("is_public"), "Для клича по городу сделайте игру открытой", 409)
     check(game.get("city"), "Укажите город игры", 422)
     terms = schedule(game)
     await audience(ctx, club, terms["start"], terms["end"])
@@ -130,31 +129,34 @@ def filled(row):
 
 
 def on_field(ctx, row):
-    return not filled(row) or row["owner"] == ctx.uid or row.get("playing")
+    return row.get("public") or not filled(row) or row["owner"] == ctx.uid or row.get("playing")
 
 
-async def read_entry(ctx, key):
-    async for row in entries(ctx, ctx.uid, keys=[oid(key)]):
-        if ctx.visible(ctx.me, row):
+async def read_entry(ctx, key, *, include_public=False):
+    async for row in entries(ctx, ctx.uid, keys=[oid(key)], include_public=include_public):
+        if visible_entry(ctx, row):
             return row
     check(False, "Запись на поле недоступна", 404)
 
 
 async def render_entry(ctx, row):
-    owner = ctx.users[row["owner"]]
+    ordinary = row.get("direct") and not row["has_call"]
+    owner = None if ordinary else ctx.users[row["owner"]]
     mine = ctx.uid == row["owner"]
     data = {k: row.get(k) for k in LookingForGame.model_fields if k != "club"}
     data.update(id=str(row["_id"]), mine=mine, state="filled" if filled(row) else "open", direction="seek",
-                name=(owner.get("community") or {}).get("alias", "Игрок"),
+                name="Организатор" if ordinary else (owner.get("community") or {}).get("alias", "Игрок"),
                 club=ctx.clubs.get(row["club"], {}).get("name"), left=row["places"])
-    if field_keeper(ctx, owner):
+    if not ordinary and field_keeper(ctx, owner):
         data["keeper"] = True
     if row.get("direct"):
         if row.get("playing") and field_keeper(ctx, ctx.me):
             data["my_keeper"] = True
-        data["description"] = row["description"] or GAME_KINDS[row["kind"]] + " · Нужны игроки"
-        data["area"] = row["area"] or "Район уточняется"
-        data.update(direct=True, game_id=data["id"], left=max(0, row["places"] - row["confirmed"]),
+        data["description"] = row["description"] if row["recruiting"] else ""
+        data["area"] = row["area"] or row["venue"] or "Место уточняется"
+        data.update(recruiting=row["recruiting"], has_call=row["has_call"], is_public=row["public"])
+        data.update({k: row[k] for k in ("live_active", "live_score", "live_minute") if k in row})
+        data.update(direct=True, game_id=data["id"], game_title=row["title"], left=max(0, row["places"] - row["confirmed"]),
                     **{k: row[k] for k in ("kind", "game_status", "author_playing", "playing", "rate",
                                            "flexible_capacity", "target_players", "payment_timing")})
         return data
@@ -176,13 +178,13 @@ async def render_entry(ctx, row):
 async def field_feed(ctx: Session, city: str = "", area: str = "", position: str = "", level: str = "",
                      start: int = 0, end: int = 0, budget: int | None = None, club: str = "",
                      mine: bool = False, following: bool = False, offset: int = 0,
-                     field: bool = False, focus: str = ""):
+                     field: bool = False, focus: str = "", free: bool = False, chronological: bool = False):
     check(not restricted(ctx.me))
     target = None
     if field:
         check(not mine, "Выберите поле или свои заявки", 422)
         if focus:
-            target = await read_entry(ctx, focus)
+            target = await read_entry(ctx, focus, include_public=True)
             check(on_field(ctx, target), "Запись на поле недоступна", 404)
             city = target["city"]
         check(city.strip(), "Выберите город", 422)
@@ -194,24 +196,26 @@ async def field_feed(ctx: Session, city: str = "", area: str = "", position: str
 
     def matching(row):
         return (matches(row, city, area, position, level)
+                and (not free or (row.get("direct") and has_open_places(row["game_status"], row["confirmed"], row["places"])))
                 and (budget is None or row["price"] <= budget)
                 and (not start or row["start"] < end and row["end"] > start))
 
     rows = []
     if target and matching(target) and (not cid or target["club"] == cid) and (
-        followed is None or target["owner"] in followed
+        followed is None or ((target.get("has_call") or target.get("searching")) and target["owner"] in followed)
     ):
         if offset > 0:
             offset -= 1
         else:
             rows.append(target)
     limit = 7 if field else 31
-    async for row in entries(ctx, ctx.uid, city=city, mine=mine, following=followed, club=cid):
+    async for row in entries(ctx, ctx.uid, city=city, mine=mine, following=followed, club=cid,
+                             include_public=True, chronological=chronological):
         if target and row["_id"] == target["_id"]:
             continue
-        if not matching(row) or not ctx.visible(ctx.me, row):
+        if not matching(row) or not visible_entry(ctx, row):
             continue
-        if filled(row) and not (mine or field and on_field(ctx, row)):
+        if filled(row) and not (row.get("public") or mine or field and on_field(ctx, row)):
             continue
         if offset > 0:
             offset -= 1
@@ -248,7 +252,7 @@ async def respond(key: Id, action: Literal["reply", "cancel", "withdraw", "rejec
     uid = str(ctx.uid)
     if mine:
         uid = next((u for u, item in row["responses"].items() if item["key"] == body.key), None)
-        check(uid, "Предложение недоступно", 404)
+        check(uid, "Приглашение недоступно", 404)
         await ctx.load([oid(uid)])
         check(ctx.users[oid(uid)] and ctx.visible(ctx.users[oid(uid)], row))
     path = "looking_for_game.suggestions." + uid
@@ -256,22 +260,22 @@ async def respond(key: Id, action: Literal["reply", "cancel", "withdraw", "rejec
     item = row["responses"].get(uid)
     if action == "reply":
         active(ctx)
-        check(not item or item["state"] == "withdrawn", "Игра уже предложена", 409)
+        check(not item or item["state"] == "withdrawn", "Вы уже приглашали этого игрока", 409)
         check(body.suggestion, "Выберите игру", 422)
         suggested = await game_for(ctx, ctx.me, oid(body.suggestion))
         check(suggested and suggested.get("is_public"), "Выберите свою открытую игру", 409)
         await rate(ctx.db, ctx.uid, "reply", 5)
         count = await ctx.db.users.count_documents({path + ".state": "pending", **active_search()})
-        check(count < 20, "У вас уже 20 предложений без ответа", 429)
+        check(count < 20, "У вас уже 20 приглашений без ответа", 429)
         if not item:
             query["$expr"] = {"$lt": [{"$size": {"$objectToArray": "$looking_for_game.suggestions"}}, 240]}
         query[path] = item
         item = {"key": uuid4().hex, "state": "pending", "at": now(), "suggestion": suggested["_id"]}
     else:
         check(item and item["state"] == "pending" and (not body.key or item["key"] == body.key),
-              "Предложение изменилось", 409)
+              "Приглашение изменилось", 409)
         query[path] = item
         item = {**item, "at": now(), "state": "rejected" if mine else "withdrawn"}
     result = await ctx.db.users.update_one(query, {"$set": {path: item, "looking_for_game.updated": now()}})
-    check(result.matched_count, "Поиск или предложение изменились. Обновите список.", 409)
+    check(result.matched_count, "Поиск или приглашение изменились. Обновите список.", 409)
     return {"state": item["state"]}

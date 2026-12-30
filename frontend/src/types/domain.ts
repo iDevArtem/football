@@ -319,6 +319,8 @@ export interface GameSummary {
   max_co_organizers_per_game?: number;
   max_friends_per_game?: number;
   is_public: boolean;
+  recruiting?: boolean;
+  my_field_recruitment?: "club" | "city";
   can_manage: boolean;
   is_owner: boolean;
   linked_chats: GameLinkedChat[];

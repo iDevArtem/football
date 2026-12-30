@@ -126,7 +126,7 @@ export default function ClubCalendar({ club }: { club: string }) {
               </details>
             )}
             <Link to={"/cabinet/community?tab=players&club=" + club}>Игроки клуба в каталоге</Link>
-            <Link to="/cabinet/community">Кличи</Link>
+            <Link to="/">Поле</Link>
           </section>
           {data.manage && (
             <section className="fb-panel">
@@ -231,7 +231,7 @@ export default function ClubCalendar({ club }: { club: string }) {
                   </div>
                   <label className="fb-check">
                     <input type="checkbox" name="public" />
-                    Опубликовать в афише
+                    Открыть игры для города
                   </label>
                   <small>
                     Каждая встреча получит свой состав и расчёт. Когда достигнут лимит активных игр,

@@ -159,7 +159,7 @@ const titles = {
   place: "Город и район",
   end: "Окончание встречи",
   expires: "Поиск до",
-  review: "Перед публикацией",
+  review: "Условия поиска",
 };
 export function CallSheet({
   panel,
@@ -206,7 +206,7 @@ export function CallSheet({
           </div>
           <div>
             <Users />
-            {demo ? "Мест" : "Игроков"} · {d.places} · {levels[d.level] || "Любой уровень"} ·{" "}
+            Игроков · {d.places} · {levels[d.level] || "Любой уровень"} ·{" "}
             {positions[d.position] || "Любая позиция"}
           </div>
           <p>

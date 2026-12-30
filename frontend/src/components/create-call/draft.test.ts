@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { it } from "node:test";
 import { local } from "../../utils/localTime.ts";
-import { publishDemoCall, replyInDemo } from "../field/demo.ts";
+import { demoSearch, replyInDemo } from "../field/demo.ts";
 import {
   callError,
   callPayload,
@@ -24,6 +24,16 @@ const draft: Draft = {
   intent: "keeper",
 };
 const min = 60000;
+
+it("offers a single player status with a valid city-wide default when no area was saved", () => {
+  const status = newCall("Киев", "", now);
+  for (const step of ["target", "schedule", "terms"] as const)
+    assert.equal(callError(step, status, me, now), undefined);
+  assert.equal(status.intent, "play");
+  assert.equal(status.places, "1");
+  assert.equal(status.area, "Весь город");
+  assert.equal(status.club, "");
+});
 
 it("prepares a city call with trimmed text and explicit nulls for optional fields", () => {
   for (const step of ["target", "schedule", "terms"] as const)
@@ -138,15 +148,19 @@ it("validates limits and contact details before publication", () => {
   assert.equal(callError("terms", { ...draft, price: "100000" }, me, now), undefined);
 });
 
-it("creates an isolated demo group with the selected terms and two pending replies", () => {
+it("shows invitations on a demo player without adding any players or reserving seats", () => {
   const d = { ...newCall("Киев", "Центр", now, true), price: "100", places: "1", position: "GK" };
-  const row = publishDemoCall(callPayload(d), 4);
+  const row = demoSearch(callPayload(d));
   assert.equal(row.start, +new Date(2030, 5, 2, 18));
   assert.equal(row.price, 100);
   assert.equal(row.position, "GK");
   assert.equal(row.left, 1);
   assert.equal(row.replies.filter((r) => r.state === "pending").length, 2);
-  assert.equal(replyInDemo(row, "1").state, "filled");
+  assert.equal(row.searching, true);
+  assert.equal(replyInDemo(row, "blue"), row);
+  const declined = replyInDemo(row, "blue", true);
+  assert.equal(declined.replies[0].state, "rejected");
+  assert.equal(declined.left, 1);
 });
 
 it("keeps only the public pitch reference and drops it for another city", () => {

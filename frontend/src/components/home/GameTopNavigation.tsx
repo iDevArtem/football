@@ -1,7 +1,7 @@
 import { type ReactNode, type ComponentType, useState } from "react";
 import { createPortal } from "react-dom";
 import { useNavigate } from "react-router-dom";
-import { ArrowRight, Bell, Check, ChevronDown, BriefcaseBusiness, LogIn, MapPin, LayoutGrid, Shield, GraduationCap, Dumbbell, Radio, UserPlus, Users, type LucideProps } from "lucide-react";
+import { ArrowRight, Bell, Check, ChevronDown, BriefcaseBusiness, LogIn, MapPin, LayoutGrid, Shield, GraduationCap, Dumbbell, UserPlus, Users, type LucideProps } from "lucide-react";
 import type { User } from "../../types/domain";
 import { ModalSheet } from "../ui/ModalSheet";
 import { destinations, primary, type Destination } from "./navigation";
@@ -10,7 +10,7 @@ import "../../styles/navigation.css";
 
 type MenuItem = [Destination, ComponentType<LucideProps>];
 const scenes: MenuItem[] = [
-  ["field", primaryIcons.field], ["games", primaryIcons.games], ["live", Radio], ["players", Users], ["clubs", Shield],
+  ["field", primaryIcons.field], ["players", Users], ["clubs", Shield],
 ];
 const extra: MenuItem[] = [
   ["venues", MapPin], ["training", Dumbbell], ["coaches", GraduationCap], ["services", BriefcaseBusiness],

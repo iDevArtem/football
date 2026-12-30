@@ -25,7 +25,7 @@ function places(n: number) {
 function status(game: GameSummary, uid: string, now: number) {
   if (game.status === "cancelled") return ["closed", "Отменена"];
   const player = getHomeMatchCta(game, uid, now);
-  if (game.status === "game_started") return isLive(game) ? ["live", "LIVE"] : ["manager", "Идёт"];
+  if (game.status === "game_started") return ["live", isLive(game) ? "LIVE" : isTraining(game.kind) ? "Идёт тренировка" : "Идёт игра"];
   if (game.status === "payment_collection") {
     if (game.my_payment?.debt && game.my_payment.refund_due && !game.can_manage) return ["pay", "Долг и возврат"];
     return [game.my_payment && !game.my_payment.debt && !game.my_payment.refund_due ? "joined" : "pay", player.label];
@@ -59,7 +59,7 @@ export function MatchEventCard({
   const venue = getMatchVenue(game);
   const title = game.title || game.club_name || "Футбол";
   return (
-    <button className="games-row" aria-pressed={selected} onClick={onSelect}>
+    <button className="games-row" data-started={tone === "live" || undefined} data-recruiting={game.recruiting || undefined} aria-pressed={selected} onClick={onSelect}>
       <span className="games-hour">
         <time dateTime={game.start_at} aria-label={dayLabel + " " + time}>
           {time}
@@ -75,7 +75,7 @@ export function MatchEventCard({
           {!game.is_public && <LockKeyhole size={13} aria-label="Закрытая игра" />}
           {title}
         </b>
-        <small>{[gathering(game) && "Сбор игроков", isTraining(game.kind) && "Любительская тренировка", game.club_name !== title && game.club_name, venue, game.coach && "Тренер " + game.coach].filter(Boolean).join(" · ")}</small>
+        <small>{[game.recruiting ? "Нужны игроки" : gathering(game) && "Сбор игроков", isTraining(game.kind) && "Любительская тренировка", game.club_name !== title && game.club_name, venue, game.coach && "Тренер " + game.coach].filter(Boolean).join(" · ")}</small>
       </span>
       <span className="games-count" data-tone={tone}>
         <strong>{label}</strong>

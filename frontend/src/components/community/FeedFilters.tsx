@@ -26,7 +26,7 @@ export function FeedFilters({
   return (
     <>
       <header className="games-heading">
-        <h1>Кличи</h1>
+        <h1>Поле</h1>
         <button onClick={() => open("dates")} aria-haspopup="dialog">
           {days[dates.day]}
           <ChevronDown size={16} />
@@ -34,14 +34,14 @@ export function FeedFilters({
         <button
           className="games-adjust"
           data-active={filters.some((key) => query.has(key))}
-          aria-label="Фильтры кличей"
+          aria-label="Фильтры поля"
           aria-haspopup="dialog"
           onClick={() => open("filters")}
         >
           <SlidersHorizontal size={20} />
         </button>
       </header>
-      <nav className="games-tabs" aria-label="Кличи">
+      <nav className="games-tabs" aria-label="Поле">
         <button aria-pressed={scope === "all"} onClick={() => tab("all")}>
           Все
         </button>
@@ -107,7 +107,7 @@ function Dates({
             <input name="end" type="datetime-local" required defaultValue={local(dates.end)} />
           </label>
           {error && <p role="alert">{error}</p>}
-          <button className="games-action">{players ? "Найти игроков" : "Показать кличи"}</button>
+          <button className="games-action">{players ? "Найти игроков" : "Показать на поле"}</button>
         </form>
       )}
     </>
@@ -134,7 +134,7 @@ export function FeedFilterSheet({
   const title = {
     dates: players ? "Доступность" : "Когда играем",
     city: "Выберите город",
-    filters: players ? "Фильтры игроков" : "Фильтры кличей",
+    filters: players ? "Фильтры игроков" : "Фильтры поля",
   }[panel];
   return (
     <ModalSheet open onClose={close} title={title} className="games-sheet calls-sheet">
@@ -180,6 +180,12 @@ export function FeedFilterSheet({
             items={Object.fromEntries(me.clubs.map((c) => [c.id, c.name]))}
             initial={query.get("club")}
           />
+          {!players && (
+            <label className="games-switch">
+              <input type="checkbox" name="free" value="1" defaultChecked={query.has("free")} />
+              Только игры со свободными местами
+            </label>
+          )}
           {!players && (
             <label>
               Бюджет до, ₴

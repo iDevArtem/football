@@ -154,6 +154,7 @@
   transform:translateX(-50%) rotate(45deg);
 }
 .city-pin[data-round=true] { padding:10px; }
+.city-pin[data-recruiting] { background:#ffe378; color:#663700; }
 .city-pin[data-main=true], .city-flag, .city-pin:is(:focus-visible,:hover) {
   color:white;
   background:var(--pine);
@@ -372,7 +373,7 @@ button.city-people ~ progress { margin-top:0; }
   .city-map { --pad:13px; --pill:40px; }
   .city-card { gap:8px; }
   .city-card h1 { font-size:24px; }
-  .city-dock nav button { font-size:14px; }
+  .city-dock nav button { font-size:clamp(12px,3.8vw,14px); padding-inline:3px; }
   .city-action { min-height:43px; }
   .city-location { font-size:14px; padding:0 9px; }
   .city-location svg { width:16px; }

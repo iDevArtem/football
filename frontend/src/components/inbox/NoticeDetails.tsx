@@ -64,9 +64,10 @@ function context(row: Notice) {
             ? "Теперь вы в составе клуба."
             : "Клуб отклонил заявку на вступление.";
     case "reply":
-      return "Откройте предложения и проверьте условия игры перед записью.";
+      return row.invited_game === null ? "Игра больше недоступна."
+        : "Проверьте условия игры и подтвердите запись в самой игре.";
     case "suggestion":
-      return row.state === "pending" ? "Игрок может записаться в предложенную игру." : "Игрок отклонил предложение.";
+      return row.state === "pending" ? "Игрок сам подтверждает запись в игру." : "Игрок отклонил приглашение.";
     case "match":
       if (row.state === "cancelled") return "Организатор отменил матч. Приезжать на игру не нужно.";
       return [
@@ -112,8 +113,9 @@ export function NoticeDetails({ row, close, run, busy, error }: Props) {
   const join = gameDecision(row);
   const { yes, no } = decisions(row);
   const call = row.kind === "suggestion" || row.kind === "reply";
-  const title = row.kind === "club" ? row.club_name : row.kind === "game" ? row.game.title : row.title;
-  const start = row.kind === "game" ? row.game.start : row.start;
+  const game = row.kind === "game" ? row.game : row.kind === "reply" ? row.invited_game : undefined;
+  const title = row.kind === "club" ? row.club_name : game?.title || row.title;
+  const start = game?.start ?? row.start;
   const name = row.kind === "membership" && row.group !== "requests" ? undefined : row.name;
   return (
     <ModalSheet open className="games-sheet ib-sheet board-form" title={heading(row)} onClose={close}>
@@ -129,7 +131,7 @@ export function NoticeDetails({ row, close, run, busy, error }: Props) {
                 {date(start)}
               </small>
             )}
-            {call && (
+            {call && !game && (
               <small>
                 {row.city} · {row.area}
                 {row.price > 0

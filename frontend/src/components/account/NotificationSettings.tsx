@@ -128,7 +128,7 @@ export function NotificationSettings({
         <Link to="/cabinet/community?tab=settings&alerts=1" state={{ fromCommunity: true }}>
           <Megaphone size={21} />
           <span>
-            Кличи и приглашения<small>Сводка по городу, позиции и времени</small>
+            Поле и приглашения<small>Сводка по городу, позиции и времени</small>
           </span>
           <ChevronRight size={18} />
         </Link>

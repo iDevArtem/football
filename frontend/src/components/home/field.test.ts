@@ -2,7 +2,7 @@ import { it } from "node:test";
 import assert from "node:assert/strict";
 import type { GameParticipant, GameSummary } from "../../types/domain";
 import type { Live } from "../../types/live";
-import { fieldGame, fieldPair, fieldTeams, formation, pitchLines, placePlayers, swapPositions } from "./field.ts";
+import { personalLiveGame, fieldGame, fieldPair, fieldTeams, formation, pitchLines, placePlayers, swapPositions } from "./field.ts";
 
 const now = Date.parse("2026-03-10T10:00Z");
 const player = (id: string, props = {}) => ({
@@ -24,6 +24,22 @@ it("selects personal games, including reserve, without borrowing a club or frien
   assert.equal(fieldGame(games, "me", now)?.id, "mine");
   assert.equal(fieldGame(games, "other", now), undefined);
   assert.equal(fieldGame([...games, match("now", { status: "game_started" })], "me", now)?.id, "now");
+});
+
+it("replaces play only for a confirmed player in an ongoing game", () => {
+  const started = { status: "game_started", live_active: true };
+  const others = [
+    match("upcoming"), match("over", { ...started, status: "finished" }),
+    match("training", { ...started, kind: "training" }), match("practice", { ...started, kind: "practice" }),
+    match("club", { ...started, can_manage: true, participants: [] }),
+    ...[{ status: "reserve" }, { type: "friend" }, { is_masked: true }].map(p =>
+      match("other", { ...started, participants: [player("me", p)] })),
+  ];
+  assert.equal(personalLiveGame(others, "me"), undefined);
+  const plain = match("mine", { status: "game_started", kind: "pickup" });
+  assert.equal(personalLiveGame([...others, plain], "me"), plain);
+  assert.equal(personalLiveGame([plain], "other"), undefined);
+  assert.equal(personalLiveGame([plain, match("active", started)], "me")?.id, "active");
 });
 
 it("opens the chosen personal match on the pitch and never silently substitutes another one", () => {

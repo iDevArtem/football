@@ -98,7 +98,7 @@ export function schedule(
     if (scope === "results" && !completed(game)) return false;
     const start = parseUtcDate(game.start_at);
     if (
-      scope === "upcoming" &&
+      scope === "upcoming" && game.status !== "game_started" &&
       (!beforeStartStatuses.includes(game.status) ||
         !(start?.getTime() > now))
     )

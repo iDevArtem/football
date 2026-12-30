@@ -5,7 +5,7 @@ import { ErrorState, LoadingState } from "../components/ui/Feedback";
 import { useGameData } from "../hooks/useGameData";
 import type { Me, Report } from "../types/community";
 import { CallForm } from "../components/create-call/CallForm";
-import { CallFeed } from "../components/community/CallFeed";
+import { FieldList } from "../components/community/FieldList";
 import { PlayerDirectory } from "../components/community/PlayerDirectory";
 import { communityTab, isDirectory, isFeed, type Tab } from "../components/community/feed";
 import { Complaints } from "../components/community/People";
@@ -17,7 +17,7 @@ export default function CommunityPage() {
   const me = useGameData<Me>(base + "/me", 60000);
   if (tab === "contacts" && params.get("view") === "requests")
     return <Navigate replace to="/cabinet/notifications?topic=people" />;
-  if (isFeed(tab)) return <CallFeed me={me} />;
+  if (isFeed(tab)) return <FieldList me={me} />;
   if (isDirectory(tab)) return <PlayerDirectory me={me} tab={tab} />;
   return (
     <CommunitySection
@@ -103,7 +103,7 @@ function CommunitySection({
         <section className="fb-panel">
           <h2>Заполните игровую карточку</h2>
           <p>
-            Она нужна, чтобы включить поиск или предложить игру. Вы сами решаете, показывать ли её в каталоге
+            Она нужна, чтобы включить поиск или пригласить игрока. Вы сами решаете, показывать ли её в каталоге
             игроков.
           </p>
           <button className="fb-action" onClick={() => go("settings")}>

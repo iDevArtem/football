@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { Clock3, Crosshair, MapPin, Megaphone, Minus, Plus, Star } from "lucide-react";
+import { Clock3, Crosshair, MapPin, UserRound, Minus, Plus, Star } from "lucide-react";
 import { fit, markers, tiles, type Point, type Size, type Spot, type View } from "./map";
 import { demoLayout, demoPin } from "./demo";
 import { SoccerBallGlyph } from "../ui/SoccerBallGlyph";
@@ -17,11 +17,11 @@ function Pin({ spot, favorite }: { spot: Spot; favorite: boolean }) {
         LIVE
       </>
     );
-  if (first?.kind === "call")
+  if (first?.kind === "player")
     return (
       <>
-        <Megaphone className="city-gold" fill="currentColor" />
-        Клич
+        <UserRound className="city-gold" fill="currentColor" />
+        Игрок
       </>
     );
   if (first)
@@ -238,13 +238,14 @@ export function MapSurface({ spots, visible, demo, favorites, pick, cluster, bro
           <button
             key={first.id}
             className="city-pin"
+            data-recruiting={!grouped && first.activities[0]?.recruiting || undefined}
             data-round={!grouped && !first.activities.length}
             data-main={!grouped && first.id === main?.id}
             style={{ left: x, top: y }}
             aria-label={
               grouped
                 ? "Площадки рядом · " + members.length
-                : first.name + " · " + (first.activities[0]?.title || "Поле")
+                : first.name + " · " + (first.activities[0]?.title || "Поле") + (first.activities[0]?.recruiting ? " · Нужны игроки" : "")
             }
             onClick={() => (grouped ? cluster(members) : pick(first))}
           >

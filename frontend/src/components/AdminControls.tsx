@@ -349,7 +349,7 @@ export function AdminControls({ game, limits, onRefresh, onPublish, onLive }: Ad
               </button>
             )}
             <button className="btn secondary" disabled={loading} onClick={onPublish}>
-              <Send size={18} aria-hidden="true" /> Группы и афиша
+              <Send size={18} aria-hidden="true" /> Группы и доступ
             </button>
             {step <= 1 && (
               <button className="btn danger" disabled={loading} onClick={() => openDialog("cancel")}>

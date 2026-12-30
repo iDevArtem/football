@@ -1,5 +1,4 @@
 import { useRef, useState } from "react";
-import { Link } from "react-router-dom";
 import { apiRequest } from "../../api/client";
 import { useToast } from "../ui/ToastContext";
 import type { Offer } from "../../types/community";
@@ -7,15 +6,6 @@ import { levels } from "../../types/football";
 import "../football/football.css";
 import "./community.css";
 
-export const intents: Record<string, string> = {
-  players: "Игроки",
-  keeper: "Вратарь",
-  play: "Сыграть в футбол",
-  team: "Команда",
-  organize: "Организовать игру",
-  practice: "Тренировка",
-  help: "Помощь на поле",
-};
 export const positions: Record<string, string> = {
   GK: "Вратарь",
   DEF: "Защита",
@@ -26,7 +16,7 @@ export const states: Record<string, string> = {
   pending: "Ждёт ответа",
   unanswered: "Без ответа",
   accepted: "Отклик принят",
-  rejected: "Предложение отклонено",
+  rejected: "Приглашение отклонено",
   joined: "Запись подтверждена",
   joining: "Подтверждаем",
   withdrawn: "Отозван",
@@ -78,7 +68,9 @@ export function useActions(refresh: () => Promise<void>, onSuccess?: (path: stri
       });
       const contact = path === "/contacts" && "kind" in body ? body.kind : undefined;
       toast(
-        r.notice || (path === "/me/looking-for-game" && r.id && "Поиск игры включён") ||
+        r.notice || (path.endsWith("/action/reply") && "Приглашение отправлено") ||
+          (path.endsWith("/action/withdraw") && "Приглашение отозвано") ||
+          (path.endsWith("/action/reject") && "Приглашение отклонено") || (path === "/me/looking-for-game" && r.id && "Поиск игры включён") ||
           (path === "/me" && (method === "PATCH" ? "Настройки сохранены" : "Карточка сохранена")) ||
           (contact === "friend" && "Запрос в друзья отправлен") ||
           (contact === "follow" && "Вы подписались на игрока") ||
@@ -187,7 +179,4 @@ export function GameOffer({ game, path, run }: { game: Offer; path: string; run:
       </button>
     </div>
   );
-}
-export function GameLink({ id }: { id: string }) {
-  return <Link to={"/cabinet/games/" + id}>Открыть игру</Link>;
 }

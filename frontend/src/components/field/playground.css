@@ -265,6 +265,18 @@ body.pwa-standalone .call-field {
 }
 .call-preview strong { overflow-wrap: anywhere; }
 .call-preview > span { color: #52554e; font-size: .8em; font-weight: 500; letter-spacing: -.02em; }
+@media (max-width: 360px) {
+  .pitch-person[data-multiline=true] .call-preview > span:not(.call-needed) { font-size: 10px; }
+}
+.pitch-person .call-preview[data-recruiting] { background: #ffe378; }
+.pitch-person .call-preview[data-started] { background: #be2031; color: white; }
+.call-preview[data-started] > span {
+  color: white;
+  font-weight: 800;
+  letter-spacing: .015em;
+  font-variant-numeric: tabular-nums;
+}
+.call-preview > span.call-needed { color: #663700; font-weight: 800; }
 .call-preview small {
   position: absolute;
   top: -9px;
@@ -426,7 +438,6 @@ body.pwa-standalone .call-field {
   .call-preview span { font-size: 11px; }
 }
 
-.call-field .field-guest a + a { background:transparent; color:#12351c; }
 .call-field .field-upcoming {
   width:min(390px, calc(100% - var(--left) - var(--right)));
   padding:0;
@@ -477,14 +488,7 @@ body.pwa-standalone .call-field {
   .field-upcoming strong { white-space:normal; }
   .field-update { right:auto; max-width:38vw; }
 }
-.call-field .field-inbox { right:calc(var(--right) + 2 * var(--tap) + 16px); }
 .field-inbox b {
   position:absolute; top:-4px; right:-4px; padding:0 5px; min-width:21px; line-height:21px;
   border-radius:20px; color:white; background:#c03720; font-size:12px; font-variant-numeric:tabular-nums;
-}
-.call-field:has(.field-inbox) .call-location {
-  max-width:min(36vw,calc(100% - var(--left) - var(--right) - 4 * var(--tap) - 32px));
-}
-@media (orientation:landscape) and (min-width:1021px) and (min-height:541px) {
-  .call-field[data-chat] .field-inbox { right:calc(var(--chat-w) + 2 * var(--right) + 2 * var(--tap) + 16px); }
 }

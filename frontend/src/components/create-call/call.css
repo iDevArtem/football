@@ -37,25 +37,7 @@
   left: 46%;
   font-size: clamp(19px, 6.1cqw, 47px);
 }
-.cc-stage[data-step="schedule"] .cg-speech {
-  flex-direction: row;
-  left: 54%;
-  max-width: 37%;
-  gap: 0.3em;
-  padding: 0.55em 0.7em;
-}
-.cc-stage[data-step="schedule"] .cg-speech b {
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-}
-.cc-stage .cg-speech svg {
-  height: 1.12em;
-  width: 1.12em;
-  flex: none;
-  color: var(--accent-field);
-}
+.cc-extra { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
 .cc-stage .cc-description {
   display: grid;
   min-width: 0;
@@ -165,9 +147,6 @@
   .cc-stage .cg-speech {
     max-width: 39%;
   }
-  .cc-stage[data-step="schedule"] .cg-speech {
-    max-width: 34%;
-  }
 }
 @media (max-width: 360px), (orientation: landscape) and (max-width: 720px) {
   .cc-stage .cg-card button.cc-choice {
@@ -213,4 +192,23 @@
   .cc-stage .cg-card fieldset {
     gap: 4px;
   }
+}
+
+.cc-stage .cg-card.cg-single {
+  height: auto;
+  max-height: 100%;
+  align-self: center;
+}
+.cc-stage .cg-card.cg-single .cg-scroll { display: block; }
+.cc-stage .cg-single .cg-scroll fieldset + fieldset {
+  border-top: 1px solid #dce4d8;
+  margin-top: 10px;
+  padding-top: 10px;
+}
+@media (min-width: 1080px) {
+  .cc-stage .cg-card.cg-single { width: min(45vw, 540px); }
+}
+@media (orientation: portrait) and (max-width: 999px) {
+  .cc-stage .cg-card.cg-single { max-height: calc(100% - 121px); }
+  .cc-stage[data-step="target"] .cg-speech { top: 16%; font-size: clamp(16px, 5.3cqw, 30px); }
 }

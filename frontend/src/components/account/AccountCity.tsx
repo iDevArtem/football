@@ -73,7 +73,7 @@ export function AccountCity({
         <MapPin size={21} />
         <span>
           {selectedCity}
-          <small>Город для афиши и каталогов</small>
+          <small>Город для поля и каталогов</small>
         </span>
         <ChevronRight size={17} />
       </button>
@@ -83,7 +83,7 @@ export function AccountCity({
         className="games-sheet pf-sheet"
         onClose={() => setCityOpen(false)}
       >
-        <p>Город для афиши и каталогов на этом устройстве. Город в профиле останется прежним.</p>
+        <p>Город для поля и каталогов на этом устройстве. Город в профиле останется прежним.</p>
         <CityPicker
           suggested={[city]}
           city={selectedCity === ALL_CITIES ? "" : selectedCity}

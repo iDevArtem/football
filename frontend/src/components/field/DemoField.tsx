@@ -1,12 +1,12 @@
 import { Presence } from "../ui/Presence";
-import { lazy, useState } from "react";
+import { lazy, useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { CallForm } from "../create-call/CallForm";
-import { date, val } from "../community/shared";
+import { date } from "../community/shared";
 import { prefersReducedMotion } from "../home/homeUtils";
 import { ModalSheet } from "../ui/ModalSheet";
 import { CallChoices, CallDock, CallHeader, FieldChat, FieldPanel, GroupView } from "./CallField";
-import { demoCalls, publishDemoCall, replyInDemo, type DemoCall } from "./demo";
+import { demoCalls, demoSearch, replyInDemo, type DemoCall } from "./demo";
 import { useFieldChat } from "./useFieldChat";
 import { FieldPark, Playground } from "./Playground";
 import { group } from "./players";
@@ -16,10 +16,8 @@ const DemoMap = lazy(() => import("../city/CityMap").then(module => ({ default: 
 const titles = {
   chat: "Чат города",
   list: "Поле города",
-  new: "Новый клич",
-  details: "Клич",
-  game: "Создать игру",
-  match: "Игра",
+  new: "Ищу игру",
+  details: "На поле",
 };
 
 export default function DemoField() {
@@ -31,7 +29,14 @@ export default function DemoField() {
   const row = rows.find((c) => c.id === selected);
   const chatting = panel === "chat";
   const chat = useFieldChat(rows[0].city, rows, chatting, "demo");
+  const search = rows.find(c => c.mine && c.searching);
   const playing = rows.find((c) => !c.mine && c.response === "accepted");
+
+  useEffect(() => {
+    if (params.get("list") !== "1") return;
+    open("list");
+    setParams({ mode: "demo" }, { replace: true });
+  }, [params, setParams]);
 
   function show(key?: string) {
     open(undefined);
@@ -55,7 +60,7 @@ export default function DemoField() {
   }
   return (
     <main className="overhead call-field" data-chat={chatting || undefined}>
-      <CallHeader demoCalls={() => open("list")} frozen={paused} toggle={() => setPaused(!paused)} />
+      <CallHeader frozen={paused} toggle={() => setPaused(!paused)} />
       <FieldPark>
         <Playground
           rows={rows}
@@ -76,17 +81,18 @@ export default function DemoField() {
           back={() => show()}
           details={() => open("details")}
           switching={!!playing}
-          create={row.mine && !row.linked ? () => open("game") : undefined}
-          preview={row.match ? () => open("match") : undefined}
+          preview={row.mine && !row.searching ? () => open("details") : undefined}
+          openDemoGame={show}
           respond={(name, key) => {
-            if (row.mine) update(replyInDemo(row, key, name === "reject"));
+            if (row.mine || row.searching) update(replyInDemo(row, key, name === "reject"));
             else setRows(rows.map((c) => (c === row || c === playing ? replyInDemo(c) : c)));
           }}
         />
       )}</FieldPanel>
-      <CallDock demo city={rows[0].city} count={String(rows.length)} open={open} unread={false} />
+      <CallDock demo city={rows[0].city} count={String(rows.length)} searching={!!search}
+        open={next => next === "new" && search ? show(search.id) : open(next)} unread={false} />
       <FieldPanel>{chatting && <FieldChat demo city={rows[0].city} chat={chat} close={() => open(undefined)} />}</FieldPanel>
-      <Presence>{panel === "new" && rows.length < 6 && (
+      <Presence>{panel === "new" && !search && (
         <CallForm
           demo
           me={{ wide: true, clubs: [] }}
@@ -94,7 +100,7 @@ export default function DemoField() {
           area="Центр"
           close={() => open(undefined)}
           publish={(body) => {
-            const next = publishDemoCall(body, rows.length);
+            const next = demoSearch(body);
             setRows([...rows, next]);
             show(next.id);
             return true;
@@ -102,7 +108,7 @@ export default function DemoField() {
         />
       )}</Presence>
       <ModalSheet
-        open={!!panel && !chatting && (panel !== "new" || rows.length === 6)}
+        open={!!panel && !chatting && panel !== "new"}
         onClose={() => open(undefined)}
         className="over-info call-sheet"
         title={panel === "list" ? rows[0].city : panel && titles[panel]}
@@ -124,22 +130,23 @@ export default function DemoField() {
               </button>
             </>
           )}
-          {panel === "new" && rows.length === 6 && (
+          {panel === "details" && row?.searching && (
             <>
-              <p>На поле уже шесть кличей. Можно начать демо заново.</p>
-              <button
-                className="btn secondary"
-                onClick={() => {
-                  chat.reset();
-                  setRows(demoCalls());
+              <h2>{row.mine ? "Мой поиск" : row.name + " · Ищу игру"}</h2>
+              {row.mine ? (
+                <button className="fb-action" onClick={() => {
+                  setRows(rows.filter(item => item !== row));
                   show();
-                }}
-              >
-                Начать заново
-              </button>
+                }}>Выключить поиск</button>
+              ) : (
+                <button className="fb-action" onClick={() => {
+                  update(replyInDemo(row));
+                  open(undefined);
+                }}>{row.response === "pending" ? "Отозвать приглашение" : "Пригласить на футбол 5×5"}</button>
+              )}
             </>
           )}
-          {panel === "details" && row && (
+          {panel === "details" && row && !row.searching && (
             <>
               <h2>{row.description}</h2>
               <small>
@@ -162,62 +169,6 @@ export default function DemoField() {
                 ))}
               <button className="fb-action" onClick={() => open(undefined)}>
                 К группе
-              </button>
-            </>
-          )}
-          {panel === "game" && row?.mine && (
-            <form
-              className="fb"
-              onSubmit={(e) => {
-                e.preventDefault();
-                const data = new FormData(e.currentTarget);
-                update({
-                  ...row,
-                  linked: true,
-                  match: { title: val(data, "title"), field: val(data, "field") },
-                });
-                open("match");
-              }}
-            >
-              <label>
-                Название
-                <input
-                  name="title"
-                  required
-                  pattern=".*\S.*"
-                  maxLength={64}
-                  defaultValue="Футбол с друзьями"
-                />
-              </label>
-              <label>
-                Поле
-                <input
-                  name="field"
-                  required
-                  pattern=".*\S.*"
-                  maxLength={64}
-                  defaultValue={row.area + ", поле №1"}
-                />
-              </label>
-              <small>{date(row.start)} · 90 минут</small>
-              <button className="fb-action">Создать игру</button>
-            </form>
-          )}
-          {panel === "match" && row?.match && (
-            <>
-              <h2>{row.match.title}</h2>
-              <p>
-                {row.match.field} · {date(row.start)}
-              </p>
-              <b>
-                В группе ·{" "}
-                {group(row)
-                  .map((p) => p.name)
-                  .join(", ")}
-              </b>
-              <small>В обычном режиме каждый игрок подтверждает запись отдельно.</small>
-              <button className="fb-action" onClick={() => show()}>
-                На поле
               </button>
             </>
           )}

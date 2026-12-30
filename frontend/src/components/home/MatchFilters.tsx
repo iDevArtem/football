@@ -14,16 +14,15 @@ export function MatchFilters({
   value,
   change,
   open,
-  hasLive,
   archive,
-}: Props & { open: (panel: "dates" | "filters") => void; hasLive: boolean; archive?: boolean }) {
+}: Props & { open: (panel: "dates" | "filters") => void; archive?: boolean }) {
   const current = HOME_DATE_TABS.find((t) => t.key === value.day);
   const changedKind = value.kind !== defaultKind(value.scope);
   const active = changedKind || value.free || !!value.search || value.day !== "all";
   return (
     <>
       <header className="games-heading">
-        <h1>Игры</h1>
+        <h1>{archive ? "История" : value.scope === "my" ? "Мои игры" : value.scope === "live" ? "LIVE" : "Поле"}</h1>
         {!archive && <button className="games-dates" onClick={() => open("dates")} aria-haspopup="dialog">
           <CalendarDays size={17} />
           {current.label}
@@ -39,8 +38,8 @@ export function MatchFilters({
           <SlidersHorizontal size={19} />
         </button>
       </header>
-      <nav className="games-tabs" aria-label="Разделы афиши">
-        {(Object.keys(scopes) as Scope[]).map((scope) => (
+      <nav className="games-tabs" aria-label="Расписание">
+        {(Object.keys(scopes) as Scope[]).filter(scope => scope !== "live").map((scope) => (
           <button
             key={scope}
             aria-pressed={scope === value.scope}
@@ -52,7 +51,6 @@ export function MatchFilters({
               })
             }
           >
-            {scope === "live" && hasLive && <i />}
             {scopes[scope]}
           </button>
         ))}

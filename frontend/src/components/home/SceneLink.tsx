@@ -1,9 +1,10 @@
 import type { ReactNode } from "react";
 import { Link, useLocation } from "react-router-dom";
-import { CalendarDays, Map, CircleUserRound } from "lucide-react";
+import { List, Map, CircleUserRound } from "lucide-react";
 import { entryLink, isEntryPath } from "../entry/entry";
+import { useAuth } from "../../hooks/useAuth";
 import { ALL_CITIES, useCityFilter } from "../../hooks/useCityFilter";
-import { destinationPath, destinationState, destinations, scenePath, type Destination } from "./navigation";
+import { destinationPath, destinationState, destinations, listPath, scenePath, type Destination } from "./navigation";
 
 export function PitchIcon() {
   return (
@@ -23,7 +24,7 @@ export function PitchIcon() {
   );
 }
 
-export const primaryIcons = { field: PitchIcon, map: Map, profile: CircleUserRound, games: CalendarDays };
+export const primaryIcons = { field: PitchIcon, map: Map, profile: CircleUserRound, calls: List };
 
 export function SceneLink({
   id,
@@ -39,6 +40,7 @@ export function SceneLink({
   close?: () => void;
 }) {
   const { pathname, search, state } = useLocation();
+  const { user } = useAuth();
   const { selectedCity } = useCityFilter();
   const params = new URLSearchParams(search);
   const source =
@@ -48,13 +50,17 @@ export function SceneLink({
   const to =
     (id === "login" || id === "register") && isEntryPath(pathname)
       ? entryLink(destinations[id][0], params.get("next"))
-      : destinationPath(id, currentCity, demo);
-  const current = scenePath(pathname, search) === destinationPath(id, undefined, demo);
-  const parent = (id === "field" && ["/cabinet/community", "/cabinet/community?tab=mine"].includes(scenePath(pathname, search)))
-    || (id === "games" && pathname === "/games" && params.get("kind") === "training")
-    || (id === "games" && /^\/cabinet\/(games|live)(\/|$)/.test(pathname))
+      : id === "calls" ? listPath(!!user, currentCity, demo) : destinationPath(id, currentCity, demo);
+  const scene = scenePath(pathname, search);
+  const current = id === "calls" && !user && !demo
+    ? scene === "/games" && params.get("kind") === "all" && !params.get("tab")
+    : scene === destinationPath(id, undefined, demo);
+  const personal = ["/cabinet/schedule", "/cabinet/games", "/cabinet/games/history"].includes(scene);
+  const parent = (id === "field" && !personal &&
+    (pathname.startsWith("/cabinet/games/") || pathname.startsWith("/cabinet/live")))
+    || (id === "calls" && (scene === "/games" || scene === "/cabinet/community?tab=mine"))
     || (id === "map" && pathname.startsWith("/venues"))
-    || (id === "profile" && (pathname.startsWith("/cabinet/profile") || pathname === "/cabinet/schedule"));
+    || (id === "profile" && (personal || pathname.startsWith("/cabinet/profile")));
   return (
     <Link
       to={to}

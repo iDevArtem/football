@@ -53,12 +53,12 @@ export function newCall(city: string, area: string, now = Date.now(), demo = fal
   const [day, time] = local(+start).split("T");
   return {
     direction: "seek",
-    intent: "players",
+    intent: "play",
     position: "",
-    places: demo ? "5" : "1",
-    description: demo ? "Собираю ребят на футбол 3 на 3!" : "",
+    places: "1",
+    description: searchExamples.play,
     city,
-    area,
+    area: area?.trim() || "Весь город",
     day,
     time,
     end: local(+start + (demo ? 90 : 60) * minute),

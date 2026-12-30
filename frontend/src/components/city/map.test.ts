@@ -29,7 +29,7 @@ const game = {
   players_per_team: 5,
   location: { title: "Парк · Большое", latitude: 48.54, longitude: 32.23 },
 } as GameSummary;
-const call = { ...demoCalls()[1], expires: now + 120000, pitch: { venue: "park", space: "a" } };
+const call = { ...demoCalls()[1], searching: true, direct: false, game_id: undefined, intent: "play", places: 1, left: 1, expires: now + 120000, pitch: { venue: "park", space: "a" } };
 
 it("shows the full registration count and the next step for a three-team game", () => {
   const match = { ...game, teams_count: 3, confirmed_count: 1, max_players: 15 };
@@ -124,15 +124,27 @@ it("joins exact catalog coordinates and explicitly chosen pitches, keeping the l
     ["a"],
   );
   assert.deepEqual(
-    filterMap(data, "calls").spots[0].activities.map((a) => a.id),
+    filterMap(data, "players").spots[0].activities.map((a) => a.id),
     [call.id],
   );
   assert.equal(filterMap(data, "fields").spots[0].activities.length, 0);
   assert.equal(data.spots[0].activities.length, 2);
-  assert.deepEqual(filterMap(data, "calls").spots[0].activities[0].entry, {
-    note: "Свободно " + call.left, action: "Открыть клич",
+  assert.deepEqual(filterMap(data, "players").spots[0].activities[0].entry, {
+    note: "Ищу игру", action: "Открыть игрока",
   });
 });
+it("keeps a single game across paged field and public results, prioritising games over player statuses", () => {
+  const recruitment = { ...call, id: game.id, game_id: game.id, direct: true, searching: false,
+    game_title: game.title, places: 10, left: 5, pitch: undefined };
+  const first = cityData(city, [venue], [], [recruitment, recruitment], now);
+  assert.deepEqual(first.unplaced.map(a => [a.id, a.entry.action]), [[game.id, "Открыть игру"]]);
+  const loaded = cityData(city, [venue], [game], [recruitment, { ...call, start: now + 1 }], now);
+  assert.deepEqual(loaded.unplaced, []);
+  assert.deepEqual(loaded.spots[0].activities.map(a => a.kind), ["game", "player"]);
+  assert.equal(loaded.spots[0].activities[0].count, game.confirmed_count);
+  assert.equal(loaded.spots[0].activities[1].entry.join, undefined);
+});
+
 it("keeps missing, hidden and ambiguous positions out of the venue schedule", () => {
   const closed = { ...venue, id: "closed", venue: { ...venue.venue, published: false } };
   const data = cityData(
@@ -177,20 +189,21 @@ it("ignores private, past, closed or out-of-city activities and prioritizes live
     ["live", "g"],
   );
 });
-it("links only disclosed public matches and preserves games with coordinates outside the catalog", () => {
+it("merges recruitment into public games and keeps club games without coordinates separate", () => {
   const data = cityData(
     city,
     [],
     [game],
     [
-      { ...call, pitch: undefined, game_id: game.id },
-      { ...call, pitch: undefined, game_id: "private" },
+      { ...call, searching: false, direct: true, pitch: undefined, game_id: game.id },
+      { ...call, searching: false, direct: true, pitch: undefined, game_id: "private" },
     ],
     now,
   );
   assert.equal(data.spots.length, 1);
-  assert.equal(data.spots[0].activities.length, 2);
-  assert.equal(data.unplaced.length, 1);
+  assert.deepEqual(data.spots[0].activities.map(a => a.id), [game.id]);
+  assert.deepEqual(data.unplaced.map(a => [a.kind, a.id, a.entry.action]), [["game", "private", "Открыть игру"]]);
+  assert.deepEqual(filterMap(data, "players"), { spots: [], unplaced: [] });
   assert.equal(filterMap(data, "fields").spots.length, 0);
 });
 it("fits points, groups nearby markers and bounds the tile grid to the viewport", () => {
@@ -231,21 +244,22 @@ it("keeps the demo registration separate from the real roster and its local call
     note: "Свободно 1", action: "Отменить запись",
   });
   assert.equal(filterMap(first, "fields").spots.length, 6);
-  assert.equal(filterMap(first, "calls").spots.length, 4);
+  assert.equal(filterMap(first, "players").spots.length, 1);
+  assert.equal(filterMap(first, "games").spots.length, 4);
 });
 
-it("keeps game and call on the same pitch of a multi-pitch facility", () => {
+it("shows a recruiting game once on the right pitch, with the actual game terms", () => {
   const multi = { ...venue, spaces: { ...venue.spaces, b: { ...venue.spaces.b, published: true } } };
   const data = cityData(
     city,
     [multi],
     [{ ...game, teams_count: 3 }],
-    [{ ...call, pitch: undefined, game_id: game.id }],
+    [{ ...call, searching: false, direct: true, pitch: undefined, game_id: game.id }],
     now,
   );
   assert.deepEqual(
     data.spots[0].activities.map((a) => a.space),
-    ["a", "a"],
+    ["a"],
   );
   const match = filterMap(data, "games").spots[0].activities[0];
   assert.equal(match.format, "3 команды по 5");
@@ -276,4 +290,21 @@ it("does not copy a game to every pitch when only the address of the complex is 
   assert.deepEqual(data.spots[0].activities, []);
   assert.equal(data.spots[1].activities[0].id, game.id);
   assert.equal(filterMap(data, "fields").spots.length, 1);
+});
+
+it("keeps the same game and venue when a call starts or stops", () => {
+  const row = { ...call, id: game.id, game_id: game.id, direct: true, searching: false, recruiting: true };
+  for (const recruiting of [true, false]) {
+    const data = cityData(city, [venue], [{ ...game, recruiting }], [{ ...row, recruiting }], now);
+    const events = data.spots.flatMap(spot => spot.activities);
+    assert.deepEqual(events.map(event => [event.id, event.recruiting]), [[game.id, recruiting]]);
+    assert.equal(data.unplaced.length, 0);
+  }
+  const full = cityData(city, [], [], [{ ...row, recruiting: false, state: "filled", left: 0 }], now);
+  assert.equal(full.unplaced[0].id, game.id);
+  assert.equal(full.unplaced[0].recruiting, false);
+  const live = cityData(city, [], [], [{ ...row, recruiting: false, expires: now - 1,
+    game_status: "game_started", live_active: true }], now);
+  assert.equal(live.unplaced[0].live, true);
+  assert.equal(live.unplaced[0].entry.note, "LIVE");
 });

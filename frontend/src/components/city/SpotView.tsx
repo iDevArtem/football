@@ -1,14 +1,14 @@
 import { searchPayload } from "../create-call/draft";
 import { Presence, useExitProps } from "../ui/Presence";
 import { ErrorState, LoadingState } from "../ui/Feedback";
-import { useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import {
   ArrowLeft,
   ArrowRight,
   ChevronRight,
   Clock3,
-  Megaphone,
+  UserRound,
   Plus,
   Route,
   Share2,
@@ -175,7 +175,7 @@ export function SpotView({
   const { join, joining, confirmation } = useGameJoin(activity?.game, refreshGames);
   const space = site?.spaces[sid];
   const missing = eventId && !activity;
-  const isCall = activity?.kind === "call";
+  const isPlayer = activity?.kind === "player";
   const rentalPath = site ? venueLink(site.id, sid) : "/venues";
   const photo = space?.photos[0] || v?.photos[0];
   const [failed, setFailed] = useState("");
@@ -224,8 +224,9 @@ export function SpotView({
   }
   async function openActivity() {
     if (joining || !activity) return;
-    if (isCall) return goTo(activity);
+    if (isPlayer) return goTo(activity);
     if (demo) {
+      if (activity.fieldEntry) return goTo(activity);
       if (activity.live) setSchedule(true);
       else demo.toggle(activity.id);
       return;
@@ -250,7 +251,7 @@ export function SpotView({
       </Link>
       {user ? (
         <button onClick={() => { setSchedule(false); setCreating(true); }}>
-          <Megaphone />
+          <UserRound />
           Ищу игру
         </button>
       ) : (
@@ -351,8 +352,8 @@ export function SpotView({
           ) : activity ? (
             <>
               <div className="city-when">
-                {isCall ? <Megaphone /> : <Clock3 />}
-                {[isCall && "Клич", showWhen(activity), activity.format].filter(Boolean).join(" · ")}
+                {isPlayer ? <UserRound /> : <Clock3 />}
+                {[activity.recruiting && "Нужны игроки", isPlayer && "Игрок", showWhen(activity), activity.format].filter(Boolean).join(" · ")}
               </div>
               <p>
                 {activity.entry.join ? (
@@ -361,8 +362,12 @@ export function SpotView({
                 {" · "}
                 {activity.cost || (activity.price ? activity.price + " ₴ с игрока" : "Бесплатно")}
               </p>
-              <Occupancy key={activity.id} activity={activity} />
-              <progress aria-hidden="true" value={activity.count} max={activity.capacity} />
+              {isPlayer ? (activity.count > 1 && <p>{activity.entry.note}</p>) : (
+                <>
+                  <Occupancy key={activity.id} activity={activity} />
+                  <progress aria-hidden="true" value={activity.count} max={activity.capacity} />
+                </>
+              )}
             </>
           ) : (
             <>
@@ -405,24 +410,26 @@ export function SpotView({
             {spot.name} · {space?.name || spot.address}
           </p>
           {activity && <div className="city-amenities">{amenities}</div>}
-          {!events.length && <p>Нет предстоящих игр или кличей.</p>}
-          {events.map((a) => (
-            <button
-              key={a.id}
-              onClick={() => {
-                setSchedule(false);
-                change({ event: a.id, space: sid || "" }, true);
-              }}
-            >
-              {a.kind === "call" ? <Megaphone /> : <Clock3 />}
-              <span>
-                {a.title}
-                <small>
-                  {showWhen(a)} · {a.entry.note}
-                </small>
-              </span>
-              <ChevronRight />
-            </button>
+          {!events.length && <p>Пока нет игр и свободных игроков.</p>}
+          {events.map((a, index) => (
+            <Fragment key={a.id}>
+              {a.kind === "player" && events[index - 1]?.kind !== "player" && <h3>Ищут игру здесь</h3>}
+              <button
+                onClick={() => {
+                  setSchedule(false);
+                  change({ event: a.id, space: sid || "" }, true);
+                }}
+              >
+                {a.kind === "player" ? <UserRound /> : <Clock3 />}
+                <span>
+                  {a.title}
+                  <small>
+                    {a.recruiting && "Нужны игроки · "}{showWhen(a)} · {a.entry.note}
+                  </small>
+                </span>
+                <ChevronRight />
+              </button>
+            </Fragment>
           ))}
           {site && openSchedule}
           {actions}
@@ -431,14 +438,14 @@ export function SpotView({
       <Presence>{creating &&
         (me.data?.looking_for_game && !me.data.limited ? (
           <ModalSheet open className="city-sheet" title="Поиск уже включён" onClose={() => setCreating(false)}>
-            <Link className="btn primary" to={"/?entry=" + me.data.looking_for_game}>Мой поиск и предложения</Link>
+            <Link className="btn primary" to={"/?entry=" + me.data.looking_for_game}>Мой поиск и приглашения</Link>
           </ModalSheet>
         ) : me.data?.card && !me.data.limited && space ? (
           <CallForm
             key={sid}
             me={me.data}
             city={city}
-            area=""
+            area={me.data.card.city === city ? me.data.card.area : ""}
             pitch={{ city, venue: site.id, space: sid, name: v.name + " · " + space.name }}
             close={() => setCreating(false)}
             run={run}

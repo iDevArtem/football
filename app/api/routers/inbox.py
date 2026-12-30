@@ -6,7 +6,7 @@ from typing import Annotated, Literal
 from fastapi import APIRouter
 from pydantic import Field
 
-from app.services.field import active_search, player_entry
+from app.services.field import active_search, player_entry, public_suggestions
 from app.api.routers.community import Session, dt, millis, terms
 from app.footbolink import CALENDAR
 from app.repositories.club_memberships import request_stamp
@@ -81,13 +81,15 @@ async def suggestions(ctx, summary=False):
         info = dict(title=row["description"], start=row["start"], area=row["area"],
                     city=row["city"], expires=row["expires"], price=row["price"], payer=row["payer"])
         if row["owner"] == ctx.uid:
+            games = {} if summary else await public_suggestions(ctx, row)
             for key, reply in row["responses"].items():
                 if reply["state"] != "pending":
                     continue
                 other = ctx.users.get(oid(key))
                 if paired(ctx.me, other) and ctx.visible(other, row):
                     yield notice("reply", "requests", target, stamp(reply["at"]), revision=reply["key"],
-                                 key=reply["key"], name=ctx.response_name(ctx.me, other), **info)
+                                 key=reply["key"], name=ctx.response_name(ctx.me, other),
+                                 invited_game=games.get(key), **info)
         else:
             reply = row["responses"][actor]
             state = reply["state"]

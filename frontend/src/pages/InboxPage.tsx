@@ -225,7 +225,7 @@ function Messages({ work }: { work: boolean }) {
                   Непрочитанные <X size={16} />
                 </button>
               )}
-              {tab === "sent" && <p>Отправленные приглашения, заявки и предложения игр, которые ждут ответа.</p>}
+              {tab === "sent" && <p>Отправленные приглашения и заявки, которые ждут ответа.</p>}
               {visible.map((row) => {
                 const label = dateLabel(row.at, data.as_of);
                 const first = label !== previous;
@@ -269,8 +269,8 @@ function Messages({ work }: { work: boolean }) {
                   ) : work ? (
                     <Link to="/cabinet/profile?tab=work">Рабочие разделы</Link>
                   ) : (
-                    <Link to={tab === "sent" ? "/cabinet/community?tab=players" : "/cabinet/community"}>
-                      {tab === "sent" ? "Найти игроков" : "Посмотреть кличи"}
+                    <Link to={tab === "sent" ? "/cabinet/community?tab=players" : "/"}>
+                      {tab === "sent" ? "Найти игроков" : "Открыть поле"}
                     </Link>
                   )}
                 </div>

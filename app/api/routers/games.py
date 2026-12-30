@@ -26,6 +26,7 @@ from app.repositories.clubs import ClubRepository
 from app.repositories.games import ACTIVE_STATUSES, GameRepository, active_game_slot
 from app.repositories.participants import ParticipantRepository
 from app.repositories.payments import PaymentRepository
+from app.services.field import has_open_places, public_calls
 from app.services.game_money import balance, belongs, has_collection, parts as payment_parts, payment_summary, personal_balance
 from app.repositories.settings import SettingsRepository
 from app.repositories.users import UserRepository
@@ -420,6 +421,7 @@ async def _serialize_games_for_viewer(
         db, [p for g in games for p in groups[g["_id"]]], user
     )
     offset = 0
+    calls = await public_calls(db, games, user)
     result: list[dict] = []
     for g in games:
         active_parts = groups[g["_id"]]
@@ -456,6 +458,8 @@ async def _serialize_games_for_viewer(
                 visible_organizer_ids=visible_organizer_ids,
             )
         )
+        if g["_id"] in calls and has_open_places(g["status"], confirmed, g["max_players"]):
+            result[-1]["recruiting"] = True
         if marks and g["status"] == "payment_collection":
             bill = personal_balance(viewer, active_parts, marks)
             if bill:
@@ -471,7 +475,7 @@ async def _get_active_club_ids_for_user(db, user_id: ObjectId) -> list[ObjectId]
     return [c["_id"] for c in active_clubs if "_id" in c]
 
 
-async def _list_games_for_club_filter(db, club_id: str, user: dict) -> list[dict]:
+async def _list_games_for_club_filter(db, club_id: str, user: dict, *, started_only: bool = False) -> list[dict]:
     if not ObjectId.is_valid(club_id):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -490,7 +494,9 @@ async def _list_games_for_club_filter(db, club_id: str, user: dict) -> list[dict
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="Not a member of this club",
             )
-    return await GameRepository(db).list_by_club(club["_id"], statuses=ACTIVE_STATUSES)
+    return await GameRepository(db).list_by_club(
+        club["_id"], statuses=["game_started"] if started_only else ACTIVE_STATUSES
+    )
 
 
 async def create_game_for_user(
@@ -696,18 +702,20 @@ async def list_my_games(
     club_id: str | None = Query(default=None),
     user: dict = Depends(get_current_user),
     live_only: bool = False,
+    started_only: bool = False,
 ):
     db = _get_db()
     if club_id is not None:
-        games = await _list_games_for_club_filter(db, club_id, user)
+        games = await _list_games_for_club_filter(db, club_id, user, started_only=started_only)
     else:
         part_repo = ParticipantRepository(db)
         participant_game_ids = await part_repo.list_game_ids_for_user(user["_id"])
         active_club_ids = await _get_active_club_ids_for_user(db, user["_id"])
-        games = await GameRepository(db).list_active_by_user(
+        games = await GameRepository(db).list_for_user(
             user["_id"],
-            participant_game_ids,
+            participant_game_ids=participant_game_ids,
             club_ids=active_club_ids,
+            statuses=["game_started"] if started_only else ACTIVE_STATUSES,
         )
     if live_only:
         # Open a match in progress before preparation or games without a session.
@@ -929,6 +937,15 @@ async def get_game_detail(
         participants=roster_with_payments,
         visible_organizer_ids=visible_organizer_ids,
     )
+    recruitment = game.get("recruitment")
+    if (recruitment and has_open_places(game["status"], confirmed_count, game["max_players"])
+            and await public_calls(db, [game], user)):
+        serialized["recruiting"] = True
+    if (manager and recruitment and recruitment.get("owner") == user["_id"]
+            and not recruitment.get("hidden")
+            and recruitment.get("city_key") == (game.get("city") or "").casefold()
+            and (recruitment.get("club") == game.get("club_id") if recruitment.get("club") else game.get("is_public"))):
+        serialized["my_field_recruitment"] = "club" if recruitment.get("club") else "city"
     serialized["max_friends_per_game"] = settings.max_friends_per_game
     serialized["max_co_organizers_per_game"] = settings.max_co_organizers_per_game
     if serialized["can_manage"] and not serialized.get("invite_token"):

@@ -79,7 +79,7 @@
   font-size:clamp(14px,2.1vmin,18px); letter-spacing:-.035em; color:#414b42;
 }
 .games-tabs [aria-pressed=true], .games-days [aria-pressed=true] { color:white; background:var(--pine); }
-.games-tabs i, .games-meta i { width:9px; height:9px; border-radius:50%; background:#f04436; }
+.games-meta i { width:9px; height:9px; border-radius:50%; background:#f04436; }
 .games-tags { padding:10px 0 0; }
 .games-tags button {
   color:var(--pine); background:#dff2db; padding:8px 12px; font-size:14px;
@@ -103,7 +103,10 @@
   font-size:clamp(16px,2.3vmin,20px);
   letter-spacing:-.038em;
 }
+.games-row[data-recruiting] { background:#fff5c9; box-shadow:inset 4px 0 #f6be26; }
+.games-row[data-started] { background:#ffebe8; box-shadow:inset 4px 0 #be2031; }
 .games-row[aria-pressed=true] { background:#dcf3d9; }
+.games-row[data-started][aria-pressed=true] { background:#ffd7d2; }
 .games-row > span { display:grid; gap:5px; }
 .games-row > svg { color:#788179; margin-left:-6px; }
 .games-row small, .games-page :is(.games-occupancy,.games-preview,.games-roster,.games-empty) :is(small,p) {

@@ -14,6 +14,7 @@ import { useCompactBoard } from "../hooks/useCompactBoard";
 import { useAuth } from "../hooks/useAuth";
 import { ALL_CITIES, useCityFilter } from "../hooks/useCityFilter";
 import type { ClubSummary, GameSummary } from "../types/domain";
+import { personalLiveGame } from "../components/home/field";
 import { GameDock } from "../components/home/GameBottomNavigation";
 import { GameTopNavigation } from "../components/home/GameTopNavigation";
 import type { ScheduledLesson } from "../types/training";
@@ -92,14 +93,8 @@ export function HomePage({ onCreateGame, mode }: HomePageProps) {
     [city, availableCities],
   );
   const filterActive = !!(filters.kind !== defaultKind(scope) || filters.city || filters.search || filters.free || filters.day !== "all");
-  const hasLive =
-    schedule(
-      publicFeed.data ?? [],
-      personal.data ?? [],
-      [],
-      { ...filters, scope: "live", kind: undefined, day: "all", free: false },
-      now,
-    ).length > 0;
+  const playing = archive || boards ? undefined
+    : user && !personal.stale ? personalLiveGame(personal.data ?? [], user.id) ?? null : null;
 
   useEffect(() => {
     registerCities(
@@ -190,9 +185,9 @@ export function HomePage({ onCreateGame, mode }: HomePageProps) {
         <span>{city}</span>
         <ChevronDown size={16} />
       </button>
-      <GameDock city={filters.city} action={{ label: createLabel, onClick: create }} />
-      <section className="games-board" id="list" aria-label="Афиша игр">
-        <MatchFilters value={filters} change={change} hasLive={hasLive} archive={archive} open={setSheet} />
+      <GameDock playing={playing} city={filters.city} action={{ label: createLabel, onClick: create }} />
+      <section className="games-board" id="list" aria-label="Расписание игр">
+        <MatchFilters value={filters} change={change} archive={archive} open={setSheet} />
         <div className="games-list" ref={scroller} tabIndex={0} aria-label="Список игр">
           {scope === "my" && (
             <div className="schedule-options" role="group" aria-label="Роль в игре">

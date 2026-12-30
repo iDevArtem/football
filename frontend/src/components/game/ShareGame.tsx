@@ -10,7 +10,7 @@ import { ErrorState, LoadingState } from "../ui/Feedback";
 import { ModalSheet } from "../ui/ModalSheet";
 import { useToast } from "../ui/ToastContext";
 import { RecruitGame } from "./Recruitment";
-import { canRegister, canManageActiveGame, gathering, invitationPath, publicationTargets } from "./lobby";
+import { canRegister, canManageActiveGame, invitationPath, publicationTargets } from "./lobby";
 
 export function useGameShare(game: GameSummary | undefined, botUsername: string) {
   const { isTma, switchInlineQuery, hapticNotification } = useTelegram();
@@ -130,7 +130,7 @@ export function ShareGame({
         body: JSON.stringify({ is_public: !isPublic }),
       });
       hapticNotification("success");
-      toast(!isPublic ? "Игра открыта в афише" : "Игра скрыта из афиши");
+      toast(!isPublic ? "Игра открыта для города" : "Игра по приглашению");
       await onRefresh();
     } catch (err: unknown) {
       hapticNotification("error");
@@ -171,7 +171,7 @@ export function ShareGame({
 
   const Arrow = publish ? ChevronUp : ChevronDown;
   return (
-    <ModalSheet open title={gathering(game) ? "Поделиться кличем" : "Поделиться игрой"} onClose={() => !loading && onClose()}>
+    <ModalSheet open title="Поделиться игрой" onClose={() => !loading && onClose()}>
       <p className="muted">
         {game.title} · {when.dayLabel} · {when.time}
       </p>
@@ -182,14 +182,14 @@ export function ShareGame({
           disabled={loading}
           onClick={() => onExpand(!publish)}
         >
-          <Arrow size={18} aria-hidden="true" /> Группы и афиша
+          <Arrow size={18} aria-hidden="true" /> Группы и доступ
         </button>
       )}
       {publish && (
         <>
           <button className="btn ghost" disabled={loading} onClick={handleTogglePublic}>
             <Globe size={18} aria-hidden="true" />
-            {isPublic ? "Скрыть из афиши" : "Показать в афише"}
+            {isPublic ? "Сделать закрытой" : "Сделать открытой"}
           </button>
           {modalError && <ErrorState>{modalError}</ErrorState>}
           <div className="stack">
@@ -287,8 +287,8 @@ export function ShareGame({
           "Скопируйте команду кнопкой выше, вставьте в чат и выберите карточку."} Состав обновляется. Имена видны с разрешения игроков. Для ответов и переноса вниз выберите группу с ботом.</small>
       </>}
       {game.can_manage && canRegister(game) && (isPublic || game.club_id
-        ? <RecruitGame key={String(isPublic)} id={gameId} city={isPublic} disabled={loading} />
-        : <small>Чтобы дать клич на поле города, откройте игру в разделе «Группы и афиша».</small>)}
+        ? <RecruitGame key={String(isPublic)} game={game} disabled={loading} refresh={onRefresh} />
+        : <small>Чтобы дать клич по городу, откройте игру в разделе «Группы и доступ».</small>)}
     </ModalSheet>
   );
 }

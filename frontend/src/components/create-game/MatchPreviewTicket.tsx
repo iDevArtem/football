@@ -68,7 +68,7 @@ export function GameReview({
       />
       <div className="cg-review">
         <p>
-          {club?.name || "От своего имени"} · {draft.isPublic ? "В общей афише" : "По приглашению"}
+          {club?.name || "От своего имени"} · {draft.isPublic ? "На поле города" : "По приглашению"}
         </p>
         <div>
           <Users />

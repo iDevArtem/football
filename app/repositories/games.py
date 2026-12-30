@@ -28,6 +28,12 @@ HISTORY_STATUSES = ["closed", "cancelled"]
 INITIAL_STATUSES = ["registration_open", "gathering"]
 
 
+def current_game_conditions(now: datetime) -> list[dict]:
+    """Current and upcoming games shared by the schedule and the city field."""
+    return [{"status": "game_started"},
+            {"status": {"$in": EDITABLE_REGISTRATION_STATUSES}, "start_at": {"$gt": now}}]
+
+
 def _friends_due(now: datetime) -> dict:
     return {
         "status": {"$in": INITIAL_STATUSES},
@@ -914,8 +920,7 @@ class GameRepository:
                 raise ValueError("Некорректная страница матчей") from exc
 
         groups = [
-            [{"status": "game_started"},
-             {"status": {"$in": EDITABLE_REGISTRATION_STATUSES}, "start_at": {"$gt": now}}],
+            current_game_conditions(now),
             [{"status": {"$in": ["finished", "payment_collection"]}},
              {"status": {"$in": EDITABLE_REGISTRATION_STATUSES}, "start_at": {"$lte": now}}],
         ]

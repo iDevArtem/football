@@ -62,14 +62,14 @@ export default defineConfig({
         ],
         shortcuts: [
           {
-            name: "Афиша",
-            short_name: "Афиша",
-            url: "/games",
+            name: "Поле",
+            short_name: "Поле",
+            url: "/",
             icons: [{ src: "/pwa/pwa-192x192.png", sizes: "192x192" }],
           },
           {
             name: "Мои игры",
-            short_name: "Игры",
+            short_name: "Мои игры",
             url: "/cabinet/games",
             icons: [{ src: "/pwa/pwa-192x192.png", sizes: "192x192" }],
           },

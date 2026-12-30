@@ -23,9 +23,9 @@ export function heading(row: Notice) {
           ? "Вас приняли в клуб"
           : "Заявка отклонена";
     case "reply":
-      return "Вам предложили игру";
+      return "Вас пригласили в игру";
     case "suggestion":
-      return row.state === "rejected" ? "Предложение отклонено" : "Вы предложили игру";
+      return row.state === "rejected" ? "Приглашение отклонено" : "Вы пригласили игрока";
     case "match":
       if (row.state === "cancelled") return "Игра отменена";
       if (row.game_confirmed) return row.state === "reserve" ? "Встреча подтверждена · вы в резерве" : "Встреча подтверждена";
@@ -55,8 +55,9 @@ export function description(row: Notice) {
       return row.name;
     case "membership":
       return row.group === "requests" ? row.name + " · " + row.title : row.title;
-    case "lesson":
     case "reply":
+      return row.name + " · " + (row.invited_game?.title || row.title);
+    case "lesson":
     case "suggestion":
       return row.name + " · " + row.title;
     case "match":
@@ -66,7 +67,7 @@ export function description(row: Notice) {
   }
 }
 
-export const topics = { people: "Игроки", clubs: "Клубы", calls: "Кличи", games: "Игры", services: "Записи и заказы" };
+export const topics = { people: "Игроки", clubs: "Клубы", calls: "Поле", games: "Игры", services: "Записи и заказы" };
 
 export function matchesTopic(row: Notice, topic: string | null, club?: string | null) {
   if (club && (row.kind !== "membership" || row.club !== club)) return false;
@@ -81,7 +82,9 @@ export function matchesTopic(row: Notice, topic: string | null, club?: string | 
 }
 
 export function inTab(row: Notice, tab: Tab, unread: boolean, search: string) {
-  if (tab === "all" ? row.group === "sent" : row.group !== tab) return false;
+  // The API group is part of the read receipt ID. Keep older receipts valid.
+  const group = row.kind === "reply" ? "invites" : row.group;
+  if (tab === "all" ? group === "sent" : group !== tab) return false;
   if (unread && row.read) return false;
   const text = search.trim().toLowerCase();
   return !text || (heading(row) + " " + description(row)).toLowerCase().includes(text);
@@ -120,7 +123,9 @@ export function destination(row: Notice): [string, string] | null {
       if (row.state === "rejected") return ["К игрокам", "/cabinet/community?tab=players"];
       return ["К поиску игрока", "/?entry=" + id];
     case "reply":
-      return ["Посмотреть предложения", "/?entry=" + id];
+      return row.invited_game
+        ? ["Открыть игру", "/cabinet/games/" + encodeURIComponent(row.invited_game.game)]
+        : ["Мой поиск", "/?entry=" + id];
     default:
       return null;
   }
@@ -156,7 +161,7 @@ export function decisions(row: Notice): { yes?: Decision; no?: Decision } {
     const path = "/community/field/" + id + "/action/",
       body = { key: row.key };
     return {
-      no: { path: path + "reject", label: withdraw, message: "Предложение отклонено", body },
+      no: { path: path + "reject", label: withdraw, message: "Приглашение отклонено", body },
     };
   }
   if (row.kind === "suggestion" && row.state === "pending" && sent) {
@@ -164,8 +169,8 @@ export function decisions(row: Notice): { yes?: Decision; no?: Decision } {
       no: {
         path: "/community/field/" + id + "/action/withdraw",
         body: { key: row.key },
-        label: "Отозвать предложение",
-        message: "Предложение отозвано",
+        label: "Отозвать приглашение",
+        message: "Приглашение отозвано",
       },
     };
   }

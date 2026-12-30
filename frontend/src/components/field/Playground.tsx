@@ -353,7 +353,7 @@ export function Playground({ rows, paused, selected, select, closeTeam, speech =
             data-seat={p.key}
             data-team={teamOf(p.call)}
             data-highlight={highlight === p.call}
-            aria-label={p.name + " · На лавке · Открыть клич"}
+            aria-label={p.name + " · На лавке · Открыть игру"}
             onPointerEnter={(e) => {
               if (e.pointerType === "mouse") setAiming(p.key);
             }}
@@ -414,7 +414,7 @@ export function Playground({ rows, paused, selected, select, closeTeam, speech =
                   !p.call
                     ? "Ищу игру"
                     : p.name +
-                      (i ? " · Клич группы" : " · " + p.description + " · " + p.time) +
+                      (i ? " · Открыть игру" : " · " + p.title + (p.recruiting ? " · Нужны игроки" : "") + " · " + (p.playingLabel || p.time)) +
                       (p.pending ? " · Без ответа " + p.pending : "")
                 }
                 aria-haspopup="dialog"
@@ -445,9 +445,10 @@ export function Playground({ rows, paused, selected, select, closeTeam, speech =
                 {actor}
                 <Presence>{message && <SpeechBubble key={message.id} message={message} />}</Presence>
                 {!i && (
-                  <span className="call-preview" aria-hidden="true">
+                  <span className="call-preview" data-started={!!p.playingLabel || undefined} data-recruiting={p.recruiting || undefined} aria-hidden="true">
+                    {p.recruiting && <span className="call-needed">Нужны игроки</span>}
                     <strong>{p.title}</strong>
-                    <span>{p.time}</span>
+                    <span>{p.playingLabel || p.time}</span>
                     {!!p.pending && <small>{p.pending}</small>}
                   </span>
                 )}

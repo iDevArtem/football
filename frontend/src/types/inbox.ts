@@ -40,7 +40,7 @@ export type Notice = NoticeBase &
         payer: "player" | "organizer";
         start: number;
       } & (
-        | { kind: "reply"; key: string }
+        | { kind: "reply"; key: string; invited_game?: { game: string; title: string; start: number } | null }
         | { kind: "suggestion"; key: string; state: "pending" | "rejected" }
       ))
   );

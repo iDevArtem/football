@@ -21,7 +21,7 @@ it("only puts the main feed and personal requests into the game view", () => {
 
 it("forwards all supported filters before paging, including a zero budget and no field arguments", () => {
   const { query: q } = query(
-    "city=+Киев+&area=Центр&following=true&club=abc&position=GK&level=pro&budget=0&page=3&entry=secret&focus=target&field=true&offset=-4&mine=true",
+    "city=+Киев+&area=Центр&following=true&club=abc&position=GK&level=pro&budget=0&free=1&page=3&entry=secret&focus=target&field=true&offset=-4&mine=true",
   );
   assert.deepEqual(Object.fromEntries(q), {
     city: "Киев",
@@ -31,6 +31,7 @@ it("forwards all supported filters before paging, including a zero budget and no
     position: "GK",
     level: "pro",
     budget: "0",
+    free: "1",
     offset: String(2 * pageSize),
   });
   assert.equal(pageSize, 30);

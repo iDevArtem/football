@@ -1,11 +1,20 @@
 import type { GameParticipant, GameSummary, PositionCode } from "../../types/domain";
 import type { Live, Team } from "../../types/live";
-import { beforeStartStatuses, hasTeams } from "../game/lobby.ts";
+import { isTraining } from "../../utils/createGame.ts";
+import { beforeStartStatuses, hasTeams, isLive } from "../game/lobby.ts";
 import { parseUtcDate } from "../../utils/dates.ts";
 
 export function myEntry(game: GameSummary, userId: string) {
   return game.participants?.find(p => !p.is_masked && p.type === "player" && p.user_id === userId &&
     (p.status === "confirmed" || p.status === "reserve"));
+}
+
+// A club role, a friend's place and the waiting list don't put the viewer on the pitch.
+export function personalLiveGame(games: GameSummary[], userId: string) {
+  return games.filter(game => game.status === "game_started" && !isTraining(game.kind)
+    && myEntry(game, userId)?.status === "confirmed")
+    .sort((a, b) => Number(isLive(b)) - Number(isLive(a)) ||
+      (parseUtcDate(b.start_at)?.getTime() ?? 0) - (parseUtcDate(a.start_at)?.getTime() ?? 0))[0];
 }
 
 // /games/my also includes the user's clubs and friends, even without a personal entry.

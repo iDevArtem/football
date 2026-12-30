@@ -53,12 +53,19 @@ export interface Me {
 export interface FieldEntry extends Slot {
   searching?: boolean;
   direct?: boolean;
+  recruiting?: boolean;
+  has_call?: boolean;
+  is_public?: boolean;
+  game_title?: string;
   kind?: import("./domain").GameKind;
   author_playing?: boolean;
   playing?: boolean;
   rate?: number;
   flexible_capacity?: boolean;
   game_status?: string;
+  live_active?: boolean;
+  live_score?: [number, number];
+  live_minute?: number;
   target_players?: number;
   payment_timing?: "before" | "after";
   pitch?: { venue: string; space: string };
@@ -83,7 +90,7 @@ export interface FieldEntry extends Slot {
   game_id?: string;
   keeper?: boolean;
   my_keeper?: boolean;
-  replies?: { game?: string; title?: string; key: string; name: string; state: string; keeper?: boolean }[];
+  replies?: { game?: string; title?: string; start?: number; key: string; name: string; state: string; keeper?: boolean }[];
 }
 export interface Contact {
   id: string;

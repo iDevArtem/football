@@ -6,6 +6,7 @@ import {
   destinationPath,
   destinationState,
   playersPath,
+  listPath,
   personalGamesPath,
   primary,
   scenePath,
@@ -32,7 +33,7 @@ const scene = (route: string) => {
 it("the dock orders the four primary destinations and deep links resolve", () => {
   assert.deepEqual(
     primary.map((id) => destinations[id][1]),
-    ["Поле", "Игры", "Карта", "Профиль"],
+    ["Поле", "Список", "Карта", "Профиль"],
   );
   for (const id of Object.keys(destinations) as Destination[]) {
     const target = destinationPath(id, city);
@@ -42,6 +43,14 @@ it("the dock orders the four primary destinations and deep links resolve", () =>
   assert.equal(playersPath(city), "/cabinet/community?tab=players&city=" + encodeURIComponent(city));
   assert.equal(destinationPath("map", city), "/venues?map=1&city=" + encodeURIComponent(city));
   assert.equal(destinationPath("field", ""), "/");
+});
+
+it("opens the field list in the same city and keeps demo players local", () => {
+  assert.equal(listPath(true, city), "/cabinet/community?city=" + encodeURIComponent(city));
+  assert.equal(listPath(false, city), "/games?city=" + encodeURIComponent(city) + "&kind=all");
+  assert.equal(listPath(false), "/games?kind=all");
+  assert.equal(listPath(false, city, true), "/?mode=demo&list=1");
+  assert.equal(listPath(true, city, true), listPath(false, city, true));
 });
 
 it("private pages keep the city out of the URL, the map remembers its entry point", () => {

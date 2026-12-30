@@ -71,6 +71,12 @@ it("a suggestion is not a booking and rejection requires the private key", () =>
   assert.deepEqual(decisions(reply).no?.body, { key: "k" });
   assert.equal(decisions(reply).no?.path, "/community/field/g/action/reject");
   assert.equal(destination(reply)?.[1], "/?entry=g");
+  const incoming: Notice = { ...reply, invited_game: { game: "match", title: "Вечерний футбол", start: 470 } };
+  assert.equal(inTab(incoming, "invites", false, "футбол"), true);
+  assert.equal(inTab(incoming, "requests", false, ""), false);
+  assert.equal(destination(incoming)?.[1], "/cabinet/games/match");
+  assert.equal(gameDecision(incoming), null);
+  assert.equal(decisions(incoming).no?.path, "/community/field/g/action/reject");
   assert.equal(
     decisions({ ...reply, kind: "suggestion", group: "sent", state: "pending" }).no?.path,
     "/community/field/g/action/withdraw",

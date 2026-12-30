@@ -156,7 +156,6 @@ function CreateGameForm({
     }
   });
   const [recruiting, setRecruiting] = useState(false);
-  const openedForCall = useRef(false);
   const [details, setDetails] = useState(emptyRecruitment);
   const [linkBooking, setLinkBooking] = useState(false);
   const form = useRef<HTMLFormElement>(null);
@@ -173,7 +172,6 @@ function CreateGameForm({
   const fixedCity = !!draft.selectedClubId;
   const update: Patch = (changes) => {
     if ("selectedClubId" in changes || "isPublic" in changes) {
-      openedForCall.current = false;
       setRecruiting(false);
     }
     if ("rental" in changes || "date" in changes || "time" in changes || "durationMinutes" in changes)
@@ -209,7 +207,7 @@ function CreateGameForm({
       return fail("Клуб недоступен. Выберите организатора.", "organizer");
     if (recruiting && !draft.city.trim()) return fail("Для клича укажите город", "place");
     if (recruiting && details.description.trim().length === 1)
-      return fail("Добавьте текст клича от двух символов или оставьте его пустым", "organizer");
+      return fail("Добавьте комментарий от двух символов или оставьте его пустым", "organizer");
     lock.current = true;
     setSaving(true);
     setError("");
@@ -244,13 +242,13 @@ function CreateGameForm({
         }
       }
       let callMessage: string | undefined;
-      let callLink: string | undefined;
+      let callLink = draft.isPublic && draft.city.trim() ? "/?entry=" + id : undefined;
       if (recruiting) {
         try {
           callLink = "/?entry=" + (await recruit(id, details)).id;
         } catch (err) {
-          callMessage = "Не удалось подтвердить публикацию клича. " +
-            (err instanceof Error ? err.message : "") + " Повторите через «Поделиться».";
+          callMessage = "Игра создана. Не удалось включить клич. " +
+            (err instanceof Error ? err.message : "") + " Повторите через «Пригласить игроков».";
         }
       }
       hapticNotification(callMessage ? "error" : "success");
@@ -291,19 +289,12 @@ function CreateGameForm({
                 {step === "organizer" && (
                   <>
                     <Organizer {...props} user={user} clubs={clubs} loading={loadingClubs} />
-                    <label className="cg-link">
-                      <input type="checkbox" checked={recruiting} onChange={(e) => {
-                        if (e.target.checked && !draft.selectedClubId && !draft.isPublic) {
-                          update({ isPublic: true });
-                          openedForCall.current = true;
-                        } else if (!e.target.checked && openedForCall.current) {
-                          update({ isPublic: false });
-                        }
-                        setRecruiting(e.target.checked);
-                      }} />
-                      {draft.isPublic ? "Дать клич на поле города" : draft.selectedClubId
-                        ? "Дать клич в клубе" : "Опубликовать в афише и дать клич"}
-                    </label>
+                    {(draft.isPublic || draft.selectedClubId) && (
+                      <label className="cg-link">
+                        <input type="checkbox" checked={recruiting} onChange={(e) => setRecruiting(e.target.checked)} />
+                        {draft.isPublic ? "Дать клич · Нужны игроки" : "Дать клич в клубе"}
+                      </label>
+                    )}
                     {recruiting && <RecruitmentFields city={draft.isPublic} value={details} change={setDetails} />}
                     {retryClubs && <button type="button" onClick={retryClubs}>Повторить загрузку клубов</button>}
                   </>
@@ -317,7 +308,7 @@ function CreateGameForm({
                       <option value="registration_open">{training ? "Тренировка подтверждена" : "Игра подтверждена"}</option>
                       <option value="gathering">Сбор игроков</option>
                     </select>
-                    {draft.status === "gathering" && <small>Запись открыта. Встречу подтвердите, когда соберётесь.</small>}
+                    {draft.status === "gathering" && <small>Время предварительное. Место можно выбрать позже. Подтвердите встречу, когда соберётесь.</small>}
                   </label>
                   <Format {...props} />
                   {training && <Training {...props} />}
@@ -353,7 +344,7 @@ function CreateGameForm({
             club={clubs.find((c) => c.id === draft.selectedClubId)}
           />
           {draft.status === "gathering" && <p>Сбор игроков · ждём вашего подтверждения</p>}
-          {recruiting && <p>{draft.isPublic ? "Клич на поле города" : "Клич в клубе"} · {details.description || "Нужны игроки"}</p>}
+          {recruiting && <p>{draft.isPublic ? "Клич в городе" : "Клич в клубе"} · {details.description || "Нужны игроки"}</p>}
           {!user.is_super_admin && (
             <small>Лимит активных игр на одного владельца — {limits.max_active_games_per_user}.</small>
           )}

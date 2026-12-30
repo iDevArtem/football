@@ -44,7 +44,7 @@ async def has_news(ctx, user, since):
         async for row in entries(ctx, uid, city=card["city"], since=since):
             if row["owner"] == uid or (row["position"] and row["position"] != card["position"]):
                 continue
-            if row.get("direct") and row["confirmed"] >= row["places"]:
+            if row.get("direct") and not row["recruiting"]:
                 continue
             if card.get("available") and not matches(card, start=row["start"], end=row["end"]):
                 continue
