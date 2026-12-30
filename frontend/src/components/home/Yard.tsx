@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type HTMLAttributes, type ReactNode } from "react";
 import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { ArrowLeft, Bell, ChevronDown, ChevronRight, MapPin, Plus, UserRoundSearch, Users } from "lucide-react";
 import { useAuth } from "../../hooks/useAuth";
@@ -17,6 +17,7 @@ import { PitchIcon } from "./SceneLink";
 import { formatHomeMatchWhen, getMatchVenue } from "./homeUtils";
 import { schedule } from "./schedule";
 import { pitchTimes, playingAt, squad, yardEvent, type YardEvent } from "./yardSchedule";
+import { yardHold } from "./yardHold";
 import "../../styles/games.css";
 import "./yard.css";
 
@@ -48,6 +49,8 @@ const titles = {
 const name = (e: YardEvent) => getMatchVenue(e.game);
 const clock = (t: number) => formatHomeMatchWhen(new Date(t).toISOString(), 0);
 const perPage = 30;
+const matchAt = (target: EventTarget | null) =>
+  target instanceof Element ? target.closest<HTMLElement>("[data-yard-game]")?.dataset.yardGame : undefined;
 
 export function Yard({ city, chooseCity, paused, feed, personal, pending, error, stale, refresh,
   searching, search, busy, limited, offset, page, people, unread, children }: Props) {
@@ -60,6 +63,9 @@ export function Yard({ city, chooseCity, paused, feed, personal, pending, error,
   const [filter, setFilter] = useState("");
   const [expanded, setExpanded] = useState(false);
   const scroll = useRef<HTMLDivElement>(null);
+  const [highlight, setHighlight] = useState<string>();
+  const [hold] = useState(() => yardHold(setHighlight));
+  const fromField = useRef(false);
   const now = new Date();
   const events = schedule(feed.data ?? [], personal ?? [], [], {
     city, scope: "upcoming", day: "all", search: "", free: false,
@@ -75,10 +81,13 @@ export function Yard({ city, chooseCity, paused, feed, personal, pending, error,
   const time = times.includes(requested) ? requested : anchor?.start;
   const active = anchor ? playingAt(onPitch, time) : [];
   const detail = !!selected || !!anchor;
-  const display = selected ? [selected] : anchor ? active : matches.filter(e => e.game.confirmed_count).slice(0, 2);
+  const preview = selected || !highlight ? undefined : (anchor ? active : matches).find(e => e.game.id === highlight);
+  const nearby = matches.filter(e => e.game.confirmed_count).slice(0, 2);
+  const display = selected ? [selected] : anchor ? active :
+    preview && !nearby.includes(preview) ? [preview] : nearby;
   const squads = display.map(e => squad(e.game, user?.id, e.when)).filter(s => s.length);
   const free = people.slice(0, perPage);
-  if (!detail && !squads.length) {
+  if (!detail && !preview && !squads.length) {
     for (const player of free.slice(0, 2)) squads.push(group(player));
     if (!squads.length) squads.push(group());
   }
@@ -105,14 +114,71 @@ export function Yard({ city, chooseCity, paused, feed, personal, pending, error,
   }, [detail, sheet]);
   useEffect(() => {
     scroll.current?.scrollTo(0, 0);
+    setHighlight(undefined);
+    return hold.cancel;
   }, [params, after, filter]);
+
+  // Reveal a player's row without moving the list under a hovering pointer.
+  useLayoutEffect(() => {
+    if (!preview || !fromField.current) return;
+    if (!anchor && !expanded && matches.indexOf(preview) >= 4) {
+      setExpanded(true);
+      return;
+    }
+    scroll.current?.querySelector('.games-row[aria-pressed="true"]')?.scrollIntoView({ block: "nearest" });
+  }, [preview?.game.id, expanded]);
+
+  function interactions(field: boolean): HTMLAttributes<HTMLDivElement> {
+    if (selected || (field && !anchor && !nearby.length)) return {};
+    function highlightGame(id: string) {
+      hold.cancel();
+      fromField.current = field;
+      setHighlight(id);
+    }
+    return {
+      onPointerOver(e) {
+        const id = matchAt(e.target);
+        if (e.pointerType === "mouse" && id && id !== matchAt(e.relatedTarget)) highlightGame(id);
+      },
+      onPointerOut(e) {
+        const id = matchAt(e.target);
+        if (e.pointerType === "mouse" && id && id !== matchAt(e.relatedTarget)) setHighlight(undefined);
+      },
+      onFocus(e) {
+        const id = matchAt(e.target);
+        if (id && e.target.matches(":focus-visible")) highlightGame(id);
+      },
+      onBlur(e) {
+        // Moving focus from a held row to its player precedes that player's click.
+        if (matchAt(e.target) && !matchAt(e.relatedTarget)) setHighlight(undefined);
+      },
+      onPointerDown(e) {
+        const id = matchAt(e.target);
+        if (!e.isPrimary || !id || e.pointerType === "mouse") return hold.cancel();
+        fromField.current = field;
+        hold.start(e, id);
+      },
+      onPointerMove: hold.move,
+      onPointerUp: hold.end,
+      onPointerCancel: hold.cancel,
+      onContextMenu(e) { if (matchAt(e.target)) e.preventDefault(); },
+      onClickCapture(e) {
+        if (e.detail && matchAt(e.target) && hold.consumeClick()) {
+          e.preventDefault();
+          e.stopPropagation();
+        }
+      },
+    };
+  }
 
   const loadMore = feed.hasMore && (
     <button className="games-text" disabled={feed.busy} onClick={feed.more}>{feed.moreLabel}</button>
   );
   function card(e: YardEvent) {
-    return <MatchEventCard game={e.game} uid={user?.id} now={+now} when={e.when}
-      selected={false} onSelect={() => show("match", e)} />;
+    return <div data-yard-game={e.game.id}>
+      <MatchEventCard game={e.game} uid={user?.id} now={+now} when={e.when}
+        selected={preview === e} onSelect={() => show("match", e)} />
+    </div>;
   }
   function pick(id: string) {
     const event = events.find(e => e.game.id === id);
@@ -137,11 +203,12 @@ export function Yard({ city, chooseCity, paused, feed, personal, pending, error,
         {detail ? <><ArrowLeft size={18} />{location.state?.nested ? "Назад" : "Двор"}</>
           : <><b>Двор</b><span>{city}</span><ChevronDown size={15} /></>}
       </button>
-      <div className="yard-scene">
+      <div className="yard-scene" {...interactions(true)}>
         <FieldPark>
           {!!squads.length && <Playground rows={[]} squads={squads} paused={paused || !!sheet}
-            select={pick} />}
+            highlightedGame={preview?.game.id} select={pick} />}
         </FieldPark>
+        {preview && !preview.game.confirmed_count && <span className="yard-no-players">Пока никто не записался</span>}
         <div className="yard-links">
           {selected ? null : anchor ? (
             <button onClick={() => setSheet("roster")}><Users size={17} />Состав · {display.reduce((n,e) => n + e.game.confirmed_count, 0)}</button>
@@ -163,7 +230,7 @@ export function Yard({ city, chooseCity, paused, feed, personal, pending, error,
             <span>{places.has(filter) ? name(places.get(filter)) : filter ? "Выбрано" : "Все поля"}</span><ChevronDown size={15} />
           </button>
         </div>}
-        <div className="yard-scroll" ref={scroll}>
+        <div className="yard-scroll" ref={scroll} {...interactions(false)}>
           {notice && <ErrorState retry={refresh}>{notice}</ErrorState>}
           {pending && !events.length && <LoadingState>Загружаем двор…</LoadingState>}
           {!pending && !detail && (params.has("match") || params.has("pitch")) && (
@@ -215,6 +282,7 @@ export function Yard({ city, chooseCity, paused, feed, personal, pending, error,
               </button>}
               {!!(filter || after) && <button className="games-text" onClick={() => { setFilter(""); setAfter(""); }}>Сбросить фильтры</button>}
               {matches.length === listing.length && loadMore}
+              {nearby.length > 0 && <p className="yard-hint">Удержите игрока или встречу, чтобы увидеть состав</p>}
             </>
           )}
         </div>

@@ -18,6 +18,7 @@ import { fieldPage, group, keeperSlots, waiting, type Runner } from "./players";
 interface Props {
   rows: FieldEntry[];
   squads?: Runner[][];
+  highlightedGame?: string;
   selected?: string;
   select: (key: string) => void;
   paused: boolean;
@@ -72,7 +73,7 @@ export function FieldPark({ children }: { children: ReactNode }) {
   );
 }
 
-export function Playground({ rows, squads, paused, selected, select, closeTeam, speech = [], typing }: Props) {
+export function Playground({ rows, squads, highlightedGame, paused, selected, select, closeTeam, speech = [], typing }: Props) {
   const close = closeTeam !== undefined;
   const [small] = useState(() => matchMedia("(max-width: 940px), (max-height: 540px)"));
   const [compact, setCompact] = useState(small.matches);
@@ -411,6 +412,8 @@ export function Playground({ rows, squads, paused, selected, select, closeTeam, 
                 className="pitch-person"
                 key={p.key}
                 data-team={team}
+                data-yard-game={squads ? p.call : undefined}
+                data-lit={highlightedGame ? highlightedGame === p.call : undefined}
                 aria-label={
                   !p.call
                     ? "Ищу игру"
@@ -421,7 +424,7 @@ export function Playground({ rows, squads, paused, selected, select, closeTeam, 
                 }
                 aria-haspopup={squads ? undefined : "dialog"}
                 aria-expanded={squads ? undefined : selected === p.call}
-                data-highlight={highlight === p.call}
+                data-highlight={squads ? target === p : highlight === p.call}
                 data-self={p.self}
                 data-reaction={message?.reaction}
                 data-speaking={!!message}
