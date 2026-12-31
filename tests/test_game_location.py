@@ -307,6 +307,9 @@ class TestGameLocation(unittest.IsolatedAsyncioTestCase):
             message.answer_photo.assert_awaited_once()
             call_kwargs = message.answer_photo.await_args.kwargs
             self.assertTrue(call_kwargs["photo"].data.startswith(b"\xff\xd8"))
-            self.assertEqual(call_kwargs["caption"], "Пока никто не записался")
+            self.assertRegex(
+                call_kwargs["caption"],
+                r"^Пока никто не записался\n\nЗапись друзей с \d{2}\.\d{2} в \d{2}:\d{2}$",
+            )
             self.assertTrue(call_kwargs["reply_markup"].inline_keyboard)
             self.assertTrue(db.games.update_one.await_args.args[1]["$push"]["messages"]["photo"])

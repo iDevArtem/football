@@ -22,7 +22,6 @@ import { useTelegram } from "../../hooks/useTelegram";
 import { openMapsLocation } from "../../utils/pwa";
 import { formatMatchWhen } from "../../utils/dates";
 import { ArenaDialog } from "../live/ArenaDialog";
-import { Gathering } from "../live/Scenes";
 import { ModalSheet } from "../ui/ModalSheet";
 import { PlayerAvatar } from "../ui/PlayerAvatar";
 import { noPlaces, gathering, canRegister, directions, endTime, type gameRoster, placeLabel } from "./lobby";
@@ -48,7 +47,6 @@ type Props = {
   guestLimit?: number;
   live?: ReactNode;
   settings?: ReactNode;
-  arrange?: () => void;
   children: ReactNode;
 };
 type Side = "confirmed" | "reserve";
@@ -95,7 +93,6 @@ export function GameLobby(props: Props) {
         : !base.length
           ? "empty"
           : "warmup";
-  const useField = scene === "warmup" && base.length < 6;
   const title = manager ? "Управление составом" : "Состав";
   const hide = () => setPanel(undefined);
   function back() {
@@ -146,7 +143,7 @@ export function GameLobby(props: Props) {
           {game.recruiting ? "Нужны игроки" : game.is_public ? "Открытая игра" : "По приглашению"}
         </span>
       ))}
-      <SavedPoster game={game} invite={props.invite} showProgram>
+      <SavedPoster game={game} invite={props.invite} showNotes>
         <LimeCard game={game} />
       </SavedPoster>
       {game.can_collect_advance && <Link to={"/cabinet/finance?game=" + game.id}>Предоплаты игроков</Link>}
@@ -339,18 +336,14 @@ export function GameLobby(props: Props) {
     <ArenaDialog label="Карточка игры" back={back}>
       <div
         className="arena-stage prep-stage lobby-stage"
-        data-scene={useField ? "pitch" : scene}
+        data-scene={scene}
         data-view={target ? "person" : list ? "list" : "home"}
       >
         <div className="arena-scene">
-          {useField ? (
-            <Gathering ids={base.map((p) => p.id)} />
-          ) : (
-            <LobbyArt
-              scene={scene}
-              label={target?.display_name || (scene === "player" && mine ? "Вы" : "")}
-            />
-          )}
+          <LobbyArt
+            scene={scene}
+            label={target?.display_name || (scene === "player" && mine ? "Вы" : "")}
+          />
         </div>
         <nav aria-label="Навигация по игре">
           <button aria-label="Назад" onClick={back}>
@@ -367,9 +360,6 @@ export function GameLobby(props: Props) {
           key={target?.id || (list ? "roster" : showPersonal ? "personal" : "home")}
         >
           {content()}
-          {!target && !rosterOpen && props.arrange && (
-            <button className="arena-quiet" onClick={props.arrange}>Расстановка</button>
-          )}
           {!list && game.live_summary?.can_open && props.live}
           {props.error && <small role="alert">{props.error}</small>}
         </section>

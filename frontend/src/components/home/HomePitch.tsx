@@ -3,10 +3,8 @@ import { ChevronRight, Check, Navigation, MapPin } from "lucide-react";
 import { useCityFilter } from "../../hooks/useCityFilter";
 import type { GameSummary } from "../../types/domain";
 import type { FieldEntry } from "../../types/community";
-import type { Live } from "../../types/live";
 import { SoccerBallGlyph } from "../ui/SoccerBallGlyph";
 import { PlayerAvatar } from "../ui/PlayerAvatar";
-import { fieldPair, fieldTeams, pitchLines, placePlayers, myEntry } from "./field";
 import { distance, type Point } from "./yardFeed";
 import { pluralizeRu } from "../../utils/createGame";
 import { prefersReducedMotion } from "./homeUtils";
@@ -128,58 +126,6 @@ export function Pitch({
           )}
         </>
       )}
-    </div>
-  );
-}
-
-export function Formation({ game, uid, live }: { game: GameSummary; uid?: string; live?: Live }) {
-  const size =
-    live?.size || game.players_per_team || Math.min(15, Math.max(2, Math.ceil(game.max_players / 2)));
-  const people = live?.people ?? game.participants ?? [];
-  const id = uid && myEntry(game, uid)?.id;
-  const pair = fieldPair(fieldTeams(game, live), live?.current_match?.pair, id);
-  return (
-    <div className="hp-lineup" data-dense={size > 8}>
-      {pair.map((team, side) => {
-        if (!team) return null;
-        const slots = placePlayers(size, team, people);
-        return pitchLines(size, !side).flatMap((line) =>
-          Array.from({ length: line.count }, (_, i) => {
-            const slot = line.start + i;
-            const player = people.find((p) => p.id === slots[slot]);
-            const filled =
-              !!slots[slot] || (!live && !people.length && slot * 2 + side < game.confirmed_count);
-            const self = !!id && player?.id === id;
-            return (
-              <div
-                className="hp-player"
-                data-side={side}
-                data-color={live && team.color}
-                data-self={self}
-                key={team.id + "-" + slot}
-                style={{ left: ((i + 0.5) * 100) / line.count + "%", top: line.y + "%" }}
-              >
-                {filled ? (
-                  <>
-                    <Figure index={side * 2 + (slot % 2)} />
-                    <b>
-                      {self
-                        ? "Вы"
-                        : player && !player.is_masked
-                          ? player.display_name?.split(" ")[0] || "Игрок"
-                          : "Игрок"}
-                    </b>
-                  </>
-                ) : (
-                  <span>＋</span>
-                )}
-              </div>
-            );
-          }),
-        );
-      })}
-      <Ball />
-      {!live?.teams.length && <small>Предварительная расстановка</small>}
     </div>
   );
 }

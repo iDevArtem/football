@@ -14,7 +14,7 @@ import {
 } from "lucide-react";
 import type { LiveControls } from "../../types/live";
 import { clockText, remaining } from "../../utils/liveClock";
-import { Backdrop, Jersey, kits, Pitch, type Scene } from "./Scenes";
+import { Backdrop, Jersey, kits, type Scene } from "./Scenes";
 import { MatchReport, MatchScore, Periods } from "./MatchReport";
 import { Scorer, Substitution } from "./QuickActions";
 
@@ -78,7 +78,7 @@ export function MatchView(props: Props) {
     if (!current) return "handshake";
     if (match.awaiting_break) return "end";
     if (changing && !match.swapped_for_next) return "rest";
-    return paused ? "pause" : "pitch";
+    return paused ? "pause" : "ready";
   }
   const scene = pickScene();
   const play = state === "running" && !auto && !editor && !swapping;
@@ -428,11 +428,7 @@ export function MatchView(props: Props) {
   return (
     <div className={"arena-stage" + (play ? " is-playing" : "")} data-scene={scene}>
       <div className="arena-scene">
-        {scene === "pitch" ? (
-          <Pitch live={live} match={match} />
-        ) : (
-          <Backdrop scene={scene} first={first.color} second={second.color} />
-        )}
+        <Backdrop scene={scene} first={first.color} second={second.color} />
       </div>
       <nav aria-label="Управление встречей">
         <button aria-label="Детали игры" onClick={toggle}>

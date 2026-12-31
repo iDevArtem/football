@@ -1,16 +1,13 @@
 import { Presence } from "../ui/Presence";
 import { useState, type ReactNode } from "react";
 import {
-  ArrowLeftRight,
   ArrowRight,
-  Check,
   ChevronDown,
   ChevronLeft,
   CircleCheck,
   Clock3,
   MapPin,
   Minus,
-  Pin,
   Play,
   Plus,
   RotateCcw,
@@ -25,9 +22,9 @@ import { ModalSheet } from "../ui/ModalSheet";
 import { ArenaDialog } from "./ArenaDialog";
 import { Operator, RuleSettings } from "./Setup";
 import { LobbyArt } from "../game/LobbyArt";
-import { Backdrop, Gathering, Jersey, Pitch, type Scene } from "./Scenes";
-import { CheckIn, Distribute, Face, Kit, Roles, TeamList } from "./PrepTeams";
-import { attendance, exchange, rulesLabel, teamFormat, togglePin } from "./lineup";
+import { Backdrop, Jersey, type Scene } from "./Scenes";
+import { CheckIn, Distribute, Kit, Roles, TeamList } from "./PrepTeams";
+import { attendance, rulesLabel, teamFormat } from "./lineup";
 
 type Props = LiveControls & {
   game: GameSummary;
@@ -35,22 +32,20 @@ type Props = LiveControls & {
   notices: ReactNode;
   startAtAttendance?: boolean;
 };
-type Step = "attendance" | "format" | "distribute" | "teams" | "roles" | "lineup" | "ready";
+type Step = "attendance" | "format" | "distribute" | "teams" | "roles" | "ready";
 const backStep: Partial<Record<Step, Step>> = {
   format: "attendance",
   distribute: "format",
   teams: "format",
   roles: "teams",
-  lineup: "roles",
-  ready: "lineup",
+  ready: "roles",
 };
-const illustrations: Record<Step, Scene> = {
-  attendance: "pitch",
+const illustrations: Record<Step, Scene | "attendance"> = {
+  attendance: "attendance",
   format: "format",
   distribute: "distribute",
   teams: "handshake",
   roles: "roles",
-  lineup: "pitch",
   ready: "ready",
 };
 const panels = {
@@ -79,7 +74,6 @@ export function Preparation(props: Props) {
   const [panel, setPanel] = useState<keyof typeof panels>();
   const [format, setFormat] = useState<{ count: number; size: number }>();
   const [draft, setDraft] = useState<{ version: number; teams: Team[] }>();
-  const [selection, select] = useState<{ version: number; id: string; other?: string }>();
   const [roleIndex, setRoleIndex] = useState(0);
   const [destination, setDestination] = useState("");
   const [choice, choose] = useState("AB");
@@ -91,17 +85,10 @@ export function Preparation(props: Props) {
   const pair = teams.length === 3 && (canEdit || live.is_operator) ? choice : "AB";
   const first = teams.find((t) => t.id === pair[0]);
   const second = teams.find((t) => t.id === pair[1]);
-  const current = selection?.version === version ? selection : null;
-  const selected = people.find((p) => p.id === current?.id);
-  const other = people.find((p) => p.id === current?.other);
-  const pinned = teams.some((t) => t.pinned.includes(selected?.id));
-  const changesKeeper = (a: string, b: string) =>
-    teams.some((t) => t.keeper && (t.keeper === a || t.keeper === b));
-  const changed =
-    !!draft && draft.version === version && JSON.stringify(teams) !== JSON.stringify(roles);
+  const changed = !!draft && draft.version === version && JSON.stringify(teams) !== JSON.stringify(roles);
   const stage: Step = !canEdit
     ? "ready"
-    : !full && ["lineup", "roles", "ready"].includes(step)
+    : !full && ["roles", "ready"].includes(step)
       ? "teams"
       : step === "distribute" && (full || !bench.length)
         ? "teams"
@@ -117,12 +104,10 @@ export function Preparation(props: Props) {
         : stage === "format" || stage === "teams"
           ? teams[0]?.color
           : first?.color;
-  const checking = stage === "attendance" && props.startAtAttendance;
-  const scene = stage === "ready" && ready ? "pitch" : illustrations[stage];
+  const scene = illustrations[stage];
   const closePanel = () => setPanel(undefined);
   function go(next: Step) {
     closePanel();
-    select(undefined);
     setDraft(undefined);
     setRoleIndex(0);
     setDestination("");
@@ -147,21 +132,6 @@ export function Preparation(props: Props) {
     if (await send("ShuffleTeams", { count: teams.length, size })) go("teams");
   }
   const askShuffle = () => (total ? setPanel("shuffle") : void shuffle());
-  async function swap(a: string, b: string, confirmed = false) {
-    if (!canEdit || disabled) return;
-    if (!confirmed && changesKeeper(a, b)) {
-      select({ id: a, other: b, version });
-      return;
-    }
-    const saved = await save(exchange(live, a, b));
-    if (saved) select({ id: a, version: saved.version });
-  }
-  function pick(id: string) {
-    if (!selected || other) select({ version, id });
-    else if (selected.id === id) select(undefined);
-    else select({ version, id: selected.id, other: id });
-  }
-
   const heading = (caption: ReactNode, title: string) => (
     <header>
       <small>{caption}</small>
@@ -172,24 +142,6 @@ export function Preparation(props: Props) {
     <span className={remaining >= 0 ? "prep-check" : undefined}>
       {remaining >= 0 && <CircleCheck />}На месте · {present.length} из {people.length}
     </span>
-  );
-  const pairPicker = teams.length === 3 && (
-    <label className="prep-pair">
-      <span>На поле</span>
-      <select
-        value={pair}
-        onChange={(e) => {
-          choose(e.target.value);
-          select(undefined);
-        }}
-      >
-        {["AB", "AC", "BC"].map((p) => (
-          <option key={p} value={p}>
-            {p[0]} — {p[1]}
-          </option>
-        ))}
-      </select>
-    </label>
   );
   const list = (
     <button className="prep-link" onClick={() => setPanel("list")}>
@@ -267,9 +219,7 @@ export function Preparation(props: Props) {
                     : "Без запасных"}
               </span>
             </div>
-            {!proposed && (
-              <small>Сначала открепите игроков, которые не помещаются в новый формат.</small>
-            )}
+            {!proposed && <small>Сначала открепите игроков, которые не помещаются в новый формат.</small>}
             <div className="prep-row">
               <button className="prep-link" onClick={() => go("attendance")}>
                 Проверить явку
@@ -341,8 +291,7 @@ export function Preparation(props: Props) {
                 className="main-action"
                 onClick={() => go(bench.length && teams.length ? "distribute" : "format")}
               >
-                {bench.length && teams.length ? "Распределить игроков" : "Проверить формат"}{" "}
-                <ArrowRight />
+                {bench.length && teams.length ? "Распределить игроков" : "Проверить формат"} <ArrowRight />
               </button>
             )}
           </>
@@ -363,68 +312,10 @@ export function Preparation(props: Props) {
               className="main-action"
               disabled={disabled || roles.some((t) => !t.name.trim())}
               onClick={async () => {
-                if (!changed || (await save(roles.map((t) => ({ ...t, name: t.name.trim() })))))
-                  go("lineup");
+                if (!changed || (await save(roles.map((t) => ({ ...t, name: t.name.trim() }))))) go("ready");
               }}
             >
-              {changed ? "Сохранить" : "К расстановке"} <ArrowRight />
-            </button>
-          </>
-        );
-      case "lineup":
-        return (
-          <>
-            {heading(game.title, "Расстановка")}
-            {pairPicker}
-            <div className="prep-row">
-              {[first, second].map((t) => (
-                <button
-                  key={t.id}
-                  aria-pressed={!!selected && t.players.includes(selected.id)}
-                  onClick={() => select({ version, id: t.players[0] })}
-                >
-                  <Kit team={t} />
-                </button>
-              ))}
-            </div>
-            {selected ? (
-              <>
-                <div className="prep-focus">
-                  <Face person={selected} size={48} />
-                  <span>
-                    {selected.display_name}
-                    <small>
-                      №{selected.position}
-                      {other ? " ↔ " + other.display_name + " №" + other.position : ""}
-                    </small>
-                  </span>
-                  <button
-                    disabled={disabled}
-                    aria-pressed={pinned}
-                    onClick={() => save(togglePin(teams, selected.id))}
-                  >
-                    <Pin />
-                    {pinned ? "Открепить" : "Закрепить"}
-                  </button>
-                </div>
-                {other && changesKeeper(selected.id, other.id) && (
-                  <small>Поменяется и назначенный вратарь</small>
-                )}
-                {other ? (
-                  <button disabled={disabled} onClick={() => swap(selected.id, other.id, true)}>
-                    <ArrowLeftRight />
-                    Поменять местами
-                  </button>
-                ) : (
-                  <small>Выберите второго игрока для обмена</small>
-                )}
-              </>
-            ) : (
-              <p>Перетащите игрока на поле или выберите двоих по очереди</p>
-            )}
-            {list}
-            <button className="main-action" disabled={disabled} onClick={() => go("ready")}>
-              Готово <Check />
+              {changed ? "Сохранить" : "Далее"} <ArrowRight />
             </button>
           </>
         );
@@ -517,35 +408,16 @@ export function Preparation(props: Props) {
   return (
     <ArenaDialog label="Подготовка к игре" back={back}>
       {!panel && <div className="arena-notices">{notices}</div>}
-      <div
-        className="arena-stage prep-stage"
-        data-scene={checking ? "attendance" : scene}
-        data-step={stage}
-      >
+      <div className="arena-stage prep-stage" data-scene={scene} data-step={stage}>
         <div className="arena-scene">
-          {checking ? (
+          {scene === "attendance" ? (
             <LobbyArt scene="attendance" />
-          ) : stage === "attendance" ? (
-            <Gathering ids={present.map((p) => p.id)} />
-          ) : scene === "pitch" && full ? (
-            <Pitch
-              live={live}
-              pair={pair.split("")}
-              key={version + pair}
-              editor={
-                stage === "lineup"
-                  ? { selected: selected?.id, target: other?.id, disabled, pick, swap }
-                  : undefined
-              }
-            />
           ) : (
-            scene !== "pitch" && (
-              <Backdrop
-                scene={scene}
-                first={color || "yellow"}
-                second={(stage === "teams" || stage === "format" ? teams[1] : second)?.color || "blue"}
-              />
-            )
+            <Backdrop
+              scene={scene}
+              first={color || "yellow"}
+              second={(stage === "teams" || stage === "format" ? teams[1] : second)?.color || "blue"}
+            />
           )}
         </div>
         <nav aria-label="Подготовка">
@@ -562,83 +434,80 @@ export function Preparation(props: Props) {
           {content()}
         </section>
       </div>
-      <Presence>{panel && (
-        <ModalSheet open onClose={closePanel} title={panels[panel]}>
-          <div className="lv">
-            {notices}
-            {panel === "rules" && allowed.includes("SetRules") && (
-              <RuleSettings {...props} key={version} close={closePanel} />
-            )}
-            {panel === "operator" && allowed.includes("GrantOperator") && (
-              <Operator {...props} close={closePanel} />
-            )}
-            {panel === "shuffle" && canEdit && (
-              <>
-                <p>
-                  Закреплённые игроки останутся в командах. Остальные, включая запасных, участвуют в
-                  жеребьёвке.
-                </p>
-                <button className="main-action" disabled={disabled} onClick={shuffle}>
-                  Перемешать
-                </button>
-              </>
-            )}
-            {panel === "reset" && canEdit && (
-              <>
-                <p>
-                  В командах останутся только закреплённые игроки. Остальных можно будет распределить
-                  вручную.
-                </p>
-                <button
-                  className="main-action"
-                  disabled={disabled}
-                  onClick={async () => {
-                    const reset = teams.map((t) => ({
-                      ...t,
-                      players: t.pinned,
-                      ordered: false,
-                      captain: t.pinned.includes(t.captain) ? t.captain : null,
-                      keeper: t.pinned.includes(t.keeper) ? t.keeper : null,
-                    }));
-                    if (await save(reset)) go("distribute");
-                  }}
-                >
-                  Распределить заново
-                </button>
-              </>
-            )}
-            {panel === "resize" && canEdit && (
-              <>
-                <p>
-                  Встреча пройдёт в {count} команды по {slots}. Игроки без места попадут в запас.
-                </p>
-                <button
-                  className="main-action"
-                  disabled={disabled || !proposed || remaining < 0}
-                  onClick={applyFormat}
-                >
-                  Применить формат
-                </button>
-              </>
-            )}
-            {panel === "list" && canEdit && stage === "lineup" && (
-              <small>Перетащите за аватар или нажмите на двух игроков для обмена.</small>
-            )}
-            {panel === "list" && (
-              <TeamList {...props} key={version} edit={canEdit && stage === "lineup"} />
-            )}
-            {panel === "discard" && (
-              <>
-                <p>Новые цвета, названия и роли не сохранятся.</p>
-                <button onClick={() => go("teams")}>Вернуться без сохранения</button>
-                <button className="main-action" onClick={closePanel}>
-                  Продолжить настройку
-                </button>
-              </>
-            )}
-          </div>
-        </ModalSheet>
-      )}</Presence>
+      <Presence>
+        {panel && (
+          <ModalSheet open onClose={closePanel} title={panels[panel]}>
+            <div className="lv">
+              {notices}
+              {panel === "rules" && allowed.includes("SetRules") && (
+                <RuleSettings {...props} key={version} close={closePanel} />
+              )}
+              {panel === "operator" && allowed.includes("GrantOperator") && (
+                <Operator {...props} close={closePanel} />
+              )}
+              {panel === "shuffle" && canEdit && (
+                <>
+                  <p>
+                    Закреплённые игроки останутся в командах. Остальные, включая запасных, участвуют в
+                    жеребьёвке.
+                  </p>
+                  <button className="main-action" disabled={disabled} onClick={shuffle}>
+                    Перемешать
+                  </button>
+                </>
+              )}
+              {panel === "reset" && canEdit && (
+                <>
+                  <p>
+                    В командах останутся только закреплённые игроки. Остальных можно будет распределить
+                    вручную.
+                  </p>
+                  <button
+                    className="main-action"
+                    disabled={disabled}
+                    onClick={async () => {
+                      const reset = teams.map((t) => ({
+                        ...t,
+                        players: t.pinned,
+                        ordered: false,
+                        captain: t.pinned.includes(t.captain) ? t.captain : null,
+                        keeper: t.pinned.includes(t.keeper) ? t.keeper : null,
+                      }));
+                      if (await save(reset)) go("distribute");
+                    }}
+                  >
+                    Распределить заново
+                  </button>
+                </>
+              )}
+              {panel === "resize" && canEdit && (
+                <>
+                  <p>
+                    Встреча пройдёт в {count} команды по {slots}. Игроки без места попадут в запас.
+                  </p>
+                  <button
+                    className="main-action"
+                    disabled={disabled || !proposed || remaining < 0}
+                    onClick={applyFormat}
+                  >
+                    Применить формат
+                  </button>
+                </>
+              )}
+              {panel === "list" && <TeamList {...props} key={version} edit={false} />}
+              {panel === "discard" && (
+                <>
+                  <p>Новые цвета, названия и роли не сохранятся.</p>
+                  <button onClick={() => go("teams")}>Вернуться без сохранения</button>
+                  <button className="main-action" onClick={closePanel}>
+                    Продолжить настройку
+                  </button>
+                </>
+              )}
+            </div>
+          </ModalSheet>
+        )}
+      </Presence>
     </ArenaDialog>
   );
 }

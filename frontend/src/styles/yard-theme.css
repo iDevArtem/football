@@ -237,6 +237,16 @@
   height: auto;
   flex: none;
 }
+.poster-notes {
+  margin: 8px 16px;
+  font: 400 14px/1.4 Manrope, sans-serif;
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}
+.poster-notes summary {
+  font-weight: 700;
+  cursor: pointer;
+}
 .fb-skin .match-poster {
   container-type: inline-size;
   position: relative;

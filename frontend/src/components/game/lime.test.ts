@@ -27,6 +27,7 @@ test("Полный состав, резерв, третья команда и с
   assert.equal(m.turnout, "Состав набран");
   assert.equal(m.cost, "≈ 100 ₴");
   assert.equal(m.timing, "после игры");
+  assert.ok(m.notes.includes("3 команды по 5"));
   assert.equal(m.start, "19:00");
   assert.equal(m.end, "20:30");
   assert.equal(m.count - formation(m.size, m.training).length, 5);

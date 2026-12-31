@@ -75,91 +75,9 @@ dialog.arena-dialog {
   object-position: 50% 50%;
 }
 
-.arena-stage[data-scene="pitch"] {
-  flex-direction: column;
-  align-items: center;
-  background:
-    linear-gradient(#142f1b77, #13250dbb),
-    url(/assets/grass.webp) center / 640px;
-}
-.arena-stage[data-scene="pitch"] .arena-scene {
-  position: relative;
-  flex: 1;
-  width: calc(100% + var(--safe-l) + var(--safe-r));
-  margin-top: calc(-1 * var(--safe-t));
-  inset: auto;
-  container-type: size;
-  background: none;
-}
-.arena-stage[data-scene="pitch"] .arena-card {
-  align-self: center;
-}
-.arena-pitch {
-  position: absolute;
-  top: 50%;
-  left: 50%;
-  transform: translate(-50%, -50%);
-  width: 100%;
-  width: min(100%, 153cqh);
-  height: 100%;
-  background: url(/assets/live-park.webp) center / 100% 125% no-repeat;
-}
-.arena-lines {
-  position: absolute;
-  inset: 18.3% 7.4%;
-}
-.arena-runner {
-  position: absolute;
-  aspect-ratio: 1;
-  filter: drop-shadow(-3px 4px 2px #0c25064d);
-}
-.arena-figure {
-  display: block;
-  width: 100%;
-  height: 100%;
-  pointer-events: none;
-}
-.arena-runner canvas {
-  position: relative;
-  width: 100%;
-  height: 100%;
-  display: block;
-}
-.arena-runner:before {
-  content: "";
-  position: absolute;
-  bottom: 0;
-  left: 5%;
-  width: 76%;
-  height: 10%;
-  border-radius: 50%;
-  background: #0c210981;
-  filter: blur(1px);
-}
-.arena-ball {
-  position: absolute;
-  width: 4%;
-  left: 48%;
-  top: 50%;
-  transform: translateY(-50%);
-  filter: drop-shadow(0 2px 1px #0e200da1);
-}
 @media (prefers-reduced-motion: no-preference) {
-  .arena-runner {
-    animation: live-ready 4s ease-in-out infinite alternate;
-  }
   .arena-art {
     animation: live-fade 0.25s ease-out;
-  }
-}
-@keyframes live-ready {
-  0%,
-  16% {
-    translate: -3% 0;
-  }
-  70%,
-  100% {
-    translate: 6% -5%;
   }
 }
 @keyframes live-fade {
@@ -553,20 +471,6 @@ dialog.arena-dialog {
     width: 68%;
     mask-image: linear-gradient(to right, black 90%, transparent);
   }
-  .arena-stage[data-scene="pitch"] {
-    flex-direction: row;
-  }
-  .arena-stage[data-scene="pitch"] .arena-scene {
-    margin: 0 0 0 calc(-1 * var(--safe-l));
-    height: var(--gm-viewport);
-  }
-  .arena-pitch {
-    width: 100%;
-    background-size: 100% 100%;
-  }
-  .arena-lines {
-    inset-block: 24.6%;
-  }
   .arena-card {
     align-self: center;
     width: 43%;
@@ -643,29 +547,19 @@ dialog.arena-dialog {
     width: 24px !important;
     height: 24px !important;
   }
-  .is-playing.arena-stage[data-scene="pitch"] {
+  .is-playing.arena-stage {
     display: grid;
     align-items: stretch;
     gap: 8px;
     grid-template-columns: 1.25fr 1fr 1fr 1.25fr;
     grid-template-rows: auto 1fr minmax(48px, auto);
   }
-  .is-playing.arena-stage[data-scene="pitch"] .arena-scene {
+  .is-playing.arena-stage .arena-scene {
     position: absolute;
     inset: 0;
     width: 100%;
     height: 100%;
     margin: 0;
-  }
-  .is-playing .arena-pitch {
-    background-size: 100% 112%;
-  }
-  .is-playing .arena-lines {
-    inset-block: 21.55%;
-  }
-  .is-playing .arena-ball {
-    width: 2.3%;
-    left: 48.85%;
   }
   .is-playing nav {
     right: var(--safe-r);

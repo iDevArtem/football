@@ -1,12 +1,10 @@
 import { Presence, PreviewSlot } from "../components/ui/Presence";
 import { ErrorState, LoadingState } from "../components/ui/Feedback";
 import { useState, useEffect, useMemo, useRef } from "react";
-import { Link, useSearchParams, useLocation, useNavigate } from "react-router-dom";
+import { useSearchParams, useLocation, useNavigate } from "react-router-dom";
 import {
-  ArrowRight,
   CalendarSearch,
   ChevronDown,
-  LayoutGrid,
   MapPin,
 } from "lucide-react";
 import { useGameData, usePublicGames } from "../hooks/useGameData";
@@ -274,12 +272,6 @@ export function HomePage({ onCreateGame, mode }: HomePageProps) {
             <button className="games-text" disabled={publicFeed.busy} onClick={publicFeed.more}>
               {publicFeed.moreLabel}
             </button>
-          )}
-          {scope === "my" && user && (
-            <Link className="games-text" to="/cabinet/games/pitch">
-              <LayoutGrid size={17} /> Расстановка · Демо
-              <ArrowRight size={17} />
-            </Link>
           )}
         </div>
       </section>

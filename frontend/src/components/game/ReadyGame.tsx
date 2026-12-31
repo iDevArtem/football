@@ -66,7 +66,7 @@ export function ReadyGame({
           </button>
         </header>
         <div className="ed-scroll">
-          <GamePoster game={game} />
+          <GamePoster game={game} showNotes />
           <div className="ready-info">{children}</div>
           <Squad game={game} uid={user.id} />
           <details className="ready-info">

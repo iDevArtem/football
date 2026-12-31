@@ -4,9 +4,8 @@ import { ChevronLeft, SlidersHorizontal, WifiOff, ChevronDown, ChevronRight, Map
 import { useAuth } from "../../hooks/useAuth";
 import type { usePublicGames } from "../../hooks/useGameData";
 import type { FieldEntry } from "../../types/community";
-import type { Live } from "../../types/live";
 import type { GameSummary } from "../../types/domain";
-import { Brand, Launch, Pitch, Formation, Faces, CityChoice } from "./HomePitch";
+import { Brand, Launch, Pitch, Faces, CityChoice } from "./HomePitch";
 import { DayTabs, YardFilters } from "./YardFilters";
 import {
   defaults,
@@ -29,7 +28,7 @@ import { ModalSheet } from "../ui/ModalSheet";
 import { YardMatch, YardRow } from "./YardMatch";
 import { MapSurface } from "../city/MapSurface";
 import { cityData } from "../city/map";
-import { beforeKickoff, gameRoster, hasTeams } from "../game/lobby";
+import { beforeKickoff, gameRoster } from "../game/lobby";
 import "../city/city.css";
 import { MatchPreview, MatchRoster } from "./MatchPreview";
 import { PitchIcon } from "./SceneLink";
@@ -109,7 +108,6 @@ export function Yard({
   const { after, pitch: filter } = filters;
   const filtered = !!(after || filter || filters.format || filters.free);
   const [day, setDay] = useState<Day>(0);
-  const [formation, setFormation] = useState("");
   const [dismissed, dismiss] = useState("");
   const [level, setLevel] = useState(params.has("map") ? 0 : 1);
   const cityPrompt = needsCity || params.has("chooseCity") || sheet === "city";
@@ -186,12 +184,6 @@ export function Yard({
     selected || !highlight ? undefined : (anchor ? active : matches).find((e) => e.game.id === highlight);
   const display = selected ? [selected] : active;
   const free = people.slice(0, perPage);
-  const viewing = selected && formation === selected.game.id;
-  const latest = useGameData<GameSummary>(viewing ? "/games/" + formation : null);
-  const shown = viewing && !latest.error ? (latest.data ?? selected.game) : undefined;
-  const prepared = useGameData<Live>(shown?.live_summary?.can_open ? "/games/" + shown.id + "/live" : null);
-  const lineup = prepared.data?.session_id === shown?.live_summary?.session_id ? prepared.data : undefined;
-  useEffect(() => setFormation(""), [selected?.game.id]);
   useEffect(() => {
     setLevel(map ? 0 : 1);
     close();
@@ -205,9 +197,6 @@ export function Yard({
       if (moment) dismiss(moment);
     }
   }, [location.key]);
-  useEffect(() => {
-    if (latest.error) setFormation("");
-  }, [latest.error]);
   function close() {
     if (sheet === "people" && offset) page(0);
     setSheet(undefined);
@@ -309,7 +298,7 @@ export function Yard({
           uid={user?.id}
           time={e.when.time}
           selected={preview === e}
-          open={() => (shown ? setFormation("") : show("match", e))}
+          open={() => show("match", e)}
         />
       </div>
     );
@@ -319,8 +308,7 @@ export function Yard({
     next.set("at", String(t));
     setParams(next, { replace: true, state: location.state });
   }
-  const previewTeam = preview && hasTeams(preview.game);
-  const view = cityPrompt ? "city" : available ? "people" : shown ? 0 : detail ? 2 : level;
+  const view = cityPrompt ? "city" : available ? "people" : detail ? 2 : level;
   const spots = map
     ? cityData(
         city,
@@ -365,8 +353,7 @@ export function Yard({
       />
     );
   function collapse() {
-    if (shown) setFormation("");
-    else if (available) close();
+    if (available) close();
     else if (detail) back();
     else setLevel((level + 1) % 3);
   }
@@ -568,27 +555,21 @@ export function Yard({
               user ? setSheet("people") : navigate(login("/cabinet/community" + inCity + "&tab=players"))
             }
           >
-            {shown ? (
-              <Formation game={shown} uid={user?.id} live={lineup} />
-            ) : preview ? (
+            {preview ? (
               <button
                 className="hp-preview"
                 data-yard-game={preview.game.id}
                 onClick={() => show("match", preview)}
               >
-                {previewTeam && level === 0 ? (
-                  <Formation game={preview.game} uid={user?.id} />
-                ) : (
+                <span>
+                  {preview.when.time} · {name(preview)}
                   <span>
-                    {preview.when.time} · {name(preview)}
-                    <span>
-                      {squad(preview.game, user?.id).map((p) => (
-                        <b key={p.key}>{p.name}</b>
-                      ))}
-                      {!preview.game.confirmed_count && "Пока никто не записался"}
-                    </span>
+                    {squad(preview.game, user?.id).map((p) => (
+                      <b key={p.key}>{p.name}</b>
+                    ))}
+                    {!preview.game.confirmed_count && "Пока никто не записался"}
                   </span>
-                )}
+                </span>
               </button>
             ) : null}
           </Pitch>
@@ -622,15 +603,13 @@ export function Yard({
             <button
               className="yard-grab"
               aria-label={
-                shown
-                  ? "К составу"
-                  : available
-                    ? "К играм"
-                    : detail
-                      ? "Свернуть игру"
-                      : level === 2
-                        ? "Показать двор"
-                        : "Развернуть список"
+                available
+                  ? "К играм"
+                  : detail
+                    ? "Свернуть игру"
+                    : level === 2
+                      ? "Показать двор"
+                      : "Развернуть список"
               }
               onPointerDown={(e) => {
                 ignoreClick.current = false;
@@ -645,7 +624,7 @@ export function Yard({
                 drag.current = undefined;
                 if (Math.abs(delta) < 20) return;
                 ignoreClick.current = true;
-                if (shown || available) collapse();
+                if (available) collapse();
                 else if (detail) {
                   if (delta > 0) back();
                 } else setLevel(Math.max(0, Math.min(2, level - Math.sign(delta))));
@@ -663,11 +642,7 @@ export function Yard({
               <i />
             </button>
             <div className="yr-heading">
-              {shown ? (
-                <button onClick={collapse}>
-                  Состав · {shown.confirmed_count} из {shown.max_players}
-                </button>
-              ) : detail || available ? (
+              {detail || available ? (
                 <button onClick={collapse}>
                   <ChevronLeft size={16} />К играм
                 </button>
@@ -710,13 +685,10 @@ export function Yard({
               )}
               {available ? (
                 peopleList()
-              ) : shown ? (
-                card({ ...selected, game: shown })
               ) : selected && beforeKickoff(selected.game) ? (
                 <YardMatch
                   key={selected.game.id}
                   initial={selected.game}
-                  showField={(g) => setFormation(g.id)}
                   km={distance(origin, selected.game)}
                   uid={user?.id}
                   refresh={refresh}

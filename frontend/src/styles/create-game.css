@@ -34,11 +34,6 @@
   top: 54%;
   transform: translate(-50%, -54%);
 }
-.cg-formation {
-  position: absolute;
-  inset: 30% 10% 21%;
-  pointer-events: none;
-}
 .cg-speech {
   position: absolute;
   top: 14%;

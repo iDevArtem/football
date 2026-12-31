@@ -1,9 +1,9 @@
-from datetime import timedelta, timezone
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from html import escape, unescape
 import re
 
-from app.services.game_registration import GATHERING, CONFIRMED_STATUSES, REGISTRATION_CLOSED
+from app.services.game_registration import GATHERING, CONFIRMED_STATUSES, REGISTRATION_CLOSED, REGISTRATION_OPEN
 from app.services.game_money import estimated_share, free_game, parts as payment_parts
 
 from app.footbolink import SPORT
@@ -557,6 +557,42 @@ def _caption_units(html):
     return len(unescape(re.sub(r"<[^>]*>", "", html)).encode("utf-16-le")) // 2
 
 
+def _photo_notes(game, *, inline):
+    """Extra conditions belong with the roster, outside the fixed poster layout."""
+    settings = get_settings()
+    start = to_local(game.get("start_at"), settings.default_timezone)
+    if start:
+        end = start.astimezone(timezone.utc) + timedelta(minutes=game.get("duration_minutes", 90))
+        if end.astimezone(start.tzinfo).date() != start.date():
+            yield "Окончание на следующий день"
+    if game["status"] in GATHERING:
+        yield "Ждём подтверждения организатора"
+    teams, size = game.get("teams_count") or 0, game.get("players_per_team")
+    if teams > 2 and size and game.get("team_format", game.get("kind", "match") == "match"):
+        yield f"{teams} {_plural_teams(teams)} по {size}"
+    goal = game.get("target_players")
+    flexible = game.get("flexible_capacity")
+    if goal and (goal < game.get("max_players", 15) or flexible):
+        note = f"Минимум {goal}" + (" · можно больше" if flexible else "")
+        if game.get("hourly_rate") and not game.get("price") and not game.get("price_pending"):
+            note += f" · цена при {goal} участниках"
+        yield note
+    if game["status"] in REGISTRATION_OPEN and settings.max_friends_per_game:
+        if game.get("friends_allowed"):
+            yield "Можно записать друзей"
+        elif game.get("friends_allowed_after") and not game.get("friends_auto_open_suppressed"):
+            when = to_local(game["friends_allowed_after"], settings.default_timezone)
+            if when > datetime.now(timezone.utc):
+                yield f"Запись друзей с {when:%d.%m в %H:%M}"
+    hint = (game.get("location") or {}).get("hint")
+    if hint and (not inline or game.get("is_public")):
+        yield hint
+    if game.get("coach"):
+        yield "Тренер · " + game["coach"]
+    if game.get("program"):
+        yield game["program"]
+
+
 def photo_caption(game, participants, payments=None, *, identities=None):
     """Keep both queues in order, budgeting visible characters, never splitting an entity."""
     if identities is None and _show_live_card(game):
@@ -577,11 +613,23 @@ def photo_caption(game, participants, payments=None, *, identities=None):
     title = "<b>Состав</b>" if main else "Пока никто не записался"
     headers = [title, "<b>Резерв</b>" if bench else ""]
     # A link also keeps long training programmes and map directions accessible.
-    more = len(game.get("program") or "") > 36 or len(game.get("title") or "") > 22
+    more = len(game.get("title") or "") > 22
     loc = game.get("location") or {}
     more |= len(loc.get("title") or "") > 30 or len(loc.get("address") or "") > 45
-    total = sum(_caption_units(row)+1 for row in [*main, *bench])
-    budget = 1024 - sum(_caption_units(h)+1 for h in headers)
+    total = sum(_caption_units(row) + 1 for row in [*main, *bench])
+    budget = 1024 - sum(_caption_units(h) + 1 for h in headers)
+    notes = []
+    # Allow a longer programme when both queues still fit.
+    remaining = max(300, budget - total - 54)
+    for value in _photo_notes(game, inline=identities is not None):
+        note = escape(value)
+        units = _caption_units(note) + 1
+        if units <= remaining:
+            notes.append(note)
+            remaining -= units
+        else:
+            more = True
+    budget -= sum(_caption_units(note) + 1 for note in notes)
     if more or total > budget:
         more = True
         budget -= 54
@@ -604,6 +652,8 @@ def photo_caption(game, participants, payments=None, *, identities=None):
             available -= length
             budget -= length
             total -= length
+    if notes:
+        lines.extend(["", *notes])
     if more:
         lines.append(_game_link(game, "Весь состав и детали ↗"))
     return "\n".join(lines)

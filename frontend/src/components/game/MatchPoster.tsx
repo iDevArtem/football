@@ -130,12 +130,12 @@ export function SavedPoster({
   game,
   invite,
   children,
-  showProgram,
+  showNotes,
 }: {
   game: GameSummary;
   invite?: string | null;
   children: ReactNode;
-  showProgram?: boolean;
+  showNotes?: boolean;
 }) {
   const dark = useSyncExternalStore(watchTheme, isDark);
   const { user } = useAuth();
@@ -148,15 +148,7 @@ export function SavedPoster({
         "/poster.jpg?" +
         new URLSearchParams({ snapshot, dark: String(dark), ...(invite && { invite }) })
       : "";
-  const key = JSON.stringify([
-    path,
-    user?.id,
-    game.club_name,
-    game.club_logo_url,
-    game.city,
-    game.friends_allowed,
-    game.friends_allowed_after,
-  ]);
+  const key = JSON.stringify([path, user?.id, game.club_name, game.club_logo_url, game.city]);
   useEffect(() => {
     setPhoto(undefined);
     if (!path) return;
@@ -190,6 +182,7 @@ export function SavedPoster({
   }, [path, key]);
   if (!path || photo?.key !== key) return <>{children}</>;
   const m = limeModel(game, Date.now(), KYIV_TIMEZONE);
+  const notes = [game.location?.hint, ...m.notes, game.program].filter(Boolean);
   const alt = [
     m.state,
     game.title,
@@ -202,9 +195,7 @@ export function SavedPoster({
     game.location?.setting,
     game.city,
     game.location?.address,
-    game.location?.hint,
-    ...m.notes,
-    game.program,
+    ...(showNotes ? [] : notes),
     game.confirmed_count + " из " + game.max_players,
     game.reserve_count && "Резерв " + game.reserve_count,
     turnout(game),
@@ -214,20 +205,30 @@ export function SavedPoster({
   return (
     <>
       <img className="saved-poster" src={photo.url} alt={alt} />
-      {showProgram && game.program && (
-        <details className="lime-note">
-          <summary>Программа тренировки</summary>
-          {game.program}
+      {showNotes && notes.length > 0 && (
+        <details className="poster-notes">
+          <summary>Детали игры</summary>
+          {notes.map((note, index) => (
+            <p key={index}>{note}</p>
+          ))}
         </details>
       )}
     </>
   );
 }
 
-export function GamePoster({ game, zone }: { game: GameSummary; zone?: string }) {
+export function GamePoster({
+  game,
+  zone,
+  showNotes,
+}: {
+  game: GameSummary;
+  zone?: string;
+  showNotes?: boolean;
+}) {
   const m = limeModel(game, Date.now(), zone ?? KYIV_TIMEZONE);
   return (
-    <SavedPoster game={game}>
+    <SavedPoster game={game} showNotes={showNotes}>
       <Poster
         status={m.state}
         format={gameTerms(game).format}

@@ -75,8 +75,8 @@ export function limeModel(game: LimeGame, now: number, timeZone?: string) {
     waiting && "Ждём подтверждения организатора",
     game.coach && "Тренер · " + game.coach,
     size > 0 &&
-      game.teams_count > 3 &&
-      game.teams_count + (game.teams_count === 4 ? " команды по " : " команд по ") + size,
+      game.teams_count > 2 &&
+      game.teams_count + (game.teams_count <= 4 ? " команды по " : " команд по ") + size,
     size > 0 &&
       game.teams_count === 2 &&
       !game.flexible_capacity &&

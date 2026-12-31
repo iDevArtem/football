@@ -1,9 +1,3 @@
-.prep-body {
-  display: block;
-  width: 100%;
-  height: 100%;
-  pointer-events: none;
-}
 .prep-stage .arena-art {
   height: 55%;
   object-position: 50% 7%;
@@ -54,8 +48,6 @@
 .prep-place,
 .prep-card label.prep-picker,
 .prep-card label.prep-name,
-.prep-card label.prep-pair,
-.prep-focus,
 .prep-entry,
 .prep-card label.lv-person {
   display: flex;
@@ -72,7 +64,6 @@
   height: 1.65em;
 }
 .prep-spread,
-.prep-card label.prep-pair,
 .prep-card button.prep-setting {
   justify-content: space-between;
 }
@@ -149,13 +140,11 @@
   font-size: 1.18em;
   min-height: 48px;
 }
-.prep-picker span + span,
-.prep-focus span + span {
+.prep-picker span + span {
   flex: 1;
   text-align: left;
 }
-.prep-card .prep-picker small,
-.prep-focus small {
+.prep-card .prep-picker small {
   font-size: 0.77em;
 }
 .prep-card .prep-picker select {
@@ -296,76 +285,12 @@
 .prep-lists button.prep-free {
   width: 100%;
 }
-.prep-card label.prep-pair select {
-  width: auto;
-  flex: 1;
-  text-align: center;
-}
 .prep-card .prep-place {
   padding: 0.25em 0.5em;
   text-align: left;
 }
 .prep-place svg {
   flex: none;
-}
-.arena-dialog .prep-runner,
-.arena-dialog.lv .prep-runner[aria-pressed="true"],
-.arena-dialog .prep-runner:hover:not(:disabled) {
-  background: none;
-  border-radius: 0;
-  min-height: 0;
-  max-width: none;
-  padding: 0;
-  border: none;
-  animation: none;
-  touch-action: none;
-  cursor: grab;
-  user-select: none;
-  -webkit-touch-callout: none;
-}
-.arena-dialog .prep-runner:active:not(:disabled) {
-  transform: translate(-50%, -68%);
-}
-.prep-body {
-  position: relative;
-}
-.prep-runner:is([aria-pressed="true"], [data-target="true"], [data-moving="true"]) {
-  z-index: 1;
-}
-.prep-runner:is([aria-pressed="true"], [data-target="true"], [data-moving="true"]) .prep-body:before {
-  content: "";
-  position: absolute;
-  width: 78%;
-  height: 24%;
-  left: 11%;
-  bottom: 0;
-  border-radius: 50%;
-  box-shadow:
-    0 0 0 3px white,
-    0 0 14px 5px #fffffea8;
-}
-.prep-runner[data-target="true"] .prep-body:before {
-  box-shadow:
-    0 0 0 3px #fbce3d,
-    0 0 14px 5px #ffdb4999;
-}
-.prep-label {
-  position: absolute;
-  bottom: 105%;
-  left: 50%;
-  transform: translateX(-50%);
-  color: #101611;
-  background: white;
-  font-size: clamp(12px, 1.7vmin, 21px);
-  max-width: 19vw;
-  padding: 0.28em 0.6em;
-  border-radius: 20px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.prep-stage .arena-ball {
-  pointer-events: none;
 }
 @media (prefers-reduced-motion: no-preference) {
   .prep-card {
@@ -383,16 +308,13 @@
     width: min(100%, 650px);
     max-height: 75%;
   }
-  .prep-stage[data-scene="pitch"] .prep-card {
-    max-height: 64%;
-  }
   .prep-card .prep-scroll {
     max-height: min(34dvh, 380px);
   }
   .prep-stage[data-step="teams"] .arena-art {
     height: 52%;
   }
-  .prep-stage:not([data-scene="pitch"]) .arena-art {
+  .prep-stage .arena-art {
     min-height: calc(100% - 330px);
     height: 57%;
   }
@@ -462,16 +384,14 @@
   .prep-card button.prep-link {
     min-height: 30px;
   }
-  .prep-card .prep-name input,
-  .prep-card label.prep-pair select {
+  .prep-card .prep-name input {
     min-height: 37px;
     padding: 6px 10px;
   }
   .prep-card label.prep-picker {
     min-height: 38px;
   }
-  .prep-card .prep-picker .ava,
-  .prep-focus .ava {
+  .prep-card .prep-picker .ava {
     max-width: 38px;
     max-height: 38px;
   }
@@ -503,8 +423,7 @@
   .prep-card h2 {
     font-size: 26px;
   }
-  .prep-card .prep-picker .ava,
-  .prep-focus .ava {
+  .prep-card .prep-picker .ava {
     max-width: 38px;
     max-height: 38px;
   }
@@ -545,29 +464,6 @@
   background: var(--tile);
   color: var(--gm-soft);
 }
-.prep-stage .prep-runner:after {
-  content: "";
-  position: absolute;
-  left: 50%;
-  top: 50%;
-  transform: translate(-50%, -50%);
-  min-width: 36px;
-  min-height: 36px;
-}
-@media (orientation: portrait) and (max-width: 999px) {
-  .prep-stage .arena-pitch {
-    background-size: 100% clamp(100%, 125cqw, 125%);
-  }
-  .prep-stage .arena-lines {
-    inset-block: auto;
-    height: clamp(50.8%, 63.5cqw, 63.5%);
-    top: 50%;
-    transform: translateY(-50%);
-  }
-  .prep-stage[data-step="lineup"] .prep-card {
-    min-height: min(46dvh, calc(100% - 96vw));
-  }
-}
 @media (orientation: landscape) and (max-height: 570px) {
   .prep-stage[data-step="teams"] .prep-card {
     padding-block: 7px;
@@ -590,10 +486,6 @@
   }
 }
 @media (orientation: portrait) and (max-height: 650px) {
-  .prep-stage[data-scene="pitch"] .prep-card {
-    max-height: 69%;
-    gap: 5px;
-  }
   .prep-stage[data-step="teams"] .prep-lists {
     max-height: 39dvh;
   }

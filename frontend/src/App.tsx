@@ -33,7 +33,6 @@ import { telegramStartPath } from "./utils/telegramLinks";
 
 const HomePage = lazy(() => import("./pages/HomePage").then(m => ({ default: m.HomePage })));
 const CabinetPage = lazy(() => import("./pages/CabinetPage").then(m => ({ default: m.CabinetPage })));
-const PitchPreviewPage = lazy(() => import("./pages/PitchPreviewPage").then(m => ({ default: m.PitchPreviewPage })));
 const LoginPage = lazy(() => import("./pages/LoginPage").then(m => ({ default: m.LoginPage })));
 const RegisterPage = lazy(() => import("./pages/RegisterPage").then(m => ({ default: m.RegisterPage })));
 const VerifyEmailPage = lazy(() => import("./pages/VerifyEmailPage").then(m => ({ default: m.VerifyEmailPage })));
@@ -51,7 +50,7 @@ const DemoField = lazy(() => import("./components/field/DemoField"));
 function LegacyField() {
   const [params] = useSearchParams();
   const match = params.get("match");
-  return <Navigate replace to={match ? "/cabinet/games/" + encodeURIComponent(match) + "?lineup=1" : "/cabinet/profile"} />;
+  return <Navigate replace to={match ? "/cabinet/games/" + encodeURIComponent(match) : "/cabinet/profile"} />;
 }
 const InboxPage = lazy(() => import("./pages/InboxPage"));
 const FinancePage = lazy(() => import("./pages/FinancePage"));
@@ -88,7 +87,6 @@ function resolvePageTitle(pathname: string): string {
   if (pathname === "/cabinet") return "Матчи";
   if (pathname.startsWith("/cabinet/clubs/")) return "Клуб";
   if (pathname.startsWith("/cabinet/clubs")) return "Мои клубы";
-  if (pathname === "/cabinet/games/pitch") return "Расстановка";
   if (pathname.startsWith("/cabinet/games")) return "Матч";
   if (pathname.startsWith("/cabinet/players/")) return "Карточка игрока";
   if (pathname === "/cabinet/profile/edit") return "Изменить профиль";
@@ -344,7 +342,7 @@ function AppShell() {
         <Route path="/cabinet" element={<RequireCabinetAuth />}>
           <Route index element={<Navigate to="/" replace />} />
           <Route path="live/:gameId" element={<CabinetGameRoute liveOnly />} />
-          <Route path="games/pitch" element={<PitchPreviewPage />} />
+          <Route path="games/pitch" element={<Navigate replace to="/cabinet/games" />} />
           <Route path="games/:gameId" element={<CabinetGameRoute />} />
         </Route>
 

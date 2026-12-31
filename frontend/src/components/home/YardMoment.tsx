@@ -16,7 +16,7 @@ import { ErrorState, LoadingState } from "../ui/Feedback";
 import { directions, gameTerms, gameRoster } from "../game/lobby";
 import { deadline } from "../football/Skills";
 import { formatHomeMatchWhen, getMatchVenue, KYIV_TIMEZONE } from "./homeUtils";
-import { Brand, Formation } from "./HomePitch";
+import { Brand } from "./HomePitch";
 import { scoreLine } from "./schedule";
 import { fieldTeams, myEntry } from "./field";
 import { distance, walk, type Point } from "./yardFeed";
@@ -30,7 +30,7 @@ type Props = {
   changeCity: () => void;
   done: () => void;
 };
-type View = "main" | "field" | "teams" | "events" | "vote";
+type View = "main" | "teams" | "events" | "vote";
 function Kit({ side, color }: { side: number; color?: string }) {
   return <i className="hp-kit" data-side={side % 2} data-color={color} />;
 }
@@ -277,8 +277,7 @@ export function YardMoment({ game: initial, uid, result, city, origin, changeCit
   }, [result, session.stale]);
   const line = live && scoreLine(live);
   const final = result?.games[result.games.length - 1];
-  const field = view === "field" && !!line && !!live.current_match;
-  const extra = view !== "main" && view !== "field";
+  const extra = view !== "main";
   const teams = game ? fieldTeams(game, live) : [];
   const playerId = game && myEntry(game, uid)?.id;
   const mine = teams.find((t) => t.players.includes(playerId));
@@ -334,9 +333,8 @@ export function YardMoment({ game: initial, uid, result, city, origin, changeCit
     );
   }
   useEffect(() => {
-    if ((view === "field" && !field) || (view === "events" && !line) || (view === "teams" && line))
-      set("main");
-  }, [view, field, !!line]);
+    if ((view === "events" && !line) || (view === "teams" && line)) set("main");
+  }, [view, !!line]);
   const back = () => set("main");
   const open = (
     <Link className="fb-primary" to={matchPath}>
@@ -349,22 +347,12 @@ export function YardMoment({ game: initial, uid, result, city, origin, changeCit
   const selected = live?.teams.length && mine ? mine : sides[0];
   const pending = game && !line && !result;
   const route = game && directions(game);
-  const level = extra ? 2 : field ? 0 : 1;
+  const level = extra ? 2 : 1;
   return (
     <>
       <div className="yard-scene hp-moment" data-level={level}>
         {extra ? (
           <Brand />
-        ) : field ? (
-          <>
-            <Formation game={game} uid={uid} live={live} />
-            <button className="hp-mini" onClick={back}>
-              ● {time}
-              <Kit side={0} color={line.left.color} />
-              {scored}
-              <Kit side={1} color={line.right.color} />
-            </button>
-          </>
         ) : pending ? (
           <>
             <Brand />
@@ -388,17 +376,7 @@ export function YardMoment({ game: initial, uid, result, city, origin, changeCit
             <span>
               {result?.title || [venue, game && gameTerms(game).format].filter(Boolean).join(" · ")}
             </span>
-            <button
-              disabled={!line || !live.current_match}
-              aria-label={
-                field || !live?.current_match
-                  ? names.join(" — ") + " · " + scored
-                  : "Матч на поле · " + scored
-              }
-              onClick={() => set("field")}
-            >
-              {score}
-            </button>
+            {score}
             <strong>
               {final
                 ? { won: "Победа", drawn: "Ничья", lost: "Поражение" }[final.outcome]
@@ -418,8 +396,8 @@ export function YardMoment({ game: initial, uid, result, city, origin, changeCit
       <section className="yard-board hp-panel" data-level={level}>
         <button
           className="yard-grab"
-          aria-label={extra || field ? "Назад" : "К ближайшим играм"}
-          onClick={extra || field ? back : done}
+          aria-label={extra ? "Назад" : "К ближайшим играм"}
+          onClick={extra ? back : done}
         >
           <i />
         </button>
@@ -454,10 +432,10 @@ export function YardMoment({ game: initial, uid, result, city, origin, changeCit
               {line ? (
                 <>
                   <h2>
-                    {field ? "Последний гол" : "События матча"}
+                    События матча
                     {!extra && (
-                      <button onClick={field ? back : () => set("events")}>
-                        {field ? "К табло" : "Все"} <ChevronRight size={15} />
+                      <button onClick={() => set("events")}>
+                        Все <ChevronRight size={15} />
                       </button>
                     )}
                   </h2>
@@ -472,20 +450,16 @@ export function YardMoment({ game: initial, uid, result, city, origin, changeCit
                       <h3>Голы</h3>
                     </>
                   )}
-                  <Goals live={live} limit={field ? 1 : extra ? undefined : 3} />
-                  {!field && (
-                    <>
-                      <h3>{extra ? "Составы" : "На поле"}</h3>
-                      {[line.left, line.right].map((t, i) => strip(teams.find((s) => s.id === t.id) ?? t, i))}
-                      {extra &&
-                        live.current_match?.substitutions?.map((s) => (
-                          <div className="hp-goal" key={s.at}>
-                            {face(s.outgoing_id, 28, true)} → {face(s.incoming_id, 28, true)}
-                          </div>
-                        ))}
-                    </>
-                  )}
-                  {!field && !extra && game.can_manage && open}
+                  <Goals live={live} limit={extra ? undefined : 3} />
+                  <h3>{extra ? "Составы" : "На поле"}</h3>
+                  {[line.left, line.right].map((t, i) => strip(teams.find((s) => s.id === t.id) ?? t, i))}
+                  {extra &&
+                    live.current_match?.substitutions?.map((s) => (
+                      <div className="hp-goal" key={s.at}>
+                        {face(s.outgoing_id, 28, true)} → {face(s.incoming_id, 28, true)}
+                      </div>
+                    ))}
+                  {!extra && game.can_manage && open}
                 </>
               ) : view === "teams" ? (
                 <>
@@ -537,7 +511,7 @@ export function YardMoment({ game: initial, uid, result, city, origin, changeCit
                   <footer>{open}</footer>
                 </>
               )}
-              {!extra && !field && (
+              {!extra && (
                 <button className="hp-link" onClick={done}>
                   К ближайшим играм
                 </button>

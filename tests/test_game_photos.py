@@ -84,7 +84,7 @@ def test_roster_keeps_order_links_and_caption_budget():
     caption = photo_caption(game, people)
     assert caption.startswith("<b>Состав</b>\n1. Имя 0 &lt;&amp;&gt;")
     assert "15. Имя 14 &lt;&amp;&gt;\n<b>Резерв</b>\n1. Имя 15" in caption
-    assert caption.endswith("5. Имя 19 &lt;&amp;&gt;")
+    assert caption.endswith("5. Имя 19 &lt;&amp;&gt;\n\n3 команды по 5\nвход со двора")
     assert game["title"] not in caption
     many = roster(60, 15)
     for p in many:
@@ -92,7 +92,8 @@ def test_roster_keeps_order_links_and_caption_budget():
     large = photo_caption(game, many)
     assert _caption_units(large) <= 1024 and large.count("<a ") == large.count("</a>")
     assert "<b>Резерв</b>" in large and "… ещё" in large and "Весь состав" in large
-    assert photo_caption(game, []) == "Пока никто не записался"
+    assert photo_caption(game, []) == "Пока никто не записался\n\n3 команды по 5\nвход со двора"
+    assert photo_caption(match(teams_count=2, location=None), []) == "Пока никто не записался"
 
 
 def test_signed_inline_endpoint_returns_only_snapshot_without_private_location(public_api, monkeypatch):
@@ -179,7 +180,8 @@ def test_training_free_flexible_and_large_teams():
         max_players=60,
     )
     assert render_jpeg(g, 0, 0) != render_jpeg(g, 6, 0)
-    assert render_jpeg(g, 6, 0) != render_jpeg({**g, "coach": ""}, 6, 0)
+    assert render_jpeg(g, 6, 0) == render_jpeg({**g, "coach": "", "program": ""}, 6, 0)
+    assert "Тренер · Антон\nРазминка, пасы, прессинг" in photo_caption(g, roster(6, 0))
     for size in (2, 4, 6, 8, 11, 15):
         jpeg = render_jpeg(match(players_per_team=size, max_players=60, title="Я" * 120), 60, 7)
         assert len(jpeg) < 5_000_000 and Image.open(BytesIO(jpeg)).height < 1600
@@ -222,8 +224,30 @@ async def test_inline_without_registration_buttons_stays_editable(public_api, mo
 
 def test_past_or_suppressed_friend_invitation_is_hidden():
     game = match()
-    plain = render_jpeg(game, 2, 0)
+    plain = photo_caption(game, roster(2, 0))
     game.update(friends_allowed_after=datetime(2020, 1, 1, tzinfo=UTC))
-    assert render_jpeg(game, 2, 0) == plain
+    assert photo_caption(game, roster(2, 0)) == plain
     game.update(friends_allowed_after=datetime(2099, 1, 1, tzinfo=UTC), friends_auto_open_suppressed=True)
-    assert render_jpeg(game, 2, 0) == plain
+    assert photo_caption(game, roster(2, 0)) == plain
+    game.update(friends_auto_open_suppressed=False)
+    assert "Запись друзей с " in photo_caption(game, roster(2, 0))
+
+
+@pytest.mark.parametrize("dark", [True, False])
+def test_compact_poster_keeps_notes_with_roster(dark):
+    game = match(teams_count=2, target_players=10, friends_allowed=True)
+    people = roster(8, 1)
+    photo = render_jpeg(game, 8, 1, dark=dark)
+    assert Image.open(BytesIO(photo)).size == (1200, 970)
+    assert render_jpeg(dict(game, friends_allowed=False), 8, 1, dark=dark) == photo
+    assert render_jpeg(dict(game, title="Другой матч"), 8, 1, dark=dark) != photo
+    assert render_jpeg(dict(game, start_at=game["start_at"].replace(hour=13)), 8, 1, dark=dark) != photo
+    assert render_jpeg(game, 8, 2, dark=dark) != photo
+    caption = photo_caption(game, people)
+    assert "<b>Резерв</b>" in caption and "Можно записать друзей" in caption
+    assert "Минимум 10 · цена при 10 участниках" in caption
+    assert "вход со двора" in caption and "вход со двора" not in photo_caption(game, people, identities={})
+    game.update(is_public=True, coach="<Антон>", program="😀" * 800)
+    public = photo_caption(game, people, identities={})
+    assert "вход со двора" in public and "Тренер · &lt;Антон&gt;" in public
+    assert "Весь состав и детали" in public and _caption_units(public) <= 1024

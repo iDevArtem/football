@@ -1228,7 +1228,10 @@ async def test_group_call_replies_follow_the_reposted_game_card(group, monkeypat
         markup = publication.kwargs["reply_markup"]
         assert [[b.text for b in row] for row in markup.inline_keyboard] == [["✅ Буду", "❌ Не буду"]]
         if photo:
-            assert publication.kwargs["photo"].data and publication.kwargs["caption"] == "Пока никто не записался"
+            assert publication.kwargs["photo"].data
+            lines = publication.kwargs["caption"].splitlines()
+            assert lines[:3] == ["Пока никто не записался", "", "Ждём подтверждения организатора"]
+            assert len(lines) == 4 and lines[3].startswith("Запись друзей с ")
         else:
             assert "Состав · 0 из" in publication.kwargs["text"] and "Резерв" not in publication.kwargs["text"]
     join = publish.await_args_list[0].kwargs["reply_markup"].inline_keyboard[0][0].callback_data

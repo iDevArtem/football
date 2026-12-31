@@ -110,9 +110,7 @@
 }
 .yr-heading,
 .yr-heading button,
-.yr-actions,
-.yr-details,
-.yr-details a,
+.yr-join,
 .yr-squad > div:first-child {
   display: flex;
   align-items: center;
@@ -211,29 +209,19 @@
   height: 5px;
   background: var(--yg);
 }
-.yr-details,
 .yr-squad,
 .yr-actions {
   padding: 0 16px;
 }
-.yr-details {
-  justify-content: space-between;
-  margin: 0 0 10px;
-  border-bottom: 1px solid var(--yl);
+.yr-match .yr-squad {
+  padding-top: 15px;
 }
-.yr-details :is(a, button),
 .yr-extra :is(a, button) {
   display: flex;
   align-items: center;
   gap: 5px;
   color: var(--ya);
   font: 700 13px/1.2 var(--gm-body);
-}
-.yr-details button[aria-expanded] {
-  color: var(--ys);
-}
-.yr-details button[aria-expanded="true"] svg {
-  transform: rotate(180deg);
 }
 .yr-extra {
   margin: 0 16px 14px;
@@ -243,6 +231,17 @@
 }
 .yr-extra p {
   margin: 5px 0;
+}
+.yr-match .yr-squad b {
+  font-size: 16px;
+}
+.yr-match .yr-squad b span {
+  margin-left: 10px;
+  font-size: 14px;
+  color: var(--yg);
+}
+.yr-match .yr-squad small {
+  font-weight: 700;
 }
 .yr-match .yr-grid {
   grid-template-columns: repeat(5, minmax(0, 1fr));
@@ -272,20 +271,32 @@
   max-width: 100%;
 }
 .yr-actions {
-  flex-wrap: wrap;
-  justify-content: space-around;
+  display: grid;
+  gap: 8px;
   position: sticky;
   bottom: 0;
   background: var(--yb);
   padding-block: 10px;
 }
-.yr-actions a {
-  display: flex;
-  align-items: center;
+.yr-join {
+  gap: 8px;
 }
-.yr-actions > button:not(.fb-primary, .fb-secondary) {
-  font-size: 14px;
+.yr-join > :first-child {
+  flex: 1;
+  min-width: 0;
+}
+.yr-join .yr-icon {
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 50px;
+  flex: none;
+  border-radius: 16px;
+  background: var(--yp);
   color: var(--ya);
+}
+.yr-join .yr-icon:active {
+  background: var(--ym);
 }
 @media (prefers-reduced-motion: no-preference) {
   .yard .yard-board {

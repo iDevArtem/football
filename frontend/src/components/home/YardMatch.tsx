@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { Check, ChevronDown, ChevronRight, Navigation } from "lucide-react";
+import { Check, ChevronDown, ChevronRight, Info, Navigation } from "lucide-react";
 import { Link } from "react-router-dom";
 import { leaveGame } from "../../api/gameRoster";
 import { useGameData } from "../../hooks/useGameData";
@@ -7,16 +7,7 @@ import { useGameJoin } from "../../hooks/useGameJoin";
 import type { GameParticipant, GameSummary } from "../../types/domain";
 import { GamePoster, Segments } from "../game/MatchPoster";
 import { limeModel } from "../game/lime";
-import {
-  canRegister,
-  directions,
-  gameRoster,
-  gameTerms,
-  gathering,
-  hasTeams,
-  noPlaces,
-  placeLabel,
-} from "../game/lobby";
+import { canRegister, directions, gameRoster, gameTerms, noPlaces, placeLabel } from "../game/lobby";
 import { PlayerAvatar } from "../ui/PlayerAvatar";
 import { ErrorState } from "../ui/Feedback";
 import { KYIV_TIMEZONE, isPubliclyVisiblePlayer } from "./homeUtils";
@@ -25,7 +16,6 @@ import { SquadProfile } from "../football/PlayerCard";
 
 import { SocialAuthButtons } from "../SocialAuthButtons";
 import { ModalSheet } from "../ui/ModalSheet";
-import { PitchIcon } from "./SceneLink";
 import { walk } from "./yardFeed";
 import { pluralizeRu } from "../../utils/createGame";
 
@@ -147,7 +137,10 @@ export function Squad({ game, uid }: { game: GameSummary; uid?: string }) {
     <div className="yr-squad">
       <div>
         <b>
-          Состав　{game.confirmed_count} из {game.max_players}
+          Состав{" "}
+          <span>
+            {game.confirmed_count} из {game.max_players}
+          </span>
         </b>
         <small>
           Резерв {game.reserve_count}
@@ -178,14 +171,12 @@ export function Squad({ game, uid }: { game: GameSummary; uid?: string }) {
 
 export function YardMatch({
   initial,
-  showField,
   km,
   uid,
   refresh,
   open,
 }: {
   initial: GameSummary;
-  showField: (game: GameSummary) => void;
   km?: number;
   uid?: string;
   refresh: () => Promise<unknown>;
@@ -227,30 +218,11 @@ export function YardMatch({
   const available = canRegister(game);
   const busy = detail.loading || joining || leaving || !!detail.error;
   const reserve = acceptingReserves(game, Date.now());
+  const model = limeModel(game, Date.now(), KYIV_TIMEZONE);
   return (
     <article className="yr-match">
-      <div className="yr-poster">
-        <GamePoster game={game} zone={KYIV_TIMEZONE} />
-        {hasTeams(game) && (
-          <button className="hp-show" onClick={() => showField(game)}>
-            <PitchIcon />
-            Показать на поле <ChevronRight size={16} />
-          </button>
-        )}
-      </div>
-      <div className="yr-details">
-        {route && (
-          <a href={route} rel="noreferrer" target="_blank" title={walk(km) || "Построить маршрут"}>
-            <Navigation size={16} />
-            Маршрут
-          </a>
-        )}
-        <button aria-expanded={expanded} onClick={() => expand(!expanded)}>
-          Детали игры
-          <ChevronDown size={16} />
-        </button>
-      </div>
-      {expanded && (
+      <GamePoster game={game} zone={KYIV_TIMEZONE} />
+      <ModalSheet open={expanded} onClose={() => expand(false)} title="Детали игры" className="fb-skin">
         <div className="yr-extra">
           <b>{game.title}</b>
           <p>
@@ -262,8 +234,7 @@ export function YardMatch({
           <p>
             {gameTerms(game).cost} · {game.duration_minutes} мин
           </p>
-          {gathering(game) && <p>Ждём подтверждения встречи организатором</p>}
-          {[game.location?.setting, game.location?.hint, game.coach, game.program]
+          {[game.location?.setting, game.location?.hint, ...model.notes, game.program]
             .filter(Boolean)
             .map((x, i) => (
               <p key={i}>{x}</p>
@@ -276,7 +247,7 @@ export function YardMatch({
             </button>
           )}
         </div>
-      )}
+      </ModalSheet>
       <Squad game={game} uid={uid} />
       {(detail.error || detail.stale || error) && (
         <ErrorState retry={reload}>{error || detail.error || detail.stale}</ErrorState>
@@ -294,21 +265,44 @@ export function YardMatch({
             Управление игрой
           </button>
         )}
-        {available && mine ? (
-          <button disabled={busy} onClick={leave}>
-            Отменить запись
-          </button>
-        ) : available && !noPlaces(game) ? (
+        <div className="yr-join">
+          {available && mine ? (
+            <button className="fb-secondary" disabled={busy} onClick={leave}>
+              Отменить запись
+            </button>
+          ) : available && !noPlaces(game) ? (
+            <button
+              className={game.can_manage ? "fb-secondary" : "fb-primary"}
+              disabled={busy}
+              onClick={() => (uid ? join(reserve) : setAuth(true))}
+            >
+              {reserve ? "Встать в резерв" : "Записаться"}
+            </button>
+          ) : (
+            <small>{!mine && noPlaces(game) ? "Мест нет" : "Запись закрыта"}</small>
+          )}
+          {route && (
+            <a
+              className="yr-icon"
+              href={route}
+              target="_blank"
+              rel="noreferrer"
+              aria-label="Маршрут"
+              title={walk(km) || "Построить маршрут"}
+            >
+              <Navigation size={21} aria-hidden="true" />
+            </a>
+          )}
           <button
-            className={game.can_manage ? "fb-secondary" : "fb-primary"}
-            disabled={busy}
-            onClick={() => (uid ? join(reserve) : setAuth(true))}
+            className="yr-icon"
+            aria-label="Детали игры"
+            title="Детали игры"
+            aria-haspopup="dialog"
+            onClick={() => expand(true)}
           >
-            {reserve ? "Встать в резерв" : "Записаться"}
+            <Info size={22} aria-hidden="true" />
           </button>
-        ) : (
-          <small>{!mine && noPlaces(game) ? "Мест нет" : "Запись закрыта"}</small>
-        )}
+        </div>
       </div>
       <ModalSheet
         open={auth && !uid}
@@ -318,7 +312,7 @@ export function YardMatch({
       >
         <div className="hp-auth">
           <strong>
-            {game.location?.title || game.title} · {limeModel(game, Date.now(), KYIV_TIMEZONE).start}
+            {game.location?.title || game.title} · {model.start}
           </strong>
           <p>После входа вы вернётесь к этой игре.</p>
           <SocialAuthButtons onError={authMessage} />

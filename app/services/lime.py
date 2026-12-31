@@ -3,7 +3,6 @@
 from datetime import UTC, datetime, timedelta
 from functools import lru_cache
 from io import BytesIO
-from math import pi, sin
 from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont
@@ -25,18 +24,16 @@ def counts(participants):
     return tuple(sum(p.get("status") == s for p in participants) for s in ("confirmed", "reserve"))
 
 
+# Home-68 artwork uses a 1313 px grid. Work at its native size, then downsample once.
+WIDTH = 1313
+BAR_HEIGHT = 155
+
+
 @lru_cache(maxsize=2)
 def _paper(dark):
-    # Use the same isolated field illustration as the editor, with no demo text.
-    paper = Image.new("RGB", (1200, 580), "#0b2521" if dark else "#fffeef")
-    glow = Image.radial_gradient("L").resize((1920, 1700)).crop((0, 850, 1200, 1430))
-    paper.paste("#19472b" if dark else "#effcae", (0, 0, 1200, 580),
-                glow.point(lambda n: max(0, 255 - n * 1.3)))
+    """Original Home-68 lighting, field and fixed labels. No sample game values."""
     with Image.open(ASSETS / ("nightcard.webp" if dark else "card.webp")) as art:
-        field = art.convert("RGB").resize((570, 408), Image.Resampling.LANCZOS)
-    mask = Image.radial_gradient("L").resize((708, 490)).crop((69, 41, 639, 449))
-    paper.paste(field, (620, 138), mask.point(lambda n: min(255, max(0, (200 - n) * 6))))
-    return paper
+        return art.convert("RGB")
 
 
 def _logo(data):
@@ -53,10 +50,9 @@ def _logo(data):
 
 
 def render_jpeg(game, count, reserve, *, inline=False, club=None, logo=None, dark=False):
-    ink, soft = ("#fffef1", "#b3c6b8") if dark else ("#1c391c", "#536548")
+    ink, soft = ("#fff9e9", "#fff9ed") if dark else ("#1e401b", "#4a6238")
     lime = "#163a30" if dark else "#e5f5b8"
-    image = Image.new("RGB", (1200, 1800), "#0b2521" if dark else "#fffeef")
-    image.paste(_paper(dark))
+    image = _paper(dark).copy()
     d = ImageDraw.Draw(image)
     club = club or {}
     start = to_local(game["start_at"], get_settings().default_timezone)
@@ -66,14 +62,12 @@ def render_jpeg(game, count, reserve, *, inline=False, club=None, logo=None, dar
     training = game.get("kind") in ("practice", "training")
     paired = not training and game.get("team_format", game.get("kind", "match") == "match")
     size = min(15, game.get("players_per_team") or 0) if paired else 0
-    teams = game.get("teams_count") or 2
     cap = game.get("max_players", 15)
     flexible = game.get("flexible_capacity")
     goal = game.get("target_players") or (None if flexible else cap)
     state = game["status"]
     full = state == "full" or count >= cap
     waiting = state in GATHERING
-    color, badge = "#185b29", "#e2f4b4"
     if state in REGISTRATION_CLOSED:
         label, color, badge = "Запись закрыта", "#4c5a3d", "#e6ecdc"
     elif state not in REGISTRATION_OPEN:
@@ -86,9 +80,9 @@ def render_jpeg(game, count, reserve, *, inline=False, club=None, logo=None, dar
     elif waiting:
         label, color, badge = "Сбор игроков", "#704708", "#ffefbe"
     else:
-        label = "Запись открыта"
+        label = None
 
-    def text(x, y, value, px, width, color=ink, *, regular=False, anchor="lm"):
+    def text(x, y, value, px, width, color=ink, *, regular=False, anchor="ls", weight=0):
         value = " ".join(str(value).split())[:360]
         fontfile = "Manrope_400Regular.ttf" if regular else "Manrope_700Bold.ttf"
         font = ImageFont.truetype(ASSETS / fontfile, px)
@@ -103,11 +97,11 @@ def render_jpeg(game, count, reserve, *, inline=False, club=None, logo=None, dar
                     else:
                         hi = mid - 1
                 value = value[:lo].rstrip() + "…"
-        d.text((x, y), value, font=font, fill=color, anchor=anchor)
+        d.text((x, y), value, font=font, fill=color, anchor=anchor, stroke_width=weight)
         return round(font.getlength(value))
 
-    def pill(x, y, w, h, bg, fg, word, px, dot=None, radius=None):
-        d.rounded_rectangle((x, y, x + w, y + h), radius or h // 2, bg)
+    def pill(x, y, w, h, bg, fg, word, px, dot=None):
+        d.rounded_rectangle((x, y, x + w, y + h), h // 2, bg)
         gap = 0
         if dot:
             gap = 30
@@ -115,42 +109,33 @@ def render_jpeg(game, count, reserve, *, inline=False, club=None, logo=None, dar
             d.ellipse((x + 23, cy - 9, x + 41, cy + 9), dot)
         text(x + (w + gap) // 2, y + h // 2 - 2, word, px, w - 36 - gap, fg, anchor="mm")
 
-    if dark and label == "Запись открыта":
-        color, badge = "#112915", "#c7f780"
-    pill(48, 45, 418, 78, badge, color, label, 39, color)
+    if label:
+        pill(52, 48, 460, 88, badge, color, label, 43, color)
     fmt = "Тренировка" if training else f"{size}×{size}" if size else "Игра"
-    width = 300 if training else 194 if size >= 10 else 158
-    pill(1152 - width, 45, width, 80, "#477214" if dark else "#1e3c20",
-         "white", fmt, 38 if training else 51, radius=22)
+    width = 324 if training else 232 if size >= 10 else 175
+    if width > 175:
+        d.rounded_rectangle((1262 - width, 48, 1262, 138), 25, "#4a7c13" if dark else "#1e401b")
+    text(1262 - width // 2, 110, fmt, 42 if training else 57, width - 24, "white", anchor="ms", weight=0.4)
     name = club.get("name") or game.get("club_name")
-    top = 192 if name else 230
-    text(
-        48,
-        top,
-        f"{_WEEKDAYS[start.weekday()]}, {start.day} {_MONTHS[start.month - 1]}".upper(),
-        44,
-        526,
-        ink if dark else soft,
-    )
-    clock = ImageFont.truetype(ASSETS / "Oswald_700Bold.ttf", 205)
-    digits = start.strftime("%H:%M")
-    left, upper, right, lower = clock.getbbox(digits)
-    stamp = Image.new("L", (right - left, lower - upper))
-    ImageDraw.Draw(stamp).text((-left, -upper), digits, font=clock, fill=255)
-    stamp = stamp.resize((390, 170), Image.Resampling.LANCZOS)
-    image.paste(ink, (48, top + 52, 438, top + 222), stamp)
-    text(466, top + 144, "до", 33, 74, soft)
-    text(466, top + 198, end.strftime("%H:%M"), 46, 136)
+    day = f"{_WEEKDAYS[start.weekday()]}, {start.day} {_MONTHS[start.month - 1]}".upper()
+    text(54, 275, day, 48.5, 587, soft, weight=0.14)
+    # Fixed digit slots keep the colon and minutes aligned even at 11:11.
+    clock = ImageFont.truetype(ASSETS / "Oswald_700Bold.ttf", 222)
+    for char, right in zip(start.strftime("%H:%M"), (120, 226, 268, 373, 478)):
+        mask = Image.new("L", (160, 220))
+        ImageDraw.Draw(mask).text((0, 200), char, font=clock, fill=255, anchor="ls", stroke_width=1)
+        width = 30 if char == ":" else 60 if char == "1" else 85
+        box = mask.getbbox()
+        glyph = mask.crop(box).resize((width, box[3] - box[1]), Image.Resampling.LANCZOS)
+        image.paste(ink, (right - width, 298 + box[1]), glyph)
+    text(509, 492, end.strftime("%H:%M"), 52, 166)
     if name:
         icon = _logo(logo)
         if icon:
-            image.paste(icon, (48, 481), icon)
-        else:
-            d.polygon([(49, 487), (101, 487), (97, 524), (75, 541), (53, 524)], ink)
-            d.regular_polygon((75, 508, 12), 5, fill=lime)
-        text(125, 510, name, 36, 594, soft)
+            image.paste(icon, (53, 155), icon)
+        text(135 if icon else 53, 201, name, 39, 596, soft)
     title = game.get("title") or ("Тренировка" if training else "Футбол")
-    text(48, 609, title, 68, 755)
+    text(52, 691, title, 72, 834, weight=0.4)
     rate = game.get("hourly_rate", 600)
     fixed = game.get("price", 0)
     hourly = flexible and not goal and not fixed
@@ -167,85 +152,47 @@ def render_jpeg(game, count, reserve, *, inline=False, club=None, logo=None, dar
         )
     )
     if amount and not game.get("price_pending"):
-        # Draw the estimate mark independently of the bundled font coverage.
         approximate = not fixed and not hourly
         cost = str(amount) + (" ₴/ч" if hourly else " ₴")
-        width = min(338, 126 + 29 * len(str(amount)) + (35 if approximate or hourly else 0))
-        x = 1152 - width
-        d.rounded_rectangle((x, 570, 1152, 669), 50, "#ffdb69")
+        width = min(362, max(216, 123 + 32 * len(str(amount)) + (54 if approximate or hourly else 0)))
+        x = 1262 - width
+        d.rounded_rectangle((x, 623, 1262, 734), 56, "#ffd343" if dark else "#ffdb69")
+        coffee = "#201a04" if dark else "#2c2305"
         if approximate:
-            for y in (610, 629):
-                d.line([(x + 33 + i, y - 5 * sin(i * pi / 19)) for i in range(39)], "#372e07", 6)
-        text(
-            x + (width + 52 * approximate) // 2,
-            616,
-            cost,
-            51,
-            width - 47 - 52 * approximate,
-            "#372e07",
-            anchor="mm",
-        )
+            for top in (659, 681):
+                wave = [(0, 8), (4, 4), (9, 2), (15, 2), (27, 10), (32, 12), (38, 11), (44, 6)]
+                d.line([(x + 34 + dx, top + dy) for dx, dy in wave], coffee, width=6, joint="curve")
+        indent = 54 if approximate else 0
+        text(x + (width + indent) // 2, 695, cost, 58, width - 54 - indent, coffee, anchor="ms", weight=0.3)
         timing = ("до " if game.get("payment_timing") == "before" else "после ") + (
             "тренировки" if training else "игры"
         )
-        text(1098, 708, timing, 37, 305, ink if dark else soft, regular=True, anchor="rm")
+        text(1202, 790, timing, 41, 329, soft, regular=True, anchor="rs")
     else:
-        pill(856, 570, 296, 94, lime, ink, "Цену уточним" if game.get("price_pending") else "Бесплатно", 42)
+        pill(938, 623, 324, 111, lime, ink, "Цену уточним" if game.get("price_pending") else "Бесплатно", 46)
     loc = game.get("location") or {}
     private = inline and not game.get("is_public")
     venue = " · ".join(filter(None, (loc.get("title") or "Площадка уточняется", loc.get("setting"))))
-    d.ellipse((53, 686, 88, 721), outline=soft, width=5)
-    d.ellipse((65, 698, 76, 709), fill=soft)
-    d.line([(55, 712), (70, 734), (86, 712)], soft, 5)
-    length = text(106, 706, venue, 43, 724)
-    if not private and loc.get("hint") and length < 555:
-        text(120 + length, 708, "· " + loc["hint"], 32, 700 - length, soft, regular=True)
+    text(117, 790, venue, 48.5, 748, weight=0.25)
     address = ", ".join(
         filter(None, (club.get("city") or game.get("city"), None if private else loc.get("address")))
     )
-    y = 770
     if address:
-        text(106, y, address, 38, 1038, soft, regular=True)
-        y += 60
-    details = []
-    if start.date() != end.date():
-        details.append("Окончание на следующий день")
-    if waiting:
-        details.append("Ждём подтверждения организатора")
-    if game.get("coach"):
-        details.append("Тренер · " + game["coach"])
-    if game.get("program"):
-        details.append(game["program"])
-    if size and teams >= 3:
-        details.append(f"{teams} " + ("команды" if teams in (3, 4) else "команд") + f" по {size}")
-    if goal and (goal < cap or flexible):
-        details.append(
-            f"Минимум {goal}"
-            + (" · можно больше" if flexible else "")
-            + (f" · цена при {goal} участниках" if rate and not fixed else "")
-        )
-    if state in REGISTRATION_OPEN and get_settings().max_friends_per_game > 0:
-        if game.get("friends_allowed"):
-            details.append("Можно записать друзей")
-        elif game.get("friends_allowed_after") and not game.get("friends_auto_open_suppressed"):
-            when = to_local(game["friends_allowed_after"], get_settings().default_timezone)
-            if when > datetime.now(UTC):
-                details.append(f"Запись друзей с {when:%d.%m в %H:%M}")
-    for line in details:
-        text(48, y, line, 37, 1100, soft)
-        y += 57
-    # Registration and the reserve are separate, even when the main roster has a vacancy.
-    # Keep the line above the meter clear for the native formation action in the app.
-    y = max(954, y + (124 if paired else 12))
-    d.rectangle((0, y, 1200, y + 141), lime)
-    d.ellipse((64, y + 42, 90, y + 68), outline=ink, width=5)
-    d.arc((49, y + 74, 105, y + 110), 180, 360, ink, 5)
-    d.arc((81, y + 43, 108, y + 69), 275, 90, ink, 5)
-    d.arc((84, y + 74, 122, y + 107), 275, 360, ink, 5)
+        text(116, 856, address, 41.75, 1140, soft, regular=True, weight=0.1)
+    # The last line is followed immediately by the roster strip. Notes live in the caption.
+    y = 906 if address else 840
+    image = image.crop((0, 0, WIDTH, y + BAR_HEIGHT))
+    d = ImageDraw.Draw(image)
+    d.rectangle((0, y, WIDTH, y + BAR_HEIGHT), lime)
+    bar_ink = "#efffe3" if dark else "#224420"
+    d.ellipse((65, y + 43, 94, y + 72), outline=bar_ink, width=5)
+    d.arc((51, y + 79, 108, y + 120), 180, 360, bar_ink, 5)
+    d.arc((85, y + 44, 114, y + 72), 275, 90, bar_ink, 5)
+    d.arc((86, y + 79, 128, y + 120), 275, 360, bar_ink, 5)
     bench = max(reserve, game.get("reserve_limit") or 0)
     seats = cap + bench
     total = f"{count} в составе" if flexible else f"{count + reserve} из {seats}"
-    left = max(302, 152 + text(132, y + 70, total, 38, 303))
+    left = max(330, 165 + text(145, y + 94, total, 42, 310, bar_ink))
     if reserve:
         message = f"В резерве {reserve}"
     elif state not in REGISTRATION_OPEN:
@@ -254,21 +201,25 @@ def render_jpeg(game, count, reserve, *, inline=False, club=None, logo=None, dar
         message = "Состав набран"
     else:
         message = f"Нужно ещё {goal - count}" if goal and count < goal else "Есть места"
-    right = min(864, 1126 - text(1152, y + 70, message, 38, 359,
-                                 "#c7f780" if dark else "#41681d", anchor="rm"))
+    message_width = text(
+        1256, y + 94, message, 41, 385, "#c7f780" if dark else "#41681d", anchor="rs"
+    )
+    right = min(945, 1233 - message_width)
     limit = goal if flexible else seats
     if limit:
         step = (right - left) / limit
+        gap = min(7, step / 3)
         for j in range(limit):
             taken = j < count or (j >= cap and j < cap + reserve)
             shade = ("#baf475" if dark else "#609728") if taken else ("#486557" if dark else "#c7df93")
-            x = left + step * j
-            d.rounded_rectangle((x, y + 57, x + step - min(6, step / 3), y + 83), min(4, step / 4), shade)
+            x = left + step * j + (gap if not flexible and j >= cap else 0)
+            d.rounded_rectangle((x, y + 64, x + step - gap, y + 92), min(5, step / 4), shade)
         if not flexible:
             for divider in {cap, goal}:
                 if divider and divider < limit:
-                    tick = left + step * divider - min(3, step / 6)
-                    d.line((tick, y + 50, tick, y + 90), ink, 5)
+                    tick = left + step * divider
+                    d.line((tick, y + 57, tick, y + 101), bar_ink, min(7, max(1, int(gap))))
     buffer = BytesIO()
-    image.crop((0, 0, 1200, y + 141)).save(buffer, "JPEG", quality=92, subsampling=0)
+    poster = image.resize((1200, round(image.height * 1200 / WIDTH)), Image.Resampling.LANCZOS)
+    poster.save(buffer, "JPEG", quality=95, subsampling=0)
     return buffer.getvalue()

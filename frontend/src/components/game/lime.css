@@ -71,9 +71,7 @@
   background: #e2f4b4;
   color: #095528;
 }
-.lime-status::before,
-.lime-extra::before,
-.lime-reserve::before {
+.lime-status::before {
   content: "";
   display: inline-block;
   height: 1.7cqi;
@@ -169,40 +167,8 @@
   top: 11.6cqi;
   width: 49.9cqi;
   right: 0.34cqi;
-}
-.lime-card .lime-pitch svg {
-  display: block;
-  width: 100%;
   height: auto;
-  overflow: visible;
-  filter: drop-shadow(0 1.65cqi 1.4cqi #11362131);
-}
-.lime-reserve,
-.lime-extra {
-  position: absolute;
-  display: flex;
-  align-items: center;
-  gap: 0.95cqi;
-  padding: 0.77cqi 1.62cqi;
-  font-size: max(9px, 2.78cqi);
-  line-height: 1.1;
-  border-radius: 8cqi;
-}
-.lime-reserve {
-  left: -3.2%;
-  top: 0.75%;
-  background: #405b50;
-  color: white;
-}
-.lime-extra {
-  right: 5%;
-  bottom: -0.6%;
-  background: #fff3c7;
-  color: #644800;
-}
-.lime-extra::before {
-  background: #ffd11e;
-  box-shadow: inset 0 0 0 0.15cqi #d09402;
+  mask-image: radial-gradient(ellipse, black 48%, transparent 72%);
 }
 .lime-info {
   display: flow-root;
@@ -314,10 +280,6 @@ details.lime-note {
   background: #395e18;
 }
 @container (width < 310px) {
-  .lime-extra,
-  .lime-reserve {
-    font-size: 2.95cqi;
-  }
   .lime-price div {
     font-size: 4.05cqi;
   }

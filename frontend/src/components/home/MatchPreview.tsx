@@ -12,7 +12,7 @@ import { useLiveSession } from "../../hooks/useLiveSession";
 import { openMapsLocation } from "../../utils/pwa";
 import { MemberRow } from "../MemberRow";
 import { PlayerAvatar } from "../ui/PlayerAvatar";
-import { noPlaces, beforeKickoff, countLabel, hasTeams, isLive, gameRoster, gameTerms, placeLabel, directions, canRegister } from "../game/lobby";
+import { noPlaces, beforeKickoff, countLabel, isLive, gameRoster, gameTerms, placeLabel, directions, canRegister } from "../game/lobby";
 import { KYIV_TIMEZONE, formatHomeMatchWhen, getMatchVenue, isPubliclyVisiblePlayer, personalPaymentLabel } from "./homeUtils";
 import { kits } from "./kitArt";
 import { completed, freePlaces, scoreLine, acceptingReserves } from "./schedule";
@@ -109,7 +109,7 @@ export function MatchPreview({
     <PreviewCard className="games-preview" aria-label="Выбранная игра">
       {confirmation}
       {signup ? (
-        <SavedPoster game={game} showProgram>
+        <SavedPoster game={game} showNotes>
           <LimeCard game={game} now={now} timeZone={KYIV_TIMEZONE} />
         </SavedPoster>
       ) : (
@@ -209,9 +209,6 @@ export function MatchPreview({
           </button>
         )}
       </div>
-      {hasTeams(game) && (mine || game.can_manage) && !ended && game.status !== "cancelled" && (
-        <Link className="games-text" to={"/cabinet/games/" + game.id + "?lineup=1"}>Расстановка</Link>
-      )}
     </PreviewCard>
   );
 }
