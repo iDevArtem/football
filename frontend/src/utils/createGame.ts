@@ -137,6 +137,9 @@ export function pluralizeRu(
 }
 
 export interface CreateGameFormValues {
+  entryFee?: string | null;
+  reserveLimit?: string;
+  organizerPlays?: boolean;
   venueSetting?: ClubLocation["setting"] | "";
   venueHint?: string;
   venueAddress?: string;
@@ -165,6 +168,9 @@ export interface CreateGameFormValues {
 }
 
 export interface CreateGamePayload {
+  entry_fee?: number | null;
+  reserve_limit?: number;
+  organizer_plays?: boolean;
   status?: "registration_open" | "gathering";
   kind?: GameKind;
   program?: string;
@@ -235,6 +241,12 @@ export function gameStepError(
     if (!Number.isInteger(target) || target < minimumPlayers(values.kind, limits) || target > Number(values.maxPlayers))
       return "Минимум игроков должен быть от " + minimumPlayers(values.kind, limits) + " до числа мест";
   }
+  if (step === "format" && values.reserveLimit != null &&
+    (!/^\d+$/.test(values.reserveLimit) || Number(values.reserveLimit) > limits.max_players))
+    return "Резерв от 0 до " + limits.max_players;
+  if (step === "terms" && values.entryFee != null &&
+    (!/^\d+$/.test(values.entryFee) || Number(values.entryFee) > limits.max_hourly_rate))
+    return "Взнос от 0 до " + limits.max_hourly_rate + " ₴";
   const fields = [
     [
       "format",
@@ -310,10 +322,13 @@ export function validateCreateGameForm(
   const format = teams ? values : inferFormatFromMaxPlayers(Number(values.maxPlayers), limits);
   const payload: CreateGamePayload = {
     kind: values.kind ?? "match",
+    ...(values.reserveLimit != null && { reserve_limit: Number(values.reserveLimit) }),
+    ...(values.organizerPlays && { organizer_plays: true }),
+    ...(values.entryFee !== undefined && { entry_fee: values.entryFee === null ? null : Number(values.entryFee) }),
     ...(values.status === "gathering" && { status: values.status }),
     team_format: teams,
     target_players: Number((!values.flexible && values.targetPlayers) || values.maxPlayers),
-    ...(Number(values.hourlyRate) > 0 && values.paymentTiming === "before" && { payment_timing: "before" as const }),
+    ...(values.entryFee === undefined && Number(values.hourlyRate) > 0 && values.paymentTiming === "before" && { payment_timing: "before" as const }),
     ...(training && values.coach?.trim() && { coach: values.coach.trim() }),
     ...(training && values.program?.trim()
       ? { program: values.program.trim() } : {}),
@@ -324,7 +339,7 @@ export function validateCreateGameForm(
     teams_count: Number(format.teamsCount),
     players_per_team: Number(format.playersPerTeam),
     max_players: capacity,
-    hourly_rate: Number(values.hourlyRate),
+    hourly_rate: values.entryFee === undefined ? Number(values.hourlyRate) : 0,
     duration_minutes: Number(values.durationMinutes),
     friends_open_after_hours: Number(values.friendsOpenAfterHours),
     is_public: values.isPublic,

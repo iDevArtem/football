@@ -47,7 +47,7 @@ export function VoteLinks({ history, first = false }: { history: Meeting[]; firs
   );
 }
 
-function MeetingDetail({ row, own, close }: { row: Meeting; own: boolean; close: () => void }) {
+export function MeetingDetail({ row, own, close }: { row: Meeting; own: boolean; close: () => void }) {
   return (
     <ModalSheet open className="games-sheet pf-sheet" title={row.title} onClose={close}>
       <p>

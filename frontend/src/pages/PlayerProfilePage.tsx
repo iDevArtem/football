@@ -1,3 +1,4 @@
+import { OwnCard } from "../components/football/PlayerCard";
 import { fieldGame } from "../components/home/field";
 import { formatHomeMatchWhen, getMatchVenue } from "../components/home/homeUtils";
 import type { GameSummary } from "../types/domain";
@@ -77,7 +78,7 @@ function Profile({ id, own }: { id: string; own: boolean }) {
     if (own) registerCities([person?.city, ...(group.data || []).map((c) => c.city)]);
   }, [own, person?.city, group.data, registerCities]);
   function go(k: ProfileTab) {
-    setParams(k === "player" ? {} : { tab: k }, { replace: true });
+    setParams(!own && k === "player" ? {} : { tab: k }, { replace: true });
   }
   const name =
     person?.display_name || [person?.first_name, person?.last_name].filter(Boolean).join(" ") || "Игрок";
@@ -91,6 +92,13 @@ function Profile({ id, own }: { id: string; own: boolean }) {
       <Goal size={20} />
     </Link>
   );
+  if (own && person && !params.has("tab")) {
+    const selected = person.player_profile?.card_club;
+    const club = selected === undefined ? clubs[0] : clubs.find(c=>c.id===selected);
+    return <OwnCard person={person as User} data={data} club={club?.name} next={next || undefined}
+      error={info.error || sport.error || schedule.error}
+      retry={()=>Promise.all([info.refresh(), sport.refresh(), schedule.refresh()])}/>;
+  }
   const locked = info.data?.status === 403;
   return (
     <ProfileFrame other={!own} shortcut={shortcut}>

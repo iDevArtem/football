@@ -51,6 +51,7 @@ export interface Me {
   games: Offer[];
 }
 export interface FieldEntry extends Slot {
+  price_pending?: boolean;
   searching?: boolean;
   direct?: boolean;
   recruiting?: boolean;

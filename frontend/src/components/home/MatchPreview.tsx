@@ -1,3 +1,4 @@
+import { SavedPoster } from "../game/MatchPoster";
 import { LimeCard } from "../game/LimeCard";
 import { PreviewCard } from "../ui/Presence";
 import { ErrorState, LoadingState } from "../ui/Feedback";
@@ -11,7 +12,7 @@ import { useLiveSession } from "../../hooks/useLiveSession";
 import { openMapsLocation } from "../../utils/pwa";
 import { MemberRow } from "../MemberRow";
 import { PlayerAvatar } from "../ui/PlayerAvatar";
-import { beforeKickoff, countLabel, hasTeams, isLive, gameRoster, gameTerms, placeLabel, directions, canRegister } from "../game/lobby";
+import { noPlaces, beforeKickoff, countLabel, hasTeams, isLive, gameRoster, gameTerms, placeLabel, directions, canRegister } from "../game/lobby";
 import { KYIV_TIMEZONE, formatHomeMatchWhen, getMatchVenue, isPubliclyVisiblePlayer, personalPaymentLabel } from "./homeUtils";
 import { kits } from "./kitArt";
 import { completed, freePlaces, scoreLine, acceptingReserves } from "./schedule";
@@ -80,7 +81,7 @@ export function MatchPreview({
   );
   const { format, cost } = gameTerms(game);
   const { join, joining, confirmation } = useGameJoin(game, refresh);
-  const direct = !!uid && !mine && !game.can_manage && canRegister(game, now);
+  const direct = !!uid && !mine && !game.can_manage && !noPlaces(game) && canRegister(game, now);
   const personal = detail.data?.my_payment ?? game.my_payment;
   const collecting = game.status === "payment_collection";
   const route = directions(game);
@@ -107,7 +108,11 @@ export function MatchPreview({
   return (
     <PreviewCard className="games-preview" aria-label="Выбранная игра">
       {confirmation}
-      {signup ? <LimeCard game={game} now={now} timeZone={KYIV_TIMEZONE} /> : (
+      {signup ? (
+        <SavedPoster game={game} showProgram>
+          <LimeCard game={game} now={now} timeZone={KYIV_TIMEZONE} />
+        </SavedPoster>
+      ) : (
         <>
           <div className="games-meta">
             {live && (

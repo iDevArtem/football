@@ -71,15 +71,20 @@ def game_keyboard(
         ])
     elif status not in {"cancelled", *REGISTRATION_CLOSED, "closed", "game_started", "finished"}:
         label, action = "✅ Буду", "join"
+        no_room = False
         if game:
             count = sum(p.get("status") == "confirmed" for p in participants or [])
             reserve = count >= game.get("max_players", 15)
+            limit = game.get("reserve_limit")
+            no_room = reserve and limit is not None and sum(
+                p.get("status") == "reserve" for p in participants or []
+            ) >= limit
             label = "🟡 В резерв" if reserve else label
             action = ("reserve:" if reserve else "join:") + join_version(game)[:24]
         join = InlineKeyboardButton(text=label, callback_data=f"game:{game_id}:{action}")
         decline = InlineKeyboardButton(text="❌ Не буду", callback_data=f"game:{game_id}:decline")
-        rows.append([join, decline])
-        allow_add = friends_allowed and get_settings().max_friends_per_game > 0
+        rows.append([decline] if no_room else [join, decline])
+        allow_add = not no_room and friends_allowed and get_settings().max_friends_per_game > 0
         if allow_add or any(
             p.get("type") == "friend" and p.get("status") in {"confirmed", "reserve"}
             for p in participants or []

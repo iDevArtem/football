@@ -20,6 +20,9 @@ def join_terms(game):
         "kind", "program", "flexible_capacity", "title", "city", "start_at", "duration_minutes", "location", "price", "hourly_rate",
         "max_players", "teams_count", "players_per_team",
     )}
+    for field in ("price_pending", "fixed_fee", "reserve_limit"):
+        if field in game:
+            terms[field] = game[field]
     # Preserve versions on existing invitations without additional conditions.
     if game.get("status") in GATHERING:
         terms["status"] = game["status"]

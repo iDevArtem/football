@@ -1,3 +1,4 @@
+import { SavedPoster } from "./MatchPoster";
 import { Presence } from "../ui/Presence";
 import { useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
@@ -24,7 +25,7 @@ import { ArenaDialog } from "../live/ArenaDialog";
 import { Gathering } from "../live/Scenes";
 import { ModalSheet } from "../ui/ModalSheet";
 import { PlayerAvatar } from "../ui/PlayerAvatar";
-import { gathering, canRegister, directions, endTime, type gameRoster, placeLabel } from "./lobby";
+import { noPlaces, gathering, canRegister, directions, endTime, type gameRoster, placeLabel } from "./lobby";
 import { LobbyArt, type LobbyScene } from "./LobbyArt";
 import "../live/live.css";
 import "../live/arena.css";
@@ -33,6 +34,7 @@ import { LimeCard } from "./LimeCard";
 import "./lobby.css";
 
 type Props = {
+  invite?: string | null;
   game: GameSummary;
   roster: ReturnType<typeof gameRoster>;
   loading: boolean;
@@ -46,7 +48,6 @@ type Props = {
   guestLimit?: number;
   live?: ReactNode;
   settings?: ReactNode;
-  notice?: ReactNode;
   arrange?: () => void;
   children: ReactNode;
 };
@@ -145,7 +146,9 @@ export function GameLobby(props: Props) {
           {game.recruiting ? "Нужны игроки" : game.is_public ? "Открытая игра" : "По приглашению"}
         </span>
       ))}
-      <LimeCard game={game} />
+      <SavedPoster game={game} invite={props.invite} showProgram>
+        <LimeCard game={game} />
+      </SavedPoster>
       {game.can_collect_advance && <Link to={"/cabinet/finance?game=" + game.id}>Предоплаты игроков</Link>}
       {!!game.advance_minor && <Link to={"/cabinet/finance?tab=personal&game=" + game.id}>Внесено по вашим записям · {game.advance_minor / 100} ₴</Link>}
     </>
@@ -180,7 +183,7 @@ export function GameLobby(props: Props) {
       </button>
     ) : null
   ) : (
-    open && (
+    noPlaces(game) ? <small>Мест нет</small> : open && (
       <button className="main-action" disabled={loading} onClick={join}>
         <Check />
         {full ? "Встать в резерв" : "Записаться"}
@@ -363,7 +366,6 @@ export function GameLobby(props: Props) {
           className="arena-card prep-card lobby-card"
           key={target?.id || (list ? "roster" : showPersonal ? "personal" : "home")}
         >
-          {!list && props.notice}
           {content()}
           {!target && !rosterOpen && props.arrange && (
             <button className="arena-quiet" onClick={props.arrange}>Расстановка</button>
@@ -401,6 +403,7 @@ export function GameLobby(props: Props) {
               <Share />
               {manager ? "Пригласить игроков" : "Поделиться игрой"}
             </button>
+            {manager && <Link className="btn" to={"/games/new?edit=" + game.id}>Изменить игру</Link>}
             {manager && (
               <button onClick={() => setPanel("add")}>
                 <UserPlus />

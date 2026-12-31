@@ -27,7 +27,7 @@ export function PaymentStart({
   const defaultExclusions = () => initialExclusions(activeParticipants, liveSummary?.played);
   const [excludedIds, setExcludedIds] = useState(defaultExclusions);
   const [durationInput, setDurationInput] = useState(String(game.duration_minutes || 90));
-  const [rateInput, setRateInput] = useState(String(game.hourly_rate ?? 600));
+  const [rateInput, setRateInput] = useState(game.price_pending ? "" : String(game.hourly_rate ?? 600));
   const [cardNumber, setCardNumber] = useState(game.payment_details?.card_number ?? "");
   const [cardRecipient, setCardRecipient] = useState(game.payment_details?.recipient ?? "");
   const [error, setError] = useState<string | null>(null);
@@ -43,13 +43,15 @@ export function PaymentStart({
   const isValidRate =
     rateInput.trim() !== "" &&
     Number.isInteger(parsedRate) &&
+    (!game.price_pending || parsedRate > 0) &&
     parsedRate >= limits.min_hourly_rate &&
     parsedRate <= limits.max_hourly_rate;
 
   const excludedSet = new Set(excludedIds);
   const playingCount = activeParticipants.filter((p) => !excludedSet.has(p.id)).length;
 
-  const { totalRent: previewTotalCost, perPlayer: previewPerPlayer } = calculateMatchCost(
+  const { totalRent: previewTotalCost, perPlayer: previewPerPlayer } = game.fixed_fee
+    ? { totalRent: game.price * playingCount, perPlayer: game.price } : calculateMatchCost(
     parsedRate,
     parsedDuration,
     playingCount,
@@ -94,7 +96,7 @@ export function PaymentStart({
           />
         </label>
 
-        <label className="field">
+        {game.fixed_fee ? <p>{game.price} ₴ с игрока</p> : <label className="field">
           Аренда, ₴ / час
           <input
             type="number"
@@ -106,7 +108,7 @@ export function PaymentStart({
             onChange={(e) => setRateInput(e.target.value)}
             required
           />
-        </label>
+        </label>}
       </div>
 
       <label className="field">
@@ -188,7 +190,9 @@ export function PaymentStart({
             {!playingCount
               ? "Оставьте хотя бы одного игрока без отметки"
               : isValidDuration && isValidRate
-                ? `Аренда: ${previewTotalCost} ₴ · ${playingCount} чел. · ${previewPerPlayer} ₴ / чел. · Разница округления ${previewPerPlayer * playingCount - previewTotalCost} ₴`
+                ? game.fixed_fee
+                  ? `Сумма взносов ${previewTotalCost} ₴ · ${playingCount} чел. · ${previewPerPlayer} ₴ / чел.`
+                  : `Аренда: ${previewTotalCost} ₴ · ${playingCount} чел. · ${previewPerPlayer} ₴ / чел. · Разница округления ${previewPerPlayer * playingCount - previewTotalCost} ₴`
                 : "Проверьте длительность и ставку аренды"}
           </p>
         </>

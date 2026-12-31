@@ -143,6 +143,10 @@ class GameRepository:
         teams_count: int = 3,
         players_per_team: int = 5,
         price: int = 0,
+        fixed_fee: bool = False,
+        price_pending: bool = False,
+        organizer_join_pending: bool = False,
+        reserve_limit: int | None = None,
         duration_minutes: int = 90,
         friends_open_after_hours: int = 6,
         hourly_rate: int = 600,
@@ -201,6 +205,10 @@ class GameRepository:
             "max_players": calculated_max,
             "hourly_rate": hourly_rate,
             "price": price,
+            **({"fixed_fee": True} if fixed_fee else {}),
+            **({"price_pending": True} if price_pending else {}),
+            **({"organizer_join_pending": True} if organizer_join_pending else {}),
+            **({"reserve_limit": reserve_limit} if reserve_limit is not None else {}),
             "total_cost": None,
             "duration_minutes": duration_minutes,
             "friends_open_after_hours": friends_open_after_hours,
@@ -677,7 +685,10 @@ class GameRepository:
         now = datetime.now(timezone.utc)
         query = {"_id": ObjectId(game_id), "status": {"$in": ["payment_collection", "finished", "closed"]}}
         if free_only:
-            query.update(status="finished", hourly_rate=0, price={"$in": [0, None]}, payment_timing={"$ne": "before"})
+            query.update(
+                status="finished", hourly_rate=0, price={"$in": [0, None]},
+                payment_timing={"$ne": "before"}, price_pending={"$ne": True},
+            )
         res = await self.db.games.update_one(
             query,
             {"$set": {
@@ -816,9 +827,16 @@ class GameRepository:
         )
 
     async def update_hourly_rate(self, game_id: str, hourly_rate: int) -> None:
+        game = await self.get(game_id)
+        if not game:
+            return
+        fields = {"hourly_rate": hourly_rate, "updated_at": datetime.now(timezone.utc)}
+        if game.get("status") in EDITABLE_REGISTRATION_STATUSES:
+            fields.update(price_pending=False, fixed_fee=False)
+            if game.get("fixed_fee"):
+                fields["price"] = 0
         await self.db.games.update_one(
-            {"_id": ObjectId(game_id)},
-            {"$set": {"hourly_rate": hourly_rate, "updated_at": datetime.now(timezone.utc)}},
+            {"_id": ObjectId(game_id), "status": game.get("status")}, {"$set": fields},
         )
 
     async def update_duration(self, game_id: str, duration_minutes: int) -> None:
@@ -848,11 +866,16 @@ class GameRepository:
     async def update_format(
         self, game_id: str, *, teams_count: int | None = None, players_per_team: int | None = None,
         fields: dict | None = None, max_players: int | None = None, preserve_places: bool = False,
+        expected_version: str | None = None,
     ) -> dict:
         async with roster_lock(game_id):
             game = await self.get(game_id)
             if not game or game["status"] not in EDITABLE_REGISTRATION_STATUSES:
                 raise ValueError("После начала игры менять формат нельзя.")
+            if expected_version:
+                from app.services.game_registration import join_version
+                if join_version(game) != expected_version:
+                    raise ValueError("Условия игры изменились.")
             changes = dict(fields or {})
             if fields is None and (teams_count is not None or players_per_team is not None):
                 if game.get("kind") in ("training", "practice"):
@@ -873,6 +896,8 @@ class GameRepository:
                            teams_count=teams, players_per_team=players, max_players=maximum,
                            updated_at=datetime.now(timezone.utc))
             query = {"_id": game["_id"], "status": {"$in": EDITABLE_REGISTRATION_STATUSES}}
+            if expected_version:
+                query["updated_at"] = game.get("updated_at")
             if "previous_start_at" in changes:
                 query["start_at"] = changes["previous_start_at"]
             result = await self.db.games.update_one(query, {"$set": changes})

@@ -25,6 +25,8 @@ def profiles(user: dict, *, owner=False) -> dict:
     coach = coach if isinstance(coach, dict) else {}
     return {
         "player_profile": {
+            **{k: player[k] for k in ("shirt_number", "flank") if player.get(k) is not None},
+            **({"card_club": player["card_club"]} if owner and "card_club" in player else {}),
             "primary_position": player.get("primary_position"),
             "secondary_positions": list(player.get("secondary_positions") or []),
             "preferred_foot": player.get("preferred_foot"),

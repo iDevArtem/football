@@ -17,6 +17,8 @@
 
 ## Аккаунты и профили
 
+[Правка своей карточки](api/routers/users.py) принимает номер 1–99, фланг для защиты и полузащиты и выбранный активный клуб. [Проекция профиля](footbolink.py) возвращает `card_club` только владельцу.
+
 | Сценарий | Путь данных и ограничения | Проверка |
 | --- | --- | --- |
 | Вход и текущая сессия | [Роутер авторизации](api/routers/auth.py) обрабатывает вход по логину или почте с [паролем](services/passwords.py), через Mini App, виджет Telegram или Google. Подписи и JWT проверяются в [api/auth.py](api/auth.py). [get_current_user](api/dependencies.py) загружает активный аккаунт заново по `sub` и вычисляет права. | [Подписи](../tests/test_auth.py), [провайдеры](../tests/test_hybrid_auth_api.py), [отзыв прав](../tests/test_audit_fixes.py) |
@@ -73,7 +75,9 @@
 
 ## Матч и состав
 
-**Карточка «Лайм».** [Генерация JPEG](services/lime.py) использует шрифты из `app/assets/lime`. [Доставка фото](services/game_photo.py) готовит один файл на рассылку в подключённые группы и подписанную ссылку для inline. [GET /media/game/{token}.jpg](api/routers/media.py) проверяет подпись, срок и версию условий. [Проверки фото и подписи](../tests/test_game_photos.py) охватывают оба способа публикации.
+[Создание](api/routers/games.py) без `entry_fee` сохраняет прежний почасовой расчёт. Явный `null` задаёт `price_pending`, целая сумма от нуля задаёт `fixed_fee` и `price`. При `organizer_plays` повтор с тем же ключом завершает незавершённую запись создателя. [Правка](api/routers/admin.py) пропускает отсутствующие поля, принимает `location: null` для снятия места и `reserve_limit: null` для снятия ограничения. [Условия записи](services/game_registration.py) участвуют в проверке версии, [репозиторий участников](repositories/participants.py) проверяет лимит новых записей в резерв под блокировкой состава. См. [сценарии сбора и оплаты](../tests/test_games_api_v2.py) и [одновременную запись](../tests/test_pilot_stability.py).
+
+**Карточка «Лайм».** [Генерация JPEG](services/lime.py) использует шрифты и иллюстрации из `app/assets/lime`. [GET /games/{game_id}/poster.jpg](api/routers/games.py) проверяет доступ как при чтении игры. Параметр `dark` выбирает тему, несовпадение `snapshot` с версией условий, статусом или числом игроков возвращает 409. [Проверки доступа и совпадения с Telegram](../tests/test_games_api_v2.py). [Доставка фото](services/game_photo.py) готовит один файл на рассылку в подключённые группы и подписанную ссылку для inline. [GET /media/game/{token}.jpg](api/routers/media.py) проверяет подпись, срок и версию условий. [Проверки фото и подписи](../tests/test_game_photos.py) охватывают оба способа публикации.
 
 **[Сбор игроков](../docs/interfaces.md#сбор-игроков).** [Статусы игры](services/game_registration.py) включают `gathering` и `gathering_closed` при закрытой записи. [POST /admin/games/{game_id}/confirm](api/routers/admin.py) и [меню бота](bot/admin.py) вызывают [confirm_game](repositories/games.py). Переход сохраняет состояние записи и доступ друзей, задаёт `confirmed_at` для [уведомлений](api/routers/inbox.py). [Проверки состава и публикаций](../tests/test_community.py) включают две группы и перенос карточки. [Общий текст клича](services/render.py) для групп и inline проверяется [на одном составе](../tests/test_rich_message.py), включая согласие на показ имён.
 

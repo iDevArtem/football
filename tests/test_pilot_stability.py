@@ -352,3 +352,26 @@ async def test_public_feed_prioritizes_upcoming_and_paginates_ties(env):
     assert titles == ["LIVE", *(g["title"] for g in future), *(f"Past {i}" for i in range(105))]
     assert (await client.get("/games/public?cursor=bad")).status_code == 400
     assert (await client.get("/games/public?limit=101")).status_code == 422
+
+
+async def test_yard_concurrent_last_places_and_changed_terms(env):
+    from app.repositories.participants import RegistrationClosed
+    from app.services.game_registration import join_terms
+
+    db, _, path, users = env
+    gid = ObjectId(path.split("/")[-1])
+    repo = ParticipantRepository(db)
+    old = await db.games.find_one({"_id": gid})
+    await db.games.update_one({"_id": gid}, {"$set": {"reserve_limit": 1}})
+    with pytest.raises(RegistrationClosed, match="Условия игры изменились"):
+        await repo.join_player(old, users[-1], keep_active=True, expected_terms=join_terms(old))
+    await db.games.update_one({"_id": gid}, {"$set": {"max_players": 16}})
+    game = await db.games.find_one({"_id": gid})
+    results = await asyncio.gather(*(
+        repo.join_player(game, user, keep_active=True, expected_terms=join_terms(game))
+        for user in (users[0], users[-2], users[-1])
+    ), return_exceptions=True)
+    assert sorted(row["status"] for row in results if isinstance(row, dict)) == ["confirmed", "reserve"]
+    assert sum(isinstance(row, RegistrationClosed) for row in results) == 1
+    assert await db.participants.count_documents({"game_id": gid, "status": "confirmed"}) == 16
+    assert await db.participants.count_documents({"game_id": gid, "status": "reserve"}) == 1

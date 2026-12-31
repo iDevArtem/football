@@ -65,7 +65,11 @@ async def start_collection(
     db, game: dict, roster: PaymentRoster, payments: PaymentRepository, *,
     minutes: int, hourly_rate: int, card_number: str, recipient: str, actor_id,
 ) -> dict:
-    total = round((minutes / 60) * hourly_rate)
+    if game.get("price_pending") and not hourly_rate:
+        raise CollectionConflict("Уточните стоимость до сбора оплат")
+    if game.get("fixed_fee") and hourly_rate:
+        raise CollectionConflict("Для игры указан фиксированный взнос с игрока")
+    total = game["price"] * roster.playing if game.get("fixed_fee") else round((minutes / 60) * hourly_rate)
     price = math.ceil(total / roster.playing)
     kwargs = {"updated_by_user_id": actor_id} if actor_id is not None else {}
     details = {"card_number": card_number, "recipient": recipient}
@@ -83,6 +87,7 @@ async def start_collection(
                 "duration_minutes": minutes,
                 "hourly_rate": hourly_rate,
                 "total_cost": total,
+                "price_pending": False,
                 "collection": {"product": PRODUCT, "organizer": game.get("created_by") or actor_id,
                                "started_by": actor_id, "playing": roster.playing,
                                "rounding": (price * roster.playing - total) * 100},

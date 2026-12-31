@@ -18,7 +18,7 @@ log = logging.getLogger(__name__)
 _render_slots = asyncio.Semaphore(3)
 
 
-async def _render(db, game, confirmed, reserve, *, inline):
+async def _render(db, game, confirmed, reserve, *, inline, dark=False):
     club = logo = None
     if game.get("club_id"):
         club = await ClubRepository(db).get_by_id(game["club_id"])
@@ -30,15 +30,15 @@ async def _render(db, game, confirmed, reserve, *, inline):
                 logo = media["data"]
     async with _render_slots:
         return await asyncio.to_thread(
-            render_jpeg, game, confirmed, reserve, inline=inline, club=club, logo=logo
+            render_jpeg, game, confirmed, reserve, inline=inline, club=club, logo=logo, dark=dark
         )
 
 
-async def group_photo(db, game, participants):
+async def group_photo(db, game, participants, *, dark=False):
     if not game.get("start_at"):
         return None
     try:
-        return await _render(db, game, *counts(participants), inline=False)
+        return await _render(db, game, *counts(participants), inline=False, dark=dark)
     except Exception:
         log.exception("Cannot render group card for %s", game.get("_id"))
         return None

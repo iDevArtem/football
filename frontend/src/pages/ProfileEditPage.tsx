@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from "r
 import { useLocation, useNavigate } from "react-router-dom";
 import { Camera, Trash2, Check } from "lucide-react";
 import { apiRequest, uploadMedia } from "../api/client";
-import { Identity, ProfileFrame } from "../components/football/ProfileFrame";
+import { PlayerCard } from "../components/football/PlayerCard";
 import { FootballSettings } from "../components/football/Settings";
 import { Settings as DirectorySettings } from "../components/community/People";
 import { useActions } from "../components/community/shared";
@@ -12,7 +12,7 @@ import { useGameData } from "../hooks/useGameData";
 import type { Football } from "../types/football";
 import type { Me } from "../types/community";
 import "../components/community/directory.css";
-import { Positions } from "../components/football/PlayerOverview";
+
 import { POSITION_LABELS } from "../components/ui/Badges";
 import { ALLOWED_MIME_TYPES, resizeAndCompressImage } from "../components/ui/ImageUploadField";
 import { useToast } from "../components/ui/ToastContext";
@@ -48,7 +48,7 @@ export function ProfileEditPage() {
   const location = useLocation();
   const [panel, setPanel] = useState<"sport" | "directory">();
   const close = () => setPanel(undefined);
-  const sport = useGameData<Football>(panel === "sport" ? "/football/me" : null, 60000);
+  const sport = useGameData<Football>("/football/me", 60000);
   const directory = useGameData<Me>(panel === "directory" ? "/community/me" : null, 60000);
   const { run, busy } = useActions(directory.refresh);
 
@@ -60,6 +60,10 @@ export function ProfileEditPage() {
     edited.current = true;
   };
 
+  const [shirt, setShirt] = useState(String(user?.player_profile?.shirt_number ?? ""));
+  const [flank, setFlank] = useState(user?.player_profile?.flank);
+  const [clubId, setClubId] = useState(user?.player_profile?.card_club);
+  const [preview, setPreview] = useState(false);
   const [clubs, setClubs] = useState<ClubSummary[]>([]);
   const [displayName, setDisplayName] = useState(() => resolveFallbackName(user));
   const [city, setCity] = useState(() => user?.city || "");
@@ -93,6 +97,9 @@ export function ProfileEditPage() {
           setBio(data.bio || "");
           setAvatarUrl(data.avatar_url || "");
           setPrimaryPosition(curPrimary);
+          setShirt(String(data.player_profile?.shirt_number ?? ""));
+          setFlank(data.player_profile?.flank);
+          setClubId(data.player_profile?.card_club);
           setSecondaryPositions(
             (data.player_profile?.secondary_positions || []).filter((p) => p !== curPrimary),
           );
@@ -113,7 +120,7 @@ export function ProfileEditPage() {
     if (location.hash === "#position" && positionSectionRef.current) {
       const timer = window.setTimeout(() => {
         positionSectionRef.current?.scrollIntoView({
-          behavior: "smooth",
+          behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth",
           block: "center",
         });
       }, 120);
@@ -127,10 +134,11 @@ export function ProfileEditPage() {
   const fallbackName = resolveFallbackName(user);
   const previewName = displayName.trim() || fallbackName;
   const activeClubs = clubs.filter((c) => (c.my_status ?? c.status) === "active");
-  const primaryClub = activeClubs[0] ?? null;
+  const primaryClub = clubId === undefined ? activeClubs[0] : activeClubs.find((c) => c.id === clubId);
   const handleSelectPrimary = (pos: PositionCode) => {
     markEdited();
     const next = primaryPosition === pos ? "" : pos;
+    setFlank(null);
     setPrimaryPosition(next);
     if (next) {
       setSecondaryPositions((prev) => prev.filter((item) => item !== next));
@@ -182,8 +190,8 @@ export function ProfileEditPage() {
   };
 
   const handleCancel = () => {
-    if (saving) return;
-    navigate("/cabinet/profile");
+    if (saving || (edited.current && !window.confirm("Отменить изменения профиля?"))) return;
+    navigate("/cabinet/profile", { replace: true });
   };
 
   const handleSubmit = async (e: FormEvent) => {
@@ -198,12 +206,20 @@ export function ProfileEditPage() {
       return;
     }
 
+    if (shirt && !/^[1-9]\d?$/.test(shirt)) {
+      setError("Номер игрока от 1 до 99");
+      setPreview(false);
+      return;
+    }
     const payload = {
       display_name: displayName.trim(),
       city: city.trim() || null,
       bio: bio.trim() || null,
       avatar_url: avatarUrl.trim() || null,
       player_profile: {
+        shirt_number: shirt ? Number(shirt) : null,
+        flank,
+        card_club: clubId,
         primary_position: primaryPosition || null,
         secondary_positions: secondaryPositions.filter((p) => p !== primaryPosition),
         preferred_foot: preferredFoot || null,
@@ -232,26 +248,69 @@ export function ProfileEditPage() {
   };
 
   return (
-    <ProfileFrame back="/cabinet/profile">
-      <div className="pf-layout pf-edit">
-        <Identity
-          name={previewName}
-          avatar={avatarUrl}
-          city={city}
-          position={primaryPosition || null}
-          club={primaryClub?.name}
-        >
-          <Positions
-            player={{
+    <main className="fb-skin player-screen">
+      <form className="player-sheet pf-edit" onChangeCapture={markEdited} onSubmit={handleSubmit} noValidate>
+        <header>
+          <button type="button" onClick={handleCancel}>
+            Отмена
+          </button>
+          <h1>Моя карточка</h1>
+          <button type="button" onClick={() => setPreview(!preview)}>
+            {preview ? "Правка" : "Вид"}
+          </button>
+        </header>
+        <div className="player-scroll">
+          <PlayerCard
+            name={previewName}
+            avatar={avatarUrl}
+            club={primaryClub?.name}
+            data={sport.data}
+            profile={{
               primary_position: primaryPosition || null,
               secondary_positions: secondaryPositions,
               preferred_foot: preferredFoot || null,
+              shirt_number: Number(shirt) || null,
+              flank,
             }}
+            edit={
+              preview
+                ? undefined
+                : (field) => {
+                    if (field === "photo") fileInputRef.current?.click();
+                    else if (field === "position")
+                      positionSectionRef.current?.scrollIntoView({ block: "center" });
+                    else document.getElementById("edit-" + field)?.focus();
+                  }
+            }
           />
-        </Identity>
-        <section className="pf-panel" aria-label="Редактор профиля">
-          <h2>Изменить профиль</h2>
-          <form className="pf-scroll board-form" onChangeCapture={markEdited} onSubmit={handleSubmit}>
+          <fieldset className="pc-fields" hidden={preview} disabled={saving}>
+            <h3>Данные игрока</h3>
+            <label>
+              Игровой номер
+              <input
+                id="edit-number"
+                inputMode="numeric"
+                value={shirt}
+                maxLength={2}
+                placeholder="Без номера"
+                onChange={(e) => setShirt(e.target.value)}
+              />
+            </label>
+            <label>
+              Клуб
+              <select
+                id="edit-club"
+                value={primaryClub?.id || ""}
+                onChange={(e) => setClubId(e.target.value || null)}
+              >
+                <option value="">Без клуба</option>
+                {activeClubs.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                  </option>
+                ))}
+              </select>
+            </label>
             <input
               ref={fileInputRef}
               type="file"
@@ -298,6 +357,7 @@ export function ProfileEditPage() {
               <label>
                 Имя игрока
                 <input
+                  id="edit-name"
                   name="display_name"
                   required
                   maxLength={limits?.max_display_name_length}
@@ -320,7 +380,40 @@ export function ProfileEditPage() {
               </label>
             </div>
             <div id="position" ref={positionSectionRef} role="group" aria-label="Основная позиция">
-              Основная позиция
+              Позиция на поле · атака →
+              <small aria-live="polite">
+                {primaryPosition &&
+                  POSITION_LABELS[primaryPosition] +
+                    (flank === "left" ? " слева" : flank === "right" ? " справа" : " по центру")}
+              </small>
+              <div className="pc-pitch">
+                {(["GK", "DEF", "DEF", "MID", "MID", "MID", "FWD"] as const).map((pos, i) => {
+                  const side = i === 1 || i === 3 ? "left" : i === 2 || i === 5 ? "right" : null;
+                  const active = primaryPosition === pos && (flank || null) === side;
+                  return (
+                    <button
+                      type="button"
+                      key={i}
+                      aria-pressed={active}
+                      aria-label={
+                        POSITION_LABELS[pos] + (side === "left" ? " слева" : side ? " справа" : " в центре")
+                      }
+                      style={{
+                        left: [10, 27, 27, 50, 50, 50, 89][i] + "%",
+                        top: [50, 26, 74, 21, 50, 79, 50][i] + "%",
+                      }}
+                      onClick={() => {
+                        markEdited();
+                        setFlank(side);
+                        setPrimaryPosition(pos);
+                        setSecondaryPositions((old) => old.filter((p) => p !== pos));
+                      }}
+                    >
+                      {active ? shirt || "✓" : ""}
+                    </button>
+                  );
+                })}
+              </div>
               <div className="pf-options">
                 {ALL_POSITIONS.map((pos) => (
                   <button
@@ -401,36 +494,45 @@ export function ProfileEditPage() {
                 disabled={saving}
               />
             </label>
-            {error && <p role="alert">{error}</p>}
-            <div className="games-buttons">
-              <button type="button" className="games-secondary" disabled={saving} onClick={handleCancel}>
-                Отмена
-              </button>
-              <button type="submit" className="games-action" disabled={saving || uploadingPhoto}>
-                <Check size={18} />
-                {saving ? "Сохраняем…" : "Сохранить"}
-              </button>
-            </div>
-          </form>
-        </section>
-      </div>
+          </fieldset>
+        </div>
+        <footer>
+          {error && <p role="alert">{error}</p>}
+          <button type="submit" className="fb-primary" disabled={saving || uploadingPhoto}>
+            <Check size={18} />
+            {saving ? "Сохраняем…" : "Сохранить"}
+          </button>
+        </footer>
+      </form>
       {panel === "sport" && sport.data?.settings ? (
-        <FootballSettings settings={sport.data.settings} clubs={sport.data.clubs} refresh={sport.refresh} close={close} />
+        <FootballSettings
+          settings={sport.data.settings}
+          clubs={sport.data.clubs}
+          refresh={sport.refresh}
+          close={close}
+        />
       ) : (
-        <ModalSheet open={!!panel} onClose={() => { if (!busy) close(); }}
+        <ModalSheet
+          open={!!panel}
+          onClose={() => {
+            if (!busy) close();
+          }}
           className="games-sheet calls-sheet directory-sheet"
-          title={panel === "sport" ? "Футбольные настройки" : "Карточка игрока"}>
+          title={panel === "sport" ? "Футбольные настройки" : "Карточка игрока"}
+        >
           {panel === "directory" && directory.data ? (
             <fieldset disabled={busy}>
               <DirectorySettings me={directory.data} run={run} done={close} embedded />
             </fieldset>
-          ) : sport.loading || directory.loading ? <LoadingState /> : (
+          ) : sport.loading || directory.loading ? (
+            <LoadingState />
+          ) : (
             <ErrorState retry={panel === "sport" ? sport.refresh : directory.refresh}>
               {sport.error || directory.error || "Настройки недоступны"}
             </ErrorState>
           )}
         </ModalSheet>
       )}
-    </ProfileFrame>
+    </main>
   );
 }

@@ -4,7 +4,7 @@ from datetime import datetime, timezone
 from bson import ObjectId
 from pymongo.errors import DuplicateKeyError
 
-from app.services.game_registration import REGISTRATION_CLOSED
+from app.services.game_registration import REGISTRATION_CLOSED, join_terms
 
 
 _ROSTER_LOCKS: OrderedDict[str, asyncio.Lock] = OrderedDict()
@@ -229,7 +229,14 @@ class ParticipantRepository:
         await self.db.games.update_one({"_id": oid}, {"$set": {"first_position": new_pos}})
         return new_pos
 
-    async def join_player(self, game: dict, user: dict, *, keep_active: bool = False,
+    async def _check_reserve(self, game, status):
+        limit = game.get("reserve_limit")
+        if status == "reserve" and limit is not None:
+            taken = await self.db.participants.count_documents({"game_id": game["_id"], "status": "reserve"})
+            if taken >= limit:
+                raise RegistrationClosed("Свободных мест нет, резерв закрыт")
+
+    async def join_player(self, game: dict, user: dict, *, keep_active: bool = False, creation: bool = False,
                           expected_terms: dict | None = None, allow_reserve: bool = True) -> dict:
         if not isinstance(user, dict):
             raise ValueError("user must be a canonical user dict")
@@ -250,8 +257,15 @@ class ParticipantRepository:
             query = {"game_id": game_oid, "user_id": user_oid, "type": "player"}
             existing = await self.db.participants.find_one(query)
 
-            if expected_terms and any(game.get(k) != v for k, v in expected_terms.items()):
+            if creation and existing:
+                return existing
+            if expected_terms and (
+                any(game.get(k) != v for k, v in expected_terms.items())
+                or any(expected_terms.get(k) != v for k, v in join_terms(game).items())
+            ):
                 raise RegistrationClosed("Условия игры изменились. Проверьте время, место и стоимость.")
+            if not existing or existing.get("status") not in ("confirmed", "reserve"):
+                await self._check_reserve(game, status)
             if status == "reserve" and not allow_reserve and (not existing or existing.get("status") not in ("confirmed", "reserve")):
                 raise ReserveRequired("Места закончились. Подтвердите запись в резерв отдельно.")
             if existing:
@@ -358,6 +372,7 @@ class ParticipantRepository:
                     return None
             current = await self.count_confirmed(game_id)
             status = "confirmed" if current < game["max_players"] else "reserve"
+            await self._check_reserve(game, status)
             now = datetime.now(timezone.utc)
             doc = {
                 "game_id": game_oid,

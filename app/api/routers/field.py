@@ -157,7 +157,7 @@ async def render_entry(ctx, row):
         data.update(recruiting=row["recruiting"], has_call=row["has_call"], is_public=row["public"])
         data.update({k: row[k] for k in ("live_active", "live_score", "live_minute") if k in row})
         data.update(direct=True, game_id=data["id"], game_title=row["title"], left=max(0, row["places"] - row["confirmed"]),
-                    **{k: row[k] for k in ("kind", "game_status", "author_playing", "playing", "rate",
+                    **{k: row[k] for k in ("kind", "game_status", "author_playing", "playing", "rate", "price_pending",
                                            "flexible_capacity", "target_players", "payment_timing")})
         return data
     data["searching"] = True

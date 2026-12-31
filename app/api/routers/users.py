@@ -42,6 +42,9 @@ def _strip_optional_text(value: str | None) -> str | None:
 
 
 class PlayerProfileUpdate(BaseModel):
+    shirt_number: int | None = Field(default=None, ge=1, le=99, strict=True)
+    flank: Literal["left", "right"] | None = None
+    card_club: str | None = Field(default=None, pattern=r"^[0-9a-f]{24}$")
     primary_position: Literal["GK", "DEF", "MID", "FWD"] | None = None
     secondary_positions: list[Literal["GK", "DEF", "MID", "FWD"]] | None = None
     preferred_foot: Literal["right", "left", "both"] | None = None
@@ -241,6 +244,17 @@ async def update_my_profile(
                 status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
                 detail="secondary_positions must not contain primary_position",
             )
+        for name in ("shirt_number", "flank", "card_club"):
+            if name in pp_set:
+                merged_pp[name] = getattr(req.player_profile, name)
+            elif name in existing_pp:
+                merged_pp[name] = existing_pp[name]
+        if merged_pp["primary_position"] not in ("DEF", "MID"):
+            merged_pp.pop("flank", None)
+        if "card_club" in pp_set and merged_pp.get("card_club"):
+            memberships = await ClubMembershipRepository(_get_db()).list_by_user(user["_id"], statuses=("active",))
+            if not any(str(m["club_id"]) == merged_pp["card_club"] for m in memberships):
+                raise HTTPException(403, "Выберите действующий клуб")
         updates["player_profile"] = merged_pp
 
     if req.show_coach is not None:

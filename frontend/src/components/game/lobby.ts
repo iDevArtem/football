@@ -13,6 +13,11 @@ export function canRegister(game: Pick<GameSummary, "status" | "start_at">, now 
   return registrationStatuses.includes(game.status) && (parseUtcDate(game.start_at)?.getTime() ?? 0) > now;
 }
 
+export function noPlaces(game: Pick<GameSummary, "status" | "confirmed_count" | "max_players" | "reserve_limit" | "reserve_count">) {
+  return (game.status === "full" || game.confirmed_count >= game.max_players)
+    && game.reserve_limit != null && game.reserve_count >= game.reserve_limit;
+}
+
 export function gameLabel(game: Pick<GameSummary, "club_name" | "is_public">) {
   return game.club_name?.trim() || (game.is_public ? "Открытый сбор" : "Игра по приглашению");
 }
@@ -95,7 +100,7 @@ export function endTime(game: GameSummary) {
 }
 
 export function isFreeGame(game: GameSummary) {
-  return game.hourly_rate === 0 && !game.price && game.payment_timing !== "before";
+  return !game.price_pending && game.hourly_rate === 0 && !game.price && game.payment_timing !== "before";
 }
 
 export function hasTeams(game: Pick<GameSummary, "kind" | "team_format">) {
@@ -131,7 +136,7 @@ export function gameTerms(game: GameSummary) {
       ? game.teams_count + (game.teams_count < 5 ? " команды по " : " команд по ") + n
       : n + "×" + n
     : game.format_description;
-  const cost = game.flexible_capacity && !game.target_players && game.hourly_rate > 0 && !game.price
+  const cost = game.price_pending ? "Цену уточним" : game.flexible_capacity && !game.target_players && game.hourly_rate > 0 && !game.price
     ? game.hourly_rate + " ₴/ч на всех"
     : price ? (game.price > 0 ? "" : "≈ ") + price + " ₴ с игрока" : "Бесплатно";
   const timing = game.payment_timing && !game.price && game.hourly_rate > 0

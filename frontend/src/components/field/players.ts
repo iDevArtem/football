@@ -29,7 +29,7 @@ export function guestField(games: GameSummary[], city: string, now: number, focu
       description: "", level: "", position: "", intent: "players", direction: "seek", payer: "player",
       state: left ? "open" : "filled", start, end: start + g.duration_minutes * 60000, expires: start,
       places: g.max_players, left, target_players: g.target_players, flexible_capacity: g.flexible_capacity,
-      payment_timing: g.payment_timing, rate: g.hourly_rate, price: g.price ||
+      price_pending: g.price_pending, payment_timing: g.payment_timing, rate: g.hourly_rate, price: g.price ||
         calculateMatchCost(g.hourly_rate, g.duration_minutes, g.target_players || g.max_players).perPlayer,
       recruiting: !!g.recruiting && left > 0 && g.status !== "full" && canRegister(g, now),
     };

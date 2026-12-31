@@ -238,10 +238,11 @@ async def execute_start_payments(
         card_info += f" ({html.escape(recipient.strip())})"
 
     excluded_str = f" (не играли: {excluded_count})" if excluded_count else ""
+    cost_title = "Сумма взносов" if game.get("fixed_fee") else "Аренда поля"
     msg_text = (
         f"✅ Сбор оплат начат!\n\n"
         f"Длительность: <b>{duration_hours} ч</b> ({minutes} мин)\n"
-        f"Аренда поля: <b>{total_cost} грн</b>\n"
+        f"{cost_title}: <b>{total_cost} грн</b>\n"
         f"Игроков играло: <b>{playing_count}</b>{excluded_str}\n"
         f"С каждого игрока: <b>{per_player} грн</b>"
         f"\nРазница округления: {per_player * playing_count - total_cost} грн. В кассу вносится вручную."
@@ -314,6 +315,10 @@ async def admin_payment_duration_input(message: Message, state: FSMContext) -> N
 
     hourly_rate = game.get("hourly_rate", 600)
     total_cost = round((minutes / 60) * hourly_rate)
+    cost_label = (
+        f"взнос: <b>{game['price']} грн с игрока</b>" if game.get("fixed_fee")
+        else f"аренда: <b>{total_cost} грн</b>"
+    )
 
     roster_data = dialogs.get_pending(dialogs.PENDING_ROSTER_VERIFICATIONS, uid)
     if roster_data and roster_data["game_id"] == game_id:
@@ -338,7 +343,7 @@ async def admin_payment_duration_input(message: Message, state: FSMContext) -> N
             await state.set_state(AdminCardState.waiting_card)
             await state.update_data(game_id=game_id, duration=minutes, excluded_ids=excluded_ids)
         await message.answer(
-            f"⏱️ Длительность: <b>{minutes} мин</b> (аренда: <b>{total_cost} грн</b>)\n\n"
+            f"⏱️ Длительность: <b>{minutes} мин</b> ({cost_label})\n\n"
             "💳 Введите номер карты и имя получателя одним сообщением:\n\n"
             "<i>Например: 4441 1111 2222 3333 Иван И.</i>",
             reply_markup=payment_duration_input_keyboard(game_id),
@@ -350,7 +355,7 @@ async def admin_payment_duration_input(message: Message, state: FSMContext) -> N
     rec = card_details.get("recipient") or ""
     rec_str = f" ({html.escape(rec)})" if rec else ""
     await message.answer(
-        f"⏱️ Длительность: <b>{minutes} мин</b> (аренда: <b>{total_cost} грн</b>)\n\n"
+        f"⏱️ Длительность: <b>{minutes} мин</b> ({cost_label})\n\n"
         f"💳 <b>Реквизиты для оплаты:</b>\n"
         f"Номер: <code>{html.escape(card_num)}</code>{rec_str}\n\n"
         f"Использовать эту карту или ввести другую?",
@@ -532,6 +537,13 @@ async def collection_action(menu: AdminMenu, action: str, game: dict, state: FSM
             return
 
         hourly_rate = game.get("hourly_rate", 600)
+        if game.get("price_pending"):
+            await callback.answer("Откройте игру в приложении и укажите ставку аренды при запуске сбора.", show_alert=True)
+            return
+        charge = (
+            f"Взнос: <b>{game['price']} грн с игрока</b>" if game.get("fixed_fee")
+            else f"Ставка: <b>{hourly_rate} грн/час</b>"
+        )
         default_duration = game.get("duration_minutes", 90)
         excluded_note = f" (не играли: {len(excluded_ids)})" if excluded_ids else ""
         dialogs.clear_user_pending_inputs(callback.from_user.id)
@@ -549,7 +561,7 @@ async def collection_action(menu: AdminMenu, action: str, game: dict, state: FSM
         await menu.prompt(
             f"⏱ <b>Сколько минут играли?</b>\n\n"
             f"Состав: <b>{playing_count} чел</b>{excluded_note}\n"
-            f"Ставка: <b>{hourly_rate} грн/час</b>\n"
+            f"{charge}\n"
             f"Плановая длительность: <b>{default_duration} мин</b>\n\n"
             f"Введите фактическую длительность в минутах (например: <code>90</code>, <code>105</code>, <code>120</code>):",
             payment_duration_input_keyboard(game_id),

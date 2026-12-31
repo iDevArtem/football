@@ -30,7 +30,7 @@ from app.config.settings import Settings, get_settings
 from app.db import mongo as _mongo_mod
 from app.db.mongo import get_db as _orig_get_db
 from app.repositories.games import (
-    EDITABLE_REGISTRATION_STATUSES, ActiveGameLimit, GameRepository, active_game_slot, start_change,
+    EDITABLE_REGISTRATION_STATUSES, ActiveGameLimit, GameRepository, active_game_slot, start_change, _sanitize_location,
 )
 from app.repositories.participants import ParticipantRepository, roster_lock
 from app.repositories.payments import PaymentRepository
@@ -80,6 +80,11 @@ async def _set_personal_payment_details(
 
 
 class EditGameRequest(BaseModel):
+    location: dict | None = None
+    entry_fee: int | None = Field(default=None, ge=0, le=limits.max_hourly_rate, strict=True)
+    reserve_limit: int | None = Field(default=None, ge=0, le=limits.max_players, strict=True)
+    payment_timing: Literal["before", "after"] | None = None
+    expected_version: str | None = None
     target_players: int | None = Field(default=None, ge=1, le=limits.max_players, strict=True)
     team_format: bool | None = Field(default=None, strict=True)
     venue: str | None = Field(default=None, min_length=1, max_length=limits.max_location_title_length)
@@ -250,6 +255,40 @@ async def edit_game(
     db = _get_db()
 
     update_fields: dict = {}
+    if req.expected_version:
+        from app.services.game_registration import join_version
+        if req.expected_version != join_version(game) or current_status not in EDITABLE_REGISTRATION_STATUSES:
+            raise HTTPException(409, "Условия уже изменились. Откройте игру заново.")
+    fields = req.model_fields_set
+    if fields & {"entry_fee", "location", "reserve_limit", "payment_timing"} and current_status not in EDITABLE_REGISTRATION_STATUSES:
+        raise HTTPException(409, "Условия доступны до старта игры")
+    if "location" in fields:
+        if req.venue is not None:
+            raise HTTPException(422, "Укажите одну площадку")
+        try:
+            update_fields["location"] = _sanitize_location(req.location)
+        except ValueError as exc:
+            raise HTTPException(422, "Проверьте координаты площадки") from exc
+    if "reserve_limit" in fields:
+        update_fields["reserve_limit"] = req.reserve_limit
+    if "entry_fee" in fields:
+        if req.hourly_rate:
+            raise HTTPException(422, "Выберите либо взнос, либо почасовую аренду")
+        update_fields.update(price_pending=req.entry_fee is None, fixed_fee=req.entry_fee is not None,
+                             price=req.entry_fee or 0, hourly_rate=0)
+    elif req.hourly_rate is not None and current_status in EDITABLE_REGISTRATION_STATUSES:
+        if game.get("fixed_fee"):
+            update_fields.update(price=0, fixed_fee=False)
+        if game.get("price_pending"):
+            update_fields["price_pending"] = False
+    if req.payment_timing is not None:
+        update_fields["payment_timing"] = req.payment_timing
+    if fields & {"entry_fee", "payment_timing", "hourly_rate"} and current_status in EDITABLE_REGISTRATION_STATUSES:
+        timing = req.payment_timing or game.get("payment_timing", "after")
+        if timing == "before" and not (update_fields.get("hourly_rate", req.hourly_rate if req.hourly_rate is not None else game.get("hourly_rate"))):
+            raise HTTPException(422, "Для предоплаты укажите стоимость аренды")
+        if game.get("payment_timing") == "before" and timing != "before" and await db.payments.find_one({"game_id": game["_id"]}):
+            raise HTTPException(409, "Нельзя отключить предоплату после начала расчётов")
     minimum = minimum_players(game.get("kind"))
     if any(n is not None and n < minimum for n in (req.max_players, req.target_players)):
         raise HTTPException(422, "Для игры нужны хотя бы два игрока")
@@ -302,17 +341,21 @@ async def edit_game(
             try:
                 await GameRepository(db).update_format(
                     game_id, fields=update_fields, teams_count=teams,
+                    **({"expected_version": req.expected_version} if req.expected_version else {}),
                     players_per_team=players, max_players=req.max_players, preserve_places=preserve_places,
                 )
             except ValueError as exc:
                 raise HTTPException(400, str(exc)) from exc
         else:
             query = {"_id": ObjectId(game_id)}
+            if req.expected_version:
+                query["updated_at"] = game.get("updated_at")
             if "target_players" in update_fields:
                 query["max_players"] = game["max_players"]
-            if update_fields.keys() & {"start_at", "location", "target_players", "team_format"}:
+            if update_fields.keys() & {"start_at", "location", "target_players", "team_format", "price_pending", "payment_timing", "reserve_limit"}:
                 query.update(status={"$in": EDITABLE_REGISTRATION_STATUSES}, start_at=game["start_at"])
-            result = await db.games.update_one(query, {"$set": update_fields})
+            async with roster_lock(game_id):
+                result = await db.games.update_one(query, {"$set": update_fields})
             if not result.matched_count:
                 raise HTTPException(409, "Игра изменилась. Проверьте расписание.")
         trigger_sync(game_id)

@@ -1,7 +1,7 @@
 import type { GameSummary } from "../../types/domain";
 import { parseUtcDate } from "../../utils/dates.ts";
 import { calculateMatchCost, isTraining, paymentWhen } from "../../utils/createGame.ts";
-import { canRegister, gathering, hasTeams } from "./lobby.ts";
+import { noPlaces, canRegister, gathering, hasTeams } from "./lobby.ts";
 
 export type LimeGame = Pick<
   GameSummary,
@@ -27,6 +27,8 @@ export type LimeGame = Pick<
   | "hourly_rate"
   | "payment_timing"
   | "price"
+  | "price_pending"
+  | "reserve_limit"
   | "friends_allowed"
   | "friends_allowed_after"
 >;
@@ -41,7 +43,7 @@ export function limeModel(game: LimeGame, now: number, timeZone?: string) {
   const closed = !canRegister(game, now);
   const target = game.flexible_capacity ? goal : cap;
   const waiting = gathering(game);
-  const state = closed
+  const state = noPlaces(game) ? "Мест нет" : closed
     ? "Запись закрыта"
     : full
       ? "Только резерв"
@@ -55,7 +57,7 @@ export function limeModel(game: LimeGame, now: number, timeZone?: string) {
       : goal > count
         ? "Нужно ещё " + (goal - count)
         : "Есть места";
-  const cost = game.price
+  const cost = game.price_pending ? "Цену уточним" : game.price
     ? game.price + " ₴"
     : !game.hourly_rate
       ? ""

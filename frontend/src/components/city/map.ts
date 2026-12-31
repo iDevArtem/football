@@ -3,7 +3,7 @@ import type { GameSummary } from "../../types/domain";
 import type { Summary } from "../../types/venues";
 import { availability, callCost } from "../community/callLabel.ts";
 import { callTitle } from "../field/players.ts";
-import { beforeStartStatuses, closedRegistration, gathering, turnout, isLive, gameTerms, registrationStatuses } from "../game/lobby.ts";
+import { noPlaces, beforeStartStatuses, closedRegistration, gathering, turnout, isLive, gameTerms, registrationStatuses } from "../game/lobby.ts";
 import { isTraining } from "../../utils/createGame.ts";
 import { getHomeMatchCta } from "../home/homeUtils.ts";
 
@@ -100,6 +100,7 @@ function gameEntry(game: GameSummary, userId?: string): EventInfo["entry"] {
   }
   if (closedRegistration.includes(game.status))
     return { note: "Запись закрыта", action: userId ? "Открыть игру" : "Войти и открыть игру" };
+  if (noPlaces(game)) return { note: "Мест нет", action: "Открыть игру" };
   const note = player.isFull ? "Набор в резерв" : game.target_players ? turnout(game) : "Свободно " + (game.max_players - game.confirmed_count);
   if (game.can_manage) return { note, action: "Открыть игру" };
   if (!userId) return { note, action: "Войти для записи" };

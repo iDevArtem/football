@@ -36,6 +36,7 @@ function Pin({ spot, favorite }: { spot: Spot; favorite: boolean }) {
 }
 
 type Props = {
+  gameLabel?: (game: import("../../types/domain").GameSummary) => string;
   spots: Spot[];
   visible: Spot[];
   demo: boolean;
@@ -46,7 +47,7 @@ type Props = {
   active?: string;
 };
 
-export function MapSurface({ spots, visible, demo, favorites, pick, cluster, browse, active }: Props) {
+export function MapSurface({ spots, visible, demo, favorites, pick, cluster, browse, active, gameLabel }: Props) {
   const root = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState<Size>({ width: 0, height: 0 });
   const [camera, move] = useState<View>();
@@ -255,7 +256,9 @@ export function MapSurface({ spots, visible, demo, favorites, pick, cluster, bro
                 {members.length}
               </>
             ) : (
-              <Pin spot={first} favorite={favorites.includes(first.id)} />
+              gameLabel && first.activities[0]?.game && !first.activities[0].live
+                ? gameLabel(first.activities[0].game)
+                : <Pin spot={first} favorite={favorites.includes(first.id)} />
             )}
           </button>
         );

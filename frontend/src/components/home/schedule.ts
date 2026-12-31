@@ -4,7 +4,7 @@ import type { Live } from "../../types/live";
 import { gameKinds, isTraining } from "../../utils/createGame.ts";
 import { parseUtcDate } from "../../utils/dates.ts";
 import { getKyivDayDiff, isKyivWeekend, sortGamesByStartAt, type HomeDateFilter } from "./homeUtils.ts";
-import { isLive, canRegister, gameRoster, beforeStartStatuses } from "../game/lobby.ts";
+import { noPlaces, isLive, canRegister, gameRoster, beforeStartStatuses } from "../game/lobby.ts";
 
 export const scopes = { upcoming: "Ближайшие", my: "Мои", live: "LIVE", results: "История" };
 export type Scope = keyof typeof scopes;
@@ -36,7 +36,7 @@ export function freePlaces(game: GameSummary, now: number) {
 
 export function acceptingReserves(game: GameSummary, now: number) {
   return (
-    canRegister(game, now) &&
+    canRegister(game, now) && !noPlaces(game) &&
     (game.status === "full" || game.confirmed_count >= game.max_players)
   );
 }

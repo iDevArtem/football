@@ -1,4 +1,4 @@
-import type { ClubDetail, ClubLocation, FieldLimits, User } from "../../types/domain";
+import type { ClubDetail, ClubLocation, FieldLimits, GameSummary, User } from "../../types/domain";
 import type { Booking, Summary, Space } from "../../types/venues";
 import {
   getDefaultGameDate,
@@ -72,7 +72,7 @@ export function slotValues(start: number, duration: number) {
   };
 }
 
-export function chooseField(field: FieldChoice, rental?: Rental): Partial<Draft> {
+export function chooseField(field: FieldChoice, rental?: Rental, preservePrice = false): Partial<Draft> {
   return {
     venueHint: "", venueSetting: "", venueAddress: "",
     field,
@@ -80,7 +80,7 @@ export function chooseField(field: FieldChoice, rental?: Rental): Partial<Draft>
     venue: getLocationLabel(field.location),
     city: field.city,
     baseDefaultLocation: field.location,
-    hourlyRate: String(field.rate),
+    ...((rental || !preservePrice) && {entryFee: undefined, hourlyRate: String(field.rate)}),
     ...(rental && slotValues(rental.time, rental.duration)),
   };
 }
@@ -125,7 +125,7 @@ export function organizerDefaults(user: User, limits: FieldLimits, club?: ClubDe
     baseDefaultLocation,
     city: (club ? club.city : user.city)?.trim() || "",
     ...capacityValues(String(club?.default_max_players ?? 10), limits),
-    hourlyRate: String(club?.default_hourly_rate ?? 0),
+    entryFee: undefined, hourlyRate: String(club?.default_hourly_rate ?? 0),
     durationMinutes: String(club?.default_duration_minutes ?? 90),
     field: undefined,
     rental: undefined,
@@ -197,4 +197,52 @@ export function restorePreferences(draft: Draft, limits: FieldLimits, saved: unk
     || Number(next.durationMinutes) < limits.min_duration_minutes
     || Number(next.durationMinutes) > limits.max_duration_minutes) return draft;
   return next;
+}
+
+
+// Whitelist the playing conditions. History can include private invitations and settled bills.
+export function repeatConditions(game: GameSummary): Partial<Draft> {
+  const { time, durationMinutes } = slotValues(Date.parse(game.start_at), game.duration_minutes);
+  const location = game.location;
+  return {
+    title: game.title, time, durationMinutes, city: game.city || "",
+    teamsCount: String(game.teams_count || 2), playersPerTeam: String(game.players_per_team || 5),
+    teamFormat: game.team_format, flexible: !!game.flexible_capacity,
+    maxPlayers: String(game.flexible_capacity ? game.target_players || game.max_players : game.max_players),
+    targetPlayers: game.target_players && game.target_players !== game.max_players ? String(game.target_players) : "",
+    reserveLimit: game.reserve_limit == null ? undefined : String(game.reserve_limit),
+    friendsOpenAfterHours: String(game.friends_open_after_hours ?? 6),
+    paymentTiming: game.payment_timing || "after",
+    hourlyRate: String(game.hourly_rate),
+    entryFee: game.price_pending ? null : game.fixed_fee ? String(game.price) : undefined,
+    venue: getLocationLabel(location), baseDefaultLocation: location,
+    venueHint: "", venueSetting: "", venueAddress: "", field: undefined, rental: undefined,
+  };
+}
+
+export function editConditions(game: GameSummary, body: CreateGamePayload) {
+  const changes: Record<string, unknown> = { expected_version: game.join_version };
+  for (const key of ["title", "duration_minutes", "friends_open_after_hours", "is_public"] as const) {
+    if (body[key] !== game[key]) changes[key] = body[key];
+  }
+  if (Date.parse(body.start_at) !== Math.floor(Date.parse(game.start_at) / 60000) * 60000)
+    changes.start_at = body.start_at;
+  if (!game.club_id && (body.city || "") !== (game.city || "")) changes.city = body.city || null;
+  if (JSON.stringify(body.location || null) !== JSON.stringify(game.location || null))
+    changes.location = body.location || null;
+  if ("entry_fee" in body) {
+    if (body.entry_fee === null ? !game.price_pending : !game.fixed_fee || game.price !== body.entry_fee)
+      changes.entry_fee = body.entry_fee;
+  } else if (game.fixed_fee || game.price_pending || body.hourly_rate !== game.hourly_rate) {
+    changes.hourly_rate = body.hourly_rate;
+  }
+  if ((body.payment_timing || "after") !== (game.payment_timing || "after"))
+    changes.payment_timing = body.payment_timing || "after";
+  if (body.reserve_limit !== (game.reserve_limit ?? undefined)) changes.reserve_limit = body.reserve_limit ?? null;
+  if (body.max_players !== game.max_players || body.team_format !== game.team_format ||
+      (body.team_format && (body.teams_count !== game.teams_count || body.players_per_team !== game.players_per_team))) {
+    Object.assign(changes, { teams_count: body.teams_count, players_per_team: body.players_per_team,
+      team_format: body.team_format, max_players: body.max_players, target_players: body.target_players });
+  } else if (body.target_players !== (game.target_players ?? game.max_players)) changes.target_players = body.target_players;
+  return changes;
 }

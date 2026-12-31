@@ -26,6 +26,9 @@ type GameDialog = "leave" | "friends" | "share" | "publish";
 
 const Lineup = lazy(() => import("../components/game/MatchLineup"));
 const AdminControls = lazy(() => import("../components/AdminControls").then(m => ({ default: m.AdminControls })));
+const ReadyGame = lazy(() =>
+  import("../components/game/ReadyGame").then(({ ReadyGame }) => ({ default: ReadyGame }))
+);
 const GameLobby = lazy(() =>
   import("../components/game/GameLobby").then(({ GameLobby }) => ({ default: GameLobby }))
 );
@@ -184,6 +187,18 @@ export function CabinetPage({
   const liveOpen = !lineupOpen && !!game?.live_summary?.can_open && (showLive ??
     (!lobbyWanted && game.live_summary.state !== "aborted" && (liveOnly || game.live_summary.state !== "final")));
   const lobbyOpen = lobbyWanted && !liveOpen && !lineupOpen;
+  if (game && lobbyOpen && created === game.id && canManage && !errorMsg) {
+    return <Suspense fallback={<LoadingState />}>
+      <ReadyGame game={game} edited={location.state.edited}
+        close={() => navigate("/", { replace: true })}
+        manage={() => navigate(location.pathname, { replace: true, state: null })}>
+        {location.state.bookingMessage}
+        {location.state.callLink && <Link to={location.state.callLink}>Посмотреть на поле</Link>}
+        {location.state.callMessage && <span>{location.state.callMessage}</span>}
+        {location.state.bookingLink && <Link to={location.state.bookingLink}>Проверить бронь</Link>}
+      </ReadyGame>
+    </Suspense>;
+  }
   const playerActions = {
     roster,
     loading: actionLoading,
@@ -285,6 +300,7 @@ export function CabinetPage({
       <Presence>{game && lobbyOpen && (
         <Suspense fallback={<LoadingState>Открываем поле…</LoadingState>}>
           <GameLobby
+            invite={token}
             key={user.id + game.id}
             game={game}
             {...playerActions}
@@ -295,14 +311,6 @@ export function CabinetPage({
               <AdminControls game={game} limits={limits} onPublish={() => setDialog("publish")}
                 onLive={() => setShowLive(true)} onRefresh={refreshCurrentGame} />
             </Suspense>}
-            notice={created === game.id && canManage && (
-              <div role="status" className="lobby-created">
-                {location.state.bookingMessage || (game.kind === "training" ? "Тренировка создана" : "Игра создана")}
-                {location.state.callLink && <Link to={location.state.callLink}>Посмотреть на поле</Link>}
-                {location.state.callMessage && <span>{location.state.callMessage}</span>}
-                {location.state.bookingLink && <Link to={location.state.bookingLink}>Проверить бронь</Link>}
-              </div>
-            )}
             guestLimit={limits?.max_guest_name_length}
             live={game.live_summary && (
               <LivePanel

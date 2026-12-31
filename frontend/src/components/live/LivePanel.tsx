@@ -154,7 +154,7 @@ export function LivePanel({ game, refresh, open, toggle, compact, startAtAttenda
         </details>
         {state === "final" && (
           <button className="lv-primary" onClick={toggle}>
-            {game.can_manage && game.status === "finished" && !!game.hourly_rate
+            {game.can_manage && game.status === "finished" && (!!game.hourly_rate || !!game.price || game.price_pending)
               ? "К проверке плательщиков"
               : "К деталям встречи"}
           </button>

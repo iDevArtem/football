@@ -15,6 +15,7 @@ from app.repositories.club_memberships import (
     ClubMembershipRepository,
     MembershipExistsError,
 )
+from app.services.game_registration import join_terms
 from app.repositories.participants import ParticipantRepository
 from app.services.community import (
     OPEN,
@@ -84,7 +85,7 @@ def game_terms(game, count):
         "title": game["title"],
         "start": int(game["start_at"].timestamp() * 1000),
         "duration": game["duration_minutes"],
-        "rate": game["hourly_rate"],
+        "rate": game["hourly_rate"], "price_pending": bool(game.get("price_pending")),
         "price": game.get("price", 0),
         "capacity": game["max_players"],
         "area": (game.get("location") or {}).get("title") or game.get("city"),
@@ -108,18 +109,8 @@ async def join(ctx, game, body):
         409,
     )
     current = {
-        k: game.get(k)
-        for k in (
-            "price",
-            "hourly_rate",
-            "start_at",
-            "duration_minutes",
-            "max_players",
-            "location",
-            "created_by",
-            "club_id",
-            "co_organizers",
-        )
+        **join_terms(game),
+        **{k: game.get(k) for k in ("created_by", "club_id", "co_organizers")},
     }
     person = await ParticipantRepository(ctx.db).join_player(
         game,

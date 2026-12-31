@@ -7,6 +7,9 @@ export type ClubVisibility = "public" | "private";
 export type MembershipStatus = "active" | "pending" | "rejected" | "left" | "banned";
 
 export interface PlayerProfile {
+  shirt_number?: number | null;
+  flank?: "left" | "right" | null;
+  card_club?: string | null;
   primary_position: PositionCode | null;
   secondary_positions: PositionCode[];
   preferred_foot: PreferredFoot | null;
@@ -275,6 +278,10 @@ export interface PaymentSummary {
 export type GameKind = "match" | "training" | "practice" | "pickup";
 
 export interface GameSummary {
+  price_pending?: boolean;
+  fixed_fee?: boolean;
+  reserve_limit?: number | null;
+  friends_open_after_hours?: number;
   club_logo_url?: string | null;
   coach?: string;
   team_format?: boolean;

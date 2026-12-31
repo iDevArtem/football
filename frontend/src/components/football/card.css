@@ -1,0 +1,291 @@
+.player-sheet {
+  height: min(880px, calc(100% - var(--gm-safe-top) - 8vh));
+}
+.player-scroll {
+  padding: 12px 16px calc(20px + var(--gm-safe));
+}
+.player-sheet header button {
+  width: auto;
+  min-width: 44px;
+  color: var(--ya);
+}
+.player-sheet header h1 {
+  margin-right: auto;
+  margin-left: 12px;
+}
+.player-sheet .fb-secondary,
+.pc-view .fb-secondary {
+  margin-top: 17px;
+  font-size: 14px;
+}
+.pc-card {
+  border-radius: 22px;
+  overflow: hidden;
+  background: var(--ym);
+  color: var(--yt);
+  isolation: isolate;
+}
+.pc-face {
+  position: relative;
+  padding: 16px 48% 14px 16px;
+  min-height: 235px;
+  background: radial-gradient(circle at top right, var(--glow), transparent 75%);
+  overflow-wrap: anywhere;
+}
+.pc-face:before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: repeating-radial-gradient(
+    circle at 80% 45%,
+    transparent 0 22px,
+    var(--ys) 23px,
+    transparent 24px
+  );
+  opacity: 0.15;
+}
+.pc-face .ava {
+  position: absolute;
+  right: 3%;
+  top: 50%;
+  transform: translateY(-50%);
+  border-radius: 50%;
+  max-width: 45%;
+  max-height: 77%;
+  object-fit: cover;
+  background: var(--yp);
+  color: var(--ya);
+  box-shadow: 0 4px 16px #132b1514;
+}
+.pc-face strong {
+  display: block;
+  font:
+    700 72px/1.2 Oswald,
+    sans-serif;
+  letter-spacing: -0.055em;
+}
+.pc-face h2,
+#sheet.pc-view .pc-face h2 {
+  font:
+    700 24px/1.08 Manrope,
+    sans-serif;
+  margin: 4px 0;
+  color: inherit;
+  letter-spacing: -0.04em;
+}
+.pc-face button {
+  text-align: left;
+}
+.pc-face button.pc-photo {
+  display: grid;
+  place-items: center;
+  position: absolute;
+  right: 6%;
+  bottom: 12%;
+  border-radius: 50%;
+  background: var(--yb);
+  width: 44px;
+  color: var(--ya);
+}
+.pc-stats {
+  display: flex;
+  background: #11552f;
+  color: white;
+  padding: 14px 0;
+}
+.pc-stats span {
+  flex: 1;
+  display: grid;
+  text-align: center;
+  font-size: 12px;
+  font-weight: 400;
+}
+.pc-stats span + span {
+  border-left: 1px solid #ffffff40;
+}
+.pc-stats b {
+  font-size: 23px;
+}
+.pc-stats span:last-child {
+  color: #dcff96;
+}
+.pc-tabs,
+.pc-month,
+.pc-result {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 12px 0;
+}
+.pc-tabs {
+  border-bottom: 1px solid var(--yl);
+}
+.pc-tabs button {
+  flex: 1;
+  color: var(--ys);
+}
+.pc-tabs [aria-pressed="true"] {
+  border-bottom: 3px solid var(--ya);
+  color: var(--ya);
+}
+.pc-month label {
+  margin-right: auto;
+  position: relative;
+  font-size: 20px;
+  text-transform: capitalize;
+}
+.pc-month input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  cursor: pointer;
+  width: 100%;
+}
+.pc-month button {
+  width: 44px;
+}
+.pc-days {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  text-align: center;
+  justify-items: center;
+  row-gap: 2px;
+}
+.pc-days button {
+  min-height: 38px;
+  width: min(100%, 40px);
+  border-radius: 50%;
+  background: var(--ym);
+}
+.pc-days button:disabled {
+  background: none;
+}
+.pc-days button[aria-pressed="true"] {
+  background: #ffdc73;
+  color: #372d09;
+}
+.fb-skin .pc-result {
+  padding: 13px 10px;
+  border-radius: 16px;
+  background: var(--tile);
+  width: 100%;
+  text-align: left;
+}
+.pc-result span {
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+.pc-result small {
+  display: block;
+}
+.fb-skin .pc-rail {
+  display: flex;
+  overflow: auto;
+  padding: 8px 2px;
+}
+.pc-rail button {
+  min-width: 58px;
+  font-size: 12px;
+  max-width: 80px;
+  overflow-wrap: anywhere;
+}
+.pc-rail [aria-pressed="true"] .ava {
+  outline: 3px solid var(--ya);
+  outline-offset: 2px;
+}
+:is(.player-scroll, .pc-view) .pf-heading {
+  display: none;
+}
+:is(.player-scroll, .pc-view) .pf-collection {
+  display: flex;
+  overflow: auto;
+  gap: 6px;
+}
+:is(.player-scroll, .pc-view) .pf-collection button {
+  flex: 0 0 32%;
+  font: 700 13px/1.2 var(--gm-body);
+  background: transparent;
+  color: var(--yt);
+  padding: 4px;
+}
+:is(.player-scroll, .pc-view) .pf-medal {
+  width: 75px;
+  max-width: 100%;
+  mix-blend-mode: normal;
+}
+.pc-fields {
+  border: 0;
+  padding: 0;
+  margin: 0;
+}
+.pc-fields:not([hidden]) {
+  display: grid;
+  gap: 14px;
+}
+.pc-fields .pf-links > * {
+  background: var(--tile);
+  color: var(--ya);
+  padding: 10px;
+  border-radius: 14px;
+}
+.pc-fields .games-buttons {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.pc-fields .games-secondary {
+  color: var(--ya);
+  background: var(--yp);
+  border-radius: 14px;
+}
+.pc-pitch {
+  position: relative;
+  aspect-ratio: 1.86;
+  border-radius: 16px;
+  margin-top: 10px;
+  overflow: hidden;
+  background:
+    linear-gradient(90deg, transparent 49.7%, #ffffff88 49.7% 50.3%, transparent 50.3%),
+    repeating-linear-gradient(90deg, #206638 0 10%, #327e49 10% 20%);
+  outline: 2px solid #c2ecc4;
+  outline-offset: -9px;
+}
+.pc-pitch:before {
+  position: absolute;
+  content: "";
+  width: 26%;
+  aspect-ratio: 1;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  border: 2px solid #ffffff90;
+  border-radius: 50%;
+}
+.pc-pitch button {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  width: 44px;
+  min-height: 44px;
+  border-radius: 50%;
+  background: radial-gradient(circle, #124528 0 30%, white 32% 40%, transparent 41%);
+}
+.pc-pitch button[aria-pressed="true"] {
+  background: #ffdc73;
+  border: 3px solid white;
+  color: #372d09;
+}
+@media (max-width: 360px) {
+  .player-sheet header h1 {
+    font-size: 17px;
+  }
+  .pc-face strong {
+    font-size: 56px;
+  }
+  .pc-face h2 {
+    font-size: 21px;
+  }
+  .pc-face .ava {
+    max-height: 140px;
+  }
+}

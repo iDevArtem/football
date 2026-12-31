@@ -1,12 +1,15 @@
 import { Presence } from "../components/ui/Presence";
 import { ErrorState, LoadingState } from "../components/ui/Feedback";
-import { useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
-import { ChevronLeft } from "lucide-react";
+import { X } from "lucide-react";
 import { apiRequest } from "../api/client";
 import { CreationArt } from "../components/create-game/CreationArt";
 import {
   chooseField,
+  editConditions,
+  repeatConditions,
+  slotValues,
   creationRequest,
   matchesRental,
   gamePreferences,
@@ -19,42 +22,32 @@ import {
 } from "../components/create-game/draft";
 import { FieldPicker, type PickerMode } from "../components/create-game/FieldPicker";
 import { emptyRecruitment, recruit, RecruitmentFields } from "../components/game/Recruitment";
-import { Format, Kind, Organizer, Place, Schedule, Terms, Training } from "../components/create-game/GameSteps";
-import { GameReview } from "../components/create-game/MatchPreviewTicket";
+import { Organizer } from "../components/create-game/GameSteps";
+import { EditorBody } from "../components/create-game/EditorBody";
+import { beforeStartStatuses } from "../components/game/lobby";
+import type { PosterField } from "../components/game/MatchPoster";
 import { ArenaDialog } from "../components/live/ArenaDialog";
-import { ModalSheet } from "../components/ui/ModalSheet";
 import { useAppConfig } from "../hooks/useAppConfig";
 import { useAuth } from "../hooks/useAuth";
 import { useProfileDefault } from "../hooks/useProfileDefault";
 import { useGameData } from "../hooks/useGameData";
 import { useTelegram } from "../hooks/useTelegram";
-import type { ClubDetail, FieldLimits, User } from "../types/domain";
-import {
-  calculateMatchCost,
-  formatPreviewDate,
-  paymentWhen,
-  gameStepError,
-  gameSteps,
-  validateCreateGameForm,
-  type GameStep,
-} from "../utils/createGame";
+import type { ClubDetail, FieldLimits, GameSummary, User } from "../types/domain";
+import { gameStepError, gameSteps, validateCreateGameForm, type GameStep } from "../utils/createGame";
 import "../components/live/live.css";
 import "../components/live/arena.css";
 import "../components/live/preparation.css";
 import "../styles/create-game.css";
 
-const titles = {
-  organizer: "Кто увидит",
-  place: "Где",
-  schedule: "Когда",
-  format: "Игроки",
-  terms: "Оплата и друзья",
-};
+// In-memory recovery also covers Back in a Mini App. Never persist addresses or invitations.
+const drafts = new Map<string, { draft: Draft; keys: Map<string, string> }>();
 
 export default function CreateGamePage() {
   const { user } = useAuth();
   const { limits, loaded, retry } = useAppConfig();
   const [params] = useSearchParams();
+  const editId = params.get("edit");
+  const original = useGameData<GameSummary>(editId ? "/games/" + encodeURIComponent(editId) : null);
   const clubId = params.get("club_id")?.trim();
   const state = useLocation().state;
   const city = state?.city || params.get("city")?.trim();
@@ -90,10 +83,12 @@ export default function CreateGamePage() {
       </ArenaDialog>
     );
   }
-  if (!user || !loaded || home.loading || (clubId && memberships.loading))
+  if (!user || !loaded || original.loading || home.loading || (clubId && memberships.loading))
     return unavailable();
   if (!limits) return unavailable("Не удалось загрузить настройки игры.", retry);
-  if (!user.is_super_admin && limits.max_active_games_per_user === 0)
+  if (editId && (!original.data?.can_manage || !beforeStartStatuses.includes(original.data.status)))
+    return unavailable(original.error || "Изменить условия этой встречи нельзя.", original.refresh);
+  if (!editId && !user.is_super_admin && limits.max_active_games_per_user === 0)
     return unavailable("Создание игр отключено.");
   if (clubId && !club)
     return unavailable(
@@ -102,12 +97,17 @@ export default function CreateGamePage() {
     );
   return (
     <CreateGameForm
-      key={[user.id, clubId, params.get("kind"), city].join(":")}
+      key={[user.id, editId, clubId, params.get("kind"), city].join(":")}
+      original={original.data}
       startTraining={params.get("kind") === "training"}
       limits={limits}
-      user={city && city !== user.city
-        ? { ...user, city, default_location: null }
-        : home.value ? { ...user, default_location: home.value } : user}
+      user={
+        city && city !== user.city
+          ? { ...user, city, default_location: null }
+          : home.value
+            ? { ...user, default_location: home.value }
+            : user
+      }
       clubs={clubs}
       club={club}
       rental={club ? undefined : rental}
@@ -120,6 +120,7 @@ export default function CreateGamePage() {
 }
 
 type Props = {
+  original?: GameSummary;
   startTraining: boolean;
   user: User;
   clubs: ClubDetail[];
@@ -133,6 +134,7 @@ type Props = {
 };
 
 function CreateGameForm({
+  original,
   startTraining,
   user,
   limits,
@@ -144,11 +146,46 @@ function CreateGameForm({
   loadingClubs,
   retryClubs,
 }: Props) {
+  const [editing] = useState(original);
+  const history = useGameData<GameSummary[]>("/games/history", 60000);
+  const [repeated, setRepeated] = useState<GameSummary>();
+  const [section, select] = useState<PosterField>(editing ? "place" : "schedule");
+  const key = JSON.stringify([
+    user.id,
+    editing?.id,
+    editing?.join_version,
+    club?.id,
+    user.city,
+    startTraining,
+    rental?.bookingId,
+    field?.location,
+  ]);
+  const dirty = useRef(drafts.has(key));
+  const [restored, setRestored] = useState(dirty.current);
   const preferenceKey = "football.game.preferences." + user.id;
   const [draft, setDraft] = useState<Draft>(() => {
+    if (drafts.has(key)) return drafts.get(key).draft;
     const initial = { ...newDraft(user, limits, club, rental), ...(field && chooseField(field)) };
+    if (editing)
+      return {
+        ...initial,
+        ...repeatConditions(editing),
+        kind: editing.kind,
+        selectedClubId: editing.club_id || "",
+        isPublic: editing.is_public,
+        ...slotValues(Date.parse(editing.start_at), editing.duration_minutes),
+      };
     if (startTraining) return { ...initial, kind: "training", title: "Тренировка" };
     if (club) return initial;
+    if (!field && !rental)
+      Object.assign(initial, {
+        teamFormat: true,
+        organizerPlays: true,
+        entryFee: null,
+        reserveLimit: "3",
+        durationMinutes: "120",
+        title: "Вечерний футбол",
+      });
     try {
       return restorePreferences(initial, limits, JSON.parse(localStorage.getItem(preferenceKey) || "null"));
     } catch {
@@ -160,17 +197,59 @@ function CreateGameForm({
   const [linkBooking, setLinkBooking] = useState(false);
   const form = useRef<HTMLFormElement>(null);
   const slot = draft.rental;
-  const compatible = slot?.bookingId && Number.isInteger(slot.revision) &&
+  const compatible =
+    slot?.bookingId &&
+    Number.isInteger(slot.revision) &&
     matchesRental(slot, draft.date + "T" + draft.time, Number(draft.durationMinutes));
-  const [panel, setPanel] = useState<PickerMode | "review">();
+  const [panel, setPanel] = useState<PickerMode>();
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
   const lock = useRef(false);
-  const creationKeys = useRef(new Map<string, string>());
+  const creationKeys = useRef(drafts.get(key)?.keys ?? new Map<string, string>());
   const { hapticNotification } = useTelegram();
   const navigate = useNavigate();
   const fixedCity = !!draft.selectedClubId;
+  useEffect(() => {
+    if (dirty.current || editing || field || rental || club || startTraining || !history.data) return;
+    const last = history.data
+      .filter(
+        (g) =>
+          g.is_owner &&
+          !g.club_id &&
+          g.city === user.city &&
+          g.kind === "match" &&
+          g.status !== "cancelled" &&
+          Date.parse(g.start_at) < Date.now(),
+      )
+      .sort((a, b) => Date.parse(b.start_at) - Date.parse(a.start_at))[0];
+    if (last) {
+      setRepeated(last);
+      setDraft((d) => ({ ...d, ...repeatConditions(last) }));
+    }
+  }, [history.data]);
+  useEffect(() => {
+    if (!dirty.current) return;
+    drafts.set(key, { draft, keys: creationKeys.current });
+    const warn = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = true;
+    };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [draft, key]);
   const update: Patch = (changes) => {
+    dirty.current = true;
+    setRestored(false);
+    if (
+      "time" in changes &&
+      ["Вечерний футбол", "Утренний футбол", "Дневной футбол", "Ночной футбол"].includes(draft.title) &&
+      !changes.title
+    ) {
+      const hour = Number(changes.time.slice(0, 2));
+      changes.title =
+        (hour < 5 || hour >= 23 ? "Ночной" : hour < 12 ? "Утренний" : hour < 17 ? "Дневной" : "Вечерний") +
+        " футбол";
+    }
     if ("selectedClubId" in changes || "isPublic" in changes) {
       setRecruiting(false);
     }
@@ -182,13 +261,21 @@ function CreateGameForm({
   function back() {
     if (lock.current) return;
     if (panel) setPanel(undefined);
-    else exit();
+    else if (!dirty.current || window.confirm("Отменить изменения и закрыть карточку?")) {
+      drafts.delete(key);
+      exit();
+    }
   }
   function fail(message: string, at?: GameStep) {
     if (at) {
-      const heading = form.current?.querySelector<HTMLElement>("#game-" + at);
-      heading?.parentElement?.querySelectorAll("details").forEach((el) => { el.open = true; });
-      heading?.focus();
+      select(at);
+      requestAnimationFrame(() => {
+        const panel = form.current?.querySelector<HTMLElement>(".ed-choices");
+        panel?.querySelectorAll("details").forEach((el) => {
+          el.open = true;
+        });
+        panel?.scrollIntoView({ block: "nearest" });
+      });
     }
     setError(message);
     hapticNotification("error");
@@ -203,7 +290,7 @@ function CreateGameForm({
         result.error,
         gameSteps.find((key) => gameStepError(key, draft, limits, now)),
       );
-    if (draft.selectedClubId && !clubs.some((c) => c.id === draft.selectedClubId))
+    if (!editing && draft.selectedClubId && !clubs.some((c) => c.id === draft.selectedClubId))
       return fail("Клуб недоступен. Выберите организатора.", "organizer");
     if (recruiting && !draft.city.trim()) return fail("Для клича укажите город", "place");
     if (recruiting && details.description.trim().length === 1)
@@ -213,14 +300,35 @@ function CreateGameForm({
     setError("");
     try {
       const payload = result.payload;
-      const id = (await apiRequest<{ id: string }>("/games", {
-        method: "POST",
-        body: JSON.stringify(creationRequest(payload, creationKeys.current)),
-      })).id;
+      if (editing) {
+        if (!!editing.flexible_capacity !== !!payload.flexible_capacity)
+          throw new Error("Проверьте режим набора в разделе «Формат».");
+        await apiRequest("/admin/games/" + editing.id, {
+          method: "PATCH",
+          body: JSON.stringify(editConditions(editing, payload)),
+        });
+        drafts.delete(key);
+        hapticNotification("success");
+        navigate("/cabinet/games/" + editing.id, {
+          replace: true,
+          state: { createdGameId: editing.id, edited: true },
+        });
+        return;
+      }
+      if (!payload.location && !training && !draft.status) payload.status = "gathering";
+      const id = (
+        await apiRequest<{ id: string }>("/games", {
+          method: "POST",
+          body: JSON.stringify(creationRequest(payload, creationKeys.current)),
+        })
+      ).id;
+      drafts.delete(key);
       if (!draft.selectedClubId && (!draft.kind || draft.kind === "match")) {
         try {
           localStorage.setItem(preferenceKey, JSON.stringify(gamePreferences(draft)));
-        } catch { /* Storage may be unavailable in a private webview. */ }
+        } catch {
+          /* Storage may be unavailable in a private webview. */
+        }
       }
       let bookingMessage: string | undefined;
       let bookingLink: string | undefined;
@@ -231,14 +339,17 @@ function CreateGameForm({
           await apiRequest(path + "/bookings/" + encodeURIComponent(slot.bookingId) + "?player=1", {
             method: "POST",
             body: JSON.stringify({
-              action: "link", revision: slot.revision, game: id,
+              action: "link",
+              revision: slot.revision,
+              game: id,
               key: Array.from(crypto.getRandomValues(new Uint32Array(4))).join("-"),
             }),
           });
           bookingMessage = (training ? "Тренировка" : "Игра") + " создана и связана с бронью";
         } catch {
           // The match already exists. Never offer to create it again after a failed link.
-          bookingMessage = (training ? "Тренировка" : "Игра") + " создана. Не удалось подтвердить связь с бронью.";
+          bookingMessage =
+            (training ? "Тренировка" : "Игра") + " создана. Не удалось подтвердить связь с бронью.";
         }
       }
       let callMessage: string | undefined;
@@ -247,8 +358,10 @@ function CreateGameForm({
         try {
           callLink = "/?entry=" + (await recruit(id, details)).id;
         } catch (err) {
-          callMessage = "Игра создана. Не удалось включить клич. " +
-            (err instanceof Error ? err.message : "") + " Повторите через «Пригласить игроков».";
+          callMessage =
+            "Игра создана. Не удалось включить клич. " +
+            (err instanceof Error ? err.message : "") +
+            " Повторите через «Пригласить игроков».";
         }
       }
       hapticNotification(callMessage ? "error" : "success");
@@ -266,105 +379,142 @@ function CreateGameForm({
     }
   }
   const props = { draft, update, limits };
-  const training = draft.kind === "training";
-  const art = training ? "organizer" : draft.teamFormat ? "format" : "schedule";
-  const createLabel = training ? "Создать тренировку" : "Создать игру";
-  const cost = calculateMatchCost(draft.hourlyRate, draft.durationMinutes, draft.maxPlayers);
+  const training = draft.kind === "training" || draft.kind === "practice";
+  const createLabel = editing
+    ? "Сохранить изменения"
+    : training
+      ? "Создать тренировку"
+      : draft.venue.trim()
+        ? "Создать игру"
+        : "Открыть сбор";
   return (
-    <ArenaDialog label={createLabel} back={back}>
-      <div className="arena-stage prep-stage cg-stage" data-step={art}>
-        <CreationArt step={art} size={Number(draft.playersPerTeam)} />
-        <nav aria-label={createLabel}>
-          <button aria-label="Назад" disabled={saving} onClick={back}><ChevronLeft /></button>
-        </nav>
-        <form ref={form} className="arena-card prep-card cg-card cg-single" id="create-game-form"
-          noValidate onSubmit={submit}>
-          <div className="cg-scroll">
-            {gameSteps.map((step) => (
-              <fieldset key={step} disabled={saving} aria-labelledby={"game-" + step}>
-                <div className="cg-step-title">
-                  <h3 id={"game-" + step} tabIndex={-1}>{titles[step]}</h3>
-                  {step === "place" && <Kind {...props} />}
-                </div>
-                {step === "organizer" && (
-                  <>
-                    <Organizer {...props} user={user} clubs={clubs} loading={loadingClubs} />
-                    {(draft.isPublic || draft.selectedClubId) && (
-                      <label className="cg-link">
-                        <input type="checkbox" checked={recruiting} onChange={(e) => setRecruiting(e.target.checked)} />
-                        {draft.isPublic ? "Дать клич · Нужны игроки" : "Дать клич в клубе"}
-                      </label>
-                    )}
-                    {recruiting && <RecruitmentFields city={draft.isPublic} value={details} change={setDetails} />}
-                    {retryClubs && <button type="button" onClick={retryClubs}>Повторить загрузку клубов</button>}
-                  </>
-                )}
-                {step === "place" && <Place {...props} pick={setPanel} />}
-                {step === "schedule" && <Schedule {...props} />}
-                {step === "format" && <>
-                  <label>Этап
-                    <select value={draft.status ?? "registration_open"}
-                      onChange={e => update({ status: e.target.value === "gathering" ? "gathering" : "registration_open" })}>
-                      <option value="registration_open">{training ? "Тренировка подтверждена" : "Игра подтверждена"}</option>
+    <ArenaDialog label={createLabel} className="fb-skin ed-screen" back={back}>
+      <form ref={form} className="cg-card ed-form" id="create-game-form" noValidate onSubmit={submit}>
+        <header>
+          <h1>{editing ? "Изменить игру" : training ? "Новая тренировка" : "Новая игра"}</h1>
+          <button type="button" aria-label="Закрыть" disabled={saving} onClick={back}>
+            <X />
+          </button>
+        </header>
+        <div className="ed-scroll">
+          {restored && <small role="status">Черновик восстановлен</small>}
+          <fieldset disabled={saving}>
+            <EditorBody
+              {...props}
+              history={history}
+              panel={section}
+              select={select}
+              pick={setPanel}
+              editing={!!editing}
+              repeated={repeated}
+              repeat={(game) => {
+                setRepeated(game);
+                update(
+                  game
+                    ? { ...repeatConditions(game), status: undefined }
+                    : {
+                        venue: "",
+                        venueAddress: "",
+                        venueHint: "",
+                        venueSetting: "",
+                        baseDefaultLocation: null,
+                        entryFee: null,
+                        hourlyRate: "0",
+                        paymentTiming: "after",
+                        status: undefined,
+                      },
+                );
+                select("schedule");
+              }}
+            >
+              {editing ? (
+                <>
+                  <label>
+                    Название
+                    <input value={draft.title} onChange={(e) => update({ title: e.target.value })} />
+                  </label>
+                  <label>
+                    <input
+                      type="checkbox"
+                      checked={draft.isPublic}
+                      onChange={(e) => update({ isPublic: e.target.checked })}
+                    />
+                    Открытая игра
+                  </label>
+                </>
+              ) : (
+                <>
+                  <Organizer {...props} user={user} clubs={clubs} loading={loadingClubs} />
+                  <label>
+                    Этап
+                    <select
+                      value={draft.status || ""}
+                      onChange={(e) => update({ status: (e.target.value as Draft["status"]) || undefined })}
+                    >
+                      <option value="">По наличию площадки</option>
+                      <option value="registration_open">Подтверждена</option>
                       <option value="gathering">Сбор игроков</option>
                     </select>
-                    {draft.status === "gathering" && <small>Время предварительное. Место можно выбрать позже. Подтвердите встречу, когда соберётесь.</small>}
                   </label>
-                  <Format {...props} />
-                  {training && <Training {...props} />}
-                </>}
-                {step === "terms" && <details>
-                  <summary>{cost.totalRent ? cost.totalRent + " ₴ · " + paymentWhen(draft.kind, draft.paymentTiming) : "Бесплатно · изменить"}</summary>
-                  <div className="cg-block"><Terms {...props} review={() => setPanel("review")} /></div>
-                </details>}
-              </fieldset>
-            ))}
-          </div>
-          <footer>
-            <button className="cg-summary" type="button" disabled={saving} onClick={() => setPanel("review")}>
-              {formatPreviewDate(draft.date)} · {draft.time} · {draft.durationMinutes} мин · {cost.totalRent ? cost.totalRent.toLocaleString("ru-RU") + " ₴" : "Бесплатно"}
-            </button>
-            {compatible && <label className="cg-link">
-              <input type="checkbox" checked={linkBooking} disabled={saving}
-                onChange={(e) => setLinkBooking(e.target.checked)} />
-              Связать с выбранной бронью
-            </label>}
-            {error && <small role="alert">{error}</small>}
-            <button type="submit" className="main-action" disabled={saving}>
-              {saving ? "Создаём…" : linkBooking && compatible ? "Создать и связать с бронью" : createLabel}
-            </button>
-          </footer>
-        </form>
-      </div>
-      <Presence>{panel === "review" && (
-        <ModalSheet open title="Перед созданием" onClose={() => setPanel(undefined)}>
-          <GameReview
-            draft={draft}
-            limits={limits}
-            club={clubs.find((c) => c.id === draft.selectedClubId)}
-          />
-          {draft.status === "gathering" && <p>Сбор игроков · ждём вашего подтверждения</p>}
-          {recruiting && <p>{draft.isPublic ? "Клич в городе" : "Клич в клубе"} · {details.description || "Нужны игроки"}</p>}
-          {!user.is_super_admin && (
-            <small>Лимит активных игр на одного владельца — {limits.max_active_games_per_user}.</small>
-          )}
-          <button onClick={() => setPanel(undefined)} className="main-action">
-            К условиям
+                  {(draft.isPublic || draft.selectedClubId) && (
+                    <label className="cg-link">
+                      <input
+                        type="checkbox"
+                        checked={recruiting}
+                        onChange={(e) => setRecruiting(e.target.checked)}
+                      />
+                      {draft.isPublic ? "Дать клич в городе" : "Дать клич в клубе"}
+                    </label>
+                  )}
+                  {recruiting && (
+                    <RecruitmentFields city={draft.isPublic} value={details} change={setDetails} />
+                  )}
+                  {retryClubs && (
+                    <button type="button" onClick={retryClubs}>
+                      Повторить загрузку клубов
+                    </button>
+                  )}
+                </>
+              )}
+            </EditorBody>
+          </fieldset>
+        </div>
+        <footer>
+          <button type="button" className="ed-access" onClick={() => select("organizer")}>
+            {draft.isPublic ? "Открытая" : "По приглашению"} · {draft.selectedClubId ? "Клуб" : "Личная"} ·
+            Настройки
           </button>
-        </ModalSheet>
-      )}</Presence>
-      <Presence>{(panel === "catalog" || panel === "bookings") && (
-        <FieldPicker
-          mode={panel}
-          fixedCity={fixedCity}
-          city={draft.city}
-          close={() => setPanel(undefined)}
-          choose={(field, slot) => {
-            update(chooseField(field, slot));
-            setPanel(undefined);
-          }}
-        />
-      )}</Presence>
+          {compatible && (
+            <label className="cg-link">
+              <input
+                type="checkbox"
+                checked={linkBooking}
+                disabled={saving}
+                onChange={(e) => setLinkBooking(e.target.checked)}
+              />
+              Связать с выбранной бронью
+            </label>
+          )}
+          {error && <small role="alert">{error}</small>}
+          <button type="submit" className="main-action" disabled={saving}>
+            {saving ? "Сохраняем…" : linkBooking && compatible ? "Создать и связать с бронью" : createLabel}
+          </button>
+        </footer>
+      </form>
+      <Presence>
+        {(panel === "catalog" || panel === "bookings") && (
+          <FieldPicker
+            mode={panel}
+            fixedCity={fixedCity}
+            city={draft.city}
+            close={() => setPanel(undefined)}
+            choose={(field, slot) => {
+              update(chooseField(field, slot, true));
+              setPanel(undefined);
+            }}
+          />
+        )}
+      </Presence>
     </ArenaDialog>
   );
 }

@@ -12,13 +12,15 @@ class CollectionConflict(Exception):
 
 def estimated_share(game):
     """Use the recruitment goal before attendance is known, never the technical cap."""
+    if game.get("fixed_fee"):
+        return game["price"]
     total = round(game["duration_minutes"] / 60 * game["hourly_rate"])
     seats = game.get("target_players") or game["max_players"]
     return (total + seats - 1) // seats
 
 
 def free_game(game):
-    return game.get("hourly_rate") == 0 and not game.get("price") and game.get("payment_timing") != "before"
+    return not game.get("price_pending") and game.get("hourly_rate") == 0 and not game.get("price") and game.get("payment_timing") != "before"
 
 
 def money_state(payment):

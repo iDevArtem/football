@@ -127,7 +127,7 @@ def game_entry(game, info):
             "intent": "keeper" if recruitment.get("position") == "GK" else "players",
             "payer": "player", "kind": game.get("kind", "match"), "game_status": game["status"],
             "venue": (game.get("location") or {}).get("title"),
-            "public": bool(game.get("is_public")), "rate": game["hourly_rate"], "flexible_capacity": bool(game.get("flexible_capacity")),
+            "public": bool(game.get("is_public")), "rate": game["hourly_rate"], "price_pending": bool(game.get("price_pending")), "flexible_capacity": bool(game.get("flexible_capacity")),
             "target_players": game.get("target_players"), "payment_timing": game.get("payment_timing", "after")}
 
 
@@ -168,7 +168,7 @@ async def entries(ctx, viewer, *, city="", keys=None, mine=False, following=None
     if keys is not None:
         games["_id"] = players["looking_for_game.key"] = {"$in": keys}
     fields = {k: 1 for k in ("kind", "title", "status", "city", "club_id", "created_by", "co_organizers", "start_at",
-                             "duration_minutes", "max_players", "hourly_rate", "price", "is_public", "location.title",
+                             "duration_minutes", "max_players", "hourly_rate", "price", "price_pending", "is_public", "location.title",
                              "flexible_capacity", "target_players", "payment_timing", "recruitment",
                              "live.state", "live.schema_version", "live.sport_code", "live.current_match.score",
                              "live.current_match.period", "live.clocks.period", "live.rules.period_seconds")}

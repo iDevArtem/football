@@ -30,6 +30,7 @@ import { CallForm } from "../create-call/CallForm";
 import { base, date, states, useActions } from "../community/shared";
 import { DockLinks, PlayActions } from "../home/GameBottomNavigation";
 import { GameTopNavigation } from "../home/GameTopNavigation";
+import { YardMenu } from "../home/YardMenu";
 import { Yard } from "../home/Yard";
 import { formatHomeMatchWhen, getMatchVenue, prefersReducedMotion } from "../home/homeUtils";
 import { fieldGame, personalLiveGame } from "../home/field";
@@ -75,6 +76,12 @@ export function CallHeader({ frozen, toggle, city, onGuide, playActions, unread 
   const [params] = useSearchParams();
   const demo = params.get("mode") === "demo";
   const target = new URLSearchParams(params);
+  if (yard) return <YardMenu city={city} unread={unread}>
+    {playActions}
+    <button onClick={toggle}>{frozen ? "Возобновить движение" : "Остановить движение"}</button>
+    <button onClick={onGuide}>Как играть</button>
+    <Link to="/?mode=demo">Открыть демо</Link>
+  </YardMenu>;
   if (demo) target.delete("mode");
   else target.set("mode", "demo");
   return (
@@ -217,6 +224,7 @@ export default function CallField() {
   const navigate = useNavigate();
   const { user, loading } = useAuth();
   const { selectedCity, setSelectedCity } = useCityFilter();
+  const [origin, setOrigin] = useState<{ latitude: number; longitude: number }>();
   const [guide, setGuide] = useState(false);
   const [panel, setPanel] = useState<Panel>();
   const [paused, setPaused] = useState(prefersReducedMotion);
@@ -268,16 +276,16 @@ export default function CallField() {
   const close = () => setPanel(undefined);
 
   useEffect(() => {
-    if (!user || pending || error || panel || row || !canIntroduce(account, search)) return;
+    if (yard || !user || pending || error || panel || row || !canIntroduce(account, search)) return;
     if (!guideSeen(user.id) && !document.querySelector("dialog[open]")) setGuide(true);
-  }, [user, pending, error, panel, row, account, search]);
+  }, [yard, user, pending, error, panel, row, account, search]);
 
   function changeCity(name: string) {
     close();
     select(undefined);
     setOffset(0);
     setPlayerOffset(0);
-    setParams(name ? { city: name } : {}, { replace: true });
+    setParams({...(name && {city:name}), ...(params.has("map") && {map:"1"}), ...(params.has("mine") && {mine:"1"})}, {replace:true});
   }
 
   function chooseCity(name: string) {
@@ -326,14 +334,12 @@ export default function CallField() {
   };
 
   return (
-    <main className={yard ? "overhead games-page yard" : "overhead call-field"} data-chat={showChat || undefined}>
-      <CallHeader city={currentCity} frozen={paused} toggle={() => setPaused(!paused)}
+    <main className={yard ? "overhead games-page yard fb-skin" : "overhead call-field"} data-chat={showChat || undefined}>
+      <CallHeader city={yard ? city : currentCity} frozen={paused} toggle={() => setPaused(!paused)}
         yard={yard}
         onGuide={() => setGuide(true)} unread={inbox.data?.unread}
         playActions={yard ? <div className="switcher-links">
-          {user && <Link to={"/games?kind=all&city=" + encodeURIComponent(city)}><CalendarDays size={19} />Все встречи</Link>}
           <Link to={"/?park=1&city=" + encodeURIComponent(city)}><Gamepad2 size={19} />Поле города</Link>
-          {user && <Link to="/cabinet/games">Мои игры</Link>}
           {user && <Link to="/cabinet/live">LIVE</Link>}
           {enabled && <button onClick={() => open("chat")}><MessageCircle size={19} />Чат города{chat.unread && " · Новое"}</button>}
         </div> : playing && <PlayActions city={currentCity} call={searchAction} />} />
@@ -374,17 +380,19 @@ export default function CallField() {
         />
       )}</Presence>
       {yard ? <Yard key={city} city={city} chooseCity={chooseCity} paused={paused || guide || !!panel}
+        origin={origin} locate={setOrigin}
+        needsCity={!params.toString() && !waitingForCity && !loading && !stored && !user?.city?.trim() && !account?.card?.city?.trim()}
         feed={publicFeed} personal={personal.data} pending={pending || personal.loading}
         error={personal.error || error} stale={stale}
         refresh={() => Promise.all([refresh(), personal.refresh(), inbox.refresh()])}
         searching={!!account?.looking_for_game} search={() => open("new")} busy={busy || !!me.error}
         limited={account?.limited} offset={playerOffset} page={setPlayerOffset}
         people={enabled ? (feed.data ?? []).filter(r => r.searching) : []}
-        unread={inbox.data?.unread}>
+      >
         {update && <Link className="games-warning" to="/cabinet/notifications" state={{ notice: update.id }}>
           <Bell size={16} />{heading(update)} · {update.title}<ChevronRight size={16} />
         </Link>}
-        {next && <UpcomingGame inline game={next} uid={user.id} />}
+
       </Yard> : <FieldPark>
         {pending ? (
           <LoadingState>Открываем поле…</LoadingState>

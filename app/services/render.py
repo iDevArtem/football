@@ -191,7 +191,9 @@ def format_game_header(game: dict, confirmed_count: int) -> str:
     if game.get("flexible_capacity"):
         lines.append(f"Открытый набор до {max_players} человек")
 
-    if status in ("payment_collection", "closed") and (game.get("price") or game.get("total_cost")):
+    if game.get("price_pending") or game.get("fixed_fee"):
+        lines.append(_signup_cost(game))
+    elif status in ("payment_collection", "closed") and (game.get("price") or game.get("total_cost")):
         total_cost = game.get("total_cost") or round((duration_min / 60) * hourly_rate)
         price_per_player = game.get("price", 0)
         lines.append(f"💰 Аренда поля: <b>{total_cost} грн</b> — по <b>{price_per_player} грн</b> с игрока")
@@ -525,6 +527,8 @@ def _signup_location(game: dict, *, inline: bool) -> str:
 
 
 def _signup_cost(game: dict) -> str:
+    if game.get("price_pending"):
+        return "💰 Цену уточним"
     rate = game.get("hourly_rate", 600)
     if not rate and not game.get("price"):
         return "💰 Бесплатно"

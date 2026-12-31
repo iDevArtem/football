@@ -74,7 +74,7 @@ export function Organizer({
   const selected = clubs.find((c) => c.id === d.selectedClubId);
   return (
     <>
-      <details>
+      <details open>
         <summary>{d.title || "Название"} · {selected?.name || "От своего имени"}</summary>
       <label>
         Название
@@ -156,7 +156,8 @@ export function Place({
   update,
   limits,
   pick,
-}: Props & { pick: (mode: PickerMode) => void }) {
+  editing,
+}: Props & { editing?: boolean; pick: (mode: PickerMode) => void }) {
   const fixed = !!d.selectedClubId;
   const custom = !d.field;
   return (
@@ -206,9 +207,9 @@ export function Place({
           <button type="button" onClick={() => pick("catalog")} aria-label="Поиск по каталогу" title="Каталог полей">
             <Search />
           </button>
-          <button type="button" onClick={() => pick("bookings")} aria-label="Мои брони" title="Мои брони">
+          {!editing && <button type="button" onClick={() => pick("bookings")} aria-label="Мои брони" title="Мои брони">
             <CalendarCheck />
-          </button>
+          </button>}
         </div>
         {d.field && (
           <small>
@@ -225,19 +226,21 @@ export function Place({
         <details className="cg-block">
           <summary>{[d.venueSetting, d.venueAddress, d.venueHint].filter(Boolean).join(" · ") || "Зал или улица, адрес и уточнение"}</summary>
           <label className="cg-control">
-            <select aria-label="Тип площадки" value={d.venueSetting || ""} onChange={e =>
-              update({ venueSetting: e.target.value === "Зал" ? "Зал" : e.target.value === "Улица" ? "Улица" : "" })}>
+            <select aria-label="Тип площадки" value={d.venueSetting || d.baseDefaultLocation?.setting || ""} onChange={e =>
+              update({ baseDefaultLocation: d.baseDefaultLocation && {...d.baseDefaultLocation,setting:undefined}, venueSetting: e.target.value === "Зал" ? "Зал" : e.target.value === "Улица" ? "Улица" : "" })}>
               <option value="">Тип площадки не указан</option>
               <option>Зал</option><option>Улица</option>
             </select>
           </label>
-          {!d.baseDefaultLocation && <label className="cg-control">
+          {(!d.baseDefaultLocation || (d.baseDefaultLocation.title && !d.field)) && <label className="cg-control">
             <input aria-label="Адрес площадки" placeholder="Улица и дом" maxLength={limits.max_address_length}
-              value={d.venueAddress || ""} onChange={e => update({ venueAddress: e.target.value })}/>
+              value={d.venueAddress || d.baseDefaultLocation?.address || ""} onChange={e => update(d.baseDefaultLocation
+                ? {baseDefaultLocation: {title:d.venue, address:e.target.value, hint:d.baseDefaultLocation.hint, setting:d.baseDefaultLocation.setting}}
+                : {venueAddress:e.target.value})}/>
           </label>}
           <label className="cg-control">
             <input aria-label="Уточнение к площадке" placeholder="Например, вход со двора" maxLength={60}
-              value={d.venueHint || ""} onChange={e => update({ venueHint: e.target.value })}/>
+              value={d.venueHint || d.baseDefaultLocation?.hint || ""} onChange={e => update({ baseDefaultLocation:d.baseDefaultLocation && {...d.baseDefaultLocation,hint:undefined}, venueHint: e.target.value })}/>
           </label>
         </details>
       )}
@@ -317,7 +320,7 @@ export function Schedule({ draft: d, update, limits }: Props) {
   );
 }
 
-export function Format({ draft: d, update, limits }: Props) {
+export function Format({ draft: d, update, limits, editing }: Props & { editing?: boolean }) {
   const match = !isTraining(d.kind);
   const n = Number(d.playersPerTeam),
     teams = Number(d.teamsCount);
@@ -348,7 +351,7 @@ export function Format({ draft: d, update, limits }: Props) {
         </summary>
         <div className="cg-block">
           <label className="cg-link">
-            <input type="checkbox" checked={!!d.flexible} onChange={(e) => update({ flexible: e.target.checked })} />
+            <input type="checkbox" disabled={editing} checked={!!d.flexible} onChange={(e) => update({ flexible: e.target.checked })} />
             Принимать сверх минимума
           </label>
           {d.flexible
@@ -409,7 +412,7 @@ export function Format({ draft: d, update, limits }: Props) {
   );
 }
 
-export function Terms({ draft: d, update, limits, review }: Props & { review: () => void }) {
+export function Terms({ draft: d, update, limits, review }: Props & { review?: () => void }) {
   const choices = [0, 1, 2, 3, 6, 12, 24, 48].filter(
     (h) => limits.min_friends_hours <= h && h <= limits.max_friends_hours,
   );
@@ -418,6 +421,7 @@ export function Terms({ draft: d, update, limits, review }: Props & { review: ()
   );
   return (
     <>
+      {d.entryFee === undefined && <>
       <label>
         Аренда за час
         <span className="cg-control">
@@ -445,7 +449,8 @@ export function Terms({ draft: d, update, limits, review }: Props & { review: ()
         </div>
         {d.paymentTiming === "before" && <small>Отметьте полученные деньги в карточке. После встречи они зачтутся при расчёте.</small>}
       </>}
-      <MatchPreviewTicket draft={d} review={review} />
+      </>}
+      {review && <MatchPreviewTicket draft={d} review={review} />}
       <details>
         <summary>Запись друзей · {Number(d.friendsOpenAfterHours) ? "через " + d.friendsOpenAfterHours + " ч" : "сразу"}</summary>
       <label className="cg-step-row">

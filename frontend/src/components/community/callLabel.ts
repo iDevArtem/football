@@ -34,6 +34,7 @@ export function callDescription(row: { description: string }, title: string) {
 }
 
 export function callCost(row: FieldEntry) {
+  if (row.price_pending) return "Цену уточним";
   if (row.direct && row.rate && row.target_players)
     return "≈ " + row.price + " ₴ с игрока · " + paymentWhen(row.kind, row.payment_timing);
   if (row.direct && row.rate) return row.rate + " ₴/ч на всех";

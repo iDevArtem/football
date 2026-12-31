@@ -4,12 +4,18 @@ import ReactDOM from "react-dom/client";
 import "./styles/game-tokens.css";
 import "./styles/base.css";
 import "./styles/motion.css";
+import "./styles/yard-theme.css";
 import App from "./App";
 import { startMiniAppSession } from "./api/client";
 import { OfflinePage } from "./components/OfflineNotice";
 import { EntryStatus } from "./components/entry/EntryScene";
 import { registerPwa } from "./pwa/registerPwa";
 import { getTelegramLaunchMode, getTelegramWebApp, rememberMiniAppLaunch } from "./utils/pwa";
+
+try {
+  const theme = localStorage.getItem("football.yard.theme");
+  if (theme === "light" || theme === "dark") document.documentElement.dataset.yardTheme = theme;
+} catch { /* Use the system theme when storage is unavailable. */ }
 
 const root = ReactDOM.createRoot(document.getElementById("root")!);
 

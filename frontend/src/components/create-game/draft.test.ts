@@ -1,6 +1,7 @@
+import { gameTerms, noPlaces, isFreeGame } from "../game/lobby.ts";
 import assert from "node:assert/strict";
 import { it } from "node:test";
-import type { ClubDetail, FieldLimits, User } from "../../types/domain";
+import type { ClubDetail, FieldLimits, GameSummary, User } from "../../types/domain";
 import type { Booking, Summary } from "../../types/venues";
 import { gameStepError, validateCreateGameForm } from "../../utils/createGame.ts";
 import {
@@ -8,6 +9,7 @@ import {
   catalogField,
   changeFormat,
   chooseField,
+  repeatConditions, editConditions,
   creationRequest,
   endLabel,
   gameRental,
@@ -234,4 +236,53 @@ it("keeps play simple, separates minimum from capacity and only sends relevant o
   assert.equal(session.target_players, 10);
   assert.equal(session.max_players, 60);
   assert.equal(session.payment_timing, "before");
+});
+
+
+it("repeats conditions without an old date, bill, roster, venue booking or credentials",()=>{
+  const past = {id:"past",participants:[{}],payment_details:{},invite_token:"private",start_at:new Date(2026,1,8,23,30).toISOString(),
+    status:"closed",title:"Футбол",duration_minutes:90,players_per_team:6,teams_count:2,team_format:true,max_players:12,
+    reserve_limit:3,hourly_rate:600,price:75,location:{title:"Поле"},city:"Киев"} as GameSummary;
+  const patch=repeatConditions(past);
+  const d={...valid,...patch};
+  assert.equal(d.date,valid.date);
+  assert.equal(endLabel(d),"01:00 на следующий день");
+  for(const key of ["participants","price","invite_token","payment_details","id","date"]) assert.ok(!(key in patch));
+  assert.equal(d.rental,undefined);
+  const result=validateCreateGameForm(d,limits,now);
+  assert.ok(result.ok);
+  assert.equal(result.payload.max_players,12);
+  assert.equal(result.payload.reserve_limit,3);
+  assert.equal(result.payload.hourly_rate,600);
+  assert.ok(!("entry_fee" in result.payload));
+});
+
+it("separates pending, fixed and free and sends explicit clears only on change",()=>{
+  for(const entryFee of [null,"0","150"]){
+    const result=validateCreateGameForm({...valid,entryFee,venue:"",organizerPlays:true},limits,now);
+    assert.ok(result.ok);
+    assert.equal(result.payload.entry_fee,entryFee===null?null:Number(entryFee));
+    assert.equal(result.payload.organizer_plays,true);
+    assert.equal(result.payload.location_pending,true);
+    const original={...result.payload,location:{title:"А"},price:20,fixed_fee:true} as unknown as GameSummary;
+    const patch=editConditions(original,result.payload);
+    assert.equal(patch.location,null);
+    assert.equal(patch.entry_fee,result.payload.entry_fee);
+  }
+  const g={price_pending:true,price:0,hourly_rate:0,max_players:12,confirmed_count:12,reserve_limit:3,reserve_count:3} as GameSummary;
+  assert.equal(isFreeGame(g),false);
+  assert.equal(gameTerms(g).cost,"Цену уточним");
+  assert.equal(noPlaces(g),true);
+  assert.equal(noPlaces({...g,reserve_count:2}),false);
+  assert.equal(noPlaces({...g,reserve_limit:undefined}),false);
+});
+
+it("keeps a separately selected player fee when choosing a venue in the editor", () => {
+  const field = catalogField(item, item.spaces.a);
+  for (const entryFee of [null,"0","150"]) {
+    const body = payload({...valid, entryFee, ...chooseField(field,undefined,true)});
+    assert.equal(body.hourly_rate,0);
+    assert.equal(body.entry_fee,entryFee===null?null:Number(entryFee));
+    assert.equal(body.location?.title,field.location.title);
+  }
 });

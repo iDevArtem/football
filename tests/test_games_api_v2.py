@@ -544,6 +544,41 @@ def _assert_no_sensitive_fields(payload) -> None:
             _assert_no_sensitive_fields(item)
 
 
+@pytest.mark.asyncio
+async def test_saved_game_poster_matches_telegram_and_respects_access(api_env):
+    from app.services.game_photo import group_photo
+    from app.services.lime import render_jpeg
+
+    client, db = api_env.client, api_env.db
+    owner = seed_user(db, display_name="Организатор", email="owner@example.com")
+    other = seed_user(db, display_name="Другой", email="other@example.com")
+    headers = auth_headers_for(owner)
+    created = client.post(
+        "/games",
+        json={"title": "Вечерний футбол", "is_public": False, "start_at": _future_iso(2)},
+        headers=headers,
+    )
+    assert created.status_code in (200, 201), created.text
+    gid = created.json()["id"]
+    path = f"/games/{gid}/poster.jpg"
+    assert client.get(path).status_code == 401
+    assert client.get(path, headers=auth_headers_for(other)).status_code == 403
+    detail = client.get(f"/games/{gid}", headers=headers).json()
+    count, reserve = detail["confirmed_count"], detail["reserve_count"]
+    snapshot = f"{detail['join_version']}.{detail['status']}.{count}.{reserve}"
+    result = client.get(path, headers=headers, params={"snapshot": snapshot})
+    assert result.status_code == 200
+    assert result.headers["cache-control"] == "private, no-store"
+    assert result.headers["content-type"] == "image/jpeg"
+    assert client.get(path + "?snapshot=old", headers=headers).status_code == 409
+    game = next(g for g in db.games.docs if str(g["_id"]) == gid)
+    assert result.content == await group_photo(db, game, detail["participants"])
+    game["is_public"] = True
+    assert client.get(path).content == result.content
+    night = client.get(path + "?dark=true", headers=headers)
+    assert night.content == render_jpeg(game, count, reserve, dark=True) != result.content
+
+
 def test_public_game_masks_participants_and_friends_for_guest_and_outsider(api_env):
     client = api_env.client
     db = api_env.db
@@ -1528,3 +1563,115 @@ async def test_bot_game_appears_in_web_schedule_and_updates_queue(api_env, monke
         current = (await client.get(f"/games/{gid}", headers=reserve)).json()
         assert current["confirmed_count"] == 4 and current["reserve_count"] == 0
         assert len(current["participants"]) == 4
+
+
+def test_yard_gathering_edit_and_capacity(api_env):
+    client, db = api_env.client, api_env.db
+    owner, first, second, third, fourth = [
+        auth_headers_for(seed_user(db, display_name=name, email=f"{name}@example.org"))
+        for name in ("Owner", "One", "Two", "Three", "Four")
+    ]
+    payload = dict(start_at=_future_iso(), status="gathering", location_pending=True, entry_fee=None,
+                   max_players=2, reserve_limit=1, is_public=True, organizer_plays=False)
+    response = client.post("/games", json=payload, headers=owner)
+    assert response.status_code == 201, response.text
+    game = response.json()
+    assert game["price_pending"] and game["location"] is None and not game["confirmed_count"]
+    path = "/games/" + game["id"]
+    admin = "/admin" + path
+    assert client.post(path+"/join", headers=first).json()["status"] == "confirmed"
+    assert client.patch(admin, headers=first, json={"entry_fee": 10}).status_code == 403
+    place = {"title": "Поле", "address": "Адрес"}
+    patch = client.patch(admin, headers=owner, json={"location": place, "expected_version": game["join_version"]})
+    assert patch.is_success, patch.text
+    changed = client.get(path, headers=owner).json()
+    assert changed["price_pending"] and changed["location"] == place
+    assert client.post(path+"/join", params={"version": game["join_version"]}, headers=second).status_code == 409
+    assert client.patch(admin, headers=owner, json={"entry_fee": 150}).is_success
+    assert client.post(path+"/join", headers=second).json()["status"] == "confirmed"
+    assert client.post(path+"/join?allow_reserve=false", headers=third).status_code == 409
+    assert client.post(path+"/join?allow_reserve=true", headers=third).json()["status"] == "reserve"
+    assert client.post(path+"/join?allow_reserve=true", headers=fourth).status_code == 409
+    assert client.patch(admin, headers=owner, json={"reserve_limit": 0}).is_success
+    updated = client.get(path, headers=owner).json()
+    assert updated["id"] == game["id"] and updated["invite_token"] == game["invite_token"]
+    assert updated["confirmed_count"] == 2 and updated["reserve_count"] == 1
+    assert updated["price"] == 150 and updated["fixed_fee"] and not updated["price_pending"]
+    assert client.post(path+"/leave", headers=second).is_success
+    assert client.get(path, headers=owner).json()["reserve_count"] == 0
+    assert client.post(path+"/join", headers=second).status_code == 409
+    assert client.patch(admin, headers=owner, json={"location": None}).is_success
+    price_only = client.get(path, headers=owner).json()
+    assert price_only["location"] is None and price_only["price"] == 150
+    assert client.patch(admin, headers=owner, json={"entry_fee": 0}).is_success
+    free = client.get(path, headers=owner).json()
+    assert free["price"] == 0 and not free["price_pending"]
+    assert client.patch(admin, headers=owner, json={"entry_fee": None}).is_success
+    assert client.get(path, headers=owner).json()["price_pending"]
+
+
+def test_yard_creator_retry_and_profile(api_env):
+    client, db = api_env.client, api_env.db
+    owner = auth_headers_for(seed_user(db, display_name="Owner", email="owner@example.org"))
+    payload = dict(start_at=_future_iso(), organizer_plays=True, entry_fee=125, creation_key="owner-retry-key")
+    game = client.post("/games", json=payload, headers=owner)
+    assert game.is_success, game.text
+    assert game.json()["confirmed_count"] == 1
+    same = client.post("/games", json=payload, headers=owner).json()
+    assert same["id"] == game.json()["id"] and same["confirmed_count"] == 1
+    assert client.post("/games/" + same["id"] + "/leave", headers=owner).is_success
+    assert client.post("/games", json=payload, headers=owner).json()["confirmed_count"] == 0
+    assert client.post("/games", json={**payload, "hourly_rate": 500}, headers=owner).status_code == 422
+    patch = {"player_profile": {"primary_position": "MID", "flank": "left", "shirt_number": 8}}
+    response = client.patch("/users/me/profile", headers=owner, json=patch)
+    assert response.is_success, response.text
+    info = client.get("/users/me/profile", headers=owner).json()["player_profile"]
+    assert info["shirt_number"] == 8 and info["flank"] == "left"
+    patch["player_profile"]["shirt_number"] = 100
+    assert client.patch("/users/me/profile", headers=owner, json=patch).status_code == 422
+
+
+def test_yard_fixed_fee_is_not_zero_hourly_rent(api_env):
+    client, db = api_env.client, api_env.db
+    owner = auth_headers_for(seed_user(db, display_name="Organizer", email="org@example.org"))
+    player = auth_headers_for(seed_user(db, display_name="Player", email="other@example.org"))
+    payload = dict(start_at=_future_iso(), organizer_plays=True, entry_fee=125, is_public=True)
+    created = client.post("/games", json=payload, headers=owner)
+    assert created.is_success, created.text
+    path = "/games/" + created.json()["id"]
+    assert client.post(path + "/join", headers=player).is_success
+    assert client.post("/admin" + path + "/finish", json={}, headers=owner).is_success
+    result = client.post("/admin" + path + "/payment/start", headers=owner, json={
+        "duration_minutes": 90, "card_number": "4149 4999 0000 1111", "card_recipient": "Organizer",
+    })
+    assert result.is_success, result.text
+    assert result.json()["price_per_player"] == 125
+    assert result.json()["total_cost"] == 250
+
+
+def test_yard_lower_capacity_retains_players_and_pending_fee_blocks_collection(api_env):
+    client, db = api_env.client, api_env.db
+    owner, first, second = [
+        auth_headers_for(seed_user(db, display_name=name, email=f"{name}@example.org"))
+        for name in ("Owner", "First", "Second")
+    ]
+    created = client.post("/games", headers=owner, json={
+        "start_at": _future_iso(), "entry_fee": None, "is_public": True,
+        "max_players": 3, "reserve_limit": 0, "organizer_plays": True,
+    })
+    assert created.is_success, created.text
+    path = "/games/" + created.json()["id"]
+    for player in (first, second):
+        assert client.post(path + "/join", headers=player).is_success
+    before = client.get(path, headers=owner).json()
+    patch = client.patch("/admin" + path, headers=owner, json={
+        "max_players": 2, "target_players": 2, "expected_version": before["join_version"],
+    })
+    assert patch.is_success, patch.text
+    after = client.get(path, headers=owner).json()
+    assert after["confirmed_count"] == 2 and after["reserve_count"] == 1
+    assert {p["id"] for p in before["participants"]} == {p["id"] for p in after["participants"]}
+    assert client.post("/admin" + path + "/finish", headers=owner, json={}).is_success
+    response = client.post("/admin" + path + "/payment/start", headers=owner, json={"hourly_rate": 0})
+    assert response.status_code == 409, response.text
+    assert client.get(path, headers=owner).json()["status"] == "finished"

@@ -4,7 +4,7 @@ from math import ceil
 from typing import Annotated, Literal, Optional
 
 from bson import ObjectId
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from pydantic import BaseModel, Field, field_validator
 
 from app.api import sync as sync_mod
@@ -36,6 +36,8 @@ from app.services.activity_notifications import (
 )
 from app.services.club_permissions import can_manage_club_games
 from app.services.game_registration import GATHERING, REGISTRATION_CLOSED, join_terms, join_version, minimum_players
+from app.services.game_photo import group_photo
+from app.services.lime import counts as roster_counts
 from app.services.game_access import can_access_game, ensure_invite_token
 from app.services.live import ACTIVE, TERMINAL
 from app.services.permissions import can_manage_game, can_manage_organizers, is_super_admin
@@ -116,6 +118,9 @@ class CreateGameRequest(BaseModel):
     payment_timing: Literal["before", "after"] = "after"
     program: str = Field(default="", max_length=500)
     flexible_capacity: bool = Field(default=False, strict=True)
+    entry_fee: int | None = Field(default=None, ge=0, le=limits.max_hourly_rate, strict=True)
+    reserve_limit: int | None = Field(default=None, ge=0, le=limits.max_players, strict=True)
+    organizer_plays: bool = Field(default=False, strict=True)
     location_pending: bool = Field(default=False, strict=True)
     creation_key: str | None = Field(default=None, pattern=r"^[a-zA-Z0-9_-]{12,80}$")
     title: str = Field(default="Футбол", min_length=1, max_length=limits.max_game_title_length)
@@ -325,6 +330,10 @@ def serialize_game(
         "duration_minutes": game.get("duration_minutes", 90),
         "hourly_rate": game.get("hourly_rate", 600),
         "price": game.get("price", 0),
+        "price_pending": bool(game.get("price_pending")),
+        "fixed_fee": bool(game.get("fixed_fee")),
+        "reserve_limit": game.get("reserve_limit"),
+        "friends_open_after_hours": game.get("friends_open_after_hours", 6),
         "total_cost": game.get("total_cost"),
         **({"score": game["score"]} if game.get("score") else {}),
         "finish_note": game.get("finish_note"),
@@ -499,6 +508,12 @@ async def _list_games_for_club_filter(db, club_id: str, user: dict, *, started_o
     )
 
 
+async def _join_creator(db, game, user):
+    # Recover an interrupted insert without rejoining an organizer who left later.
+    await ParticipantRepository(db).join_player(game, user, keep_active=True, creation=True)
+    await db.games.update_one({"_id": game["_id"]}, {"$unset": {"organizer_join_pending": ""}})
+
+
 async def create_game_for_user(
     db,
     req: CreateGameRequest,
@@ -604,6 +619,11 @@ async def create_game_for_user(
         location = None
     if req.target_players and req.target_players > max_players:
         raise HTTPException(422, "Для игры нужно больше людей, чем мест в составе")
+    fee_given = "entry_fee" in req.model_fields_set
+    if fee_given:
+        if req.hourly_rate:
+            raise HTTPException(422, "Выберите либо взнос, либо почасовую аренду")
+        hourly_rate = 0
     if req.payment_timing == "before" and not hourly_rate:
         raise HTTPException(422, "Для предоплаты укажите стоимость")
     if training and req.team_format:
@@ -625,8 +645,10 @@ async def create_game_for_user(
     if req.creation_key and source_key is None:
         source_key = f"game:{uid}:{req.creation_key}"
         data = req.model_dump(mode="json", exclude={"creation_key"})
+        if not fee_given:
+            del data["entry_fee"]
         # Keep retry keys for older clients valid across the rollout.
-        for key in ("kind", "program", "flexible_capacity", "location_pending", "status",
+        for key in ("organizer_plays", "reserve_limit", "kind", "program", "flexible_capacity", "location_pending", "status",
                     "coach", "target_players", "team_format", "payment_timing"):
             if data[key] == CreateGameRequest.model_fields[key].default:
                 del data[key]
@@ -637,9 +659,14 @@ async def create_game_for_user(
             if existing:
                 if signature and (existing.get("creation_signature") != signature or existing.get("created_by") != uid):
                     raise HTTPException(409, "Этот запрос уже использован для другой игры.")
+                if req.organizer_plays and existing.get("organizer_join_pending"):
+                    await _join_creator(db, existing, user)
                 return existing, club, membership
             game = await game_repo.create_game(
                 title=req.title,
+                **({"reserve_limit": req.reserve_limit} if req.reserve_limit is not None else {}),
+                **({"price": req.entry_fee or 0, "fixed_fee": req.entry_fee is not None,
+                    "price_pending": req.entry_fee is None} if fee_given else {}),
                 **({"status": req.status} if req.status == "gathering" else {}),
                 **({"kind": req.kind} if req.kind != "match" else {}),
                 **({"coach": req.coach.strip()} if req.coach.strip() else {}),
@@ -651,6 +678,7 @@ async def create_game_for_user(
                 **({"flexible_capacity": True} if req.flexible_capacity else {}),
                 start_at=req.start_at,
                 created_by=uid,
+                **({"organizer_join_pending": True} if req.organizer_plays else {}),
                 club_id=club_oid,
                 teams_count=teams_count,
                 players_per_team=players_per_team,
@@ -664,6 +692,8 @@ async def create_game_for_user(
                 **({"source_key": source_key, "team_id": team_id} if source_key else {}),
                 **({"creation_signature": signature} if signature else {}),
             )
+            if req.organizer_plays:
+                await _join_creator(db, game, user)
     except ValueError as exc:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -823,6 +853,8 @@ async def create_game(
 ):
     db = _get_db()
     game, club, membership = await create_game_for_user(db, req, user, settings)
+    if req.organizer_plays:
+        return await get_game_detail(str(game["_id"]), user=user, invite=None, settings=settings)
     return serialize_game(
         game,
         0,
@@ -841,20 +873,12 @@ async def create_game(
 # ---------------------------------------------------------------------------
 
 
-@router.get("/{game_id}")
-async def get_game_detail(
-    game_id: str,
-    invite: str | None = Query(default=None),
-    user: dict | None = Depends(get_optional_user),
-    settings: Settings = Depends(get_settings),
-):
+async def _readable_game(db, game_id, invite, user):
     if not ObjectId.is_valid(game_id):
         raise HTTPException(status_code=400, detail="Invalid game_id")
 
-    db = _get_db()
     game_repo = GameRepository(db)
     part_repo = ParticipantRepository(db)
-    pay_repo = PaymentRepository(db)
 
     game = await game_repo.get_by_id(game_id)
     if not game:
@@ -879,6 +903,40 @@ async def get_game_detail(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Access denied to private game",
         )
+
+    return game, participants, is_participant
+
+
+@router.get("/{game_id}/poster.jpg")
+async def game_poster(
+    game_id: str,
+    dark: bool = False,
+    snapshot: str | None = Query(default=None, max_length=160),
+    invite: str | None = Query(default=None),
+    user: dict | None = Depends(get_optional_user),
+):
+    db = _get_db()
+    game, participants, _ = await _readable_game(db, game_id, invite, user)
+    confirmed, reserve = roster_counts(participants)
+    if snapshot and snapshot != f"{join_version(game)}.{game['status']}.{confirmed}.{reserve}":
+        raise HTTPException(status_code=409, detail="Условия игры или состав изменились")
+    image = await group_photo(db, game, participants, dark=dark)
+    if not image:
+        raise HTTPException(status_code=503, detail="Постер недоступен")
+    return Response(image, media_type="image/jpeg", headers={"Cache-Control": "private, no-store"})
+
+
+@router.get("/{game_id}")
+async def get_game_detail(
+    game_id: str,
+    invite: str | None = Query(default=None),
+    user: dict | None = Depends(get_optional_user),
+    settings: Settings = Depends(get_settings),
+):
+    db = _get_db()
+    game, participants, is_participant = await _readable_game(db, game_id, invite, user)
+    game_repo = GameRepository(db)
+    pay_repo = PaymentRepository(db)
 
     club_oid = _to_object_id(game.get("club_id"))
     club_doc = await ClubRepository(db).get_by_id(club_oid) if club_oid is not None else None
