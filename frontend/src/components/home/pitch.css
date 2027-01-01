@@ -1,7 +1,7 @@
 .overhead.yard {
-  --rest: clamp(calc(var(--top) + 153px), 35%, 420px);
-  --high: max(11.6%, calc(var(--top) + 54px));
-  --low: calc(100% - var(--gm-safe) - 173px);
+  --rest: clamp(calc(var(--top) + 153px), calc(var(--gm-viewport) * 0.35), 420px);
+  --high: max(calc(var(--gm-viewport) * 0.116), calc(var(--top) + 54px));
+  --low: calc(var(--gm-viewport) - var(--gm-safe) - 173px);
   --city: 48%;
   --people: 25%;
   --wash: color-mix(in srgb, var(--yt) 6%, var(--yb));
@@ -15,7 +15,8 @@
   background: var(--field-image) center -14px/100% auto no-repeat;
   color: #fffdf0;
 }
-.yard-scene[data-level="0"] {
+.yard-scene[data-level="0"],
+.yard-scene[data-level="field"] {
   height: calc(var(--low) + 26px);
   background-size: 100% 100%;
   background-position: center;
@@ -63,7 +64,7 @@
   width: min(57%, 260px);
   pointer-events: none;
 }
-[data-level="0"] .hp-brand {
+[data-level="field"] .hp-brand {
   top: 35%;
 }
 [data-level="2"] > .hp-brand {
@@ -87,7 +88,7 @@
     sans-serif;
   box-shadow: 0 3px 3px #001a0b88;
 }
-[data-level="0"] .hp-ball {
+[data-level="field"] .hp-ball {
   top: 50%;
 }
 .hp-pitch[data-empty="false"] > .hp-ball {
@@ -95,7 +96,7 @@
   top: 36%;
   font-size: 11px;
 }
-[data-level="0"] .hp-pitch[data-empty="false"] > .hp-ball {
+[data-level="field"] .hp-pitch[data-empty="false"] > .hp-ball {
   left: 40%;
   top: 48%;
 }
@@ -139,7 +140,7 @@
   margin-left: auto;
   flex: none;
 }
-[data-level="0"] .hp-social {
+[data-level="field"] .hp-social {
   bottom: 5%;
 }
 .hp-map-back {
@@ -216,7 +217,7 @@
       top: 63%;
     }
   }
-  [data-level="0"] .hp-pitch[data-paused="false"][data-empty="false"] > .hp-ball {
+  [data-level="field"] .hp-pitch[data-paused="false"][data-empty="false"] > .hp-ball {
     animation-name: hp-pass-long;
   }
   @keyframes hp-pass-long {
@@ -1078,7 +1079,7 @@
   .hp-pitch[data-empty="false"] .hp-run:nth-child(n + 6) .hp-man {
     width: min(4vh, 35px);
   }
-  [data-level="0"] .hp-pitch:has(.hp-run) .hp-brand {
+  [data-level="field"] .hp-pitch:has(.hp-run) .hp-brand {
     top: 34%;
     max-width: 40%;
   }
@@ -1112,4 +1113,32 @@
   font-size: 13px;
   padding: 7px 12px;
   min-height: 37px;
+}
+
+@media (orientation: portrait), (max-width: 539px) {
+  .yard-scene[data-level="field"] .hp-pitch::after {
+    content: "";
+    position: absolute;
+    inset: 0 0 auto;
+    height: calc(var(--top) + 76px);
+    background: linear-gradient(#062817b3 var(--top), #06281780 calc(var(--top) + 32px), transparent);
+    pointer-events: none;
+  }
+  .yard-scene[data-level="field"] .hp-brand {
+    z-index: 1;
+    filter: drop-shadow(0 1px 4px #001e0dcc);
+    top: calc(var(--top) + 22px);
+    width: min(43%, 166px);
+  }
+  .yard-scene[data-level="field"] .hp-social {
+    top: calc(var(--rest) - 63px);
+    bottom: auto;
+  }
+  .yard-scene[data-covered] .hp-social {
+    visibility: hidden;
+  }
+  .yard-scene[data-level="field"] .hp-preview {
+    bottom: auto;
+    height: var(--rest);
+  }
 }

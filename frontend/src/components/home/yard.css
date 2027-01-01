@@ -65,7 +65,6 @@
   border-radius: 14px;
   overflow-wrap: anywhere;
 }
-/* The grip owns vertical dragging, the list and map keep native independent gestures. */
 .yard .yard-map {
   position: absolute;
   inset: 0;
@@ -354,5 +353,87 @@
 @media (max-height: 500px) {
   .yr-match .yr-actions {
     position: static;
+  }
+}
+
+.yard-static,
+.yard-head,
+.yard-dates {
+  display: contents;
+}
+
+/* The two spacers move the sheet. The oversized final snap area scrolls freely. */
+.yard-track {
+  display: block;
+  position: absolute;
+  inset: var(--high) 0 0;
+  z-index: 5;
+  pointer-events: none;
+  overflow-y: auto;
+  overscroll-behavior-y: none;
+  overflow-anchor: none;
+  scroll-snap-type: y mandatory;
+  scrollbar-width: none;
+  border-radius: 25px 25px 0 0;
+}
+.yard-track::before,
+.yard-stop {
+  content: "";
+  display: block;
+  scroll-snap-align: start;
+}
+.yard-track::before {
+  height: calc(var(--low) - var(--rest));
+}
+.yard-stop {
+  height: calc(var(--rest) - var(--high));
+  scroll-snap-stop: always;
+}
+.yard .yard-track .yard-board {
+  position: relative;
+  inset: auto;
+  min-height: 100%;
+  pointer-events: auto;
+  scroll-snap-align: start;
+  overflow: clip;
+  transition: none;
+}
+.yard-track .yard-head {
+  display: flex;
+  flex-direction: column;
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--yb);
+  padding-bottom: 8px;
+}
+.yard-track .yard-grab {
+  touch-action: pan-y;
+}
+.yard-track .yard-scroll {
+  overflow: visible;
+}
+
+.yard-track .yard-dates {
+  display: grid;
+  grid-template-rows: 1fr;
+}
+.yard-track .yard-dates .hp-tabs {
+  overflow: hidden;
+  min-height: 0;
+  margin-bottom: 0;
+}
+.yard-track [data-level="0"] .yard-dates {
+  grid-template-rows: 0fr;
+  visibility: hidden;
+}
+.yard-track .yard-scroll :focus-visible {
+  scroll-margin-top: 128px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .yard-track .yard-dates {
+    transition:
+      grid-template-rows 180ms ease,
+      visibility 180ms;
   }
 }

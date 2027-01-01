@@ -32,7 +32,7 @@ import { beforeKickoff, gameRoster } from "../game/lobby";
 import "../city/city.css";
 import { MatchPreview, MatchRoster } from "./MatchPreview";
 import { PitchIcon } from "./SceneLink";
-import { formatHomeMatchWhen, getMatchVenue } from "./homeUtils";
+import { formatHomeMatchWhen, getMatchVenue, prefersReducedMotion } from "./homeUtils";
 import { schedule, freePlaces, acceptingReserves } from "./schedule";
 import { pitchTimes, playingAt, squad, yardEvent, type YardEvent } from "./yardSchedule";
 import { yardHold } from "./yardHold";
@@ -116,6 +116,16 @@ export function Yard({
   const drag = useRef<number>();
   const ignoreClick = useRef(false);
   const listTop = useRef(0);
+  const [landscape] = useState(() => matchMedia("(orientation: landscape) and (min-width: 540px)"));
+  const [wide, setWide] = useState(landscape.matches);
+  useEffect(() => {
+    const resize = () => setWide(landscape.matches);
+    landscape.addEventListener("change", resize);
+    return () => landscape.removeEventListener("change", resize);
+  }, [landscape]);
+  const track = useRef<HTMLDivElement>(null);
+  const middle = useRef<HTMLDivElement>(null);
+  const board = useRef<HTMLElement>(null);
   const mine = params.has("mine");
   const map = params.has("map");
   const scroll = useRef<HTMLDivElement>(null);
@@ -157,15 +167,6 @@ export function Yard({
     : result
       ? result.game_id + ":" + result.revision + ":" + result.closed
       : "";
-  function resetList() {
-    listTop.current = 0;
-    scroll.current?.scrollTo(0, 0);
-  }
-  function chooseDay(d: Day) {
-    resetList();
-    setDay(d);
-    if (level === 0) setLevel(1);
-  }
   function clearCity() {
     if (params.has("chooseCity")) {
       const next = new URLSearchParams(params);
@@ -184,8 +185,63 @@ export function Yard({
     selected || !highlight ? undefined : (anchor ? active : matches).find((e) => e.game.id === highlight);
   const display = selected ? [selected] : active;
   const free = people.slice(0, perPage);
-  useEffect(() => {
+  const showingMoment =
+    !!moment &&
+    dismissed !== moment &&
+    location.state?.dismissed !== moment &&
+    !cityPrompt &&
+    !map &&
+    !mine &&
+    !detail &&
+    !params.has("match") &&
+    !params.has("pitch") &&
+    !sheet;
+
+  const gamesView = !showingMoment && !cityPrompt && !available && !detail && !map;
+  const sliding = gamesView && !wide;
+  const covered = sliding && level === 2;
+
+  // The browser owns the gesture. Read the snap offsets from the rendered layout,
+  // including safe areas, and keep any scroll beyond the last stop for the return trip.
+  function stop(next: number) {
+    return next === 0 ? 0 : next === 1 ? middle.current.offsetTop : board.current.offsetTop;
+  }
+  function moveTo(next: number) {
+    if (sliding) {
+      track.current.scrollTo({ top: stop(next), behavior: prefersReducedMotion() ? "instant" : "smooth" });
+    } else setLevel(next);
+  }
+  function syncScroll() {
+    if (!sliding) {
+      if (gamesView) listTop.current = scroll.current.scrollTop;
+      return;
+    }
+    const y = track.current.scrollTop;
+    const rest = stop(1);
+    const high = stop(2);
+    listTop.current = Math.max(0, y - high);
+    const next = y < rest / 2 ? 0 : y < (rest + high) / 2 ? 1 : 2;
+    if (next !== level) setLevel(next);
+  }
+  function resetList() {
+    listTop.current = 0;
+    if (sliding) track.current.scrollTop = stop(level);
+    else scroll.current?.scrollTo(0, 0);
+  }
+  function chooseDay(d: Day) {
+    resetList();
+    setDay(d);
+    if (level === 0) moveTo(1);
+  }
+  useLayoutEffect(() => {
+    if (sliding) track.current.scrollTop = stop(level) + (level === 2 ? listTop.current : 0);
+    else scroll.current?.scrollTo(0, detail || available ? 0 : listTop.current);
+  }, [sliding, gamesView, selected?.game.id, anchor?.game.id, available, cityPrompt]);
+  useLayoutEffect(() => {
+    listTop.current = 0;
     setLevel(map ? 0 : 1);
+    if (sliding) track.current.scrollTop = stop(1);
+    else scroll.current?.scrollTo(0, 0);
     close();
   }, [map, mine]);
   useEffect(() => {
@@ -208,7 +264,7 @@ export function Yard({
   function show(key: "pitch" | "match", event: YardEvent) {
     close();
     setCluster([]);
-    if (!detail) listTop.current = scroll.current?.scrollTop || 0;
+    if (map && !detail) listTop.current = scroll.current?.scrollTop || 0;
     const next = new URLSearchParams({
       city,
       [key]: event.game.id,
@@ -227,7 +283,6 @@ export function Yard({
     if (sheet === "roster" && !detail) close();
   }, [detail, sheet]);
   useLayoutEffect(() => {
-    scroll.current?.scrollTo(0, detail ? 0 : listTop.current);
     setHighlight(undefined);
     return hold.cancel;
   }, [selected?.game.id, anchor?.game.id, filters, day, mine, available, level]);
@@ -325,18 +380,7 @@ export function Yard({
     else setCluster(ids);
   }
   const notice = error || stale;
-  if (
-    moment &&
-    dismissed !== moment &&
-    location.state?.dismissed !== moment &&
-    !cityPrompt &&
-    !map &&
-    !mine &&
-    !detail &&
-    !params.has("match") &&
-    !params.has("pitch") &&
-    !sheet
-  )
+  if (showingMoment)
     return (
       <YardMoment
         key={moment}
@@ -355,7 +399,7 @@ export function Yard({
   function collapse() {
     if (available) close();
     else if (detail) back();
-    else setLevel((level + 1) % 3);
+    else moveTo((level + 1) % 3);
   }
   function peopleList() {
     return (
@@ -506,7 +550,12 @@ export function Yard({
   return (
     <>
       {!params.toString() && <Launch />}
-      <div className="yard-scene" data-level={view} {...interactions(true)}>
+      <div
+        className="yard-scene"
+        data-level={gamesView ? "field" : view}
+        data-covered={covered || undefined}
+        {...interactions(true)}
+      >
         {map && !detail && !cityPrompt && !available ? (
           <div className="city-map yard-map">
             <MapSurface
@@ -540,11 +589,11 @@ export function Yard({
               <Link to={"/venues" + inCity + "&map=1"}>Игры без координат · Карта площадок</Link>
             )}
           </div>
-        ) : view === 2 ? (
+        ) : detail ? (
           <Brand />
         ) : (
           <Pitch
-            full={view === 0}
+            full={gamesView}
             empty={
               cityPrompt || !events.length || (!groups[0]?.rows.length && !filtered) || available || !!error
             }
@@ -555,7 +604,7 @@ export function Yard({
               user ? setSheet("people") : navigate(login("/cabinet/community" + inCity + "&tab=players"))
             }
           >
-            {preview ? (
+            {preview && !covered ? (
               <button
                 className="hp-preview"
                 data-yard-game={preview.game.id}
@@ -575,178 +624,186 @@ export function Yard({
           </Pitch>
         )}
       </div>
-      <section
-        className="yard-board"
-        data-level={view}
-        aria-label={selected ? "Карточка игры" : anchor ? "Расписание поля" : "Встречи во дворе"}
-      >
-        {cityPrompt ? (
-          <div className="yard-scroll">
-            <h2>Где играем?</h2>
-            <CityChoice
-              city={city}
-              locate={locate}
-              games={[...(feed.data ?? []), ...(personal ?? [])]}
-              pick={(c) => {
-                close();
-                chooseCity(c);
-              }}
-            />
-            {!needsCity && (
-              <button className="games-text" onClick={clearCity}>
-                Отмена
-              </button>
-            )}
-          </div>
-        ) : (
-          <>
-            <button
-              className="yard-grab"
-              aria-label={
-                available
-                  ? "К играм"
-                  : detail
-                    ? "Свернуть игру"
-                    : level === 2
-                      ? "Показать двор"
-                      : "Развернуть список"
-              }
-              onPointerDown={(e) => {
-                ignoreClick.current = false;
-                drag.current = e.clientY;
-                e.currentTarget.setPointerCapture(e.pointerId);
-              }}
-              onPointerCancel={() => {
-                drag.current = undefined;
-              }}
-              onPointerUp={(e) => {
-                const delta = e.clientY - (drag.current ?? e.clientY);
-                drag.current = undefined;
-                if (Math.abs(delta) < 20) return;
-                ignoreClick.current = true;
-                if (available) collapse();
-                else if (detail) {
-                  if (delta > 0) back();
-                } else setLevel(Math.max(0, Math.min(2, level - Math.sign(delta))));
-              }}
-              onKeyDown={(e) => {
-                if (!detail && ["ArrowUp", "ArrowDown"].includes(e.key)) {
-                  e.preventDefault();
-                  setLevel(Math.max(0, Math.min(2, level + (e.key === "ArrowUp" ? 1 : -1))));
-                }
-              }}
-              onClick={(e) => {
-                if (!e.detail || !ignoreClick.current) collapse();
-              }}
-            >
-              <i />
-            </button>
-            <div className="yr-heading">
-              {detail || available ? (
-                <button onClick={collapse}>
-                  <ChevronLeft size={16} />К играм
-                </button>
-              ) : (
-                <h2>
-                  {mine
-                    ? "Мои игры"
-                    : level === 0
-                      ? map
-                        ? "Ближайшая игра"
-                        : groups[0]?.rows[0]?.when.dayLabel || "Сегодня"
-                      : filtered
-                        ? "Игры по фильтру"
-                        : "Игры рядом"}
-                </h2>
-              )}
-              <button onClick={() => setSheet("city")}>
-                <MapPin size={14} />
-                <span>{city}</span>
-                <ChevronDown size={14} />
-              </button>
-            </div>
-            {!available && !detail && level !== 0 && (
-              <DayTabs
-                day={day}
-                choose={chooseDay}
-                filters={filters}
-                set={setFilters}
-                open={() => setSheet("filters")}
+      <div ref={track} className={sliding ? "yard-track" : "yard-static"} onScroll={syncScroll}>
+        {sliding && <div ref={middle} className="yard-stop" />}
+        <section
+          ref={board}
+          className="yard-board"
+          data-level={view}
+          aria-label={selected ? "Карточка игры" : anchor ? "Расписание поля" : "Встречи во дворе"}
+        >
+          {cityPrompt ? (
+            <div className="yard-scroll">
+              <h2>Где играем?</h2>
+              <CityChoice
+                city={city}
+                locate={locate}
+                games={[...(feed.data ?? []), ...(personal ?? [])]}
+                pick={(c) => {
+                  close();
+                  chooseCity(c);
+                }}
               />
-            )}
-            <div className="yard-scroll" ref={scroll} {...interactions(false)}>
-              {notice && (!!events.length || !!stale || available) && (
-                <ErrorState retry={refresh}>{notice}</ErrorState>
-              )}
-              {!pending && !detail && (params.has("match") || params.has("pitch")) && (
-                <div className="games-warning">
-                  Встреча недоступна в списке<button onClick={back}>Во двор</button>
-                </div>
-              )}
-              {available ? (
-                peopleList()
-              ) : selected && beforeKickoff(selected.game) ? (
-                <YardMatch
-                  key={selected.game.id}
-                  initial={selected.game}
-                  km={distance(origin, selected.game)}
-                  uid={user?.id}
-                  refresh={refresh}
-                  open={() =>
-                    navigate(path("/cabinet/games/" + selected.game.id), { state: { fromSchedule: true } })
-                  }
-                />
-              ) : selected ? (
-                <MatchPreview
-                  key={selected.game.id}
-                  game={selected.game}
-                  uid={user?.id}
-                  now={+now}
-                  roster={() => setSheet("roster")}
-                  refresh={refresh}
-                  open={() =>
-                    navigate(path("/cabinet/games/" + selected.game.id), { state: { fromSchedule: true } })
-                  }
-                />
-              ) : anchor ? (
-                <>
-                  <h2>
-                    {clock(time).dayLabel} · {clock(time).time}
-                  </h2>
-                  <div className="yard-times" aria-label="Время на поле">
-                    {times.map((t) => {
-                      const when = clock(t);
-                      return (
-                        <button key={t} aria-pressed={time === t} onClick={() => changeTime(t)}>
-                          {when.dayLabel !== clock(time).dayLabel && when.dayLabel + " "}
-                          {when.time}
-                        </button>
-                      );
-                    })}
-                  </div>
-                  {active.map((e) => (
-                    <div key={e.game.id}>
-                      {card(e)}
-                      <p className="yard-squad">
-                        {squad(e.game, user?.id)
-                          .map((p) => p.name)
-                          .join(", ") || "Пока никто не записался"}
-                      </p>
-                    </div>
-                  ))}
-                  {loadMore}
-                </>
-              ) : (
-                <>
-                  {children}
-                  {level === 0 && map && nearest ? card(nearest) : list()}
-                  {loadMore}
-                </>
+              {!needsCity && (
+                <button className="games-text" onClick={clearCity}>
+                  Отмена
+                </button>
               )}
             </div>
-          </>
-        )}
-      </section>
+          ) : (
+            <>
+              <div className="yard-head">
+                <button
+                  className="yard-grab"
+                  aria-label={
+                    available
+                      ? "К играм"
+                      : detail
+                        ? "Свернуть игру"
+                        : level === 2
+                          ? "Показать двор"
+                          : "Развернуть список"
+                  }
+                  onPointerDown={(e) => {
+                    ignoreClick.current = false;
+                    drag.current = e.clientY;
+                    e.currentTarget.setPointerCapture(e.pointerId);
+                  }}
+                  onPointerCancel={() => {
+                    drag.current = undefined;
+                  }}
+                  onPointerUp={(e) => {
+                    const delta = e.clientY - (drag.current ?? e.clientY);
+                    drag.current = undefined;
+                    if (Math.abs(delta) < 20) return;
+                    ignoreClick.current = true;
+                    if (available) collapse();
+                    else if (detail) {
+                      if (delta > 0) back();
+                    } else moveTo(Math.max(0, Math.min(2, level - Math.sign(delta))));
+                  }}
+                  onKeyDown={(e) => {
+                    if (!detail && ["ArrowUp", "ArrowDown"].includes(e.key)) {
+                      e.preventDefault();
+                      moveTo(Math.max(0, Math.min(2, level + (e.key === "ArrowUp" ? 1 : -1))));
+                    }
+                  }}
+                  onClick={(e) => {
+                    if (!e.detail || !ignoreClick.current) collapse();
+                  }}
+                >
+                  <i />
+                </button>
+                <div className="yr-heading">
+                  {detail || available ? (
+                    <button onClick={collapse}>
+                      <ChevronLeft size={16} />К играм
+                    </button>
+                  ) : (
+                    <h2>
+                      {mine
+                        ? "Мои игры"
+                        : level === 0
+                          ? map
+                            ? "Ближайшая игра"
+                            : groups[0]?.rows[0]?.when.dayLabel || "Сегодня"
+                          : filtered
+                            ? "Игры по фильтру"
+                            : "Игры рядом"}
+                    </h2>
+                  )}
+                  <button onClick={() => setSheet("city")}>
+                    <MapPin size={14} />
+                    <span>{city}</span>
+                    <ChevronDown size={14} />
+                  </button>
+                </div>
+                {!available && !detail && (sliding || level !== 0) && (
+                  <div className="yard-dates">
+                    <DayTabs
+                      day={day}
+                      choose={chooseDay}
+                      filters={filters}
+                      set={setFilters}
+                      open={() => setSheet("filters")}
+                    />
+                  </div>
+                )}
+              </div>
+              <div className="yard-scroll" ref={scroll} onScroll={syncScroll} {...interactions(false)}>
+                {notice && (!!events.length || !!stale || available) && (
+                  <ErrorState retry={refresh}>{notice}</ErrorState>
+                )}
+                {!pending && !detail && (params.has("match") || params.has("pitch")) && (
+                  <div className="games-warning">
+                    Встреча недоступна в списке<button onClick={back}>Во двор</button>
+                  </div>
+                )}
+                {available ? (
+                  peopleList()
+                ) : selected && beforeKickoff(selected.game) ? (
+                  <YardMatch
+                    key={selected.game.id}
+                    initial={selected.game}
+                    km={distance(origin, selected.game)}
+                    uid={user?.id}
+                    refresh={refresh}
+                    open={() =>
+                      navigate(path("/cabinet/games/" + selected.game.id), { state: { fromSchedule: true } })
+                    }
+                  />
+                ) : selected ? (
+                  <MatchPreview
+                    key={selected.game.id}
+                    game={selected.game}
+                    uid={user?.id}
+                    now={+now}
+                    roster={() => setSheet("roster")}
+                    refresh={refresh}
+                    open={() =>
+                      navigate(path("/cabinet/games/" + selected.game.id), { state: { fromSchedule: true } })
+                    }
+                  />
+                ) : anchor ? (
+                  <>
+                    <h2>
+                      {clock(time).dayLabel} · {clock(time).time}
+                    </h2>
+                    <div className="yard-times" aria-label="Время на поле">
+                      {times.map((t) => {
+                        const when = clock(t);
+                        return (
+                          <button key={t} aria-pressed={time === t} onClick={() => changeTime(t)}>
+                            {when.dayLabel !== clock(time).dayLabel && when.dayLabel + " "}
+                            {when.time}
+                          </button>
+                        );
+                      })}
+                    </div>
+                    {active.map((e) => (
+                      <div key={e.game.id}>
+                        {card(e)}
+                        <p className="yard-squad">
+                          {squad(e.game, user?.id)
+                            .map((p) => p.name)
+                            .join(", ") || "Пока никто не записался"}
+                        </p>
+                      </div>
+                    ))}
+                    {loadMore}
+                  </>
+                ) : (
+                  <>
+                    {children}
+                    {level === 0 && map && nearest ? card(nearest) : list()}
+                    {loadMore}
+                  </>
+                )}
+              </div>
+            </>
+          )}
+        </section>
+      </div>
       <ModalSheet
         open={!!cluster.length}
         title="Игры на карте"
